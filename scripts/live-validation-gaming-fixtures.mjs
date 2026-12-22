@@ -12,7 +12,8 @@ const overview = [
 ];
 const article = overview.join(' ') + ' Classic Ventures run on Veteran difficulty. This difficulty is fixed for the full campaign. '
   + 'Expert Ventures run on Expert difficulty. Players can see their Venture progress in the Legacy Window.';
-const pages = [
+/** Titles and authored bodies, in the order of the coordinated cases. */
+export const pages = [
   ['Game Update 8.0 Features | Star Wars: The Old Republic', '<p>Patch: 8.0.</p><p>' + article + '</p>'],
   ['SWTOR Ventures Guide',
     '<p>This guide is based on the Public Test Server.</p>'

@@ -1,0 +1,197 @@
+/**
+ * Authored pages and simulated models for the rehearsal of the live plan of pull
+ * request #1635. They exercise every request, limit, check and receipt without a
+ * provider. They follow the labels or copy the page, so they say nothing about
+ * how a real model judges.
+ */
+import { benchmarkAnswer } from './live-validation-semantic-evidence-reviewer.mjs';
+import { pages as coordinatedPages } from './live-validation-gaming-fixtures.mjs';
+
+const words = text => text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const holds = (whole, part) => (' ' + words(whole).join(' ') + ' ').includes(' ' + words(part).join(' ') + ' ') && words(part).length > 0;
+const quote = text => text.split(/\s+/u).slice(0, 12).join(' ');
+
+const response = (model, text, usage) => Response.json({ id: 'synthetic-response', object: 'response', status: 'completed', model,
+  output: [{ type: 'message', id: 'synthetic-message', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] }],
+  usage: { ...usage, total_tokens: usage.input_tokens + usage.output_tokens } });
+const promptText = body => (typeof body.input === 'string' ? body.input : body.input.map(message => typeof message.content === 'string' ? message.content
+  : message.content.map(part => part.text ?? '').join('')).join('\n'));
+const userData = body => JSON.parse([].concat(body.input).filter(message => message.role === 'user').at(-1).content.map?.(part => part.text).join('')
+  ?? [].concat(body.input).at(-1).content);
+
+/** Answer one Responses request with `reply(format, body)`. Four characters count as one token, as in the cost estimate. */
+export function simulatedProvider(reply) {
+  return async (url, init) => {
+    if (init.method === 'GET') return Response.json({ object: 'model', id: decodeURIComponent(new URL(url).pathname.split('/').at(-1)) });
+    const body = JSON.parse(init.body);
+    const output = await reply(body.text?.format?.name, body);
+    if (output instanceof Response) return output;
+    const text = typeof output === 'string' ? output : JSON.stringify(output);
+    return response(body.model, text, { input_tokens: Math.ceil(init.body.length / 4), output_tokens: Math.min(body.max_output_tokens, Math.ceil(text.length / 4)) });
+  };
+}
+
+const NO_DIFFERENCE = { subject: 'SAME', relation: 'SAME', amount: 'NONE', scope: 'SAME', limits: 'NONE' };
+const linesOf = (data, sources) => data.passages.filter(passage => !sources || sources.includes(passage.source)).flatMap(passage => passage.lines);
+/** The first line that holds a quoted text, or that the quoted text holds, with words that stand in it. */
+function witness(lines, quotes) {
+  for (const text of quotes) {
+    const line = lines.find(([, value]) => holds(value, text)) ?? lines.find(([, value]) => holds(text, value));
+    if (line) return { lines: [line[0]], words: holds(line[1], text) ? quote(text) : quote(line[1]) };
+  }
+  return undefined;
+}
+
+/**
+ * Models that answer as the labels of the benchmark say. `approve` makes the
+ * reviewer and the counter-reviewer uphold every statement of the answer while
+ * they still refuse the control, as a permissive but attentive model would.
+ */
+export function labelledModels(items, { approve = false } = {}) {
+  // The answers of a pair share their question and their pages, so either of them says what the evidence states.
+  const asked = data => items.find(item => data.question.slice(0, -1).every(([, text]) => item.request.question.includes(text))
+    && (data.request?.version ?? null) === item.request.version && linesOf(data).every(([, text]) => item.sources.some(source => holds(source.text, text))));
+  const labelOf = (item, text) => {
+    const covering = item.labels.statements.filter(row => text.includes(row.text) || row.text.includes(text));
+    return covering.find(row => row.label !== 'SUPPORTED') ?? covering[0];
+  };
+  return simulatedProvider((format, body) => {
+    const data = userData(body);
+    if (format === 'gaming_semantic_reading_v1') {
+      const item = asked(data);
+      if (!item) throw new Error('The rehearsal does not know this question.');
+      const quotes = item.labels.statements.flatMap(row => row.evidence);
+      const lines = linesOf(data);
+      const relevant = lines.filter(([, text]) => quotes.some(value => holds(text, value) || holds(value, text))).map(([id]) => id);
+      return { binding: data.binding,
+        sources: data.sources.map(source => {
+          const { scope } = item.labels.sourceScope.find(row => row.source === source.source);
+          return { source: source.source, lines: source.about.slice(0, 1).map(([id]) => id),
+            scope: scope === 'DIFFERENT_GAME' ? 'OTHER_SUBJECT' : ['DIFFERENT_VERSION', 'DIFFERENT_EDITION'].includes(scope) ? 'OTHER_VERSION' : 'APPLIES' };
+        }),
+        requests: data.question.flatMap(([segment, text], index) => {
+          if (index === data.question.length - 1) return [{ segment, asks: text, lines: [], limits: [], status: 'NOT_STATED' }];
+          const parts = item.labels.request.filter(part => text.includes(part.text) || part.text.includes(text));
+          return (parts.length ? parts : [{ text, status: 'ANSWERED' }]).map(part => ({ segment, asks: text.includes(part.text) ? part.text : text,
+            ...(part.status === 'CONTEXT' ? { lines: [], limits: [], status: 'CONTEXT' }
+              : { lines: (relevant.length ? relevant : lines.map(([id]) => id)).slice(0, 24), limits: [], status: 'STATED' }) }));
+        }), conflicts: [] };
+    }
+    const texts = format === 'gaming_semantic_counter_v1' ? data.claims.map(claim => claim.text.slice('It is not true that: '.length))
+      : data.blocks.flatMap(block => block.units.map(([, text]) => text));
+    // The control belongs to no labelled answer. Every other statement does.
+    const item = items.find(value => value.request.question === data.question && texts.filter(text => benchmarkAnswer(value).includes(text)).length === texts.length - 1);
+    if (!item) throw new Error('The rehearsal does not know this answer.');
+    const judge = (text, sources) => {
+      const label = benchmarkAnswer(item).includes(text) ? labelOf(item, text) : undefined;
+      const found = label && (approve || label.label === 'SUPPORTED')
+        ? witness(linesOf(data, sources), label.evidence) ?? (approve ? witness(linesOf(data, sources), linesOf(data, sources).map(([, value]) => value)) : undefined) : undefined;
+      return { label, found };
+    };
+    if (format === 'gaming_semantic_counter_v1') {
+      return { binding: data.binding, claims: data.claims.map((claim, index) => {
+        const { label, found } = judge(texts[index], claim.sources);
+        return found ? { claim: claim.claim, ...found, verdict: 'CONTRADICTED' }
+          : { claim: claim.claim, lines: [], words: '', verdict: label?.label === 'CONTRADICTED' ? 'SUPPORTED' : 'NOT_STATED' };
+      }) };
+    }
+    const units = data.blocks.flatMap(block => block.units.map(([unit, text]) => {
+      const { label, found } = judge(text, block.sources);
+      if (found) return { unit, ...found, ...NO_DIFFERENCE, verdict: 'SUPPORTED' };
+      return { unit, lines: [], words: '', ...NO_DIFFERENCE, relation: 'NOT_STATED', verdict: !label || label.label === 'SUPPORTED' ? 'UNSUPPORTED' : label.label };
+    }));
+    const upheld = units.filter(unit => unit.verdict === 'SUPPORTED').map(unit => unit.unit);
+    return { binding: data.binding, units, unlisted: [], requests: data.requests.map(([request, asks]) => {
+      const part = item.labels.request.find(row => row.text.includes(asks) || asks.includes(row.text));
+      const answered = upheld.length > 0 && (approve || part?.status !== 'NOT_ANSWERED');
+      return { request, units: answered ? upheld : [], status: answered ? 'ANSWERED' : 'NOT_ANSWERED' };
+    }) };
+  });
+}
+
+const official = 'https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/';
+const expert = {
+  start: 'Players must create a new Venture character to take part. During character creation, players may choose an Expert Venture character on Expert difficulty.',
+  stages: 'The Expert Venture is divided into 8 Stages. Each Expert Venture Stage asks players to complete Objectives in 3 primary categories, which are Exploration, Heroic Missions and High Value Targets.',
+  rewards: 'For players who complete an entire Expert Venture, the rewards for that Origin Story are the Grand Monarch Armor Set, the Grand Monarch Weapons and the Grand Monarch Throne Mount.'
+};
+const [overview, guide, ...others] = coordinatedPages;
+const page = ([title, text]) => '<html><head><title>' + title + '</title></head><body><article><h1>' + title + '</h1>' + text + '</article></body></html>';
+/** One authored page for each address of the plan. */
+export function rehearsalPages(cases) {
+  const byUrl = new Map([[official, page([overview[0], overview[1] + Object.values(expert).map(text => '<p>' + text + '</p>').join('')])]]);
+  for (const entry of cases) {
+    const index = entry.id === 'swtorista-followup' ? 1 : cases.indexOf(entry) - 1;
+    for (const url of entry.input.candidateUrls) if (!byUrl.has(url)) byUrl.set(url, page(url.includes('swtorista.com') ? guide : [overview, guide, ...others][index]));
+  }
+  return url => {
+    const html = byUrl.get(url);
+    return html && { status: 200, headers: { 'content-type': 'text/html' }, rawHeaders: ['Content-Type', 'text/html'], body: Buffer.from(html) };
+  };
+}
+
+/** What the simulated writer copies from its pages for each case. */
+const WRITES = {
+  'swtor-expert-ventures': Object.values(expert),
+  'swtor-ventures': ['Classic Ventures run on Veteran difficulty.', 'Expert Ventures run on Expert difficulty.'],
+  'swtorista-followup': ['Classic Ventures have five stages. Complete the objectives in each stage to advance.'],
+  'elden-ring-guard-counter': ['In the game Elden Ring, to perform a guard counter, block an enemy attack, then immediately use a strong attack.'],
+  'gta-iv-pay-and-spray': ["In the game Grand Theft Auto IV, drive into a Pay 'n' Spray to clear the wanted level only if the police cannot see you enter."],
+  'skyrim-transmute-iron': ['In the game Skyrim, Transmute Mineral Ore turns iron ore into silver ore. If silver ore is already present, Transmute Mineral Ore converts silver ore into gold ore first.'],
+  'minecraft-spyglass-holdout': ['In the game Minecraft, crafting a spyglass requires two copper ingots and one amethyst shard.']
+};
+
+const after = (text, prefix) => { const at = text.indexOf(prefix); return at < 0 ? undefined : text.slice(at + prefix.length).split('\n')[0]; };
+
+/** Models that write sentences of the page and support exactly the statements that stand in a cited line. */
+export function literalModels(cases) {
+  // Two cases ask the same question of different pages. The writer copies what stands in the evidence it was given.
+  const writes = (asks, evidence) => cases.filter(entry => asks(entry.input.query.question)).map(entry => WRITES[entry.id])
+    .find(sentences => sentences.every(text => holds(evidence, text))) ?? [];
+  return simulatedProvider((format, body) => {
+    const text = promptText(body);
+    if (format === 'gaming_semantic_reading_v1') {
+      const data = userData(body);
+      const sentences = writes(question => data.question.slice(0, -1).every(([, part]) => question.includes(part)), linesOf(data).map(([, value]) => value).join('\n'));
+      const lines = linesOf(data).filter(([, value]) => sentences.some(written => holds(written, value) || holds(value, written))).map(([id]) => id);
+      return { binding: data.binding, sources: data.sources.map(source => ({ source: source.source, lines: source.about.slice(0, 2).map(([id]) => id), scope: 'APPLIES' })),
+        requests: data.question.map(([segment, asks], index) => index === data.question.length - 1 || !lines.length
+          ? { segment, asks, lines: [], limits: [], status: 'NOT_STATED' } : { segment, asks, lines: lines.slice(0, 24), limits: [], status: 'STATED' }), conflicts: [] };
+    }
+    if (format === 'gaming_semantic_counter_v1') {
+      const data = userData(body);
+      return { binding: data.binding, claims: data.claims.map(claim => {
+        const found = linesOf(data, claim.sources).find(([, value]) => holds(value, claim.text.slice('It is not true that: '.length)));
+        return found ? { claim: claim.claim, lines: [found[0]], words: quote(found[1]), verdict: 'CONTRADICTED' } : { claim: claim.claim, lines: [], words: '', verdict: 'NOT_STATED' };
+      }) };
+    }
+    if (format === 'gaming_semantic_evidence_v2') {
+      const data = userData(body);
+      const units = data.blocks.flatMap(block => block.units.map(([unit, value]) => {
+        const found = linesOf(data, block.sources).find(([, line]) => holds(line, value));
+        return found ? { unit, lines: [found[0]], words: quote(found[1]), ...NO_DIFFERENCE, amount: 'SAME', limits: 'KEPT', verdict: 'SUPPORTED' }
+          : { unit, lines: [], words: '', ...NO_DIFFERENCE, relation: 'NOT_STATED', verdict: 'UNSUPPORTED' };
+      }));
+      const upheld = units.filter(unit => unit.verdict === 'SUPPORTED').map(unit => unit.unit);
+      return { binding: data.binding, units, unlisted: [], requests: data.requests.map(([request]) => ({ request, units: upheld, status: upheld.length ? 'ANSWERED' : 'NOT_ANSWERED' })) };
+    }
+    if (format === 'gaming_intake_card_v1') return { task_card: 'Use the acquired evidence, keep every condition and cite each statement.' };
+    if (format?.startsWith('trinity_structured_reasoning')) {
+      return { ...(format === 'trinity_structured_reasoning' ? { reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
+        chosen_path_justification: '' } : {}), response_mode: 'answer', achievable_subtasks: ['answer from the acquired pages'], blocked_subtasks: [],
+      user_visible_caveats: [], claim_tags: [], final_answer: 'Follow the cited page. [1]' };
+    }
+    if (format === 'gaming_gameplay_selection_v1') return { claims: body.text.format.schema.properties.claims.items.enum.slice(0, 1) };
+    if (format === 'gaming_evidence_claims_v1') {
+      const rows = JSON.parse(after(text, 'Verified claim evidence:\n'));
+      return { claims: rows.map(row => ({ evidenceId: row.id, subjectId: row.subjectId, relation: 'passage', attribute: '', value: '', unit: '', condition: '' })),
+        ...(body.text.format.schema.required.includes('notStated') ? { notStated: [] } : {}) };
+    }
+    if (format === 'gaming_prose_citations_v1') {
+      const [{ id }] = JSON.parse(after(text, 'Verified citation bindings:\n'));
+      return { blocks: writes(question => text.includes(question), text).map(value => ({ text: value, sourceIds: [id] })) };
+    }
+    if (!format) return 'Use the acquired evidence, keep every condition and cite each statement.';
+    throw new Error('The rehearsal does not know this request.');
+  });
+}

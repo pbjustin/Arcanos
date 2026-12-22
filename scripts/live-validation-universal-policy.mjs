@@ -116,7 +116,7 @@ const offlineGate = (id, runner, args, prerequisites = [], extras = {}) => (
 const WINDOWS_RUNTIME_SUITES = [
   'budget', 'gaming-budget', 'gaming-delivery', 'gaming-coordinated', 'gaming-profiles', 'gaming-semantic', 'core-authority-comparison', 'core-budget', 'core-profiles', 'core-runtime', 'credential',
   'daemon-relay', 'daemon', 'egress', 'local', 'provider', 'replacement-controller', 'replacement-policy',
-  'services', 'target', 'universal-policy', 'universal'
+  'semantic-evidence-provider', 'semantic-evidence', 'services', 'target', 'universal-policy', 'universal'
 ];
 const POSIX_RUNTIME_SUITES = ['bootstrap', 'contract', 'controller', 'workflow'];
 

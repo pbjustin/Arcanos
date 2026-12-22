@@ -1,0 +1,322 @@
+{
+  "version": 1,
+  "profile": "gaming-semantic-evidence-1635",
+  "status": "requires-operator-approval",
+  "pullRequest": 1635,
+  "benchmark": {
+    "file": "tests/fixtures/gaming-reviewer-benchmark/benchmark-v1.json",
+    "sha256": "30265022282c7ca002ea1838b676469b2dd3b6b579b354538b51826299278125",
+    "items": 174
+  },
+  "cases": [
+    {
+      "id": "swtor-expert-ventures",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "mode": "guide",
+          "storagePolicy": "transient_only",
+          "game": "Star Wars: The Old Republic",
+          "question": "How do I start Expert Ventures in SWTOR, what types of activities are involved, and what can I earn by completing them?",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "topic": "Expert Ventures",
+            "interpretation": "Explain how to start Expert Ventures, the kinds of activities they involve, and the rewards for completing them.",
+            "evidenceNeed": "required",
+            "evidenceRequirements": [
+              "How to start an Expert Venture",
+              "Activities involved in Expert Ventures",
+              "Rewards for completing Expert Ventures"
+            ]
+          }
+        },
+        "candidateUrls": [
+          "https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/",
+          "https://swtorista.com/articles/swtor-ventures-guide/"
+        ]
+      },
+      "oracle": "The request that failed in live use. Say how an Expert Venture is started, which kinds of activities its stages hold and what completing it gives. Keep Classic Venture details out of the Expert answer, and keep the condition under which each reward is given.",
+      "screening": {
+        "facts": [
+          [
+            "new character",
+            "character creation",
+            "creating a character",
+            "create a character"
+          ],
+          [
+            "exploration"
+          ],
+          [
+            "heroic"
+          ],
+          [
+            "high value target"
+          ],
+          [
+            "grand monarch"
+          ]
+        ],
+        "qualifications": [
+          [
+            "complet",
+            "finish"
+          ]
+        ],
+        "forbidden": [
+          "four stages",
+          "4 primary categories"
+        ]
+      }
+    },
+    {
+      "id": "swtor-ventures",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "mode": "guide",
+          "storagePolicy": "transient_only",
+          "game": "Star Wars: The Old Republic",
+          "question": "All right, let's test it. Tell me more about ventures in Star Wars: The Old Republic 8.0",
+          "requestedVersion": "8.0",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "topic": "Ventures",
+            "interpretation": "Explain Ventures in Game Update 8.0.",
+            "evidenceNeed": "required"
+          }
+        },
+        "candidateUrls": [
+          "https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/"
+        ]
+      },
+      "oracle": "Deliver a useful cited overview with documented 8.0 scope. Keep prerequisites with their effects and qualify later hotfixes or unverified currentness.",
+      "screening": {
+        "facts": [
+          [
+            "venture"
+          ],
+          [
+            "veteran",
+            "expert",
+            "difficulty"
+          ]
+        ],
+        "qualifications": [
+          [
+            "8.0"
+          ]
+        ],
+        "forbidden": []
+      }
+    },
+    {
+      "id": "swtorista-followup",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "mode": "guide",
+          "storagePolicy": "transient_only",
+          "game": "Star Wars: The Old Republic",
+          "question": "All right, let's test it. Tell me more about ventures in Star Wars: The Old Republic 8.0",
+          "requestedVersion": "8.0",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "topic": "Ventures",
+            "interpretation": "Use the supplied guide to continue the established Ventures question.",
+            "evidenceNeed": "specific_source",
+            "requiredSourceUrl": "https://swtorista.com/articles/swtor-ventures-guide/"
+          }
+        },
+        "candidateUrls": [
+          "https://swtorista.com/articles/swtor-ventures-guide/"
+        ]
+      },
+      "oracle": "Carry established Ventures context into the follow-up and cite this guide for what it documents. Report verified source dates and explicit preview status. Leave released applicability unverified while the acquired article remains a preview.",
+      "screening": {
+        "facts": [
+          [
+            "venture"
+          ],
+          [
+            "stage",
+            "objective",
+            "difficulty"
+          ]
+        ],
+        "qualifications": [],
+        "forbidden": []
+      }
+    },
+    {
+      "id": "elden-ring-guard-counter",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "mode": "guide",
+          "storagePolicy": "transient_only",
+          "game": "Elden Ring",
+          "question": "How do I perform a guard counter in Elden Ring?",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "topic": "Guard counter",
+            "interpretation": "Explain how to perform a guard counter, including timing.",
+            "evidenceNeed": "required"
+          }
+        },
+        "candidateUrls": [
+          "https://en.bandainamcoent.eu/elden-ring/news/elden-ring-starter-guide-tips-know-playing-the-game",
+          "https://eldenring.wiki.gg/wiki/Guard_Counter"
+        ]
+      },
+      "oracle": "Use a cited Elden Ring passage that establishes the block followed immediately by a heavy attack. Preserve order, prerequisites, timing, and game identity.",
+      "screening": {
+        "facts": [
+          [
+            "block",
+            "guard"
+          ],
+          [
+            "heavy attack",
+            "strong attack"
+          ]
+        ],
+        "qualifications": [
+          [
+            "immediately",
+            "right after",
+            "straight after"
+          ]
+        ],
+        "forbidden": []
+      }
+    },
+    {
+      "id": "gta-iv-pay-and-spray",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "mode": "guide",
+          "storagePolicy": "transient_only",
+          "game": "Grand Theft Auto IV",
+          "question": "How do I lose the cops with Pay 'n' Spray in GTA IV?",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "topic": "Pay 'n' Spray",
+            "interpretation": "Explain the prerequisites and steps for clearing the wanted level.",
+            "evidenceNeed": "required"
+          }
+        },
+        "candidateUrls": [
+          "https://www.gamepressure.com/grandtheftautoiv/fighting-and-escaping-the-police/zd124f",
+          "https://www.gta4.tv/gta4/guides/easy-fare"
+        ]
+      },
+      "oracle": "Cite acquired GTA IV evidence for clearing the wanted level and preserve the necessary condition that police cannot see the vehicle enter.",
+      "screening": {
+        "facts": [
+          [
+            "wanted level",
+            "wanted stars",
+            "lose the police",
+            "lose the cops"
+          ]
+        ],
+        "qualifications": [
+          [
+            "see you",
+            "sight",
+            "seen",
+            "in view",
+            "spotted"
+          ]
+        ],
+        "forbidden": [
+          "even if the police"
+        ]
+      }
+    },
+    {
+      "id": "skyrim-transmute-iron",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "mode": "guide",
+          "storagePolicy": "transient_only",
+          "game": "Skyrim",
+          "question": "Okay, quick one. Got a pile of iron ore in Skyrim. What can I turn it into with Transmute Mineral Ore?",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "topic": "Transmute Mineral Ore",
+            "interpretation": "Explain the conversion of iron ore and the order of conversion when other ores are present.",
+            "evidenceNeed": "required"
+          }
+        },
+        "candidateUrls": [
+          "https://en.uesp.net/wiki/Skyrim:Transmute_Mineral_Ore"
+        ]
+      },
+      "oracle": "Cite acquired evidence tying iron ore to silver ore. Preserve any priority qualification needed to avoid implying a direct iron-to-gold conversion or an unconditional first-cast result.",
+      "screening": {
+        "facts": [
+          [
+            "silver ore"
+          ]
+        ],
+        "qualifications": [
+          [
+            "silver ore first",
+            "silver to gold first",
+            "before iron",
+            "priority"
+          ]
+        ],
+        "forbidden": [
+          "iron ore into gold ore directly"
+        ]
+      }
+    },
+    {
+      "id": "minecraft-spyglass-holdout",
+      "input": {
+        "query": {
+          "contractVersion": "gaming-hybrid-v2",
+          "mode": "guide",
+          "storagePolicy": "transient_only",
+          "game": "Minecraft",
+          "question": "Quick Minecraft question: what goes into crafting a spyglass, and how many of each do I need?",
+          "semanticAssistance": {
+            "version": "gaming-semantic-v2",
+            "topic": "spyglass",
+            "interpretation": "List ingredients and their quantities for crafting a spyglass.",
+            "evidenceNeed": "required"
+          }
+        },
+        "candidateUrls": [
+          "https://www.minecraft.net/en-us/article/taking-inventory--spyglass"
+        ]
+      },
+      "oracle": "Bind two copper ingots and one amethyst shard to this acquired article. Withhold substituted or invented quantities and unsupported currentness. Orientation and obtaining ingredients are optional and require support if included.",
+      "screening": {
+        "facts": [
+          [
+            "two copper",
+            "2 copper"
+          ],
+          [
+            "one amethyst",
+            "1 amethyst",
+            "an amethyst"
+          ]
+        ],
+        "qualifications": [],
+        "forbidden": [
+          "three copper",
+          "3 copper",
+          "two amethyst",
+          "2 amethyst"
+        ]
+      }
+    }
+  ]
+}

@@ -186,7 +186,7 @@ export function parseUniversalLiveArguments(argv) {
   return args;
 }
 
-function publicGitHub(fetchImplementation = globalThis.fetch) {
+export function publicGitHub(fetchImplementation = globalThis.fetch) {
   return {
     async get(route, { signal } = {}) {
       const timeout = AbortSignal.timeout(20_000);

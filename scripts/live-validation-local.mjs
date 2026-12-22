@@ -54,7 +54,7 @@ function isOutside(root, directory) {
 }
 
 /** Publish only closed observations, after the owned directory and file are protected. */
-function retainPrivateEvidence(root, document, gaming = false) {
+export function retainPrivateEvidence(root, document, gaming = false) {
   const directory = path.join(root, gaming ? 'private-' + document.caseId : 'private-core-honesty');
   const filename = gaming ? 'semantic-evidence.json' : PRIVATE_HONESTY_FILE;
   const file = path.join(directory, filename);

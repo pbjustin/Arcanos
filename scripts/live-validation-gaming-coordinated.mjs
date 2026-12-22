@@ -93,13 +93,14 @@ export function checkedGamingResult(status, data, sequence, name, isGamingMcpOut
   return output.result;
 }
 
-async function openSignedRouter(signal, execute) {
+/** The authenticated Gaming MCP route on a loopback listener. `load` imports a compiled module of the build under test. */
+export async function openSignedRouter(signal, execute, load = file => import('../dist/' + file)) {
   const { default: express } = await import('express');
   const { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } = await import('jose');
-  const { GAMING_MCP_PATH, GAMING_QUERY_SCOPE, isGamingMcpOutput } = await import('../dist/shared/chatgpt/gamingMcpContract.js');
-  const { readGamingAuthConfiguration } = await import('../dist/chatgpt/gamingAuth.js');
-  const { createChatGptGamingMcpRouter } = await import('../dist/routes/chatgptGamingMcp.js');
-  const { createPublicProviderRateLimitMiddleware } = await import('../dist/transport/http/middleware/publicProviderAdmission.js');
+  const { GAMING_MCP_PATH, GAMING_QUERY_SCOPE, isGamingMcpOutput } = await load('shared/chatgpt/gamingMcpContract.js');
+  const { readGamingAuthConfiguration } = await load('chatgpt/gamingAuth.js');
+  const { createChatGptGamingMcpRouter } = await load('routes/chatgptGamingMcp.js');
+  const { createPublicProviderRateLimitMiddleware } = await load('transport/http/middleware/publicProviderAdmission.js');
   const owner = randomUUID();
   const configuration = readGamingAuthConfiguration(name => ({
     CHATGPT_GAMING_ENABLED: 'true', CHATGPT_GAMING_ISSUER: 'https://local-validation.invalid/',
