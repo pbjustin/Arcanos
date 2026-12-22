@@ -7,6 +7,7 @@ export { GamingDocumentAcquisitionError, GAMING_DOCUMENT_ACQUISITION_POLICY_VERS
   from "@shared/gaming/gamingSourceAcquisitionCore.js";
 export type { GamingDocumentAcquisition } from "@shared/gaming/gamingSourceAcquisitionCore.js";
 import { createHash } from "node:crypto";
+import { getEnv } from "@platform/runtime/env.js";
 import * as webFetcher from "@shared/webFetcher.js";
 import {
   type FetchAndCleanExtractionMetrics,
@@ -29,31 +30,37 @@ import { filterGamingDocumentInstructionLine, filterGamingDocumentInstructions, 
 import { projectGamingDocumentText } from "@shared/gaming/gamingDocumentProjectionCore.js";
 import { gamingArticleContinuationIsRetained, normalizeGamingDocumentInstructionCharacters,
   normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
-import { GAMING_GAME_REGISTRY, gamingApplicabilityAssertionContext, gamingApplicabilityAssertionText,
-  readGamingRegistryEditionScope } from '@shared/gaming/gamingGameRegistry.js';
-import { assessGamingClearSourceIdentity } from '@shared/gaming/gamingClearSource.js';
-import { assessGamingSourcePolicy } from '@shared/gaming/gamingFreshnessCore.js';
-import { classifyGamingEditionRequirements } from '@shared/gaming/gamingStructuralEvidence.js';
-import { hasStandaloneGamingArticleAssertion } from '@shared/gaming/gamingGameDeclaration.js';
+import { detectGamingRegistryAlias, GAMING_GAME_REGISTRY, gamingApplicabilityAssertionContext, gamingApplicabilityAssertionText,
+  normalizeGamingRegistryIdentity, readGamingRegistryEditionScope } from '@shared/gaming/gamingGameRegistry.js';
+import { detectGamingDocumentGame } from '@shared/gaming/gamingDocumentIngestionCore.js';
+import { classifyGamingEditionRequirements, gamingPrimarySourceDeclarationPattern } from '@shared/gaming/gamingStructuralEvidence.js';
+import { gamingAcquiredGameDeclarationPattern, hasStandaloneGamingArticleAssertion } from '@shared/gaming/gamingGameDeclaration.js';
 import { sanitizeGamingDiscoveryCandidateUrl, sanitizeGamingStructuredDocumentUrl } from "@services/gamingSourceDiscovery.js";
 import type { GamingEvidenceUnit, GamingStructureDiagnostics } from '@shared/gaming/gamingEvidenceUnits.js';
 import { extractGamingDocumentEvidence } from './gamingDocumentEvidence.js';
-import { gamingEvidenceValidationMode } from './gamingEvidenceJudge.js';
 import { isGamingArticlePlatformUnit } from './gamingHtmlEvidence.js';
 import { extractGamingCurrentnessDocument } from './gamingCurrentnessDocument.js';
 import type { GamingCurrentnessDocumentMetadata } from '@shared/gaming/gamingCurrentnessAdapters.js';
 import type { GamingAcquiredSourceDates } from '@shared/gaming/gamingFreshnessCore.js';
 
 export const GAMING_DOCUMENT_RESOLVER_VERSION = "gaming-document-v19";
-/** No page is about this. A text whose game contradicts it says by itself which game it is about. */
-const NO_GAME = 'Unnamed page';
-/** Whether the scope rules find a game or an edition in lines taken by themselves. The rules read lines as one run, and each as a sentence. */
-const statesScope = (lines: readonly string[]): boolean => [lines.join('\n'), lines.join('.\n')].some(text => {
-  const { status } = assessGamingClearSourceIdentity({ text, metadata: {}, publicUrl: '' }, { game: NO_GAME, mode: 'guide', prompt: '' },
-    assessGamingSourcePolicy('https://page.invalid/', NO_GAME));
-  return status === 'conflict' || classifyGamingEditionRequirements(text) !== 'clear'
-    || GAMING_GAME_REGISTRY.games.some(game => game.editions.length > 0 && readGamingRegistryEditionScope({ text, metadata: {} }, game.name).status !== 'none');
-});
+/**
+ * Whether lines by themselves say which game or edition they are about, in one of the forms that the identity and edition rules read
+ * from the text of a page: a label, "This guide is for ...", "in the game ...", "in" before a known name, the title of a guide before a
+ * colon, and what the topic of the page is in or of. The rules read lines as one run, and each as a sentence.
+ */
+const statesScope = (lines: readonly string[], pageTitle: string): boolean => [lines.join('\n'), lines.join('.\n')].some(text =>
+  gamingAcquiredGameDeclarationPattern().test(text.replace(/:(?=\s*game\s*:)/giu, ';')) || gamingPrimarySourceDeclarationPattern().test(text)
+  || [...text.matchAll(/(?:^|[.!?,;\n])\s*([^.!?,;\n]{1,120}?)\s+is\s+(?:an?|the)\s+[^.!?,;\n]{1,120}?\s(?:in|of)\s/giu)].some(([, topic]) =>
+    `-${normalizeGamingRegistryIdentity(pageTitle)}-`.includes(`-${normalizeGamingRegistryIdentity(topic)}-`))
+  || [...text.matchAll(/\bin(?:(\s+the\s+game)\b|\s+)/giu)].some(({ 0: words, 1: named, index }) => {
+    const subject = text.slice(index + words.length, index + words.length + 160);
+    return named !== undefined || detectGamingRegistryAlias(subject, true) !== undefined || /^[^,;.!?\n]*\b(?:guide|build|walkthrough|wiki)\b/iu.test(subject);
+  })
+  || text.split(/\n+|(?<=[.!?])\s+/u).some(line => /\b(?:guide|build|walkthrough)\s*:/iu.test(line)
+    && detectGamingDocumentGame({ canonicalUrl: '', pageTitle: line.slice(0, 240) }).game !== undefined)
+  || classifyGamingEditionRequirements(text) !== 'clear'
+  || GAMING_GAME_REGISTRY.games.some(game => game.editions.length > 0 && readGamingRegistryEditionScope({ text, metadata: {} }, game.name).status !== 'none'));
 const acquisitionAttestations = new WeakMap<GamingDocumentAcquisition, string>();
 const documentBinding = (document: ResolvedGamingDocument): string => createHash("sha256")
   .update(JSON.stringify({ requestedUrl: document.requestedUrl, canonicalUrl: document.canonicalUrl,
@@ -271,7 +278,7 @@ async function acquireGenericGamingDocument(url: string, maxChars: number, optio
           structure = extractGamingDocumentEvidence({ body: response.body, contentType: response.contentType,
             // The passages of a durable document are cut from it later, for a reading or for storage. No other caller, and no
             // request under the rollback setting, is given text that only a reading may use.
-            ...(options.documentPurpose === 'durable' && gamingEvidenceValidationMode() !== 'legacy' ? { reading: { statesScope } } : {}),
+            ...(options.documentPurpose === 'durable' && getEnv('ARCANOS_GAMING_EVIDENCE_JUDGE') !== 'legacy' ? { reading: { statesScope } } : {}),
             sourceUrl: projectGamingDocumentPublicUrl(currentUrl), deadlineAt: options.deadlineAt,
             receivedBytes: response.receivedBytes, acceptedBytes: response.acceptedBytes, declaredBytes: response.declaredBytes });
           // Observe decoded supported fields on the complete accepted response,

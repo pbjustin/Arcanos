@@ -39,8 +39,8 @@ export interface GamingHtmlLocalTopicReference {
 }
 /** Given where the document can serve a reading of the evidence. The text that no whole record shows is then laid out for it. */
 export interface GamingReadingLayout {
-  /** Whether lines by themselves say which game or which edition they are about. */
-  statesScope(lines: readonly string[]): boolean;
+  /** Whether lines by themselves say which game or which edition they are about, or to which game the topic of a page with this title belongs. */
+  statesScope(lines: readonly string[], pageTitle: string): boolean;
 }
 /** Records in the data of a page of which no whole unit is made, by the place where their script begins in the source. */
 export interface GamingEmbeddedRows { scriptAt: number; rows: string[]; scope: string; strategy: 'json_ld' | 'application_json' }
@@ -491,7 +491,7 @@ export interface GamingPlacedText {
  * what no lane had seen must not decide that. Small tables and lists share one text, because a reading is shown only a few. One
  * without a heading or a lead-in of its own never stands under those of another.
  */
-export function placeGamingText(blocks: readonly GamingPlacedText[], { statesScope }: GamingReadingLayout): GamingEvidenceUnit[] {
+export function placeGamingText(blocks: readonly GamingPlacedText[], { statesScope }: GamingReadingLayout, pageTitle = ''): GamingEvidenceUnit[] {
   const { rowChars, noteChars, texts } = GAMING_PLACED_TEXT_LIMITS;
   interface Piece { block: GamingPlacedText; under: string[]; head: string[]; rows: string[]; tail: string[]; size: number }
   const whole = GAMING_STRUCTURAL_EVIDENCE_LIMITS.usableUnitChars;
@@ -514,7 +514,7 @@ export function placeGamingText(blocks: readonly GamingPlacedText[], { statesSco
       }
     }
     for (const group of groups) {
-      if (group.shown || group.size >= whole || statesScope([block.caption ?? '', ...group.rows, block.footer ?? ''].filter(Boolean))) continue;
+      if (group.shown || group.size >= whole || statesScope([block.caption ?? '', ...group.rows, block.footer ?? ''].filter(Boolean), pageTitle)) continue;
       let room = whole - group.size;
       const take = (line: string | undefined): line is string => Boolean(line) && line!.length < room && !group.rows.includes(line!) && (room -= line!.length + 1) > 0;
       const under = [...block.under ?? []].filter(take);
@@ -1475,7 +1475,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
     if (script) blocks.push({ rows: rows.map(row => ({ text: row })), ...placeOf(script), scope,
       provenance: { sourceUrl: input.sourceUrl, strategy, locator: scope, representation: 'json_pointer', jsonOnly: true } });
   }
-  if (input.reading && blocks.length) result.readingUnits = placeGamingText(blocks, input.reading);
+  if (input.reading && blocks.length) result.readingUnits = placeGamingText(blocks, input.reading, [rawTitle, ...pageTitle.map(heading => $(heading).text())].join('\n'));
   for (const element of removedProseElements) $(element).remove();
   // Layout cells themselves cannot be laundered into unstructured assertions.
   // Retain authored prose blocks, not bare tabular values or column headings.
