@@ -1218,8 +1218,9 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     return [...answerQualifications.filter(qualification => !present.has(qualification)),
       leadingNotices + paragraphs.slice(endOfNotices).join('')].join('\n\n');
   };
-  if (freshnessSensitive && !currentEvidenceAvailable && !allowAdvisoryFreshness && !allowSourceScopedDelivery
-    && !(scopedNotice && resolvedParams.requestedVersion)) {
+  // The scoped notice is what the hybrid workflow decided about the freshness of its evidence. Single words of the
+  // question ("which version of the key") do not decide it a second time.
+  if (freshnessSensitive && !currentEvidenceAvailable && !allowAdvisoryFreshness && !allowSourceScopedDelivery && !scopedNotice) {
     const currentEvidenceFallbackReason: GamingFallbackReason = "CURRENT_EVIDENCE_UNAVAILABLE";
     logger.warn("gaming.fallback.used", {
       ...baseLogContext,

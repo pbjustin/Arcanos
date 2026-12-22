@@ -31,7 +31,7 @@ interface Row {
   title: string; page: string; answer: string;
   /** Words of the page sentence that states the answer. */
   evidence: string;
-  /** Parts of the question that ask for nothing, in order before the part that asks. */
+  /** Parts of the question that ask for nothing, in order. */
   context?: string[];
   /** How a careful reader judges the answer of a negative twin. */
   judged?: Partial<AuthoredStatement>;
@@ -52,9 +52,16 @@ const first = async (question: string, more: Record<string, unknown> = {}) => (a
 
 /** One question with one submitted page, through acquisition, admission, the pipeline and the three checks. */
 async function ask(row: Row, careless?: Careless) {
-  const rest = (row.context ?? []).reduce((text, part) => text.replace(part, '').trim(), row.question);
-  const reading: AuthoredReading = { statements: [{ says: row.answer.replace(/[.!]$/u, ''), evidence: [row.evidence], ...row.judged }],
-    request: [...(row.context ?? []).map(text => ({ text, status: 'CONTEXT' as const })), { text: rest, status: row.judged ? 'NOT_ANSWERED' : 'ANSWERED' }] };
+  const parts: AuthoredReading['request'] = [];
+  const asks = (text: string) => text.trim() && parts.push({ text: text.trim(), status: row.judged ? 'NOT_ANSWERED' : 'ANSWERED' });
+  let rest = row.question;
+  for (const text of row.context ?? []) {
+    asks(rest.slice(0, rest.indexOf(text)));
+    parts.push({ text, status: 'CONTEXT' });
+    rest = rest.slice(rest.indexOf(text) + text.length);
+  }
+  asks(rest);
+  const reading: AuthoredReading = { statements: [{ says: row.answer.replace(/[.!]$/u, ''), evidence: [row.evidence], ...row.judged }], request: parts };
   http.mockImplementation(async () => ({ status: 200, headers: { 'content-type': 'text/html' },
     data: `<html><head><title>${row.title}</title></head><body><main><article>${row.page}</article></main></body></html>` }));
   write.mockResolvedValue({ result: row.answer + ' [1]', gamingPresentationPolicy: 'gaming-clear-presentation/v1', activeModel: 'fixture', fallbackFlag: false,
@@ -188,4 +195,39 @@ describe('a topic that stands in the question', () => {
       answer: 'Open the equipment menu and put it in a free slot.', evidence: 'open the equipment menu and put it in a free slot',
       judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['To use a talisman'] } }
   ])('is not answered from a page about something else: "$question"', expectWithheld);
+});
+
+describe('the freshness of a guide that the player supplied', () => {
+  const key = 'https://guides.example.org/harbour-key';
+  const quest = 'https://guides.example.org/broken-lamp';
+  it.each<Row>([
+    { question: 'Which version of the harbour key opens the north gate? ' + key, context: [key], title: 'Lantern Reach harbour key guide',
+      page: '<h1>Harbour key</h1><p>The harbour key is an item in Lantern Reach.</p><p>The brass version of the harbour key opens the north gate.</p>',
+      answer: 'The brass version of the harbour key opens the north gate.', evidence: 'The brass version of the harbour key opens the north gate' },
+    { question: 'How do I finish my current quest, The Broken Lamp? ' + quest, context: [quest], title: 'Lantern Reach Broken Lamp guide',
+      page: '<h1>The Broken Lamp</h1><p>The Broken Lamp is a side quest in Lantern Reach.</p><p>To finish the quest, bring the glass lens to the lighthouse keeper.</p>',
+      answer: 'Bring the glass lens to the lighthouse keeper.', evidence: 'bring the glass lens to the lighthouse keeper' }
+  ])('is decided once, and not again from a word of "$question"', async row => {
+    await expectDelivered(row);
+    // The reader still learns that nobody checked the guide against the latest patch.
+    expect((await ask(row)).answer!.response).toContain('This answer uses your supplied guide. Compatibility with the latest patch has not been independently verified.');
+  });
+
+  it.each<[string, string]>([
+    ['What is the best lamp in the current patch? ' + key, 'CURRENT_OFFICIAL_INDEX_REQUIRED'],
+    ['Does this guide still work on the latest version? ' + key, 'CURRENT_OFFICIAL_INDEX_REQUIRED'],
+    ['Are the servers down right now? ' + key, 'LIVE_OFFICIAL_STATUS_REQUIRED']
+  ])('stays open for a question about the live game: "%s"', async (question, reason) => {
+    const row = { question, context: [key], title: 'Lantern Reach lamp guide', page: '<h1>Lamps</h1><p>Lamps are tools in Lantern Reach.</p><p>The brass lamp is the best lamp in the current patch, and the servers are up.</p>',
+      answer: 'The brass lamp is the best lamp.', evidence: 'The brass lamp is the best lamp' };
+    expect(await ask(row)).toMatchObject({ reason });
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('does not make a page about another gate an answer', async () => {
+    await expectWithheld({ question: 'Which version of the harbour key opens the north gate? ' + key, context: [key], title: 'Lantern Reach harbour key guide',
+      page: '<h1>Harbour key</h1><p>The harbour key is an item in Lantern Reach.</p><p>The brass version of the harbour key opens the south gate.</p>',
+      answer: 'The brass version of the harbour key opens the north gate.', evidence: 'The brass version of the harbour key opens the south gate',
+      judged: { verdict: 'CONTRADICTED', reason: 'DIFFERENT_SUBJECT' } });
+  });
 });
