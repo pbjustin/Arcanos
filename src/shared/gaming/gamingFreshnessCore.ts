@@ -134,6 +134,8 @@ export interface GamingFreshnessEvidence extends GamingSourcePolicyAssessment {
   mechanicValues?: Record<string, string>;
   metadataConflict?: boolean;
   metadataUnverified?: boolean;
+  /** A reading sees the page with its own labels. A platform or region that they do not name is then no reason to doubt the guide. */
+  labelsRead?: true;
   /** Records of the page that say what needs an expansion or an edition. The page is used only together with all of them. */
   restrictedBy?: string[];
   /** Acquired nonmaterial uncertainty; never a compatibility assertion. */

@@ -5,6 +5,7 @@ import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnit
 import { assessGamingSourcePolicy, extractGamingFreshnessMetadata } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { assessGamingClearSourceIdentity } from '../src/shared/gaming/gamingClearSource.js';
 import { createGamingClearAssessment } from '../src/shared/gaming/gamingClearPolicy.js';
+import { evaluateGamingGuideApplicability } from '../src/shared/gaming/gamingGuideApplicability.js';
 import { chunkGamingDocument } from '../src/services/gamingDurableDocumentChunks.js';
 import { readRuntimeEnv, unsetRuntimeEnv, writeRuntimeEnv } from '../src/platform/runtime/env.js';
 import { configureLiveValidationModelRuntime } from '../scripts/start-live-validation-runtime.mjs';
@@ -710,5 +711,33 @@ describe('an owner who wants to decide about storage', () => {
     expect([open.body.answer, open.requests, open.body.candidates?.[0].decision]).toEqual([undefined, 0, 'requires_confirmation']);
     const other = await ask(tower, [castle('<p>' + lock + '</p>', 'Fallout 4 walkthrough')], opened);
     expect([other.body.answer, other.requests, other.reasons]).toEqual([undefined, 0, [['GAME_MISMATCH']]]);
+  });
+});
+
+describe('a guide that names no platform or region', () => {
+  const now = new Date('2026-12-20T00:00:00.000Z');
+  const shape = { game: 'Elden Ring', fetchedAt: now.toISOString(), policyVersion: 'fixture', metadataConfidence: 'content_extracted' as const };
+  const index = { ...shape, id: 'index', url: 'https://publisher.example/', authority: 'official', currentness: 'current_index', category: 'official_updates', currentPatch: '1.17.2', currentBuild: '1.17.3' };
+  const guide = { ...shape, id: 'guide', url: 'https://guide-1.example.org/page', authority: 'unreviewed', currentness: 'article', category: 'community', patch: '1.17.2', build: '1.17.3' };
+  const compare = (own: Record<string, unknown>, wanted: Record<string, string> = { platform: 'PC' }) => {
+    const { status, reasons } = evaluateGamingGuideApplicability({ guide: { ...guide, ...own }, currentness: index, game: 'Elden Ring', question: 'Does the Cleanrot Spear work with the current patch?', mode: 'guide', now, ...wanted } as never);
+    return [status, reasons[0]];
+  };
+
+  it('covers the player where a reading sees its labels, and names a mismatch where it states one', () => {
+    for (const wanted of [{ platform: 'PC' }, { region: 'EU' }]) expect(compare({ labelsRead: true }, wanted)).toEqual(['verified_current', 'GUIDE_MATCHES_CURRENT_VERSION']);
+    expect(compare({ labelsRead: true, platforms: ['PS5'] })).toEqual(['conflicting', 'PLATFORM_CONFLICT']);
+    expect(compare({ labelsRead: true, regions: ['NA'] }, { region: 'EU' })).toEqual(['conflicting', 'REGION_CONFLICT']);
+    expect(compare({ labelsRead: true, patch: '1.16' })).toEqual(['unverified', 'PATCH_MISMATCH']);
+    // Nothing changes where no model reads the page.
+    expect(compare({})).toEqual(['unverified', 'PLATFORM_UNVERIFIED']);
+    expect(compare({}, { region: 'EU' })).toEqual(['unverified', 'REGION_UNVERIFIED']);
+  });
+
+  it('is marked by the lane that reads it, and by no other', async () => {
+    pages = [{ url: 'https://guide-1.example.org/page', title: 'Lantern Reach ferry guide', body: '<h1>Ferry</h1><p>The ferry is a ship in Lantern Reach.</p><p>Dock the ferry at the north pier.</p>' }];
+    const marked = async (evidenceReading: boolean) => (await evaluateGamingHybridCandidates({ mode: 'guide', protocolVersion: 'gaming-hybrid-v2', game: 'Lantern Reach', prompt: 'Where do I dock the ferry?', candidates: [{ url: pages[0].url }] } as never,
+      { actorKey: 'labels', workflowId: 'labels', requestId: 'labels', storagePolicy: 'transient_only', ...(evidenceReading ? { evidenceReading } : {}) })).accepted.map(({ freshness }) => freshness.labelsRead);
+    expect([await marked(true), await marked(false)]).toEqual([[true], [undefined]]);
   });
 });

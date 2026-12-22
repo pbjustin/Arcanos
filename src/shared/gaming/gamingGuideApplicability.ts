@@ -11,6 +11,8 @@ interface GamingApplicabilityEvidence extends GamingCurrentnessEvidenceShape {
   supersedesPatches?: string[];
   supersedesBuilds?: string[];
   mechanicValues?: Record<string, string>;
+  /** A reading sees the guide with its own labels. */
+  labelsRead?: true;
 }
 
 export type GamingGuideApplicabilityStatus = 'verified_current' | 'partially_verified' | 'stale' | 'conflicting' | 'unverified';
@@ -77,7 +79,7 @@ export function evaluateGamingGuideApplicability(input: {
     const matches = field === 'PLATFORM' ? gamingPlatformEvidenceMatchesRequest(values, wanted) : includes(values, 'all') || includes(values, wanted);
     if (values?.length && !matches
       && (wanted || gamingApplicabilityScopeRequired(input, field.toLowerCase() as 'platform' | 'region'))) return result(wanted ? 'conflicting' : 'unverified', `${field}_${wanted ? 'CONFLICT' : 'UNVERIFIED'}`);
-    if (wanted && !values?.length) return result('unverified', `${field}_UNVERIFIED`);
+    if (wanted && !values?.length && !guide.labelsRead) return result('unverified', `${field}_UNVERIFIED`);
   }
   for (const value of [guide.effectiveFrom, guide.effectiveUntil, guide.publishedAt]) {
     if (value && !Number.isFinite(Date.parse(value))) return result('unverified', 'APPLICABILITY_METADATA_UNVERIFIED');

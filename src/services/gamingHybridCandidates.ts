@@ -383,7 +383,7 @@ export async function evaluateGamingHybridCandidates(
       const labelsRead = evidenceReading && !offered && reviewedPolicy.authority !== 'official';
       const readLabels = (local: boolean, semanticEvidence: boolean) => (dependencies.extractFreshness ?? extractGamingFreshnessMetadata)(document,
         { ...input, semanticEvidence }, now(), undefined, local);
-      const freshness = readLabels(labelsRead, readingPath);
+      const freshness = { ...readLabels(labelsRead, readingPath), ...(labelsRead ? { labelsRead } : {}) };
       if (policy.authority === 'official' && (policy.category === 'official_updates'
         || policy.category === 'official_status' && policy.currentness === 'live_status')) {
         logger.info('gaming.currentness.candidate_evaluated', {
