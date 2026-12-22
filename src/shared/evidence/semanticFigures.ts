@@ -386,7 +386,7 @@ function fractionParts(token: NumeralToken): FractionWord | undefined {
   if (/^(?:half|halves)$/u.test(token.word)) return { parts: 2, plural: token.word === 'halves', ordinal: false };
   if (/^quarters?$/u.test(token.word)) return { parts: 4, plural: token.word === 'quarters', ordinal: false };
   const parts = COUNTING_WORDS.get(token.word.replace(/s$/u, '')) ?? 0;
-  return parts >= 3 && parts <= 10 ? { parts, plural: token.word.endsWith('s'), ordinal: true } : undefined;
+  return parts >= 3 ? { parts, plural: token.word.endsWith('s'), ordinal: true } : undefined;
 }
 
 /** The part added by "and a half" or "and three quarters", read from its "and". */
