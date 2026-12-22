@@ -1097,7 +1097,9 @@ function gamingPageNamesGame(document: Pick<ResolvedGamingDocument, 'text' | 'me
   // Flat prose runs a heading into the sentence below it. That sentence still opens there.
   const parted = [...new Set([title, ...headings.split(/\s+\|\s+/u)])].filter(Boolean).reduce((value, heading) => value.replace(heading + ' ', () => heading + '\n'), text);
   // A statement about the whole article can stand beside the part that is shown. No reading sees it there.
-  const scopes = [parted, (document.metadata.articleScopeAssertions ?? []).join('\n')].flatMap(value => acquiredBodySubjects(value).subjects);
+  // A quest or place can be called "In the Eternal Fire's Shadow". A page with that heading speaks of its topic and not of another game.
+  const ownTopic = (name: string) => !detectGamingRegistryAlias(name) && subjects.some(subject => /^In\s/u.test(subject) && containsIdentity(subject.slice(3, 3 + name.length + 5), name));
+  const scopes = [parted, (document.metadata.articleScopeAssertions ?? []).join('\n')].flatMap(value => acquiredBodySubjects(value).subjects).filter(subject => !ownTopic(subject.text));
   if (usesLongerName(subjects, text, headings, game) || statesAnotherGame(scopes, game)) return false;
   // "This Name guide covers ..." under a title with the same name. A mention of the requested game does not outweigh that.
   const own = /\b[Tt]his\s+((?:\p{Lu}[\p{L}\p{N}'\u2019:-]*\s+){1,6})(?:guide|walkthrough|article|page|wiki)\b/u.exec(parted.slice(0, OPENING_CHARS))?.[1].trim();

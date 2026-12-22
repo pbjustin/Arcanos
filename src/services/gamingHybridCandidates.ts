@@ -29,7 +29,7 @@ import { sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js'
 import { getGamingRagChunkChars, getGamingRagMaxChunks, getGamingRagMaxSources, getGamingReadingContextMaxChars, getGamingReadingMaxRecords, getGamingWebContextMaxChars, getGamingWebContextFetchTimeoutMs } from './gamingConfig.js';
 import { createApprovedGamingSourceIngestion, hashGamingApprovedDocument, captureGamingSourceAuthorityRestrictionCount,
   type GamingSourceGatewayContext } from './gamingSourceIngestion.js';
-import { gamingTitledEdition, withoutOpenEditionClaims } from '@shared/gaming/gamingAcquiredIdentity.js';
+import { gamingNamePlaces, gamingTitledEdition, withoutOpenEditionClaims } from '@shared/gaming/gamingAcquiredIdentity.js';
 import { assessGamingClearSource, assessGamingClearSourceIdentity, gamingClearEditionReadable, gamingClearScopeNames, GAMING_AMBIGUOUS_SCOPE_RULE, GAMING_RELEVANCE_DEFERRED, gamingClearScopedArticleText, gamingClearHistoricalSourceVerified, gamingClearIntactSourceText, gamingClearIntactProseText,
   type GamingSourceIdentityDiagnostic } from '@shared/gaming/gamingClearSource.js';
 import { GAMING_CLEAR_VERSION, gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
@@ -889,6 +889,9 @@ function retainHybridSourceScope(sources: readonly GamingStoredKnowledgeSource[]
     // A label by itself is no evidence, and a row of another game or edition is left out. Every model is told of both here.
     const labels = scopeLabels(candidate);
     const scopeLines = [...labels, ...(label ? gamingSourceScopeLines({ text: '', metadata: { title: label } }) : []), ...gamingSourceScopeLines(page)].filter((line, index, all) => all.indexOf(line) === index);
+    // Where the reading has to find the name of the game, the lines that hold it come first.
+    const named = candidate.scopePending ? scopeLines.filter(line => gamingNamePlaces(line, candidate.sourceContext.game).length) : [];
+    scopeLines.splice(0, scopeLines.length, ...named, ...scopeLines.filter(line => !named.includes(line)));
     // Where a passage that restricts the page is not shown, no line can settle the page: an empty list of names is held by none.
     const unseen = selected && candidate.freshness.restrictedBy?.some(id => !selected.some(chunk => chunk.recordId === id));
     const scopePending = unseen ? [[]] : candidate.scopePending;

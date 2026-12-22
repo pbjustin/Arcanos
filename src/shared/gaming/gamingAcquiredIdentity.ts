@@ -308,7 +308,9 @@ export function readGamingAcquiredAliasDeclarations(unquotedText: string): {
 
 const NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX'];
 /** The short forms that players build from a full name: its number in the other spelling, its initials ("FFXIV", "FF14", "MHW"), and
- * the beginning of a single word before its number ("Civ 6"). They show a page to a reading. They prove no identity. */
+ * the beginning of a single word before its number ("Civ 6"). A title with a subtitle is also called by what stands before it, where that
+ * has a number ("The Witcher 3", "Witcher 3"), and by a subtitle of three words or more ("Ocarina of Time"). They show a page to a
+ * reading. They prove no identity. */
 export function gamingShortNames(game: string): string[] {
   const words = game.normalize('NFKC').match(/[\p{L}\p{N}'\u2019]+/gu) ?? [];
   const last = words.at(-1) ?? '';
@@ -318,7 +320,16 @@ export function gamingShortNames(game: string): string[] {
   const initials = title.map(word => word[0].toUpperCase()).join('');
   const starts = title.length === 1 ? Array.from({ length: Math.max(0, title[0].length - 3) }, (_, index) => title[0].slice(0, index + 3)) : [];
   return [...new Set([...numbers.flatMap(number => [title.join(' ') + ' ' + number, ...(initials.length > 1 ? [initials + number, initials + ' ' + number] : []),
-    ...starts.map(start => start + ' ' + number)]), ...(!numbers.length && initials.length > 2 ? [initials] : [])])].filter(name => name !== game);
+    ...starts.map(start => start + ' ' + number)]), ...(!numbers.length && initials.length > 2 ? [initials] : []), ...namesAroundSubtitle(game)])].filter(name => name !== game);
+}
+
+function namesAroundSubtitle(game: string): string[] {
+  const [, head, subtitle] = /^([^:]+?)\s*(?::|\s[\u2013\u2014-]\s)\s*([^:]+)$/u.exec(game.normalize('NFKC').trim()) ?? [];
+  if (!head || !subtitle) return [];
+  // "Final Fantasy VII" is another game than "Final Fantasy VII: Rebirth" where the registry knows both.
+  const other = resolveGamingRegistryGame(head);
+  const numbered = /\s(?:\d{1,2}|[IVX]+)$/u.test(head) && (!other || other === resolveGamingRegistryGame(game));
+  return [...(numbered ? [head, head.replace(/^The\s+/u, ''), ...gamingShortNames(head)] : []), ...(subtitle.trim().split(/\s+/u).length > 2 ? [subtitle.trim()] : [])];
 }
 
 /** The names a page may use for a game, or for one edition of it. */
@@ -366,7 +377,10 @@ export function gamingNamePlaces(text: string, game: string): Array<{ start: num
     const pattern = new RegExp('(?<![\\p{L}\\p{N}])' + gamingRegistryLiteralPattern(name) + '(?![\\p{L}\\p{N}])', namedAsWritten(game, name) ? 'gu' : 'giu');
     for (const match of text.matchAll(pattern)) ends.set(match.index, Math.max(ends.get(match.index) ?? 0, match.index + match[0].length));
   }
-  return [...ends].map(([start, end]) => ({ start, name: text.slice(start, end), rest: text.slice(end, end + 80) }));
+  // "Witcher 3" inside of "The Witcher 3: Wild Hunt" is no name of its own.
+  let covered = -1;
+  const places = [...ends].sort(([left], [right]) => left - right).filter(([, end]) => end > covered && (covered = end) > 0);
+  return places.map(([start, end]) => ({ start, name: text.slice(start, end), rest: text.slice(end, end + 80) }));
 }
 
 /** Whether a text begins with the requested name and goes on in lower case ("Name after the flood"). No longer name begins that way. */
