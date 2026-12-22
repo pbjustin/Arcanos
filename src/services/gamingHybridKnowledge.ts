@@ -32,6 +32,7 @@ import { GAMING_PRESENTED_ANSWER, GAMING_UNSTATED_PARTS, hasBoundGamingPresented
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
 import { namedVersions } from '@shared/evidence/semanticFigures.js';
 import { gamingEvidenceValidationMode, hasCurrentGamingJudgment, hasCurrentGamingReading } from './gamingEvidenceJudge.js';
+import { gamingJudgeSpanChoices } from '@shared/gaming/gamingJudgeEvidence.js';
 import { gamingClaimSupportPending, gamingGameplayEvidenceMissing, gamingRequestNamesNothing, gamingSemanticLaneEligible, gamingSemanticLaneServes, gamingUnansweredPartLabels } from '@shared/gaming/gamingSemanticLane.js';
 import { gamingSourceAuthorityGameKeys } from '@shared/gaming/gamingSourceAuthority.js';
 import { DEFAULT_GAMING_STAGE_TIMEOUT_MS, DEFAULT_GAMING_GUIDE_STAGE_TIMEOUT_MS,
@@ -292,10 +293,13 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         || verification.evidence.currentnessMetadata.adapterVersion === GAMING_CURRENTNESS_ADAPTER_VERSION)
       && assessGamingSourcePolicy(verification.evidence.url, input.game).ruleId === verification.evidence.ruleId ? verification : undefined;
   }
+  /** Stored records that a model will read are retrieved whole, like the records of a submitted page. */
+  const storedReading = (workflow: Workflow) => workflow.input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION
+    && readsGamingEvidence(workflow.pipeline) ? { semanticEvidence: true } : {};
   async function loadStoredKnowledge(context: GamingHybridCallContext, workflow: Workflow) {
     const pipeline = workflow.pipeline;
     const knowledge = await deps.retrieve({ ...pipeline, game: workflow.input.game,
-      failOnUnavailable: true, hybridRetrieval: true, signal: context.signal });
+      failOnUnavailable: true, hybridRetrieval: true, signal: context.signal, ...storedReading(workflow) });
     workflow.storedSemanticTerms = pipeline.semanticTerms;
     workflow.knowledge = knowledge;
     return knowledge;
@@ -316,13 +320,15 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         // A clarification may rerank near-duplicates. Recheck the original
         // selection with fresh authority and the current applicability scope.
         const current = await deps.retrieve({ ...workflow.pipeline, semanticTerms: workflow.storedSemanticTerms, game: workflow.input.game,
-          failOnUnavailable: true, hybridRetrieval: true, signal });
+          failOnUnavailable: true, hybridRetrieval: true, signal, ...storedReading(workflow) });
         const references = (knowledge?.evidence ?? []).filter(chunk => storedIds.has(chunk.sourceId));
         if (!references.length) throw new Error('Stored evidence has no record identity.');
         for (const chunk of references) {
           if ((current.evidence ?? []).some(record => record.sourceId === chunk.sourceId && record.revisionId === chunk.revisionId
             && record.recordId === chunk.recordId && record.publicUrl === chunk.publicUrl && record.text === chunk.text
-            && gamingClearHash([record.evidenceUnits, record.judgeSpan]) === gamingClearHash([chunk.evidenceUnits, chunk.judgeSpan]))) continue;
+            // The room of a later selection decides how much text around a record is shown with it. Any of its witnesses proves it.
+            && (record.judgeSpan ? gamingJudgeSpanChoices(record.judgeSpan) : [record.judgeSpan]).some(span =>
+              gamingClearHash([record.evidenceUnits, span]) === gamingClearHash([chunk.evidenceUnits, chunk.judgeSpan])))) continue;
           // An applicability-only index record is reconstructed from a still-bound
           // stored guide attestation. It is not an independently stored gameplay row.
           const verification = current.sources.map(source => storedIndexVerification(source, workflow))

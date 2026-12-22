@@ -10,6 +10,7 @@ jest.unstable_mockModule('@core/db/repositories/gamingSourceRepository.js', () =
 jest.unstable_mockModule('@platform/logging/structuredLogging.js', () => ({ logger: { info: logInfo, warn: jest.fn() } }));
 const { buildStoredGamingLexicalQuery, selectStoredGamingEvidence, formatStoredGamingEvidence, retrieveStoredGamingKnowledge } =
   await import('../src/services/gamingStoredKnowledge.js');
+const { chunkGamingDocument } = await import('../src/services/gamingDurableDocumentChunks.js');
 const storedEvidenceCore = await import('../src/shared/gaming/gamingStoredEvidenceCore.js');
 const { buildGamingJudgeEvidence } = await import('../src/shared/gaming/gamingJudgeEvidence.js');
 const { GAMING_STORED_APPLICABILITY_VERSION } = storedEvidenceCore;
@@ -556,5 +557,79 @@ describe('bounded stored Gaming chunk evidence', () => {
     expect(findSources).not.toHaveBeenCalled();
     expect(search).toHaveBeenCalledWith({ gameKey: 'synthetic-quest', query: '"zephyrglass" OR "compass"', mode, limit: 20 }, expect.any(Object));
     expect(found.evidence?.map(entry => entry.recordId)).toEqual(['common']);
+  });
+});
+
+describe('stored pages that a model will read', () => {
+  const patrol = (count: number, place: string) => Array.from({ length: count }, (_, step) =>
+    `Watch post ${step} of the ${place} keeps a lantern, a ledger and a chair beside its northern stair.`).join(' ');
+  const answer = 'They fall to fire arrows shot from the old lighthouse. This works only while the lighthouse lamp is lit.';
+  const page = ['# Cobalt Coast guide', 'This Synthetic Quest guide covers the coast and its wildlife.', '## Frost wyrms',
+    'Frost wyrms circle the northern cliffs. A wyrm attacks anyone who carries a torch.', '## Watch posts', patrol(40, 'cliff'),
+    '## What stops them', answer].join('\n\n');
+  /** The page as the durable chunker stores it. The first record names the wyrms, and the last one says what defeats them. */
+  const stored = async (relevance: (text: string) => number) => (await chunkGamingDocument(page)).chunks
+    .map(({ text, ordinal, totalChunks, startChar, endChar, headingPath }) => record('part-' + ordinal, text,
+      { relevance: relevance(text), normalized: { text, chunk: { ordinal, totalChunks, startChar, endChar, headingPath } } }));
+  const words = (text: string) => /wyrm/iu.test(text) ? 0.4 : 0;
+  const asked = { ...input, prompt: 'What defeats a wyrm?', semanticEvidence: true, hybridRetrieval: true };
+  const retrieve = (request: typeof asked | typeof input) => retrieveStoredGamingKnowledge(request, { resolveVerifiedPatch: () => undefined });
+  /** Answers the word search with the matching records, and the search beside them with the whole page. */
+  const beside = (query: unknown) => (query as { near?: unknown[] }).near !== undefined;
+  const serve = (rows: GamingKnowledgeProvenanceRecord[]) => search.mockImplementation(async (query: unknown) =>
+    beside(query) ? rows.map(row => ({ ...row, relevance: 0 })) : rows.filter(row => row.relevance > 0));
+
+  beforeEach(() => { search.mockReset(); findSources.mockReset(); logInfo.mockClear();
+    findSources.mockResolvedValue([{ sourceId: 'source-one', gameKey: 'synthetic-quest', gameName: 'Synthetic Quest' }]); });
+
+  test('are offered whole, with the record that shares no word with the question', async () => {
+    const rows = await stored(words);
+    expect(rows.map(row => row.relevance)).toEqual([0.4, 0, 0]);
+    serve(rows);
+    const found = await retrieve(asked);
+    // The record that names the thing comes first, and the others keep the order of the page.
+    expect(found.evidence?.map(chunk => chunk.recordId)).toEqual(['part-0', 'part-1', 'part-2']);
+    expect(found.evidence![2].text).toContain(answer.replace(/\s+/gu, ' '));
+    expect(found.evidence![2].judgeSpan?.text).toContain(answer);
+    expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ near: [{ sourceId: 'source-one', ordinal: 0 }] }), expect.anything());
+  });
+
+  test('keep the word rules where nothing is read', async () => {
+    serve(await stored(words));
+    const found = await retrieve({ ...input, prompt: asked.prompt });
+    expect(found.evidence?.map(chunk => chunk.recordId)).toEqual(['part-0']);
+    expect(search.mock.calls.some(([query]) => beside(query))).toBe(false);
+  });
+
+  test('are not completed when no record matched, so that the search for a guide goes on', async () => {
+    serve(await stored(() => 0));
+    expect(await retrieve(asked)).toMatchObject({ context: '', sources: [], sourceKnown: true });
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['a hold that appears with the rest of the page', { authorityReassessmentRequired: true }],
+    ['a revision that changed between the two reads', { revisionId: 'revision-two' }]
+  ])('are dropped for %s', async (_case, change) => {
+    const rows = await stored(words);
+    search.mockImplementation(async (query: unknown) => beside(query)
+      ? rows.map(row => ({ ...row, relevance: 0, ...change })) : rows.filter(row => row.relevance > 0));
+    expect(await retrieve(asked)).toMatchObject({ context: '', sources: [] });
+  });
+
+  test('still leave out a record of another game', async () => {
+    const [first, second, last] = await stored(words);
+    serve([first, second, { ...last, gameName: 'Another Quest' }]);
+    expect((await retrieve(asked)).evidence?.map(chunk => chunk.recordId)).not.toContain('part-2');
+  });
+
+  test('leave a disagreement between two passages to the reading', async () => {
+    const recipe = (amount: string) => ['## Fire Pot', 'To craft a Fire Pot, use 1 Clay Pot and ' + amount + ' Embers.'].join('\n');
+    const rows = ['3', '4'].map((amount, index) => record('recipe-' + amount, recipe(amount), { sourceId: 'source-' + amount, revisionId: 'revision-' + amount,
+      publicUrl: 'https://example.com/recipe-' + amount, normalized: { text: recipe(amount), chunk: { ordinal: 0, totalChunks: 1, startChar: 0, endChar: recipe(amount).length } }, relevance: 0.5 - index / 10 }));
+    findSources.mockResolvedValue(rows.map(row => ({ sourceId: row.sourceId, gameKey: 'synthetic-quest', gameName: 'Synthetic Quest' })));
+    serve(rows);
+    const found = await retrieve({ ...asked, prompt: 'What is the recipe for a Fire Pot?' });
+    expect(found.evidence?.map(chunk => chunk.recordId)).toEqual(['recipe-3', 'recipe-4']);
   });
 });

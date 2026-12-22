@@ -1132,10 +1132,19 @@ describeWithDatabase('durable Gaming chunk storage and retrieval on PostgreSQL 1
       expect(JSON.stringify(formatted.sources)).not.toContain(persisted.revisionId);
       expect(JSON.stringify(formatted.sources)).not.toContain(evidence.recordId);
     }
+    // Beside a match stand records that share no word with the question. They are read in the order of their distance to it.
+    const beside = async (positions: number[], limit: number) => searchActiveGamingKnowledge({ gameKey: document.gameKey, query: '', limit,
+      near: positions.map(ordinal => ({ sourceId: persisted.sourceId, ordinal })) });
+    const position = (row: { normalized: Record<string, unknown> }) => (row.normalized.chunk as { ordinal: number }).ordinal;
+    const nearest = await beside([200], 5);
+    expect(nearest.map(position)).toEqual([200, 199, 201, 198, 202]);
+    expect(nearest.every(row => row.relevance === 0 && row.revisionId === persisted.revisionId)).toBe(true);
+    expect((await beside([0, 300], 6)).map(position)).toEqual([0, 300, 1, 299, 301, 2]);
     expect(await query(document.gameKey, 'Where is Unindexedmarigold?')).toEqual([]);
     expect(await query('different-game-scope', 'Where is Zephyrglass?')).toEqual([]);
     await databasePool.query("UPDATE gaming_sources SET status = 'disabled' WHERE id = $1", [persisted.sourceId]);
     expect(await query(document.gameKey, 'Where is Zephyrglass?')).toEqual([]);
+    expect(await beside([200], 5)).toEqual([]);
   }, 30000);
 
   test('keeps unchanged revisions and supersedes or reactivates complete chunk generations after a deep edit', async () => {

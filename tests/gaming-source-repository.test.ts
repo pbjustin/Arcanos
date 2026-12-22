@@ -452,6 +452,22 @@ describe('PostgresGamingSourceRepository reads', () => {
     expect(query?.values).toEqual(['destiny 2', 'solar hunter', 'build', 50, null]);
   });
 
+  test('reads the records beside given page positions without a word search, under the same source and status limits', async () => {
+    const harness = new GamingRepositoryHarness(() => result([]));
+    const repository = new PostgresGamingSourceRepository(harness.pool);
+    const near = [{ sourceId: SOURCE_ID, ordinal: 4 }, { sourceId: SOURCE_ID, ordinal: 9 }];
+    expect(await repository.queryActiveGamingKnowledge({ gameKey: 'Destiny 2', query: 'solar hunter', limit: 20, near })).toEqual([]);
+    const [{ sql, values }] = harness.queries;
+    expect(sql).not.toMatch(/ts_rank_cd|@@/u);
+    for (const condition of ["knowledge.status = 'active'", "source.status = 'active'", 'knowledge.game_key = source.game_key', 'source.id = ANY($5::uuid[])'])
+      expect(sql).toContain(condition);
+    expect(values).toEqual(['destiny 2', 'solar hunter', null, 20, [SOURCE_ID], [SOURCE_ID, SOURCE_ID], [4, 9]]);
+    for (const invalid of [[], [{ sourceId: 'not-a-uuid', ordinal: 1 }], [{ sourceId: SOURCE_ID, ordinal: -1 }], [{ sourceId: SOURCE_ID, ordinal: 1.5 }]])
+      await expect(repository.queryActiveGamingKnowledge({ gameKey: 'Destiny 2', query: '', near: invalid })).rejects.toThrow(TypeError);
+    await expect(repository.queryActiveGamingKnowledge({ gameKey: 'Destiny 2', query: '', near, offset: 20 })).rejects.toThrow(TypeError);
+    expect(harness.queries).toHaveLength(1);
+  });
+
   test('finds a bounded active catalog identity independently from gameplay text', async () => {
     const harness = new GamingRepositoryHarness((sql, values) => {
       expect(sql).toContain("source.status = 'active'");

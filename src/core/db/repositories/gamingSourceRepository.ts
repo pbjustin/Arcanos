@@ -128,6 +128,9 @@ export interface QueryActiveGamingKnowledgeInput {
   /** Internal bounded-deadline refill, in the same deterministic lexical order. */
   offset?: number;
   mode?: GamingKnowledgeRecordType;
+  /** Instead of a word search: the active records that stand nearest to these on their pages, whatever words they hold. Their
+   * relevance is 0. The records named here are among them. */
+  near?: ReadonlyArray<{ sourceId: string; ordinal: number }>;
 }
 
 export interface GamingSourceIdentity {
@@ -1293,7 +1296,11 @@ export class PostgresGamingSourceRepository {
     const limit = Math.min(requestedLimit, MAX_QUERY_LIMIT);
     const offset = input.offset ?? 0;
     if (!Number.isSafeInteger(offset) || offset < 0) throw new TypeError('offset must be a nonnegative safe integer.');
-    const sourceIds = input.sourceIds === undefined ? null : [...new Set(input.sourceIds.map(id => assertUuid(id, 'sourceId')))];
+    const near = input.near?.map(({ sourceId, ordinal }) => ({ sourceId: assertUuid(sourceId, 'near.sourceId'), ordinal }));
+    if (near && (!near.length || near.length > MAX_QUERY_LIMIT || offset || near.some(({ ordinal }) => !Number.isSafeInteger(ordinal) || ordinal < 0)))
+      throw new TypeError('near must hold a bounded number of page positions and takes no offset.');
+    const requestedSourceIds = near?.map(({ sourceId }) => sourceId) ?? input.sourceIds;
+    const sourceIds = requestedSourceIds === undefined ? null : [...new Set(requestedSourceIds.map(id => assertUuid(id, 'sourceId')))];
     if (sourceIds && sourceIds.length > 20) throw new TypeError('sourceIds cannot exceed 20.');
     const queryText = `WITH search_input AS (
          SELECT CASE
@@ -1336,36 +1343,48 @@ export class PostgresGamingSourceRepository {
          ) AS source_has_non_authoritative_history,
          (SELECT COUNT(*) FROM gaming_source_revisions AS authority_revision
            WHERE authority_revision.source_id = source.id AND ${NON_AUTHORITATIVE_HISTORY_SQL}) AS source_restricted_revision_count,
-         COALESCE(
+         ${near ? '0' : `COALESCE(
            ts_rank_cd(
              to_tsvector('simple'::regconfig, knowledge.search_text),
              search_input.query
            ),
            0
-         ) AS relevance
+         )`} AS relevance
        FROM gaming_knowledge_records AS knowledge
        JOIN gaming_source_revisions AS revision
          ON revision.id = knowledge.source_revision_id
        JOIN gaming_sources AS source
          ON source.id = revision.source_id
        CROSS JOIN search_input
+       ${near ? `CROSS JOIN LATERAL (
+         SELECT CASE WHEN jsonb_typeof(knowledge.normalized #> '{chunk,ordinal}') = 'number'
+           THEN (knowledge.normalized #>> '{chunk,ordinal}')::numeric ELSE 0 END AS ordinal
+       ) AS page
+       CROSS JOIN LATERAL (
+         SELECT min(abs(page.ordinal - anchor.ordinal)) AS distance
+         FROM unnest($6::uuid[], $7::integer[]) AS anchor(source_id, ordinal)
+         WHERE anchor.source_id = source.id
+       ) AS nearest` : ''}
        WHERE (($5::uuid[] IS NULL AND knowledge.game_key = $1) OR source.id = ANY($5::uuid[]))
          AND knowledge.game_key = source.game_key
          AND knowledge.status = 'active'
          AND source.status = 'active'
          AND ($3::text IS NULL OR knowledge.record_type = $3)
-         AND (
+         ${near ? '' : `AND (
            search_input.query IS NOT NULL
            AND to_tsvector('simple'::regconfig, knowledge.search_text) @@ search_input.query
-         )
+         )`}
        ORDER BY
-         relevance DESC,
+         ${near ? `nearest.distance ASC,
+          array_position($5::uuid[], source.id),
+          page.ordinal ASC,` : `relevance DESC,
           source.trust_score DESC,
           revision.fetched_at DESC,
-          knowledge.created_at DESC,
+          knowledge.created_at DESC,`}
           knowledge.id ASC
         LIMIT $4${offset ? ' OFFSET $6' : ''}`;
-    const queryValues = [gameKey, input.query, input.mode ?? null, limit, sourceIds, ...(offset ? [offset] : [])];
+    const queryValues = [gameKey, input.query, input.mode ?? null, limit, sourceIds, ...(offset ? [offset] : []),
+      ...(near ? [near.map(({ sourceId }) => sourceId), near.map(({ ordinal }) => ordinal)] : [])];
     const result = await this.queryWithDeadline<GamingKnowledgeQueryRow>(queryText, queryValues, options);
 
     return result.rows.map(row => {

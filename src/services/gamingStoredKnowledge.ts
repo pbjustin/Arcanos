@@ -4,6 +4,7 @@ import { logger } from '@platform/logging/structuredLogging.js';
 import {
   MAX_STORED_GAMING_CANDIDATES,
   buildStoredGamingLexicalQuery,
+  projectStoredGamingEvidenceCandidates,
   selectStoredGamingEvidence as selectStoredGamingEvidenceCore,
   formatStoredGamingEvidence as formatStoredGamingEvidenceCore,
   type GamingStoredEvidenceCandidate,
@@ -13,14 +14,16 @@ import {
   type GamingStoredPatchResolver
 } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { GAMING_BUILD_RESOURCE_HARD_LIMITS } from './gamingBuildResourceSchema.js';
-import { getGamingRagChunkChars, getGamingRagMaxChunks, getGamingRagMaxSources, getGamingWebContextMaxChars } from './gamingConfig.js';
+import { getGamingRagChunkChars, getGamingRagMaxChunks, getGamingRagMaxSources, getGamingReadingContextMaxChars, getGamingReadingMaxRecords,
+  getGamingWebContextMaxChars } from './gamingConfig.js';
 import { canonicalizeGamingGameName, detectGamingLeadingGameAlias } from './gamingGameDetection.js';
 import { normalizeGamingGameIdentity } from '@shared/gaming/gamingGameIdentity.js';
 import { buildGamingRetrievalTerms, GAMING_RETRIEVAL_POLICY_VERSION } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '@shared/gaming/gamingClearEvidence.js';
 import { GAMING_CLEAR_POLICY_VERSION, parseGamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
 import { gamingSourceHasAuthorityRestriction } from '@shared/gaming/gamingSourceAuthority.js';
-import { gamingJudgeSpan } from '@shared/gaming/gamingJudgeEvidence.js';
+import { gamingJudgeSpan, gamingRecordJudgeSpan, gamingRecordWitnessWithheld } from '@shared/gaming/gamingJudgeEvidence.js';
+import { FINAL_SELECTION_RESERVE_CHARS, selectGamingSemanticEvidence } from '@shared/gaming/gamingSemanticSelection.js';
 import { selectGamingGameScopedDocument, selectGamingSourceEditionScopedEvidence } from '@shared/gaming/gamingStructuralEvidence.js';
 
 export { buildStoredGamingLexicalQuery } from '@shared/gaming/gamingStoredEvidenceCore.js';
@@ -33,18 +36,20 @@ export type {
 
 type PatchResolver = GamingStoredPatchResolver<GamingKnowledgeProvenanceRecord>;
 const MAX_CONCURRENT_LOOKUPS = 4;
+/** The rank of a record that shares no word with the question, as for a submitted page. */
+const MIN_READ_RELEVANCE = 0.01;
 let activeLookups = 0;
 
 function boundedInteger(value: number | undefined, fallback: number, min: number, max: number): number {
   return Number.isFinite(value) ? Math.max(min, Math.min(max, Math.trunc(value!))) : fallback;
 }
 
-function getStoredGamingEvidenceLimits(): GamingStoredEvidenceLimits {
+function getStoredGamingEvidenceLimits(reading = false): GamingStoredEvidenceLimits {
   return {
     chunkChars: getGamingRagChunkChars(),
-    maxChunks: getGamingRagMaxChunks(),
-    maxSources: getGamingRagMaxSources(),
-    maxContextChars: getGamingWebContextMaxChars(),
+    maxChunks: reading ? getGamingReadingMaxRecords() : getGamingRagMaxChunks(),
+    maxSources: reading ? getGamingReadingMaxRecords() : getGamingRagMaxSources(),
+    maxContextChars: reading ? getGamingReadingContextMaxChars() : getGamingWebContextMaxChars(),
     structuredEvidenceChars: GAMING_BUILD_RESOURCE_HARD_LIMITS.maxEvidenceChars
   };
 }
@@ -68,9 +73,24 @@ export function selectStoredGamingEvidence(records: readonly GamingKnowledgeProv
     const provenance = (priorAssessmentInvalid || identityProofMissing) && acquiredApplicability && typeof acquiredApplicability === 'object'
       && !Array.isArray(acquiredApplicability) ? { ...record.provenance,
         acquiredApplicability: { ...acquiredApplicability, metadataUnverified: true } } : record.provenance;
-    return { ...record, provenance, ...(bound ? { clearSourceAssessment: assessment } : {}) };
+    return { ...record, provenance, ...(input.semanticEvidence ? { relevance: Math.max(record.relevance, MIN_READ_RELEVANCE) } : {}),
+      ...(bound ? { clearSourceAssessment: assessment } : {}) };
   });
-  const selected = selectStoredGamingEvidenceCore(validatedRecords, input, getStoredGamingEvidenceLimits(), resolvePatch, assessGamingRequestCoverage);
+  const limits = getStoredGamingEvidenceLimits(input.semanticEvidence);
+  // Records that will be read are taken whole, like those of a submitted page. Shared words order them and refuse none.
+  if (input.semanticEvidence) {
+    const pool = projectStoredGamingEvidenceCandidates(validatedRecords, input, limits, resolvePatch);
+    retainStoredJudgeSpans(pool, validatedRecords, input);
+    return selectGamingSemanticEvidence(pool, input, limits, input.requiredSourceIds ?? [], FINAL_SELECTION_RESERVE_CHARS);
+  }
+  const selected = selectStoredGamingEvidenceCore(validatedRecords, input, limits, resolvePatch, assessGamingRequestCoverage);
+  retainStoredJudgeSpans(selected, validatedRecords, input);
+  return selected;
+}
+
+/** Give each passage the range of its stored page that an answer is judged against. */
+function retainStoredJudgeSpans(selected: readonly GamingStoredEvidenceCandidate[], validatedRecords: readonly GamingKnowledgeProvenanceRecord[],
+  input: GamingStoredKnowledgeInput): void {
   for (const { evidence, source } of selected) {
     if (evidence.evidenceUnits?.length) continue;
     const records = validatedRecords.filter(record => record.sourceId === evidence.sourceId && record.publicUrl === evidence.publicUrl
@@ -112,7 +132,9 @@ export function selectStoredGamingEvidence(records: readonly GamingKnowledgeProv
     const scope = selectGamingSourceEditionScopedEvidence(document, input, source.edition);
     if (scope.status === 'conflict' || scope.status === 'unverified' && scope.reasonCodes.length
       || scope.status === 'verified' && scope.text !== text) continue;
-    const span = gamingJudgeSpan(evidence, text, input, start);
+    const whole = input.semanticEvidence ? gamingRecordJudgeSpan(evidence, text, input, start) : null;
+    if (input.semanticEvidence && !whole && gamingRecordWitnessWithheld(evidence, text, input, start)) continue;
+    const span = whole ?? gamingJudgeSpan(evidence, text, input, start);
     const metadata = original.normalized.chunk as { totalChunks: number } | undefined;
     // A table row or a list item is stored whole, so the prose beside one is not cut there.
     const besideRecord = (ordinal: number) => records.some(record => (record.normalized?.chunk as { ordinal?: number })?.ordinal === ordinal
@@ -124,12 +146,11 @@ export function selectStoredGamingEvidence(records: readonly GamingKnowledgeProv
         && evidence.ordinal! + 1 < metadata.totalChunks && !besideRecord(evidence.ordinal! + 1))) continue;
     evidence.judgeSpan = span;
   }
-  return selected;
 }
 
 /** Preserve the service formatter API while keeping configuration outside the core. */
-export function formatStoredGamingEvidence(candidates: readonly GamingStoredEvidenceCandidate[], input: Pick<GamingStoredKnowledgeInput, 'sourceIndexOffset' | 'maxContextChars' | 'spoilerMode'>): GamingStoredKnowledgeContext {
-  return formatStoredGamingEvidenceCore(candidates, input, { maxContextChars: getGamingWebContextMaxChars() });
+export function formatStoredGamingEvidence(candidates: readonly GamingStoredEvidenceCandidate[], input: Pick<GamingStoredKnowledgeInput, 'sourceIndexOffset' | 'maxContextChars' | 'spoilerMode' | 'semanticEvidence'>): GamingStoredKnowledgeContext {
+  return formatStoredGamingEvidenceCore(candidates, input, getStoredGamingEvidenceLimits(input.semanticEvidence));
 }
 
 export async function retrieveStoredGamingKnowledge(input: GamingStoredKnowledgeInput,
@@ -185,20 +206,7 @@ export async function retrieveStoredGamingKnowledge(input: GamingStoredKnowledge
         if (!query || (sources && !sources.length)) return [];
         const sourceRevisions = new Map<string, string>();
         const invalidatedSources = new Set<string>();
-        let offset = 0;
-        // Retained rows stay available to raw owner inspection. Refill the
-        // generation pool past them rather than treating one full held page as
-        // exhausted knowledge. Every page shares the original lookup deadline.
-        while (eligible.length < MAX_STORED_GAMING_CANDIDATES) {
-          controller.signal.throwIfAborted();
-          const remainingMs = queryTimeoutMs - (Date.now() - lookupStartedAt);
-          if (remainingMs <= 0) throw Object.assign(new Error('Stored Gaming knowledge lookup timed out.'), { name: 'TimeoutError' });
-          const page = await searchActiveGamingKnowledge({ gameKey: sources?.length ? preciseGameKey : gameKey, query,
-            mode: input.hybridRetrieval ? undefined : input.mode, limit: MAX_STORED_GAMING_CANDIDATES,
-            ...(offset ? { offset } : {}), ...(sources ? { sourceIds: sources.map(source => source.sourceId) } : {}) },
-          { queryTimeoutMs: remainingMs, signal: controller.signal });
-          controller.signal.throwIfAborted();
-          lexicalCandidateCount += page.length;
+        const collect = (page: readonly GamingKnowledgeProvenanceRecord[]) => {
           for (const record of page) {
             const duplicate = lexicalRecordIds.has(record.recordId);
             lexicalRecordIds.add(record.recordId);
@@ -217,6 +225,22 @@ export async function retrieveStoredGamingKnowledge(input: GamingStoredKnowledge
             sourceRevisions.set(record.sourceId, record.revisionId);
             eligible.push(record);
           }
+        };
+        let offset = 0;
+        // Retained rows stay available to raw owner inspection. Refill the
+        // generation pool past them rather than treating one full held page as
+        // exhausted knowledge. Every page shares the original lookup deadline.
+        while (eligible.length < MAX_STORED_GAMING_CANDIDATES) {
+          controller.signal.throwIfAborted();
+          const remainingMs = queryTimeoutMs - (Date.now() - lookupStartedAt);
+          if (remainingMs <= 0) throw Object.assign(new Error('Stored Gaming knowledge lookup timed out.'), { name: 'TimeoutError' });
+          const page = await searchActiveGamingKnowledge({ gameKey: sources?.length ? preciseGameKey : gameKey, query,
+            mode: input.hybridRetrieval ? undefined : input.mode, limit: MAX_STORED_GAMING_CANDIDATES,
+            ...(offset ? { offset } : {}), ...(sources ? { sourceIds: sources.map(source => source.sourceId) } : {}) },
+          { queryTimeoutMs: remainingMs, signal: controller.signal });
+          controller.signal.throwIfAborted();
+          lexicalCandidateCount += page.length;
+          collect(page);
           if (page.length < MAX_STORED_GAMING_CANDIDATES) {
             if (sources?.length === MAX_STORED_GAMING_CANDIDATES && eligible.length < MAX_STORED_GAMING_CANDIDATES) {
               identityOffset += sources.length;
@@ -230,6 +254,17 @@ export async function retrieveStoredGamingKnowledge(input: GamingStoredKnowledge
             break;
           }
           offset += page.length;
+        }
+        // Words find the page. The passage that answers may share none with the question, so evidence that will be read is
+        // completed with the records that stand nearest on the same pages, as far as the pool has room.
+        const nearMs = queryTimeoutMs - (Date.now() - lookupStartedAt);
+        if (input.semanticEvidence && eligible.length && eligible.length < MAX_STORED_GAMING_CANDIDATES && nearMs > 0) {
+          collect(await searchActiveGamingKnowledge({ gameKey: sources?.length ? preciseGameKey : gameKey, query,
+            mode: input.hybridRetrieval ? undefined : input.mode, limit: MAX_STORED_GAMING_CANDIDATES,
+            near: eligible.map(record => ({ sourceId: record.sourceId,
+              ordinal: (record.normalized?.chunk as { ordinal?: number } | undefined)?.ordinal ?? 0 })) },
+          { queryTimeoutMs: nearMs, signal: controller.signal }));
+          controller.signal.throwIfAborted();
         }
         return eligible.slice(0, MAX_STORED_GAMING_CANDIDATES);
       }).finally(() => { activeLookups -= 1; });
@@ -261,7 +296,8 @@ export async function retrieveStoredGamingKnowledge(input: GamingStoredKnowledge
   const result = formatStoredGamingEvidence(candidates, input);
   // Assess only passages that survived formatting. The assembled live/stored
   // set is assessed again before generation, allowing complementary evidence.
-  const clearEvidenceAssessment = assessGamingClearEvidence(input, result, { identityVerified: true });
+  const clearEvidenceAssessment = assessGamingClearEvidence(input, result, { identityVerified: true,
+    ...(input.semanticEvidence ? { evidenceReading: true } : {}) });
   if (result.evidence?.length) result.clearEvidenceAssessment = clearEvidenceAssessment;
   logger.info('gaming.clear.evidence.completed', {
     rubricVersion: clearEvidenceAssessment.rubricVersion, profile: clearEvidenceAssessment.profile,

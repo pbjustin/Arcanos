@@ -281,8 +281,8 @@ export function gamingRecordJudgeSpan(chunk: Chunk, source: string, input: Gamin
 /** Whether the record has no whole-record witness because of the text next to
  * it: a line that disavows it, or a limiting list opening that cannot be shown
  * with it. The excerpt recovery may not see that text, so it must not stand in. */
-export function gamingRecordWitnessWithheld(chunk: Chunk, source: string, input: GamingRetrievalPolicyInput): boolean {
-  return recordWitness(chunk, source, input, 0) === 'withheld';
+export function gamingRecordWitnessWithheld(chunk: Chunk, source: string, input: GamingRetrievalPolicyInput, sourceStart = 0): boolean {
+  return recordWitness(chunk, source, input, sourceStart) === 'withheld';
 }
 
 function recordWitness(chunk: Chunk, source: string, input: GamingRetrievalPolicyInput,
