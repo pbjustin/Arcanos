@@ -359,11 +359,12 @@ export function gamingExcerptJudgeSpan(chunk: Chunk, source: string, input: Gami
   return spans[0] ?? null;
 }
 
-/** The text of a record as it is read. A list of terms or of questions and answers has one entry a line, and a question stands
- * above its answer. The record itself runs the entries together, which hides what an answer belongs to. The words and their
+/** The text of a record as it is read. A list of questions and answers, or of terms that are explained in sentences, has one entry
+ * a line, and a question stands above its answer. The record itself runs the entries together, which hides what an answer belongs
+ * to. The short fields of one thing ("item: Lance; stat: bleed; value: 45") are one fact and stay on one line. The words and their
  * order are those of the record. */
 function readableRecord(unit: GamingEvidenceUnit): string {
-  if (unit.kind !== 'definition') return unit.text;
+  if (unit.kind !== 'definition' || !unit.fields.some(({ label, value }) => label.endsWith('?') || /[.!?]["'\u201d\u2019)\]]*$/u.test(value))) return unit.text;
   const { heading, caption, attribution, qualifiers = [] } = unit.context;
   const lines = (entry: (field: GamingEvidenceUnit['fields'][number]) => string) =>
     [heading, caption, attribution && 'Reported by ' + attribution, ...unit.fields.map(entry), ...qualifiers].filter(Boolean);
