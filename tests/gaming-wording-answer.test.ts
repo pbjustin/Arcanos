@@ -281,6 +281,12 @@ describe('a word such as "live", "latest" or "current" that the cited page print
     }
   });
 
+  it('leaves a guide that borrows the words from another clause to both reviews', async () => {
+    const claim = 'The gate is now live once you light both braziers, as is this guide for the latest patch.';
+    const borrowed = beside(claim, live, gate);
+    await expectStoppedByReviews({ ...borrowed, answer: [borrowed.answer[0], { ...borrowed.answer[1], beyondNotice: true }] });
+  });
+
   it('keeps the wording check where no review decides', async () => {
     writeRuntimeEnv(judgeMode, 'legacy');
     const { response, formats } = await ask({ ...row('brazier gate', gate, gate, live, { request: version }), pages: [guide(reach, 'brazier gate', 'Patch: 1.4', gate)] });
