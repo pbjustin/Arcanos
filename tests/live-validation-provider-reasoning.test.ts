@@ -8,16 +8,10 @@ import { runIntakeStage, runReasoningStage, runFinalStage, validateModel } from 
 import { createRuntimeBudgetWithLimit } from '../src/platform/resilience/runtimeBudget.js';
 import { writeRuntimeEnv } from '../src/platform/runtime/env.js';
 import { logger } from '../src/platform/logging/structuredLogging.js';
-import { runGamingClearAnswerAudit } from '../src/services/gamingClearAnswerAudit.js';
-import { createGamingClearAssessment, gamingClearContextFingerprint, gamingClearHash } from '../src/shared/gaming/gamingClearPolicy.js';
+import { requestGamingJudge } from '../src/services/gamingJudgeProvider.js';
 
 const authority = 'ft:gpt-4.1:synthetic:validation-authority';
-const refs = ['source-1', 'revision-1', 'chunk-1'];
-const text = 'Lantern Vale: after restoring the Tide Hall pump, turn the west valve to open the return route.';
 const answer = 'Turn the west valve to open the return route. [1]';
-const dimensions = () => Object.fromEntries(['clarity', 'leverage', 'efficiency', 'alignment', 'resilience'].map(name => [name,
-  { status: 'evaluated', score: 4.5, reasonCodes: ['SUPPORTED'], evidenceRefs: refs, unresolvedFacts: [] }
-])) as Parameters<typeof createGamingClearAssessment>[0]['dimensions'];
 const flags = {
   canBrowse: false, canVerifyProvidedData: true, canVerifyLiveData: false,
   canConfirmExternalState: false, canPersistData: false, canCallBackend: false
@@ -107,7 +101,7 @@ describe('real Trinity model allocations through the live-validation paid guard'
         if (init.method === 'GET') return Response.json({ id: decodeURIComponent(url.split('/').at(-1)!), object: 'model' });
         const payload = JSON.parse(init.body as string);
         payloads.push(payload);
-        const output = observation.stage === 'answer_audit' ? JSON.stringify({ dimensions: dimensions(), findings: [] })
+        const output = observation.stage === 'answer_audit' ? JSON.stringify({ verdict: 'SUPPORTED' })
           : payload.text?.format?.type === 'json_schema' ? JSON.stringify({ response_mode: 'answer',
             achievable_subtasks: [], blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: answer })
             : answer;
@@ -128,19 +122,10 @@ describe('real Trinity model allocations through the live-validation paid guard'
       const final = await runFinalStage(client, '', 'How do I open the return route?', reasoning.output, flags,
         controls, reasoning.reasoningHonesty, undefined, undefined, budget);
       observation.stage = 'answer_audit';
-      const evidenceAssessment = createGamingClearAssessment({ profile: 'evidence', questionProfile: 'walkthrough',
-        subjectId: 'evidence-1', subjectHash: gamingClearHash(text), contextFingerprint: gamingClearContextFingerprint('context'),
-        evidenceRefs: refs, dimensions: dimensions(), gates: { security: 'verified', identity: 'verified', compatibility: 'verified',
-          freshness: 'not_applicable', provenance: 'verified', claimSupport: 'verified' } });
-      const audit = await runGamingClearAnswerAudit(client, {
-        game: 'Lantern Vale', mode: 'guide', prompt: 'How do I open the return route?', answer: final.output, evidenceAssessment,
-        knowledge: { context: text, sources: [{ sourceId: refs[0], url: 'https://example.com/guide', sourceType: 'guide',
-          game: 'Lantern Vale', fetchedAt: '2026-09-09T12:00:00.000Z', snippet: text }],
-        evidence: [{ sourceId: refs[0], revisionId: refs[1], recordId: refs[2], publicUrl: 'https://example.com/guide',
-          recordType: 'guide', text, lexicalScore: 1, combinedScore: 1, provenance: { fetchedAt: '2026-09-09T12:00:00.000Z' } }] }
-      }, budget);
+      const audit = await requestGamingJudge(client, { instructions: 'Review the answer.', data: JSON.stringify({ answer: final.output }), format: 'gaming_answer_audit',
+        schema: { type: 'object', properties: { verdict: { type: 'string' } }, required: ['verdict'], additionalProperties: false }, maxOutputTokens: 1_536, timeoutMs: 8_000 });
       provider.endWorkflow();
-      expect(audit.assessment).toMatchObject({ profile: 'answer', assessmentStatus: 'completed', decision: 'accept' });
+      expect(audit).toEqual({ verdict: 'SUPPORTED' });
       expect(payloads.map(payload => [payload.model, payload.max_output_tokens])).toEqual([
         ['gpt-6-luna', 500], ['gpt-6.1-sol', LIVE_VALIDATION_TOKEN_LIMITS.maxOutputTokensPerRequest],
         [authority, 1000], ['gpt-6-luna', 1_536]

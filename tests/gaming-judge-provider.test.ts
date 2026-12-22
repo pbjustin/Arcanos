@@ -53,6 +53,20 @@ describe('Gaming evidence judge provider', () => {
     expect(JSON.stringify(create.mock.calls[1][0])).not.toContain('gaming_semantic_evidence_v3');
   });
 
+  it('takes its model from the shared audit role and from no variable of its own', async () => {
+    const saved = [process.env.CLEAR_AUDIT_MODEL, process.env.CLEAR_AUDIT_ESCALATION_MODEL];
+    Object.assign(process.env, { CLEAR_AUDIT_MODEL: 'gpt-5.1', CLEAR_AUDIT_ESCALATION_MODEL: 'gpt-4.1' });
+    try {
+      create.mockResolvedValue(completed);
+      await expect(requestGamingJudge(client, input)).resolves.toEqual({ verdict: 'reviewed' });
+      expect(create.mock.calls[0][0]).toMatchObject({ model: 'gpt-6-luna' });
+    } finally {
+      for (const [index, name] of ['CLEAR_AUDIT_MODEL', 'CLEAR_AUDIT_ESCALATION_MODEL'].entries()) {
+        if (saved[index] === undefined) delete process.env[name]; else process.env[name] = saved[index];
+      }
+    }
+  });
+
   it('reads only the final answer when the SDK also aggregates commentary', async () => {
     const draft = '{"verdict":"draft"}';
     create.mockResolvedValue({ ...completed, output: [message(draft, 'commentary'), message(finalText)],
@@ -65,6 +79,10 @@ describe('Gaming evidence judge provider', () => {
     ['incomplete', { status: 'incomplete' }],
     ['truncated', { incomplete_details: { reason: 'max_output_tokens' } }],
     ['missing terminal status', { status: undefined }],
+    ['failed', { status: 'failed' }],
+    ['cancelled', { status: 'cancelled' }],
+    ['queued', { status: 'queued' }],
+    ['unknown status', { status: 'synthetic-private-status' }],
     ['unfinished message', { output: [{ ...message(finalText), status: 'in_progress' }] }],
     ['refusal', { output: [message(finalText), { ...message(''), content: [{ type: 'refusal', refusal: 'private refusal' }] }] }],
     ['tool output', { output: [message(finalText), { type: 'web_search_call', status: 'completed' }] }],
@@ -78,6 +96,9 @@ describe('Gaming evidence judge provider', () => {
     await expect(requestGamingJudge(client, input)).resolves.toBeUndefined();
     expect(create).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(jest.mocked(logger.info).mock.calls)).not.toMatch(/synthetic-private|private refusal|verdict/u);
+    // One good reply keeps the shared circuit breaker closed for the next case.
+    create.mockReset().mockResolvedValue(completed);
+    await requestGamingJudge(client, input);
   });
 
   it.each([0, -1, Number.NaN])('does not dispatch with an unusable timeout %s', async timeoutMs => {

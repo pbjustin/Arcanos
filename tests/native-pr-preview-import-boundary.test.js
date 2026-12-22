@@ -2305,7 +2305,7 @@ describe('native PR preview import boundary', () => {
         expect.arrayContaining([expect.stringContaining('critical entry file semantic digest')])
       );
     }
-    for (const filePath of ['src/services/gamingClearAnswerAudit.ts', 'src/services/gamingHybridKnowledge.ts',
+    for (const filePath of ['src/services/gamingEvidenceJudge.ts', 'src/services/gamingHybridKnowledge.ts',
       'src/services/gamingHybridCandidates.ts', 'src/services/gamingDocumentResolution.ts',
       'src/services/gamingPipeline.ts', 'src/services/gamingSourceIngestion.ts', 'src/core/logic/trinity.ts']) {
       expect(NATIVE_PR_PREVIEW_ALLOWED_GRAPH_FILES).not.toContain(filePath);
