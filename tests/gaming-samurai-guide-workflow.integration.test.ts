@@ -690,6 +690,10 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
         + (qualified ? qualifier : '') + '<div>'.repeat(7) + tuple + '</div>'.repeat(7)
         + '</article></body></html>';
       pages.set(guideUrl, { html, answer });
+      const note = qualifier.replace(/<[^>]*>/gu, '');
+      // The draft leaves out that the record is qualified.
+      if (qualified) reviewWith({ statements: [{ says: answer, evidence: ['Uchigatana'], conditions: [note], conditionsPreserved: false, shownBy: [note] }],
+        request: [{ text: prompt, status: 'ANSWERED' }] });
       const run = harness();
       const initial = await run.query({ mode: 'guide', class: undefined, progressPoint: undefined,
         question: prompt, edition: 'base-game' });
@@ -698,10 +702,12 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
         host: 'guides.example.org', method: 'GET' }]);
       expect(mockHttp).toHaveBeenCalledTimes(1);
       if (qualified) {
+        // The record is read together with its qualification, and the answer without it is withheld.
+        for (const [, params] of mockAuditCompletion.mock.calls as any[])
+          expect(JSON.parse(params.messages[1].content).passages).toEqual([expect.objectContaining({ lines: [[expect.any(String), expect.stringContaining(note)]] })]);
+        expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
         expect(final.result.answer).toBeUndefined();
-        expect(final.result.nextAction).not.toBe('answer');
-        expect(mockTrinity).not.toHaveBeenCalled();
-        expect(mockAuditCompletion).not.toHaveBeenCalled();
+        expect(final.result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
       } else {
         expect(final.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer',
           coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } });
