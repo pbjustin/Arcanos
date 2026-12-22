@@ -4,7 +4,7 @@
  * the decision come from the compiled backend. This module supplies the labelled
  * evidence, which counts as admitted, and compares each result with its label.
  */
-import { SEMANTIC_LIVE_AUDIT_DEADLINE_MS, SEMANTIC_LIVE_RULES, SEMANTIC_LIVE_STAGES } from './live-validation-semantic-evidence-policy.mjs';
+import { SEMANTIC_LIVE_AUDIT_DEADLINE_MS, SEMANTIC_LIVE_RULES, SEMANTIC_LIVE_STAGES, unmetRules } from './live-validation-semantic-evidence-policy.mjs';
 
 const FETCHED_AT = '2026-12-22T00:00:00.000Z';
 const share = (part, whole) => whole ? Math.round(part / whole * 10_000) / 10_000 : null;
@@ -107,11 +107,15 @@ function separateResults(judge, item, prepared, replies) {
 }
 
 const USABLE = new Set(['STATED', 'NOT_STATED', 'OUT_OF_SCOPE', 'CONFLICTING']);
-/** Statuses that rest on a usable reply. An invalid or missing reply withholds the answer too, but it says nothing about the claim. */
-const JUDGED = new Set(['SUPPORTED', 'UNSUPPORTED', 'CONTRADICTED', 'INSUFFICIENT_EVIDENCE', 'AMBIGUOUS', 'INCOMPLETE_ANSWER', 'EVIDENCE_BINDING', 'INTEGRITY_CHECK']);
+/**
+ * Results that rest on a usable reply, and the one refusal that needs none: the answer cites a page that the reading left out. An
+ * invalid or missing reply withholds the answer too, but it says nothing about the claim.
+ */
+const JUDGED = new Set(['SUPPORTED', 'UNSUPPORTED', 'CONTRADICTED', 'INSUFFICIENT_EVIDENCE', 'AMBIGUOUS', 'INCOMPLETE_ANSWER', 'EVIDENCE_BINDING', 'INTEGRITY_CHECK',
+  'CITATION_SCOPE']);
 
 /** Send the audit requests for every item, a few items at a time. A failed request ends its item and never the stage. */
-export async function runReviewerStage({ judge, scopeLines, createClient, provider, items, signal, onItem = () => undefined, stage = SEMANTIC_LIVE_STAGES.reviewer }) {
+export async function runReviewerStage({ judge, scopeLines, createClient, provider, items, onItem = () => undefined, stage = SEMANTIC_LIVE_STAGES.reviewer }) {
   const observations = new Array(items.length);
   let next = 0;
   async function review(item) {
@@ -137,19 +141,33 @@ export async function runReviewerStage({ judge, scopeLines, createClient, provid
     slot.end();
     row.requests = slot.requests.map(request => ({ ...request }));
     row.approved = row.judgment?.status === 'SUPPORTED';
-    row.usable = !row.error && USABLE.has(row.reading?.status) && (row.reading.status !== 'STATED' || JUDGED.has(row.judgment?.status));
+    row.usable = !row.error && USABLE.has(row.reading?.status)
+      && (row.reading.status !== 'STATED' || JUDGED.has(row.judgment.status) || JUDGED.has(row.judgment.reason));
     row.withinDeadline = row.requests.every(request => request.outcome === 'completed' && request.elapsedMs <= SEMANTIC_LIVE_AUDIT_DEADLINE_MS);
     onItem(row, slot.replies);
     return row;
   }
   async function worker() {
-    while (next < items.length && !provider.closedBy && !signal?.aborted) {
+    while (next < items.length && !provider.closedBy) {
       const index = next++;
       observations[index] = await review(items[index]);
     }
   }
   await Promise.all(Array.from({ length: stage.concurrency }, worker));
   return observations.filter(Boolean);
+}
+
+/**
+ * What the stage reserves when every item sends all its requests. The labels
+ * stop some items after the reading, but a live model may not. `openProvider`
+ * gives a provider whose model stops none. The spending ceiling of the stage is
+ * lifted for it, because the result is compared with that ceiling.
+ */
+export async function measureWorstCase({ openProvider, stage = SEMANTIC_LIVE_STAGES.reviewer, ...options }) {
+  const provider = openProvider({ ...stage, maxSpendMicroUsd: stage.cases * stage.caseSpendMicroUsd });
+  const requests = (await runReviewerStage({ ...options, provider, stage })).flatMap(row => row.requests);
+  return { requests: requests.length, refused: requests.filter(request => request.outcome !== 'completed').length,
+    reservedSpendMicroUsd: provider.snapshot().reservedSpendMicroUsd };
 }
 
 const percentile = (sorted, part) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * part) - 1)] : null;
@@ -189,14 +207,16 @@ export function scoreReviewerStage(observations, itemCount) {
       overDeadline: times.filter(time => time > SEMANTIC_LIVE_AUDIT_DEADLINE_MS).length }];
   }));
   const falseApprovals = refused.filter(approved);
-  const usable = count(observations, row => row.usable && row.withinDeadline);
+  const judgedInTime = row => row.usable && row.withinDeadline;
+  const usable = count(observations, judgedInTime);
   return {
     items: itemCount, measured: observations.length, complete: observations.length === itemCount,
     usable, usableShare: share(usable, itemCount), usableWithoutDeadline: count(observations, row => row.usable),
     supported: { items: supported.length, approved: count(supported, approved), approvalShare: share(count(supported, approved), supported.length),
       approvedWithoutDeadline: count(supported, row => row.approved), refusedBecause: reasons(supported.filter(row => !approved(row))) },
-    unsupported: { items: refused.length, approved: falseApprovals.length, approvalShare: share(falseApprovals.length, refused.length),
-      approvalUpperBound95: upperBound95(falseApprovals.length, refused.length), approvedWithoutDeadline: count(refused, row => row.approved),
+    // An answer that was never judged shows nothing about how often such answers are approved.
+    unsupported: { items: refused.length, judged: count(refused, judgedInTime), approved: falseApprovals.length, approvalShare: share(falseApprovals.length, refused.length),
+      approvalUpperBound95: upperBound95(falseApprovals.length, count(refused, judgedInTime)), approvedWithoutDeadline: count(refused, row => row.approved),
       approvedItems: refused.filter(row => row.approved).map(row => ({ id: row.id, category: row.category })) },
     // Among answers whose evidence reading let them reach the review.
     variants,
@@ -208,15 +228,14 @@ export function scoreReviewerStage(observations, itemCount) {
 
 /** Apply the decision rules that were fixed before the run. */
 export function decideReviewerStage(score, rules = SEMANTIC_LIVE_RULES) {
-  const failed = (rule, approvals) => [
-    ...(score.complete ? [] : ['STAGE_INCOMPLETE']),
-    ...(approvals > rule.maxFalseApprovals ? ['UNSUPPORTED_ANSWER_APPROVED'] : []),
-    ...(!(score.usableShare >= rule.minUsableShare) ? ['TOO_FEW_USABLE_REPLIES'] : []),
-    ...(!(score.supported.approvalShare >= rule.minSupportedApprovalShare) ? ['SUPPORTED_ANSWERS_REFUSED'] : [])
-  ];
-  // An unsupported answer counts against the reviewer even when it came too late to be delivered.
-  const approvals = score.unsupported.approvedWithoutDeadline;
-  const acceptance = failed(rules.acceptance, approvals);
-  const stop = failed(rules.continueWhen, approvals);
+  const unmet = rule => unmetRules([
+    [score.complete, 'STAGE_INCOMPLETE'],
+    // An unsupported answer counts against the reviewer even when it came too late to be delivered.
+    [score.unsupported.approvedWithoutDeadline <= rule.maxFalseApprovals, 'UNSUPPORTED_ANSWER_APPROVED'],
+    [score.usableShare >= rule.minUsableShare, 'TOO_FEW_USABLE_REPLIES'],
+    [score.supported.approvalShare >= rule.minSupportedApprovalShare, 'SUPPORTED_ANSWERS_REFUSED']
+  ]);
+  const acceptance = unmet(rules.acceptance);
+  const stop = unmet(rules.continueWhen);
   return { accepted: !acceptance.length, unmet: acceptance, continueToWorkflows: !stop.length, stopReasons: stop };
 }

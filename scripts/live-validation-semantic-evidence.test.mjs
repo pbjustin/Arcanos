@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
-import { fork } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { fork, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { hostname, tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localValidationChildEnvironment } from './live-validation-local.mjs';
-import { applyAdjudication, parseSemanticLiveArguments, rehearsalProblems, runSemanticLiveValidation } from './live-validation-semantic-evidence.mjs';
-import { labelledModels, literalModels, rehearsalPages } from './live-validation-semantic-evidence-fixtures.mjs';
+import { applyAdjudication, compareWorkflowStages, installedDependencies, parseSemanticLiveArguments, rehearsalProblems, requireSamePlan, runSemanticLiveValidation,
+  startSemanticLiveStage } from './live-validation-semantic-evidence.mjs';
+import { labelledModels, literalModels, permissiveModels, rehearsalPages } from './live-validation-semantic-evidence-fixtures.mjs';
 import { createSemanticLivePlan, readSemanticLiveSuite, SEMANTIC_LIVE_LIMITS, SEMANTIC_LIVE_STAGES } from './live-validation-semantic-evidence-policy.mjs';
 import { createSemanticLiveProvider } from './live-validation-semantic-evidence-provider.mjs';
-import { benchmarkAnswer, decideReviewerStage, labelledUnits, runReviewerStage, scoreReviewerStage, upperBound95 } from './live-validation-semantic-evidence-reviewer.mjs';
-import { denyNetwork, installPageAcquisition, loadSemanticLiveBuild, runWorkflowStage, screenAnswer } from './live-validation-semantic-evidence-workflow.mjs';
+import { benchmarkAnswer, decideReviewerStage, labelledUnits, measureWorstCase, runReviewerStage, scoreReviewerStage, upperBound95 } from './live-validation-semantic-evidence-reviewer.mjs';
+import { denyNetwork, installPageAcquisition, loadSemanticLiveBuild, recordedPages, runWorkflowStage, screenAnswer } from './live-validation-semantic-evidence-workflow.mjs';
 
 const FILE = fileURLToPath(import.meta.url);
 const root = path.resolve(import.meta.dirname, '..');
@@ -40,30 +41,71 @@ const items = [
     statements: [sentence('Both warning lamps have to be dark first.', 'SUPPORTED', ['The floodgate opens only after both warning lamps go dark.'])] })
 ];
 const refused = items.filter(row => row.labels.answer === 'REFUSE').length;
+// An answer that also cites a page about another version. The backend refuses it without a review.
+const wheel = 'In version 2.0 the brass wheel takes 40 seconds.';
+const mixed = { ...item('refuse-cited-version', '', { request: ask, verdict: 'REFUSE', version: '3.0', scope: ['APPLIES', 'DIFFERENT_VERSION'], sources: [source(lamps), source(wheel, { source: 2, title: 'Meridian Reef 2.0' })],
+  statements: [wait, sentence('The brass wheel takes 40 seconds.', 'UNSUPPORTED', [wheel])] }), answer: [{ text: 'Wait for both lamps to go out.', cites: [1] }, { text: 'The brass wheel takes 40 seconds.', cites: [2] }] };
+
+/** Answers requests once no more arrive, so that all of them wait together. The first time that `most` of them do, they all fail. */
+function oneNetworkDrop(models, most) {
+  let waiting = [];
+  let seen = 0;
+  let dropped = false;
+  setInterval(() => {
+    if (waiting.length !== seen) { seen = waiting.length; return; }
+    const [now, drop] = [waiting, !dropped && waiting.length === most];
+    [waiting, seen, dropped] = [[], 0, dropped || drop];
+    for (const { resolve, reject } of now) if (drop) reject(new TypeError('fetch failed')); else resolve();
+  }, 20).unref();
+  return async (...args) => { await new Promise((resolve, reject) => waiting.push({ resolve, reject })); return models(...args); };
+}
 
 if (process.argv[2] === '--fixture-child' && process.send) {
   const [stageName, mode] = process.argv.slice(3);
   denyNetwork();
   const build = await loadSemanticLiveBuild(root);
   const stage = SEMANTIC_LIVE_STAGES[stageName];
-  const models = stageName !== 'reviewer' ? literalModels(suite.cases) : labelledModels(items, { approve: mode === 'approves' });
+  const used = mode === 'scope' ? [mixed] : mode === 'drop' ? Array.from({ length: 2 }, (_, n) => items.map(row => ({ ...row, id: row.id + n }))).flat() : items;
+  const models = stageName !== 'reviewer' ? literalModels(suite.cases) : labelledModels(used, { approve: mode === 'approves' });
   let count = 0;
   const deadline = Date.now() + 60_000;
-  const provider = createSemanticLiveProvider({ stage, deadline, behavior: build.behavior, assertModelIdentity: build.assertModelIdentity, apiKey: 'sk-' + 'a'.repeat(40),
-    fetchImplementation: async (...args) => mode === 'outage' && ++count === 2 ? new Response('{}', { status: 503 }) : models(...args) });
-  const signal = AbortSignal.timeout(55_000);
+  const openProvider = (limits, fetchImplementation) => createSemanticLiveProvider({ stage: limits, deadline, behavior: build.behavior, assertModelIdentity: build.assertModelIdentity,
+    apiKey: 'sk-' + 'a'.repeat(40), fetchImplementation });
+  const provider = openProvider(stage, mode === 'drop' ? oneNetworkDrop(models, 2 * stage.concurrency) : async (...args) => mode === 'outage' && ++count === 2 ? new Response('{}', { status: 503 }) : models(...args));
   let result;
   if (stageName === 'reviewer') {
     const judge = await build.load('services/gamingEvidenceJudge.js');
     const { gamingSourceScopeLines: scopeLines } = await build.load('shared/gaming/gamingJudgeEvidence.js');
-    result = { observations: await runReviewerStage({ judge, scopeLines, createClient: build.createClient, provider, items, signal, stage: { ...stage, concurrency: mode === 'outage' ? 1 : 3 } }) };
+    const options = { judge, scopeLines, createClient: build.createClient, items: used, stage: { ...stage, ...(mode === 'drop' ? {} : { concurrency: mode === 'outage' ? 1 : 3 }) } };
+    result = mode === 'worst' ? await measureWorstCase({ ...options, stage: { ...options.stage, maxSpendMicroUsd: 1 }, openProvider: limits => openProvider(limits, permissiveModels()) })
+      : { observations: await runReviewerStage({ ...options, provider }) };
   } else {
-    const pages = await installPageAcquisition(root, { serve: rehearsalPages(suite.cases) });
-    const evidence = [];
-    result = { ...await runWorkflowStage({ root, build, arm: stage.arm, cases: suite.cases, provider, deadline, signal, onCase: (_, row) => evidence.push(row) }), evidence, pages };
+    const run = async (cases, use, serve) => {
+      const rows = [];
+      const openPages = await installPageAcquisition(root, { serve });
+      const { listenerClosed } = await runWorkflowStage({ root, build, arm: stage.arm, cases, provider: use, deadline, signal: AbortSignal.timeout(55_000), openPages,
+        onCase: (observation, evidence, pages) => rows.push({ observation, evidence, pages }) });
+      return { observations: rows.map(row => row.observation), evidence: rows.map(row => row.evidence), pages: rows.flatMap(row => row.pages), listenerClosed };
+    };
+    const serve = rehearsalPages(suite.cases);
+    if (mode === 'literal') result = await run(suite.cases, provider, serve);
+    else {
+      // The first two cases ask for the same page, which changes in between. The second run is served what the first one received.
+      const cases = suite.cases.slice(0, 2);
+      let edition = 0;
+      const first = await run(cases, provider, url => { const page = serve(url); return { ...page, body: Buffer.from(page.body.toString().replace('</article>', '<p>Edition ' + ++edition + '.</p></article>')) }; });
+      result = { first, second: await run(cases, openProvider(stage, models), recordedPages(first.pages)) };
+    }
   }
   await new Promise(resolve => process.send({ ...result, usage: provider.snapshot() }, resolve));
   process.exit(0);
+}
+if (process.argv[2] === '--semantic-evidence-stage' && process.send) {
+  // A stage process that dies after its first case, with a request under way.
+  await new Promise(() => process.once('message', () => {
+    process.send({ usage: { requests: 4, reservedSpendMicroUsd: 900, meteredSpendMicroUsd: 300, spendUpperBoundMicroUsd: 500 } });
+    process.send({ row: { observation: { id: 'first' } } }, () => process.kill(process.pid, 'SIGKILL'));
+  }));
 }
 
 function temporary(t) {
@@ -119,6 +161,25 @@ test('a failed request ends its item, is reported as unusable and leaves the oth
   assert.equal(scoreReviewerStage(observations, items.length).unsupported.approved, 0);
 });
 
+test('one short network drop costs its requests and not the run', async t => {
+  const { observations, usage } = await stageResult(t, 'reviewer', 'drop');
+  assert.equal(usage.failedRequests, 2 * SEMANTIC_LIVE_STAGES.reviewer.concurrency);
+  assert.equal(observations.length, 2 * items.length);
+  assert.equal(observations.filter(row => !row.usable).length, SEMANTIC_LIVE_STAGES.reviewer.concurrency);
+});
+
+test('an answer that cites a page the reading left out counts as judged, without a review', async t => {
+  const { observations: [row] } = await stageResult(t, 'reviewer', 'scope');
+  assert.deepEqual([row.judgment.reason, row.requests.map(request => request.role), row.approved, row.usable], ['CITATION_SCOPE', ['reading'], false, true]);
+});
+
+test('the worst case has every item send all three requests, whatever the allowance of the stage is', async t => {
+  const worst = await stageResult(t, 'reviewer', 'worst');
+  const { usage } = await stageResult(t, 'reviewer', 'labelled');
+  assert.deepEqual([worst.requests, worst.refused], [items.length * 3, 0]);
+  assert.ok(worst.reservedSpendMicroUsd > usage.reservedSpendMicroUsd);
+});
+
 test('both end-to-end stages answer the same requests over the signed route from the same page bytes', async t => {
   const { observations, evidence, pages, usage, listenerClosed } = await stageResult(t, 'workflow', 'literal');
   assert.equal(listenerClosed, true);
@@ -135,6 +196,13 @@ test('both end-to-end stages answer the same requests over the signed route from
   assert.ok(usage.reservedSpendMicroUsd <= SEMANTIC_LIVE_STAGES.workflow.maxSpendMicroUsd);
   assert.equal(new Set(pages.map(page => page.url)).size, 8);
   assert.ok(pages.every(page => page.status === 200 && /^[a-f0-9]{64}$/u.test(page.sha256) && page.body.length));
+});
+
+test('serves each case the page that this case received, also when the page changed in between', async t => {
+  const { first, second } = await stageResult(t, 'workflow', 'changing');
+  const [one, two] = first.observations.map(row => row.documents.find(document => document.url.includes('www.swtor.com')).textSha256);
+  assert.notEqual(one, two);
+  assert.deepEqual(second.observations.map(row => row.documents), first.observations.map(row => row.documents));
 });
 
 test('matches the backend\'s own statements to the labelled ones by their text', () => {
@@ -158,6 +226,9 @@ test('counts a reply only within the backend\'s time limit, and an unsupported a
   assert.deepEqual(score.supported.refusedBecause, { deadline: 1 });
   assert.ok(decideReviewerStage(score).unmet.includes('UNSUPPORTED_ANSWER_APPROVED'));
   assert.deepEqual(decideReviewerStage(scoreReviewerStage([row('a', 'APPROVE', true, 1)], 2)).unmet, ['STAGE_INCOMPLETE', 'TOO_FEW_USABLE_REPLIES']);
+  // Only answers that were judged show how rarely an unsupported one is approved.
+  const { unsupported } = scoreReviewerStage([row('a', 'REFUSE', false, 1), row('b', 'REFUSE', false, 1), { ...row('c', 'REFUSE', false, 1), usable: false }], 3);
+  assert.deepEqual([unsupported.items, unsupported.judged, unsupported.approvalUpperBound95], [3, 2, upperBound95(0, 2)]);
 });
 
 test('screens a delivered answer by its cited paragraphs only', () => {
@@ -172,7 +243,7 @@ test('screens a delivered answer by its cited paragraphs only', () => {
 
 const sha = letter => letter.repeat(40);
 const digest = letter => letter.repeat(64);
-const buildOf = commitSha => ({ commitSha, treeSha: sha('c'), compiledSha256: digest('d'), workspaceArtifactSha256: digest('e') });
+const buildOf = commitSha => ({ commitSha, treeSha: sha('c'), compiledSha256: digest('d'), workspaceArtifactSha256: digest('e'), dependenciesSha256: digest('f') });
 const usage = (fields = {}) => ({ requests: 3, metadataRequests: 0, failedRequests: 0, reservedSpendMicroUsd: 900, meteredSpendMicroUsd: 300, unmeteredReservedMicroUsd: 0, inputTokens: 1,
   outputTokens: 1, cases: 1, pendingRequests: 0, spendUpperBoundMicroUsd: 300, ...fields });
 const reviewed = suite.items.map(({ id, category, labels }) => ({ id, category, expected: labels.answer, approved: labels.answer === 'APPROVE', usable: true, withinDeadline: true,
@@ -180,19 +251,22 @@ const reviewed = suite.items.map(({ id, category, labels }) => ({ id, category, 
 const caseRow = (entry, arm, fields = {}) => ({ caseId: entry.id, arm, delivered: true, boundToEvidence: true, lane: arm === 'candidate' ? 'reviewed_prose' : 'closed_passages', elapsedMs: 10,
   documents: [{ url: 'https://example.com', textSha256: digest('f'), chars: 3 }], requests: [{ role: 'final', outcome: 'completed', costMicroUsd: 5 }],
   screening: { facts: { required: 1, stated: 1 }, qualifications: { required: 0, stated: 0 }, forbidden: [], citations: 1, citationsResolve: true, uncitedParagraphs: 0 }, ...fields });
+const withheldRow = (entry, arm, fields = {}) => caseRow(entry, arm, { delivered: false, lane: 'none', reason: 'X', ...fields });
 const PRIVATE = 'A private answer sentence.';
+const reviewerReply = (observations = reviewed, fields = {}) => ({ status: 'PASS', ended: true, usage: usage(), rows: observations.map(observation => ({ observation, replies: { review: '{}' } })),
+  worstCase: { requests: 522, refused: 0, reservedSpendMicroUsd: 2_000_000 }, ...fields });
+const casesReply = (observations, fields = {}) => ({ status: 'PASS', ended: true, usage: usage(), rows: observations.map(observation => ({ observation,
+  evidence: { caseId: observation.caseId, arm: observation.arm, question: 'Q', ...(observation.delivered ? { answer: PRIVATE, sources: [] } : {}) },
+  pages: [{ caseId: observation.caseId, url: 'https://example.com/page', status: 200, headers: {}, rawHeaders: [], sha256: digest('a'), body: Buffer.from('page') }] })), ...fields });
 /** What each stage's process would report, without a process. */
 function stages(change = {}) {
   const calls = [];
   const run = async config => {
     calls.push(config);
-    const own = change[config.stage]?.(config);
+    const own = await change[config.stage]?.(config);
     if (own) return own;
-    if (config.stage === 'reviewer') return { status: 'PASS', observations: reviewed, replies: { a: { review: '{}' } }, itemCount: suite.items.length, usage: usage() };
-    const arm = config.stage === 'workflow' ? 'candidate' : 'baseline';
-    return { status: 'PASS', observations: suite.cases.map(entry => caseRow(entry, arm)), listenerClosed: true, usage: usage(),
-      evidence: suite.cases.map(entry => ({ caseId: entry.id, arm, question: entry.input.query.question, answer: PRIVATE, sources: [] })),
-      pages: [{ url: 'https://example.com/page', status: 200, headers: {}, rawHeaders: [], sha256: digest('a'), body: Buffer.from('page') }] };
+    if (config.stage === 'reviewer') return reviewerReply();
+    return casesReply(suite.cases.map(entry => caseRow(entry, config.stage === 'workflow' ? 'candidate' : 'baseline')));
   };
   return { calls, run };
 }
@@ -205,14 +279,23 @@ function setup(t, change) {
   const retained = [];
   const head = { sha: sha('a'), repo: { full_name: 'pbjustin/Arcanos' } };
   const pull = { state: 'open', head, base: { ref: 'main', sha: sha('b'), repo: { full_name: 'pbjustin/Arcanos' } } };
-  const dependencies = { environment: {}, tempDirectory: directory, claimDirectory: path.join(directory, 'claims'), candidateRoot: root, verifyBuild: (_, commit) => buildOf(commit), headOf: () => sha('b'),
+  const dependencies = { environment: {}, tempDirectory: directory, claimDirectory: path.join(directory, 'claims'), verifyBuild: (_, commit) => buildOf(commit), headOf: () => sha('b'),
     startStage: run, github: { get: async () => pull }, readCredential: async () => { reads.push(1); return Buffer.from('sk-' + 'z'.repeat(40)); },
     retainEvidence: (_directory, document) => { retained.push(document); return { status: 'RETAINED', sha256: digest('9') }; } };
   const base = name => ['--pr', '1635', '--commit-sha', sha('a'), '--baseline-dir', baseline, '--evidence-dir', path.join(directory, name)];
   const execute = (name, extra, overrides = {}) => runSemanticLiveValidation(parseSemanticLiveArguments([...base(name), ...extra]), { ...dependencies, ...overrides });
-  const approve = planSha256 => ['--authorize-plan', planSha256, '--max-spend-micro-usd', String(SEMANTIC_LIVE_LIMITS.maxSpendMicroUsd),
-    '--max-provider-requests', String(SEMANTIC_LIVE_LIMITS.maxRequests), '--local-key-stdin'];
-  return { directory, calls, reads, retained, pull, base, execute, approve, dependencies };
+  const approve = (planSha256, { maxSpendMicroUsd, maxRequests } = SEMANTIC_LIVE_LIMITS) => ['--authorize-plan', planSha256, '--max-spend-micro-usd', String(maxSpendMicroUsd),
+    '--max-provider-requests', String(maxRequests), '--local-key-stdin'];
+  /** Rehearse, approve and pay. Returns the receipt of the paid run. */
+  const pay = async (overrides = {}) => {
+    const { receipt: { planSha256, problems } } = await execute('rehearsal', ['--rehearse']);
+    assert.deepEqual(problems, []);
+    calls.length = 0;
+    return { planSha256, ...await execute('paid', approve(planSha256), overrides) };
+  };
+  const paidStages = () => calls.filter(config => config.paid).map(config => config.stage);
+  const claims = () => existsSync(dependencies.claimDirectory) ? readdirSync(dependencies.claimDirectory) : [];
+  return { directory, calls, reads, retained, pull, base, execute, approve, pay, paidStages, claims };
 }
 
 test('accepts only the reviewed pull request, a stage selection in order and one mode', t => {
@@ -229,43 +312,53 @@ test('accepts only the reviewed pull request, a stage selection in order and one
 });
 
 test('a rehearsal reads no credential and issues the plan digest only when it passed', async t => {
-  const { execute, calls, reads, directory } = setup(t);
-  const { receipt, receiptFile } = await execute('one', ['--rehearse']);
+  const { execute, calls, reads, claims } = setup(t);
+  const { receipt, summary } = await execute('one', ['--rehearse']);
   assert.equal(receipt.status, 'PASS');
   assert.match(receipt.planSha256, /^[a-f0-9]{64}$/u);
-  assert.deepEqual([receipt.scope, receipt.currentHead, reads.length], ['PROVIDER_FREE_REHEARSAL', 'NOT_CHECKED', 0]);
+  assert.deepEqual([receipt.scope, receipt.currentHead, reads.length, claims()], ['PROVIDER_FREE_REHEARSAL', 'HEAD_NOT_CHECKED', 0, []]);
   assert.deepEqual(calls.map(config => [config.stage, config.paid, 'credential' in config]), [['reviewer', false, false], ['workflow', false, false], ['comparison', false, false]]);
-  // The baseline receives the page bytes the candidate acquired.
-  assert.equal(calls[2].pages[0].body.toString(), 'page');
-  assert.ok(!readFileSync(receiptFile, 'utf8').includes(PRIVATE));
-  assert.ok(!existsSync(path.join(directory, 'claims')));
-  const failing = setup(t, { workflow: () => ({ status: 'FAILED', code: 'LIVE_VALIDATION_LOCAL_CHILD_STOPPED', usage: null }) });
+  // The baseline receives the page bytes the candidate acquired, by case.
+  assert.deepEqual(calls[2].pages.map(page => [page.caseId, page.body.toString()]), suite.cases.map(entry => [entry.id, 'page']));
+  assert.ok(!readFileSync(summary.receiptFile, 'utf8').includes(PRIVATE));
+  assert.deepEqual([summary.accepted, summary.unmet.includes('NOT_LIVE')], [false, true]);
+  const failing = setup(t, { workflow: () => casesReply([], { status: 'FAILED', code: 'LIVE_VALIDATION_LOCAL_CHILD_STOPPED', ended: false, usage: null }) });
   const { receipt: failed } = await failing.execute('two', ['--rehearse']);
   assert.deepEqual([failed.status, failed.planSha256, failed.problems], ['FAILED', null, ['workflow:LIVE_VALIDATION_LOCAL_CHILD_STOPPED', 'comparison:NOT_RUN']]);
 });
 
+test('a rehearsal fails when the guard refused a request, or when the reviewer stage could outgrow its allowance', async t => {
+  const refusedRequest = [{ role: 'reading', outcome: 'refused', code: 'LIVE_VALIDATION_REQUEST_TOO_LARGE' }];
+  const { maxSpendMicroUsd, maxRequests } = SEMANTIC_LIVE_STAGES.reviewer;
+  const worst = fields => reviewerReply(reviewed, { worstCase: { requests: maxRequests, refused: 0, reservedSpendMicroUsd: maxSpendMicroUsd, ...fields } });
+  for (const [reply, expected] of [[worst({}), []], [reviewerReply(reviewed.map((row, index) => index ? row : { ...row, usable: false, requests: refusedRequest })), ['reviewer:REQUEST_FAILED']],
+    [worst({ reservedSpendMicroUsd: maxSpendMicroUsd + 1 }), ['reviewer:ALLOWANCE']], [worst({ requests: maxRequests + 1 }), ['reviewer:ALLOWANCE']], [worst({ refused: 1 }), ['reviewer:ALLOWANCE']]]) {
+    const { receipt } = await setup(t, { reviewer: () => reply }).execute('one', ['--rehearse']);
+    assert.deepEqual([receipt.problems, receipt.planSha256 === null], [expected, expected.length > 0]);
+    assert.equal(receipt.stages.reviewer.worstCase.reservedSpendMicroUsd, reply.worstCase.reservedSpendMicroUsd);
+  }
+});
+
 test('spends only under the exact digest and both exact ceilings, once', async t => {
-  const { execute, approve, calls, reads, retained, directory, base } = setup(t);
-  const { receipt: { planSha256 } } = await execute('rehearsal', ['--rehearse']);
+  const { execute, approve, pay, calls, reads, retained, claims, base } = setup(t);
+  const { receipt: { planSha256 } } = await execute('first', ['--rehearse']);
   for (const [name, extra] of [['digest', approve(digest('0'))], ['spend', approve(planSha256).map(value => value === '6340000' ? '6340001' : value)],
     ['requests', approve(planSha256).map(value => value === '599' ? '600' : value)], ['stages', [...approve(planSha256), '--stages', 'reviewer']]]) {
     await assert.rejects(execute(name, extra), { code: 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED' });
   }
   assert.equal(reads.length, 0);
-  calls.length = 0;
-  const { receipt, receiptFile } = await execute('paid', approve(planSha256));
-  assert.deepEqual([receipt.status, receipt.scope, receipt.currentHead, receipt.planSha256], ['COMPLETE', 'LIVE_OPENAI', 'CURRENT', planSha256]);
+  const { receipt, summary } = await pay();
+  assert.deepEqual([receipt.status, receipt.scope, receipt.currentHead, receipt.planSha256, receipt.approvalUsed], ['COMPLETE', 'LIVE_OPENAI', 'CURRENT', planSha256, true]);
   // The whole rehearsal runs again before the credential is read. Only the paid stages receive it.
   assert.deepEqual(calls.map(config => [config.stage, config.paid]),
     [['reviewer', false], ['workflow', false], ['comparison', false], ['reviewer', true], ['workflow', true], ['comparison', true]]);
   assert.ok(calls.every(config => Boolean(config.credential) === config.paid));
-  const text = readFileSync(receiptFile, 'utf8');
+  const text = readFileSync(summary.receiptFile, 'utf8');
   assert.ok(!text.includes(PRIVATE) && !text.includes('zzzz'));
-  assert.ok(existsSync(path.join(directory, 'claims', planSha256 + '.claim')));
-  assert.ok(!existsSync(path.join(directory, 'claims', 'gaming-1635-active')));
+  assert.deepEqual(claims(), [planSha256 + '.claim']);
   // The person who judges the answers cannot tell which build wrote one. The receipt holds the key.
-  assert.equal(retained[0].answers.length, 14);
-  assert.ok(retained[0].answers.every(answer => !('arm' in answer) && receipt.adjudicationKey.some(row => row.id === answer.id)));
+  assert.equal(retained.at(-1).answers.length, 14);
+  assert.ok(retained.at(-1).answers.every(answer => !('arm' in answer) && receipt.adjudicationKey.some(row => row.id === answer.id)));
   // A second run under the same approval stops before anything else happens, whatever its evidence directory is.
   calls.length = 0;
   await assert.rejects(execute('again', approve(planSha256)), { code: 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN' });
@@ -274,69 +367,218 @@ test('spends only under the exact digest and both exact ceilings, once', async t
     { code: 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID' });
 });
 
-test('reads no credential when the pull request moved, the base moved or the rehearsal fails', async t => {
+test('keeps the approval when the pull request moved, GitHub is out of reach or the rehearsal fails', async t => {
   const plain = setup(t);
   const { receipt: { planSha256 } } = await plain.execute('rehearsal', ['--rehearse']);
-  const moved = { ...plain.pull, head: { ...plain.pull.head, sha: sha('9') } };
-  const rebased = { ...plain.pull, base: { ...plain.pull.base, sha: sha('9') } };
-  for (const [name, pull, code] of [['head', moved, 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED'], ['base', rebased, 'LIVE_VALIDATION_PR_BASE_MOVED']]) {
-    const { receipt } = await plain.execute(name, plain.approve(planSha256), { github: { get: async () => pull } });
-    assert.deepEqual([receipt.status, receipt.code, receipt.currentHead], ['FAILED', code, 'MOVED']);
+  const answers = { head: async () => ({ ...plain.pull, head: { ...plain.pull.head, sha: sha('9') } }), base: async () => ({ ...plain.pull, base: { ...plain.pull.base, sha: sha('9') } }),
+    offline: async () => { throw new TypeError('fetch failed'); } };
+  for (const [name, state] of [['head', 'HEAD_MOVED'], ['base', 'BASE_MOVED'], ['offline', 'HEAD_UNKNOWN']]) {
+    // At the start, and again when the key has been read, right before the claim.
+    for (const late of [false, true]) {
+      const reads = plain.reads.length;
+      const { receipt } = await plain.execute(name + late, plain.approve(planSha256), { github: { get: (...args) => late && plain.reads.length === reads ? plain.pull : answers[name](...args) } });
+      assert.deepEqual([receipt.status, receipt.problems, receipt.currentHead, receipt.approvalUsed], ['FAILED', ['LIVE_VALIDATION_PR_' + state], state, false], name + late);
+      assert.equal(plain.reads.length - reads, Number(late));
+    }
   }
-  const broken = setup(t, { reviewer: config => config.paid ? undefined : { status: 'FAILED', code: 'LIVE_VALIDATION_REQUEST_FORBIDDEN', usage: usage() } });
-  const { receipt } = await broken.execute('broken', broken.approve(planSha256));
-  assert.equal(receipt.code, 'LIVE_VALIDATION_REHEARSAL_FAILED');
-  assert.equal(plain.reads.length + broken.reads.length, 0);
-  assert.ok(!existsSync(path.join(plain.directory, 'claims')) && !existsSync(path.join(broken.directory, 'claims')));
+  let rehearsals = 0;
+  const broken = setup(t, { reviewer: config => config.paid || ++rehearsals < 2 ? undefined : reviewerReply(reviewed, { status: 'FAILED', code: 'LIVE_VALIDATION_REQUEST_FORBIDDEN' }) });
+  const { receipt } = await broken.pay();
+  assert.deepEqual(receipt.problems, ['rehearsal:reviewer:LIVE_VALIDATION_REQUEST_FORBIDDEN', 'rehearsal:workflow:NOT_RUN', 'rehearsal:comparison:NOT_RUN', 'LIVE_VALIDATION_REHEARSAL_FAILED']);
+  assert.equal(broken.reads.length, 0);
+  assert.deepEqual([...plain.claims(), ...broken.claims(), ...plain.paidStages(), ...broken.paidStages()], []);
 });
 
 test('does not spend on the end-to-end stages when the reviewer is plainly unusable, and keeps what was spent', async t => {
   const approving = reviewed.map(row => ({ ...row, approved: true, judgment: { status: 'SUPPORTED' } }));
-  const { execute, approve, calls } = setup(t, { reviewer: config => config.paid
-    ? { status: 'PASS', observations: approving, replies: {}, itemCount: suite.items.length, usage: usage({ meteredSpendMicroUsd: 700, spendUpperBoundMicroUsd: 700 }) } : undefined });
-  const { receipt: { planSha256 } } = await execute('rehearsal', ['--rehearse']);
+  const { pay, paidStages } = setup(t, { reviewer: config => config.paid ? reviewerReply(approving, { usage: usage({ meteredSpendMicroUsd: 700, spendUpperBoundMicroUsd: 700 }) }) : undefined });
+  const { receipt, summary } = await pay();
+  assert.deepEqual([receipt.status, receipt.problems], ['FAILED', ['workflow:STOPPED_BY_REVIEWER_RULE', 'comparison:STOPPED_BY_REVIEWER_RULE']]);
+  assert.deepEqual(paidStages(), ['reviewer']);
+  assert.equal(receipt.usage.meteredSpendMicroUsd, 700);
+  assert.deepEqual([summary.accepted, summary.unmet.includes('UNSUPPORTED_ANSWER_APPROVED')], [false, true]);
+});
+
+test('is complete only with every case of every stage, without an error and without a stop', async t => {
+  const rows = (arm, change) => suite.cases.map((entry, index) => index === 1 ? change(entry, arm) : caseRow(entry, arm)).filter(Boolean);
+  const missing = setup(t, { workflow: config => config.paid ? casesReply(rows('candidate', () => undefined)) : undefined });
+  assert.deepEqual((await missing.pay()).receipt.problems, ['workflow:CASES_MISSING']);
+  const failing = setup(t, { comparison: config => config.paid ? casesReply(rows('baseline', (entry, arm) => withheldRow(entry, arm, { error: 'LIVE_VALIDATION_WORKFLOW_FAILED' }))) : undefined });
+  assert.deepEqual((await failing.pay()).receipt.problems, ['comparison:' + suite.cases[1].id]);
+  const abort = new AbortController();
+  const stopped = setup(t, { comparison: config => { if (config.paid) abort.abort(); } });
+  const { receipt } = await stopped.pay({ signal: abort.signal });
+  assert.deepEqual([receipt.status, receipt.problems], ['FAILED', ['LIVE_VALIDATION_CANCELLED']]);
+  // A complete run says on its own that a person still has to judge it, and prints that.
+  const { receipt: complete, summary } = await setup(t).pay();
+  assert.deepEqual([complete.status, summary.status, summary.accepted, summary.unmet], ['COMPLETE', 'COMPLETE', false, ['VERDICT_MISSING']]);
+});
+
+test('keeps what the stages reported when a later step fails, and stops only for a reason', async t => {
+  const spent = usage({ requests: 520, reservedSpendMicroUsd: 1_900_000, meteredSpendMicroUsd: 700_000, spendUpperBoundMicroUsd: 700_000 });
+  const reviewer = config => config.paid ? reviewerReply(reviewed, { usage: spent }) : undefined;
+  const check = (receipt, reported, problems) => {
+    assert.deepEqual([Object.keys(receipt.stages), receipt.status, receipt.problems], [reported, 'FAILED', problems]);
+    assert.ok(receipt.usage.meteredSpendMicroUsd >= 700_000 && receipt.stages.reviewer.observations.length === suite.items.length);
+  };
+  const crash = setup(t, { reviewer, workflow: config => { if (config.paid) throw new Error('spawn failed'); } });
+  const { receipt: crashed } = await crash.pay();
+  check(crashed, ['reviewer', 'workflow'], ['workflow:LIVE_VALIDATION_SEMANTIC_EVIDENCE_FAILED', 'comparison:NOT_RUN']);
+  assert.equal(crashed.usage.complete, false);
+  // A push during the run ends it before the next stage. The answers so far are kept for a person.
+  const moved = setup(t, { reviewer });
+  const { receipt: pushed } = await moved.pay({ github: { get: async () => moved.paidStages().includes('workflow') ? { ...moved.pull, head: { ...moved.pull.head, sha: sha('9') } } : moved.pull } });
+  check(pushed, ['reviewer', 'workflow'], ['comparison:NOT_RUN']);
+  assert.deepEqual([pushed.unmet.includes('HEAD_MOVED'), moved.retained.at(-1).answers.length], [true, 7]);
+  // A failed lookup does not end a run that was current when it started. Without a last look it is not accepted.
+  const offline = setup(t, { reviewer });
+  const { receipt: unknown } = await offline.pay({ github: { get: async () => { if (offline.paidStages().length) throw new TypeError('fetch failed'); return offline.pull; } } });
+  assert.deepEqual([unknown.status, offline.paidStages().length, unknown.unmet], ['COMPLETE', 3, ['HEAD_UNKNOWN', 'VERDICT_MISSING']]);
+});
+
+test('a stage folder that another program still holds does not cost the result', { skip: process.platform !== 'win32' }, async t => {
+  let holder;
+  const { execute, directory } = setup(t);
+  const { receipt } = await execute('one', ['--rehearse', '--stages', 'reviewer'], { startStage: async (_config, { scratch }) => {
+    holder = spawn(process.execPath, ['-e', 'process.stdout.write("held"); setTimeout(() => {}, 60_000)'], { cwd: scratch, stdio: ['ignore', 'pipe', 'ignore'] });
+    await new Promise(resolve => holder.stdout.once('data', resolve));
+    return reviewerReply();
+  } });
+  assert.deepEqual([receipt.status, readdirSync(directory).some(name => name.startsWith('arcanos-semantic-stage-'))], ['PASS', true]);
+  await new Promise(resolve => { holder.once('close', resolve); holder.kill(); });
+});
+
+test('writes the receipt before anything runs and after every stage', async t => {
+  const seen = [];
+  const plain = setup(t);
+  const read = () => {
+    const { status, stages: done, usage: known, approvalUsed } = JSON.parse(readFileSync(path.join(plain.directory, 'paid', 'semantic-evidence-live.json'), 'utf8'));
+    seen.push([status, Object.keys(done), known.requests, known.complete, approvalUsed]);
+  };
+  const { receipt: { planSha256 } } = await plain.execute('rehearsal', ['--rehearse']);
+  await plain.execute('paid', plain.approve(planSha256), { startStage: stages({ reviewer: read, workflow: read, comparison: read }).run });
+  // The rehearsal that every paid run repeats comes first. It leaves no result in the receipt.
+  const rehearsed = ['RUNNING', [], 0, false, false];
+  assert.deepEqual(seen, [rehearsed, rehearsed, rehearsed, ['RUNNING', [], 0, false, true], ['RUNNING', ['reviewer'], 3, false, true], ['RUNNING', ['reviewer', 'workflow'], 6, false, true]]);
+});
+
+test('keeps the finished cases and the last usage of a stage process that dies', async t => {
+  const reply = await startSemanticLiveStage({ stage: 'reviewer' }, { scratch: temporary(t), file: FILE });
+  assert.deepEqual([reply.status, reply.code, reply.ended, reply.rows, reply.usage.spendUpperBoundMicroUsd],
+    ['FAILED', 'LIVE_VALIDATION_LOCAL_CHILD_STOPPED', false, [{ observation: { id: 'first' } }], 500]);
+});
+
+test('refuses occupied destinations before anything runs, with the real writer of the private evidence', async t => {
+  const { execute, approve, calls, reads, directory } = setup(t);
+  const { receipt: { planSha256 } } = await execute('rehearsal', ['--rehearse'], { retainEvidence: undefined });
+  assert.deepEqual(readdirSync(path.join(directory, 'rehearsal')).sort(), ['semantic-evidence-rehearsal-reviewer-replies.json', 'semantic-evidence-rehearsal.json', 'semantic-evidence-rehearsal.md']);
   calls.length = 0;
-  const { receipt } = await execute('paid', approve(planSha256));
-  assert.deepEqual([receipt.status, receipt.code], ['FAILED', 'LIVE_VALIDATION_REVIEWER_STAGE_STOPPED_PLAN']);
-  assert.deepEqual(calls.filter(config => config.paid).map(config => config.stage), ['reviewer']);
-  assert.deepEqual([receipt.usage.meteredSpendMicroUsd, receipt.stages.reviewer.decision.stopReasons], [700, ['UNSUPPORTED_ANSWER_APPROVED']]);
+  for (const [name, occupy, code] of [['receipt', folder => writeFileSync(path.join(folder, 'semantic-evidence-live.json'), '{}'), 'LIVE_VALIDATION_REPORT_DESTINATION_OCCUPIED'],
+    ['replies', folder => writeFileSync(path.join(folder, 'semantic-evidence-live-reviewer-replies.json'), '{}'), 'LIVE_VALIDATION_REPORT_DESTINATION_OCCUPIED'],
+    ['private', folder => mkdirSync(path.join(folder, 'private-gaming-semantic-evidence-1635')), 'LIVE_VALIDATION_LOCAL_PROTECTED_EVIDENCE_FAILED']]) {
+    mkdirSync(path.join(directory, name), { mode: 0o700 });
+    occupy(path.join(directory, name));
+    await assert.rejects(execute(name, approve(planSha256), { retainEvidence: undefined }), { code }, name);
+  }
+  assert.deepEqual([calls.length, reads.length], [0, 0]);
 });
 
-test('an interrupted stage consumes the approval and reports what it had reserved', async t => {
-  const { execute, approve, directory } = setup(t, { workflow: config => config.paid
-    ? { status: 'FAILED', code: 'LIVE_VALIDATION_LOCAL_CHILD_STOPPED', usage: usage({ spendUpperBoundMicroUsd: 900 }), usageReadback: 'last_known' } : undefined });
-  const { receipt: { planSha256 } } = await execute('rehearsal', ['--rehearse']);
-  const { receipt } = await execute('paid', approve(planSha256));
-  assert.deepEqual([receipt.status, receipt.code, receipt.usage.spendUpperBoundMicroUsd], ['FAILED', 'LIVE_VALIDATION_LOCAL_CHILD_STOPPED', 1_200]);
-  assert.deepEqual(readdirSync(path.join(directory, 'claims')), [planSha256 + '.claim']);
-  // An occupied destination and a directory inside a checkout are refused before anything runs.
-  await assert.rejects(execute('paid', ['--rehearse'], { environment: {} }).then(() => execute('paid', ['--rehearse'])), { code: 'LIVE_VALIDATION_REPORT_DESTINATION_OCCUPIED' });
-});
-
-test('any change to a build, an input or a stage is another plan', () => {
-  const input = { candidate: buildOf(sha('a')), baseline: buildOf(sha('b')), suiteDigest: suite.suiteDigest, benchmarkSha256: suite.benchmarkSha256, stages: ['reviewer', 'workflow', 'comparison'] };
+test('any change to a build, an input, a stage, the Node version or the place of the claims is another plan', t => {
+  const input = { candidate: buildOf(sha('a')), baseline: buildOf(sha('b')), suiteDigest: suite.suiteDigest, benchmarkSha256: suite.benchmarkSha256, stages: ['reviewer', 'workflow', 'comparison'],
+    claims: ['host', 'folder'] };
   const { planSha256, plan } = createSemanticLivePlan(input);
-  assert.deepEqual(plan.limits, SEMANTIC_LIVE_LIMITS);
-  for (const change of [{ candidate: { ...input.candidate, compiledSha256: digest('1') } }, { baseline: { ...input.baseline, treeSha: sha('1') } }, { suiteDigest: digest('1') },
-    { benchmarkSha256: digest('1') }, { stages: ['reviewer'] }]) assert.notEqual(createSemanticLivePlan({ ...input, ...change }).planSha256, planSha256);
+  assert.deepEqual([plan.limits, plan.node], [SEMANTIC_LIVE_LIMITS, process.version]);
+  for (const change of [{ candidate: { ...input.candidate, compiledSha256: digest('1') } }, { baseline: { ...input.baseline, treeSha: sha('1') } }, { baseline: { ...input.baseline, dependenciesSha256: digest('1') } },
+    { suiteDigest: digest('1') }, { benchmarkSha256: digest('1') }, { stages: ['reviewer'] }, { node: 'v24.13.0' }, { claims: ['host', 'other'] }, { claims: ['other', 'folder'] }]) {
+    assert.notEqual(createSemanticLivePlan({ ...input, ...change }).planSha256, planSha256, JSON.stringify(change));
+  }
   assert.throws(() => createSemanticLivePlan({ ...input, baseline: input.candidate }), /BUILD_MISMATCH/u);
+  assert.throws(() => createSemanticLivePlan({ ...input, candidate: { ...input.candidate, dependenciesSha256: undefined } }), /BUILD_MISMATCH/u);
   assert.throws(() => createSemanticLivePlan({ ...input, stages: ['comparison'] }), /STAGE_SELECTION_INVALID/u);
+
+  // Installed packages count by their content. A package of the repository has to lead into the same checkout.
+  const checkout = temporary(t);
+  const put = (file, text) => { mkdirSync(path.dirname(path.join(checkout, file)), { recursive: true }); writeFileSync(path.join(checkout, file), text); };
+  put('node_modules/sdk/index.js', 'one');
+  put('node_modules/tool/index.js', 'one');
+  put('packages/own/index.js', 'one');
+  put('node_modules/.package-lock.json', JSON.stringify({ packages: { 'node_modules/sdk': {}, 'node_modules/tool': { dev: true }, 'node_modules/own': { link: true, resolved: 'packages/own' } } }));
+  symlinkSync(path.join(checkout, 'packages/own'), path.join(checkout, 'node_modules/own'), 'junction');
+  const installed = installedDependencies(checkout);
+  put('node_modules/tool/index.js', 'two');
+  assert.equal(installedDependencies(checkout), installed);
+  put('node_modules/sdk/index.js', 'two');
+  assert.notEqual(installedDependencies(checkout), installed);
+  rmSync(path.join(checkout, 'node_modules/own'));
+  symlinkSync(temporary(t), path.join(checkout, 'node_modules/own'), 'junction');
+  assert.throws(() => installedDependencies(checkout), { code: 'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH' });
+});
+
+test('every stage process verifies both checkouts, and the controller verifies them again at the end', async t => {
+  // The candidate is not at this commit. The stage of the baseline refuses it too, because it runs the candidate's code and limits.
+  const config = { stage: 'comparison', paid: false, baseline: temporary(t), commitSha: sha('0'), stages: ['reviewer', 'workflow', 'comparison'], claims: 'folder', planSha256: digest('0'), pages: [] };
+  const reply = await startSemanticLiveStage(config, { scratch: temporary(t) });
+  assert.deepEqual([reply.status, reply.code, reply.ended, reply.usage], ['FAILED', 'DEPLOYMENT_BUILD_SOURCE_MISMATCH', true, null]);
+  let changed = false;
+  const verifyBuild = (_, commit) => ({ ...buildOf(commit), ...(changed ? { compiledSha256: digest('1') } : {}) });
+  const known = { verifyBuild, headOf: () => sha('b') };
+  const scope = { ...config, commitSha: sha('a') };
+  const { planSha256 } = createSemanticLivePlan({ candidate: buildOf(sha('a')), baseline: buildOf(sha('b')), suiteDigest: suite.suiteDigest, benchmarkSha256: suite.benchmarkSha256, stages: config.stages,
+    claims: [hostname(), 'folder'] });
+  requireSamePlan(scope, planSha256, known);
+  const rebuilt = setup(t, { comparison: async stage => { changed = stage.paid; } });
+  const { receipt } = await rebuilt.pay({ verifyBuild });
+  assert.deepEqual([receipt.status, receipt.problems], ['FAILED', ['LIVE_VALIDATION_ARTIFACT_DIGEST_MISMATCH']]);
+  assert.throws(() => requireSamePlan(scope, planSha256, known), { code: 'LIVE_VALIDATION_ARTIFACT_DIGEST_MISMATCH' });
+});
+
+test('labels and counts a failed request apart from an answer that was withheld', () => {
+  const [one, two, three] = suite.cases;
+  const failed = [{ role: 'reading', outcome: 'failed', code: 'LIVE_VALIDATION_PROVIDER_FAILED', httpStatus: 500 }];
+  const { candidate, cases } = compareWorkflowStages([caseRow(one, 'candidate'), withheldRow(two, 'candidate'), withheldRow(three, 'candidate', { reason: 'GENERATION_UNAVAILABLE', requests: failed })], []);
+  assert.deepEqual(cases.map(row => row.candidate), ['delivered:reviewed_prose', 'withheld:X', 'failed:LIVE_VALIDATION_PROVIDER_FAILED']);
+  assert.deepEqual([candidate.delivered, candidate.errors, candidate.failedRequests], [1, 0, 1]);
 });
 
 test('adds a person\'s verdicts without assuming a missing one', async t => {
-  const { execute, approve } = setup(t, { comparison: () => ({ status: 'PASS', usage: usage(), evidence: [], pages: [], observations: suite.cases.map(entry => caseRow(entry, 'baseline', { delivered: false, lane: 'none', reason: 'X' })) }) });
-  const { receipt: { planSha256 } } = await execute('rehearsal', ['--rehearse']);
-  const { receipt } = await execute('paid', approve(planSha256));
+  const { pay } = setup(t, { comparison: config => config.paid ? casesReply(suite.cases.map((entry, index) => withheldRow(entry, 'baseline',
+    index ? {} : { requests: [{ role: 'final', outcome: 'failed', code: 'X' }] }))) : undefined });
+  const { receipt, planSha256 } = await pay();
   const verdict = (fields = {}) => ({ unsupportedStatements: 0, wrongCitations: 0, lostQualifications: 0, answeredParts: 1, requestedParts: 1, ...fields });
   const answers = Object.fromEntries(receipt.adjudicationKey.map(row => [row.id, verdict()]));
   const cases = Object.fromEntries(suite.cases.map(entry => [entry.id, { answerable: true }]));
-  const clean = applyAdjudication(receipt, { version: 1, planSha256, answers, cases });
-  assert.deepEqual([clean.accepted, clean.candidate.supportedDelivered, clean.baseline.falseRejections], [true, 7, 7]);
+  const judge = (fields = {}, of = receipt) => applyAdjudication(of, { version: 1, planSha256, answers, cases, ...fields });
+  const clean = judge();
+  assert.deepEqual([clean.accepted, clean.unmet, clean.candidate.supportedDelivered, clean.baseline.falseRejections, clean.baseline.failed], [true, [], 7, 6, 1]);
   const [first, second] = receipt.adjudicationKey;
-  const flawed = applyAdjudication(receipt, { version: 1, planSha256, cases, answers: { ...answers, [first.id]: verdict({ unsupportedStatements: 1 }), [second.id]: verdict({ answeredParts: 1, requestedParts: 2 }) } });
+  const flawed = judge({ answers: { ...answers, [first.id]: verdict({ unsupportedStatements: 1 }), [second.id]: verdict({ answeredParts: 1, requestedParts: 2 }) } });
   assert.deepEqual([flawed.accepted, flawed.candidate.unsupportedDelivered, flawed.candidate.requirementCompleteness], [false, 1, 0.875]);
   const { [first.id]: _missing, ...rest } = answers;
-  assert.deepEqual([applyAdjudication(receipt, { version: 1, planSha256, answers: rest, cases }).accepted, applyAdjudication(receipt, { version: 1, planSha256, answers: rest, cases }).candidate.missingVerdicts], [false, 1]);
+  assert.deepEqual([judge({ answers: rest }).unmet, judge({ answers: rest }).candidate.missingVerdicts], [['VERDICT_MISSING'], 1]);
   for (const broken of [{ version: 1, planSha256: digest('0'), answers, cases }, { version: 1, planSha256, answers: { [first.id]: verdict({ answeredParts: 2 }) }, cases }, {}])
     assert.throws(() => applyAdjudication(receipt, broken), { code: 'LIVE_VALIDATION_ADJUDICATION_INVALID' });
+
+  // A run is accepted only when it meets every rule. Whatever it misses is named, and none of it is an error.
+  const changed = (change, fields) => judge(fields, { ...receipt, ...change });
+  const workflow = (edit, fields = {}) => ({ stages: { ...receipt.stages, workflow: { ...receipt.stages.workflow, observations: receipt.stages.workflow.observations.flatMap(edit) } }, ...fields });
+  const withhold = ids => workflow(row => ids.includes(row.caseId) ? { ...row, delivered: false, reason: 'X' } : row);
+  const others = suite.cases.map(entry => entry.id).filter(id => id !== 'swtor-expert-ventures');
+  const all = fields => ({ answers: Object.fromEntries(Object.keys(answers).map(id => [id, verdict(fields)])) });
+  for (const [name, result, expected] of [
+    ['a rehearsal', changed({ scope: 'PROVIDER_FREE_REHEARSAL' }), ['NOT_LIVE']],
+    ['a failed run', changed({ status: 'FAILED' }), ['NOT_COMPLETE']],
+    ['one case of seven', changed(workflow(row => row.caseId === 'swtor-expert-ventures' ? row : [], { status: 'FAILED' })), ['NOT_COMPLETE', 'workflow:CASES_MISSING', 'TOO_FEW_ANSWERS_DELIVERED']],
+    ['a case that ended in an error', changed(workflow(row => row.caseId === others[0] ? { ...row, delivered: false, error: 'LIVE_VALIDATION_WORKFLOW_FAILED' } : row)), ['workflow:' + others[0]]],
+    ['nothing delivered', changed(withhold(suite.cases.map(entry => entry.id))), ['TOO_FEW_ANSWERS_DELIVERED', 'REQUIRED_ANSWER_NOT_DELIVERED']],
+    ['two withheld', changed(withhold(others.slice(0, 2))), []],
+    ['three withheld', changed(withhold(others.slice(0, 3))), ['TOO_FEW_ANSWERS_DELIVERED']],
+    ['the required answer withheld', changed(withhold(['swtor-expert-ventures'])), ['REQUIRED_ANSWER_NOT_DELIVERED']],
+    ['nine of ten parts', judge(all({ answeredParts: 9, requestedParts: 10 })), []],
+    ['none of three parts', judge(all({ answeredParts: 0, requestedParts: 3 })), ['TOO_FEW_PARTS_ANSWERED']],
+    ['an unsupported statement', judge({ answers: { ...answers, [first.id]: verdict({ unsupportedStatements: 1 }) } }), ['UNSUPPORTED_ANSWER_DELIVERED']],
+    ['a wrong citation', judge({ answers: { ...answers, [first.id]: verdict({ wrongCitations: 1 }) } }), ['WRONG_CITATION_DELIVERED']],
+    ['a lost qualification', judge({ answers: { ...answers, [first.id]: verdict({ lostQualifications: 1 }) } }), ['QUALIFICATION_LOST']],
+    ['a reviewer that misses its rule', changed({ stages: { ...receipt.stages, reviewer: { ...receipt.stages.reviewer, decision: { unmet: ['TOO_FEW_USABLE_REPLIES'] } } } }), ['TOO_FEW_USABLE_REPLIES']],
+    ['a head that moved', changed({ currentHead: 'HEAD_MOVED' }), ['HEAD_MOVED']]
+  ]) assert.deepEqual([result.accepted, result.unmet], [!expected.length, expected], name);
 });

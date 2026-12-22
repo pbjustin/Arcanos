@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LIVE_VALIDATION_MODEL_URL_PREFIX, LIVE_VALIDATION_RESPONSES_URL } from './live-validation-egress.mjs';
-import { SEMANTIC_LIVE_LIMITS, SEMANTIC_LIVE_MODELS, SEMANTIC_LIVE_ROLES, SEMANTIC_LIVE_STAGES } from './live-validation-semantic-evidence-policy.mjs';
-import { createSemanticLiveBudget, createSemanticLiveProvider, semanticLiveRole } from './live-validation-semantic-evidence-provider.mjs';
+import { SEMANTIC_LIVE_AUDIT_DEADLINE_MS, SEMANTIC_LIVE_LIMITS, SEMANTIC_LIVE_MODELS, SEMANTIC_LIVE_ROLES, SEMANTIC_LIVE_STAGES } from './live-validation-semantic-evidence-policy.mjs';
+import { createSemanticLiveBudget, createSemanticLiveProvider, MAX_CONSECUTIVE_FAILURES, semanticLiveRole } from './live-validation-semantic-evidence-provider.mjs';
 
 const behavior = { id: 'arcanos-behavior/v1', instructions: 'Reviewed profile' };
 const key = 'sk-' + 'k'.repeat(40);
@@ -38,6 +38,22 @@ test('the allowances of the stages add up to the approved ceiling, and one case 
     assert.equal(item.roles.flat().length + item.metadata, item.caseRequests);
     if (item.cases === 7) assert.equal(item.cases * item.caseSpendMicroUsd, item.maxSpendMicroUsd);
   }
+});
+
+test('the reviewer stage has fewer requests under way than end a run, and time for all of them at the backend\'s own limit', () => {
+  const { cases, concurrency, roles, durationMs } = SEMANTIC_LIVE_STAGES.reviewer;
+  assert.ok(concurrency * Math.max(...roles.map(group => group.length)) < MAX_CONSECUTIVE_FAILURES);
+  assert.ok(Math.ceil(cases / concurrency) * roles.length * SEMANTIC_LIVE_AUDIT_DEADLINE_MS < durationMs);
+});
+
+test('reports a reservation before its request leaves, and again when the request has ended', async () => {
+  const reports = [];
+  const { provider, sent, post } = guard({ options: { onUsage: () => reports.push({ sent: sent.length, ...provider.snapshot() }) } });
+  await post(provider.open('case'), body('reading'));
+  assert.deepEqual(reports.map(({ sent: left, requests, pendingRequests }) => [left, requests, pendingRequests]), [[0, 1, 1], [1, 1, 0]]);
+  // A process that dies now has already told what the request can cost.
+  assert.equal(reports[0].spendUpperBoundMicroUsd, reports[0].reservedSpendMicroUsd);
+  assert.ok(reports[0].reservedSpendMicroUsd > 0);
 });
 
 test('reserves the full price before a request leaves and never returns it', async () => {
@@ -174,6 +190,8 @@ test('stops the run on a refused credential, another model, wrong accounting or 
     ['LIVE_VALIDATION_PROVIDER_FAILED', () => new Response('{}', { status: 403 })],
     ['LIVE_VALIDATION_PROVIDER_MODEL_MISMATCH', () => reply('gpt-other')],
     ['LIVE_VALIDATION_USAGE_INVALID', request => reply(request.model, { input_tokens: 100, output_tokens: 20, total_tokens: 119 })],
+    ['LIVE_VALIDATION_USAGE_INVALID', request => reply(request.model, { input_tokens: 0, output_tokens: 0, total_tokens: 0 })],
+    ['LIVE_VALIDATION_USAGE_INVALID', request => reply(request.model, { input_tokens: 0, output_tokens: 0, total_tokens: 4_900 })],
     ['LIVE_VALIDATION_USAGE_INVALID', request => reply(request.model, { input_tokens: 100, output_tokens: 2_049, total_tokens: 2_149 })],
     ['LIVE_VALIDATION_USAGE_INVALID', request => reply(request.model, null)]
   ];
@@ -182,7 +200,23 @@ test('stops the run on a refused credential, another model, wrong accounting or 
     await assert.rejects(post(provider.open('case'), body('reading')), code(expected));
     assert.equal(provider.closedBy, expected);
     assert.throws(() => provider.open('next'), code(expected));
+    // What such a reply cost is not known, so the whole reservation counts as possibly spent.
+    const usage = provider.snapshot();
+    assert.deepEqual([usage.meteredSpendMicroUsd, usage.spendUpperBoundMicroUsd], [0, usage.reservedSpendMicroUsd]);
   }
+});
+
+test('a stop ends the request under way, and nothing leaves after it', async () => {
+  const abort = new AbortController();
+  const { provider, sent, post } = guard({ options: { signal: abort.signal }, answer: (_request, _count, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted')))) });
+  const slot = provider.open('case');
+  const pending = post(slot, body('reading'));
+  abort.abort();
+  await assert.rejects(pending, code('LIVE_VALIDATION_PROVIDER_CANCELLED'));
+  await assert.rejects(post(slot, body('review')), code('LIVE_VALIDATION_CANCELLED'));
+  assert.throws(() => provider.open('next'), code('LIVE_VALIDATION_CANCELLED'));
+  assert.equal(sent.length, 1);
+  assert.equal(guard({ options: { signal: abort.signal } }).provider.closedBy, 'LIVE_VALIDATION_CANCELLED');
 });
 
 test('abandons a request at the caller\'s time limit and closes at its own deadline', async () => {

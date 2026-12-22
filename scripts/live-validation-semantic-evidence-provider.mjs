@@ -12,8 +12,12 @@ import { matchesLiveValidationCoreProviderModel } from './live-validation-core-p
 import { createLiveValidationProviderTransport, LIVE_VALIDATION_MODEL_URL_PREFIX, validateLiveValidationProviderRequest } from './live-validation-egress.mjs';
 import { SEMANTIC_LIVE_MODELS, SEMANTIC_LIVE_ROLES } from './live-validation-semantic-evidence-policy.mjs';
 
-/** After this many failed requests in a row the provider is not answering, and more requests would only consume the allowance. */
-const MAX_CONSECUTIVE_FAILURES = 5;
+/**
+ * After this many failed requests in a row the provider is not answering, and more requests would only consume the allowance. The
+ * circuit breaker of the backend opens at the same number. A stage has fewer requests than this under way at once, so that one short
+ * network drop cannot end it.
+ */
+export const MAX_CONSECUTIVE_FAILURES = 5;
 const REQUEST_LIMIT_BYTES = 4_000_000;
 
 export class SemanticLiveError extends Error {
@@ -64,15 +68,13 @@ export function createSemanticLiveBudget({ stage, deadline, now = Date.now }) {
       pending.set(++sequence, { model, inputTokens, outputTokens, amount });
       return sequence;
     },
-    /** Record what the provider metered. More than was reserved means the bound is wrong, so nothing more is sent. */
-    settle(id, { inputTokens, outputTokens }) {
+    /** Record what the provider metered. Usage that cannot be right is refused, and the request stays open with its whole reservation. */
+    settle(id, { inputTokens, outputTokens, totalTokens }) {
       const reserved = pending.get(id);
-      requireLive(reserved, 'LIVE_VALIDATION_USAGE_INVALID');
+      // Only a model lookup reads no input.
+      requireLive(reserved && integer(inputTokens, reserved.inputTokens ? 1 : 0) && integer(outputTokens) && totalTokens === inputTokens + outputTokens
+        && inputTokens <= reserved.inputTokens && outputTokens <= reserved.outputTokens, 'LIVE_VALIDATION_USAGE_INVALID');
       pending.delete(id);
-      if (!integer(inputTokens) || !integer(outputTokens) || inputTokens > reserved.inputTokens || outputTokens > reserved.outputTokens) {
-        usage.unmeteredReservedMicroUsd += reserved.amount;
-        stop('LIVE_VALIDATION_USAGE_INVALID');
-      }
       const cost = price(reserved.model, inputTokens, outputTokens);
       usage.meteredSpendMicroUsd += cost; usage.inputTokens += inputTokens; usage.outputTokens += outputTokens;
       return cost;
@@ -88,7 +90,7 @@ export function createSemanticLiveBudget({ stage, deadline, now = Date.now }) {
     snapshot: () => ({ ...usage, cases: cases.size, pendingRequests: pending.size,
       // What the stage can have cost at most: metered requests at their usage, all others at their reservation.
       spendUpperBoundMicroUsd: usage.meteredSpendMicroUsd + usage.unmeteredReservedMicroUsd
-        + [...pending.values()].reduce((sum, item) => sum + item.amount, 0), ...(closedBy ? { closedBy } : {}) })
+        + [...pending.values()].reduce((sum, item) => sum + item.amount, 0) })
   });
 }
 
@@ -119,10 +121,12 @@ function replyText(body) {
 
 /**
  * One guarded client transport per case. `behavior` is the reviewed profile that
- * the final writer, and only it, must carry.
+ * the final writer, and only it, must carry. `onUsage` is called when a request
+ * was reserved, before it leaves, and again when it has ended. A stop by `signal`
+ * ends the requests under way, and nothing more is sent.
  */
 export function createSemanticLiveProvider({ stage, apiKey, behavior, assertModelIdentity, deadline, fetchImplementation = globalThis.fetch,
-  now = Date.now, onRequest = () => undefined }) {
+  now = Date.now, signal, onUsage = () => undefined }) {
   requireLive(/^sk-[A-Za-z0-9_-]{29,4093}$/u.test(apiKey ?? ''), 'LIVE_VALIDATION_CREDENTIAL_INVALID');
   requireLive(typeof behavior?.id === 'string' && typeof behavior.instructions === 'string' && typeof assertModelIdentity === 'function',
     'LIVE_VALIDATION_REQUEST_FORBIDDEN');
@@ -131,6 +135,9 @@ export function createSemanticLiveProvider({ stage, apiKey, behavior, assertMode
   let credential = apiKey;
   let failures = 0;
   const close = code => { budget.close(code); credential = undefined; stopped.abort(); };
+  const cancel = () => close('LIVE_VALIDATION_CANCELLED');
+  signal?.addEventListener('abort', cancel, { once: true });
+  if (signal?.aborted) cancel();
 
   function readRequest(input, init) {
     const url = input instanceof Request ? input.url : String(input);
@@ -191,6 +198,7 @@ export function createSemanticLiveProvider({ stage, apiKey, behavior, assertMode
           Object.assign(record, { bytes: shaped.bytes, ...(role === 'final' ? { format: request.body.text?.format?.name ?? 'text' } : {}) });
           reservation = budget.reserve(caseId, { model: request.model, metadata,
             inputTokens: metadata ? 0 : shaped.bytes + LIVE_VALIDATION_INPUT_TOKEN_OVERHEAD, outputTokens: metadata ? 0 : request.body.max_output_tokens });
+          onUsage();
           const started = now();
           try {
             const transport = createLiveValidationProviderTransport({ approvedModels: SEMANTIC_LIVE_MODELS,
@@ -200,16 +208,16 @@ export function createSemanticLiveProvider({ stage, apiKey, behavior, assertMode
               headers: { authorization: 'Bearer ' + credential }, signal: AbortSignal.any(signals) });
             if (metadata) {
               requireLive(body?.id === request.model && body.object === 'model', 'LIVE_VALIDATION_MODEL_VALIDATION_FAILED');
-              budget.settle(reservation, { inputTokens: 0, outputTokens: 0 });
+              budget.settle(reservation, { inputTokens: 0, outputTokens: 0, totalTokens: 0 });
             } else {
               let actual;
               try { actual = assertModelIdentity(body, request.model); } catch { /* refused below */ }
-              const matches = typeof actual === 'string' && matchesLiveValidationCoreProviderModel(request.model, actual, COORDINATED_MODEL_POLICY);
-              const { input_tokens: inputTokens, output_tokens: outputTokens, total_tokens: totalTokens } = body?.usage ?? {};
-              record.costMicroUsd = budget.settle(reservation, { inputTokens, outputTokens });
+              // Only usage of the requested model is counted at its price.
+              requireLive(typeof actual === 'string' && matchesLiveValidationCoreProviderModel(request.model, actual, COORDINATED_MODEL_POLICY),
+                'LIVE_VALIDATION_PROVIDER_MODEL_MISMATCH');
+              const { input_tokens: inputTokens, output_tokens: outputTokens, total_tokens: totalTokens } = body.usage ?? {};
+              record.costMicroUsd = budget.settle(reservation, { inputTokens, outputTokens, totalTokens });
               Object.assign(record, { inputTokens, outputTokens });
-              requireLive(matches, 'LIVE_VALIDATION_PROVIDER_MODEL_MISMATCH');
-              requireLive(totalTokens === inputTokens + outputTokens, 'LIVE_VALIDATION_USAGE_INVALID');
               record.providerStatus = body.status === 'completed' ? 'completed' : 'incomplete';
               replies[role] = replyText(body);
             }
@@ -234,9 +242,7 @@ export function createSemanticLiveProvider({ stage, apiKey, behavior, assertMode
           else if (!providerFailure) close(code);
           else if (++failures >= MAX_CONSECUTIVE_FAILURES) close('LIVE_VALIDATION_PROVIDER_UNSTABLE');
           throw new SemanticLiveError(code);
-        } finally {
-          if (record) onRequest(caseId, record);
-        }
+        } finally { onUsage(); }
       }
       return Object.freeze({ fetch: guardedFetch, requests, replies, end() { ended = true; } });
     },

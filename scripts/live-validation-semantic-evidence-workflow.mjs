@@ -50,10 +50,13 @@ export async function loadSemanticLiveBuild(root) {
  * Take over page acquisition of one build. `serve` answers from memory and no
  * address is looked up. Without it the build's own protected client fetches the
  * page. In both cases every page the build received is recorded as bytes.
+ *
+ * Returns the function that starts a case and gives the list of its pages. They
+ * are kept by case, because an address can answer two cases differently.
  */
 export async function installPageAcquisition(root, { serve } = {}) {
   const { default: axios } = await import(pathToFileURL(path.join(root, 'node_modules/axios/index.js')).href);
-  const pages = [];
+  let current;
   const fetchPage = axios.Axios.prototype.get;
   if (serve) {
     Resolver.prototype.resolve4 = async () => ['93.184.216.34'];
@@ -63,11 +66,12 @@ export async function installPageAcquisition(root, { serve } = {}) {
     const requested = new URL(url);
     requested.hostname = options.headers.Host;
     requireValidation(options.maxRedirects === 0 && options.proxy === false, 'LIVE_VALIDATION_SOURCE_URL_FORBIDDEN');
+    const { caseId, pages } = current;
     let response;
     if (serve) {
-      const page = serve(requested.href);
+      const page = serve(requested.href, caseId);
       requireValidation(page, 'LIVE_VALIDATION_SOURCE_URL_FORBIDDEN');
-      const data = Readable.from([page.body]);
+      const data = Readable.from([Buffer.from(page.body)]);
       data.rawHeaders = [...page.rawHeaders];
       response = { status: page.status, headers: { ...page.headers }, data };
     } else response = await fetchPage.call(this, url, options);
@@ -83,7 +87,7 @@ export async function installPageAcquisition(root, { serve } = {}) {
       flush(callback) {
         if (bytes <= MAX_PAGE_BYTES) {
           const body = Buffer.concat(chunks);
-          pages.push({ url: requested.href, status: response.status, headers: Object.fromEntries(Object.entries(response.headers).map(([name, value]) => [name, String(value)])),
+          pages.push({ caseId, url: requested.href, status: response.status, headers: Object.fromEntries(Object.entries(response.headers).map(([name, value]) => [name, String(value)])),
             rawHeaders: [...rawHeaders], body, sha256: sha256(body) });
         }
         callback();
@@ -95,8 +99,11 @@ export async function installPageAcquisition(root, { serve } = {}) {
     response.data.pipe(recorder);
     return { ...response, data: recorder };
   };
-  return pages;
+  return caseId => { current = { caseId, pages: [] }; return current.pages; };
 }
+
+/** The pages another stage received, each for the case that received it. */
+export const recordedPages = pages => (url, caseId) => pages.find(page => page.caseId === caseId && page.url === url);
 
 /** A rehearsal must not reach any network, whatever a dependency tries. */
 export function denyNetwork() {
@@ -127,10 +134,11 @@ export function screenAnswer(entry, answer) {
 }
 
 /**
- * Run every case of one stage, one after the other. Returns closed observations
- * for the receipt and, apart from them, the answers and evidence a person needs.
+ * Run every case of one stage, one after the other. Each finished case gives its
+ * closed observation for the receipt and, apart from it, the answer and evidence
+ * a person needs and the pages it received.
  */
-export async function runWorkflowStage({ root, build, arm, cases, provider, deadline, signal, onCase = () => undefined }) {
+export async function runWorkflowStage({ root, build, arm, cases, provider, deadline, signal, openPages, onCase = () => undefined }) {
   const { load } = build;
   const { createGamingHybridWorkflow } = await load('services/gamingHybridKnowledge.js');
   const { evaluateGamingHybridCandidates } = await load('services/gamingHybridCandidates.js');
@@ -153,10 +161,11 @@ export async function runWorkflowStage({ root, build, arm, cases, provider, dead
   try {
     await router.call(undefined, undefined, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
     for (const entry of cases) {
-      if (provider.closedBy || signal.aborted || Date.now() >= deadline) break;
+      if (provider.closedBy || Date.now() >= deadline) break;
       const started = Date.now();
       const caseSignal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(CASE_MS, deadline - started)))]);
       const slot = provider.open(entry.id);
+      const pages = openPages(entry.id);
       const client = build.createClient(slot.fetch);
       const observation = { caseId: entry.id, arm, delivered: false };
       const evidence = { caseId: entry.id, arm, question: entry.input.query.question, oracle: entry.oracle };
@@ -224,7 +233,7 @@ export async function runWorkflowStage({ root, build, arm, cases, provider, dead
       observation.documents = documents.map(row => ({ url: row.url, textSha256: sha256(row.text), chars: row.text.length }));
       evidence.documents = documents.map(row => ({ url: row.url, text: row.text.slice(0, DOCUMENT_CHARS) }));
       observations.push(observation);
-      onCase(observation, evidence);
+      onCase(observation, evidence, pages);
     }
   } finally { await router.close(); }
   return { observations, listenerClosed: true };

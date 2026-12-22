@@ -36,6 +36,12 @@ const NO_DIFFERENCE = { subject: 'SAME', relation: 'SAME', amount: 'NONE', scope
 const restOf = data => (data.rest ?? []).map(([part]) => ({ part, asks: 'NOTHING' }));
 const leftOutOf = data => (data.leftOut ?? []).map(({ source, scope }) => ({ source, scope }));
 const linesOf = (data, sources) => data.passages.filter(passage => !sources || sources.includes(passage.source)).flatMap(passage => passage.lines);
+/** A reading in which every page applies and these lines state every part of the question. The last part is the control. */
+const statedReading = (data, lines, limits = []) => ({ binding: data.binding,
+  sources: data.sources.map(({ source, about }) => ({ source, lines: about.slice(0, 2).map(([id]) => id), scope: 'APPLIES' })),
+  requests: data.question.map(([segment, asks], index) => index === data.question.length - 1 || !lines.length
+    ? { segment, asks, lines: [], limits: [], status: 'NOT_STATED' } : { segment, asks, lines: lines.slice(0, 24), limits: limits.slice(0, 8), status: 'STATED' }),
+  conflicts: [] });
 /** The first line that holds a quoted text, or that the quoted text holds, with words that stand in it. */
 function witness(lines, quotes) {
   for (const text of quotes) {
@@ -112,6 +118,16 @@ export function labelledModels(items, { approve = false } = {}) {
   });
 }
 
+/**
+ * A model that takes every page and every line as relevant. Each item then sends
+ * all its requests, with everything they can hold. Their replies are of no use.
+ */
+export const permissiveModels = () => simulatedProvider((format, body) => {
+  if (format !== 'gaming_semantic_reading_v1') return {};
+  const lines = linesOf(userData(body)).map(([id]) => id);
+  return statedReading(userData(body), lines, lines);
+});
+
 const official = 'https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/';
 const expert = {
   start: 'Players must create a new Venture character to take part. During character creation, players may choose an Expert Venture character on Expert difficulty.',
@@ -156,10 +172,7 @@ export function literalModels(cases) {
     if (format === 'gaming_semantic_reading_v1') {
       const data = userData(body);
       const sentences = writes(question => data.question.slice(0, -1).every(([, part]) => question.includes(part)), linesOf(data).map(([, value]) => value).join('\n'));
-      const lines = linesOf(data).filter(([, value]) => sentences.some(written => holds(written, value) || holds(value, written))).map(([id]) => id);
-      return { binding: data.binding, sources: data.sources.map(source => ({ source: source.source, lines: source.about.slice(0, 2).map(([id]) => id), scope: 'APPLIES' })),
-        requests: data.question.map(([segment, asks], index) => index === data.question.length - 1 || !lines.length
-          ? { segment, asks, lines: [], limits: [], status: 'NOT_STATED' } : { segment, asks, lines: lines.slice(0, 24), limits: [], status: 'STATED' }), conflicts: [] };
+      return statedReading(data, linesOf(data).filter(([, value]) => sentences.some(written => holds(written, value) || holds(value, written))).map(([id]) => id));
     }
     if (format === 'gaming_semantic_counter_v1') {
       const data = userData(body);

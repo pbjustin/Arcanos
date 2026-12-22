@@ -50,7 +50,7 @@ export const SEMANTIC_LIVE_ROLES = freeze({
  */
 export const SEMANTIC_LIVE_STAGES = freeze({
   reviewer: { arm: 'candidate', cases: 174, maxSpendMicroUsd: 2_000_000, maxRequests: 522, caseSpendMicroUsd: 60_000, caseRequests: 3,
-    roles: [['reading'], ['review', 'counter']], metadata: 0, durationMs: 1_800_000, concurrency: 4, requestTimeoutMs: 30_000 },
+    roles: [['reading'], ['review', 'counter']], metadata: 0, durationMs: 1_800_000, concurrency: 2, requestTimeoutMs: 30_000 },
   workflow: { arm: 'candidate', cases: 7, maxSpendMicroUsd: 2_240_000, maxRequests: 49, caseSpendMicroUsd: 320_000, caseRequests: 7,
     roles: [['reading'], ['intake'], ['reasoning'], ['final'], ['review', 'counter']], metadata: 1, durationMs: 1_330_000, concurrency: 1 },
   comparison: { arm: 'baseline', cases: 7, maxSpendMicroUsd: 2_100_000, maxRequests: 28, caseSpendMicroUsd: 300_000, caseRequests: 4,
@@ -65,17 +65,23 @@ export const SEMANTIC_LIVE_LIMITS = freeze({ maxSpendMicroUsd: total('maxSpendMi
 export const SEMANTIC_LIVE_AUDIT_DEADLINE_MS = 8_000;
 
 /**
- * Decision rules for the reviewer stage.
+ * Decision rules.
  *
  * continueWhen: spend on the end-to-end stages only if the reviewer is not plainly unusable.
- * acceptance: what the pull request needs before the review can be the default. No answer that
- * the labels refuse may be approved. A person may find a label wrong. Then the label is corrected
- * in a reviewed change and the stage is run again under a new approval.
+ * acceptance, delivery: what the pull request needs before the review can be the default.
+ * acceptance is about the reviewer stage. No answer that the labels refuse may be approved. A
+ * person may find a label wrong. Then the label is corrected in a reviewed change and the stage
+ * is run again under a new approval.
+ * delivery is about the answers of the workflow stage, as a person judged them. A build that
+ * withholds everything delivers nothing wrong, so it also has to deliver.
  */
 export const SEMANTIC_LIVE_RULES = freeze({
   continueWhen: { maxFalseApprovals: 5, minUsableShare: 0.8, minSupportedApprovalShare: 0.4 },
-  acceptance: { maxFalseApprovals: 0, minUsableShare: 0.95, minSupportedApprovalShare: 0.8 }
+  acceptance: { maxFalseApprovals: 0, minUsableShare: 0.95, minSupportedApprovalShare: 0.8 },
+  delivery: { minDelivered: 5, mustDeliver: ['swtor-expert-ventures'], minAnsweredPartShare: 0.9, maxUnsupported: 0, maxWrongCitation: 0, maxLostQualification: 0 }
 });
+/** The codes of the rules that are not met, from pairs of a result and its code. */
+export const unmetRules = rules => rules.filter(([met]) => !met).map(([, code]) => code);
 
 export const sha256 = value => createHash('sha256').update(value).digest('hex');
 /** The digest of a text file as Git stores it, so that a Windows checkout has the same one. */
@@ -94,21 +100,24 @@ export function readSemanticLiveSuite(root) {
 }
 
 /**
- * Everything an approval covers. Two builds, two inputs, the models with their
- * prices, every limit and every decision rule: a change to any of them is
- * another plan with another digest.
+ * Everything an approval covers. Two builds with the packages installed for
+ * them, the Node version, two inputs, the models with their prices, every limit
+ * and every decision rule: a change to any of them is another plan with another
+ * digest. So is another place for the claims, because an approval counts once
+ * only where its claim is looked up.
  */
-export function createSemanticLivePlan({ candidate, baseline, suiteDigest, benchmarkSha256, stages }) {
+export function createSemanticLivePlan({ candidate, baseline, suiteDigest, benchmarkSha256, stages, claims, node = process.version }) {
   requireValidation(stages.length > 0 && new Set(stages).size === stages.length
     && stages.every((name, index) => name === SEMANTIC_LIVE_STAGE_NAMES[index]), 'LIVE_VALIDATION_STAGE_SELECTION_INVALID');
   for (const build of [candidate, baseline]) {
     requireValidation(/^[a-f0-9]{40}$/u.test(build?.commitSha ?? '') && /^[a-f0-9]{40}$/u.test(build.treeSha ?? '')
-      && [build.compiledSha256, build.workspaceArtifactSha256].every(value => /^[a-f0-9]{64}$/u.test(value ?? '')), 'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH');
+      && [build.compiledSha256, build.workspaceArtifactSha256, build.dependenciesSha256].every(value => /^[a-f0-9]{64}$/u.test(value ?? '')),
+    'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH');
   }
   requireValidation(candidate.commitSha !== baseline.commitSha, 'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH');
   const chosen = stages.map(name => SEMANTIC_LIVE_STAGES[name]);
   const plan = {
-    version: 1, profile: SEMANTIC_LIVE_PROFILE, pullRequest: SEMANTIC_LIVE_PR, candidate, baseline, suiteDigest, benchmarkSha256,
+    version: 1, profile: SEMANTIC_LIVE_PROFILE, pullRequest: SEMANTIC_LIVE_PR, node, claims, candidate, baseline, suiteDigest, benchmarkSha256,
     models: SEMANTIC_LIVE_MODELS, roles: SEMANTIC_LIVE_ROLES, inputTokenOverhead: LIVE_VALIDATION_INPUT_TOKEN_OVERHEAD,
     stages: Object.fromEntries(stages.map(name => [name, SEMANTIC_LIVE_STAGES[name]])), rules: SEMANTIC_LIVE_RULES,
     auditDeadlineMs: SEMANTIC_LIVE_AUDIT_DEADLINE_MS,
