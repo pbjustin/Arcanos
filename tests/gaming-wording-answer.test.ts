@@ -313,6 +313,17 @@ describe('something that nobody can browse or reach yet', () => {
   });
 });
 
+describe('a question that shares its words with the control plane', () => {
+  it.each([
+    ['How do I get more workers?', 'cottages', 'Build two cottages to attract more workers.'],
+    ['How do I get the harvest event hat?', 'harvest event', 'Trade thirty pumpkins to the mayor for the harvest event hat.'],
+    ['How do I start the water pipeline?', 'pump house', 'Turn the valve at the pump house to start the water pipeline.'],
+    ['What is the result of the last job?', 'last job', 'The last job ends with the escape of the crew and a payout of 200 coins.']
+  ])('is answered: %s', async (question, topic, line) => {
+    await expectDelivered({ game: reach, question, pages: [guide(reach, topic, line)], answer: [{ text: line, evidence: [line.slice(0, -1)] }] });
+  });
+});
+
 describe('a procedure that the closed renderer prints only in part', () => {
   it.each([
     ['How do I perform a drone recall?', 'drone recall', 'To perform a drone recall, open the radial menu.', ['Then hold the recall button for 3 seconds.']],

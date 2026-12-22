@@ -222,11 +222,13 @@ export function resolveTrinityGenerationPrompt(input: TrinityGenerationInput): s
 export function classifyTrinityGenerationInput(
   params: TrinityGenerationFacadeRequest
 ): WritingPlaneInputClassification {
-  const prompt = resolveClassificationPrompt(params);
+  // "How do I get more workers?" is a question about a game. For the server-owned Gaming module the words of the question say
+  // nothing about this service. Its explicit action, target, mode and envelope still do.
+  const asksAboutGame = params.input.moduleId === 'ARCANOS:GAMING' && params.input.sourceEndpoint.trim().startsWith('arcanos-gaming.');
 
   return classifyWritingPlaneInput({
     body: params.input.body,
-    promptText: prompt || null,
+    promptText: asksAboutGame ? null : resolveClassificationPrompt(params) || null,
     requestedAction: params.input.requestedAction ?? readRequestedAction(params.input.body),
   });
 }

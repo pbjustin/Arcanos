@@ -48,8 +48,10 @@ jest.unstable_mockModule('@platform/logging/structuredLogging.js', () => ({
 const {
   runTrinityWritingPipeline,
   TrinityControlLeakError,
-  applyTrinityGenerationInvariant
+  applyTrinityGenerationInvariant,
+  classifyTrinityGenerationInput
 } = await import('../src/core/logic/trinityWritingPipeline.js');
+const { classifyWritingPlaneInput } = await import('../src/platform/runtime/writingPlaneContract.js');
 
 describe('runTrinityWritingPipeline', () => {
   beforeEach(() => {
@@ -307,6 +309,48 @@ describe('runTrinityWritingPipeline', () => {
     ).rejects.toBeInstanceOf(TrinityControlLeakError);
 
     expect(runThroughBrainMock).not.toHaveBeenCalled();
+  });
+
+  describe('the words of a question about a game', () => {
+    const questions = ['How do I get more workers?', 'How do I get the harvest event hat?', 'How do I start the water pipeline?',
+      'How do I inspect the queue of ships?', 'How do I run the workflow of the smelter?'];
+    const classify = (question: string, input: Record<string, unknown> = {}) => classifyTrinityGenerationInput({
+      input: { prompt: 'You are ARCANOS:GAMING:GUIDE.\n[REQUEST]\n' + question, moduleId: 'ARCANOS:GAMING', sourceEndpoint: 'arcanos-gaming.guide',
+        requestedAction: 'query', body: { mode: 'guide', prompt: question, game: 'Lantern Reach' }, ...input },
+      context: { client: {} as never, runOptions: { trustedPolicyPrompt: question } }
+    } as never);
+
+    it.each(questions)('do not make it a control request of the Gaming module: %s', question => {
+      expect(classify(question)).toMatchObject({ plane: 'writing', kind: 'writing', action: 'query' });
+      expect(classify(question, { sourceEndpoint: 'arcanos-gaming.hybrid-build', requestedAction: undefined })).toMatchObject({ plane: 'writing' });
+    });
+
+    it.each(questions)('still make it one for every other caller: %s', question => {
+      const byWords = classifyWritingPlaneInput({ body: { prompt: question }, promptText: question, requestedAction: 'query' });
+      expect(byWords.plane).toBe('control');
+      for (const input of [{ moduleId: undefined }, { moduleId: 'ARCANOS:CORE' }, { moduleId: 'ARCANOS:TUTOR' }, { moduleId: 'BACKSTAGE:BOOKER' },
+        // A name alone is not the server's Gaming module.
+        { sourceEndpoint: 'write' }, { moduleId: 'arcanos-gaming' }]) expect(classify(question, input)).toEqual(byWords);
+    });
+
+    it.each([
+      ['an action', { requestedAction: 'runtime.inspect' }, 'runtime_inspection_action'],
+      ['an action', { requestedAction: 'workers.status' }, 'workers_status_action'],
+      ['an action', { requestedAction: 'queue.inspect' }, 'queue_inspection_action'],
+      ['an action', { requestedAction: 'self_heal.status' }, 'self_heal_status_action'],
+      ['an action', { requestedAction: 'get_status' }, 'job_status'],
+      ['an action', { requestedAction: 'get_result' }, 'job_result'],
+      ['an action', { requestedAction: 'diagnostics' }, 'diagnostics'],
+      ['an action', { requestedAction: 'dag.run.create' }, 'dag_control'],
+      ['an action', { requestedAction: 'mcp.invoke' }, 'mcp_control'],
+      ['a mode', { body: { mode: 'system_state', prompt: questions[0] } }, 'system_state'],
+      ['a target', { body: { mode: 'guide', target: 'dag', prompt: questions[0] } }, 'dag_control'],
+      ['an execution mode', { body: { mode: 'guide', executionMode: 'dag', prompt: questions[0] } }, 'dag_control'],
+      ['an envelope', { body: { mode: 'guide', prompt: questions[0], mcp: { action: 'mcp.list_tools' } } }, 'mcp_control'],
+      ['an envelope', { body: { mode: 'guide', prompt: questions[0], dag: { action: 'dag.run.latest' } } }, 'dag_control']
+    ])('do not hide %s that asks the Gaming module for control', (_label, input, kind) => {
+      expect(classify(questions[0], input)).toMatchObject({ plane: 'control', kind });
+    });
   });
 
   it('rejects MCP control leakage before the Trinity engine executes', async () => {
