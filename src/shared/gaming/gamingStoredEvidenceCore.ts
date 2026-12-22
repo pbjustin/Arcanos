@@ -447,22 +447,32 @@ function redundancy(left: GamingStoredEvidenceChunk, right: GamingStoredEvidence
 // A record takes this share of what a heavier neighbour on its page has more: the answer often stands beside the passage that names
 // the thing. One that is as heavy itself gains nothing. A page that names the thing throughout would leave no seat for a short one.
 const READING_NEIGHBOUR_SHARE = 0.3;
+/** All that the player said about their state weighs this much of the whole question: the area, the last objective, the class. */
+const READING_CONTEXT_SHARE = 0.25;
 /** Inflected forms of a word rank alike. This orders records and refuses none, so a coarse form is enough. */
 const rankingForm = (word: string) => word.replace(/(?<=\p{L}{3})(?:ing|ed|es|s)$/u, '').slice(0, 6);
 
 /**
  * The order in which a reading is offered records. Every word of the question counts, and of what the frontend understood by
- * it, the more the fewer records hold it. It decides only which records are left out when the page does not fit whole.
+ * it, the more the fewer records hold it. What the player said about their state counts less. It decides only which records are
+ * left out when the page does not fit whole.
  */
 function rankGamingRecordsForReading(pool: readonly GamingStoredEvidenceCandidate[], input: GamingStoredKnowledgeInput): void {
   const forms = (text: string) => new Set(gamingSourceTopicTerms(text.replace(/https?:\/\/\S+/giu, ' ')).map(rankingForm));
   const records = pool.map(({ evidence }) => forms([...(evidence.headingPath ?? []), evidence.text].join('\n')));
-  const weights = [...forms([input.prompt, ...(input.semanticTerms ?? [])].join(' '))].flatMap(form => {
-    const holders = records.filter(record => record.has(form)).length;
-    return holders ? [{ form, weight: Math.log(1 + (records.length - holders + 0.5) / (holders + 0.5)) }] : [];
-  });
-  const total = weights.reduce((sum, { weight }) => sum + weight, 0);
-  const own = records.map(record => total ? weights.reduce((sum, { form, weight }) => sum + (record.has(form) ? weight : 0), 0) / total : 0);
+  /** The part of these words that each record holds. */
+  const held = (words: Iterable<string>) => {
+    const weights = [...words].flatMap(form => {
+      const holders = records.filter(record => record.has(form)).length;
+      return holders ? [{ form, weight: Math.log(1 + (records.length - holders + 0.5) / (holders + 0.5)) }] : [];
+    });
+    const total = weights.reduce((sum, { weight }) => sum + weight, 0);
+    return records.map(record => total ? weights.reduce((sum, { form, weight }) => sum + (record.has(form) ? weight : 0), 0) / total : 0);
+  };
+  const asked = forms([input.prompt, ...(input.semanticTerms ?? [])].join(' '));
+  // Tentative and contradictory context is not among these terms.
+  const state = held([...forms(buildGamingRetrievalTerms(input).contextTerms.join(' '))].filter(form => !asked.has(form)));
+  const own = held(asked).map((weight, index) => weight + READING_CONTEXT_SHARE * state[index]);
   const at = new Map(pool.map(({ evidence }, index) => [evidence.sourceId + '\u0000' + evidence.ordinal, own[index]]));
   for (const [index, { evidence }] of pool.entries()) {
     const beside = evidence.ordinal === undefined ? [] : [evidence.ordinal - 1, evidence.ordinal + 1]

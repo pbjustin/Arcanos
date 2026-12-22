@@ -503,6 +503,33 @@ describe('the records a reading is offered', () => {
     expect(shown.match(/Rank \d+ costs/gu)!.length).toBeGreaterThan(80);
   });
 
+  it('are ordered by the player\'s state as well, less than by the question', async () => {
+    // Ordinary text that says something new in every sentence, so that nothing but the words separates the records.
+    const nouns = ('keeper ledger rope torch map barrel window door cloak anvil fence cart market guard candle table roof drum mask net sail oar cage nest gate '
+      + 'path coin bread boot glove horn kettle ladder mirror needle pillow saddle shovel basket bottle bridge broom button cabinet carpet chimney clock curtain').split(' ');
+    const kinds = 'old narrow quiet broken heavy silver dusty golden crooked painted hidden wet cold bright wooden tall small round dark pale rusty empty busy green'.split(' ');
+    let seed = 11;
+    const pick = (list: readonly string[]) => list[(seed = seed * 48_271 % 2_147_483_647) % list.length];
+    const thing = () => pick(kinds) + ' ' + pick(nouns);
+    const rooms = (count: number) => Array.from({ length: count }, (_, index) => `<p>The ${thing()} keeps a ${thing()} in room ${index + 1}, and the ${thing()} beside it opens `
+      + `once a ${thing()} has moved the ${pick(nouns)}.</p>`).join('');
+    const chapel = 'In the Drowned Chapel, pull the lever behind the altar.';
+    const spear = 'The Reef Spear leans against the well.';
+    const page = { path: '/rooms', title: 'Elden Ring castle guide', body: `<p>This Elden Ring guide covers the castle.</p>${rooms(170)}<h2>South wing</h2><p>${chapel}</p>`
+      + `${rooms(60)}<h2>East wing</h2><p>${spear}</p>${rooms(60)}` };
+    const next = { prompt: 'What should I do next?', currentArea: 'Drowned Chapel' };
+    expect(await offerPages(next, [page])).toContain(chapel);
+    // A guess about the player and a contradiction decide nothing.
+    expect(await offerPages({ ...next, contextOrigins: { currentArea: 'tentative' } }, [page])).not.toContain(chapel);
+    expect(await offerPages({ ...next, contextConflicts: ['currentArea'] }, [page])).not.toContain(chapel);
+    writeRuntimeEnv('ARCANOS_GAMING_RAG_MAX_CHUNKS', '1');
+    try {
+      const shown = await offerPages({ prompt: 'Where is the Reef Spear?', currentArea: 'Drowned Chapel' }, [page]);
+      expect(shown).toContain(spear);
+      expect(shown).not.toContain(chapel);
+    } finally { unsetRuntimeEnv('ARCANOS_GAMING_RAG_MAX_CHUNKS'); }
+  });
+
   it('are the whole of an ordinary guide page, whatever words the question shares with it', async () => {
     const { pageChars, shown } = await offer('How do I drink more often before resting?', [['Wardens', filler(24, 'warden')],
       ['Merchants', filler(24, 'merchant')], ['Shrines', answer]]);
