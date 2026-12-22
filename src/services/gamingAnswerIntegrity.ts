@@ -240,6 +240,9 @@ const wordForm = (word: string) => word.length > 3 ? word.replace(/(?:ing|ed|es|
 /** The words of a text without its articles and possessives, and without what a contraction adds to a pronoun. */
 const claimWords = (text: string) => gamingLexicalTokens(gamingClaimWords(text.replace(/['\u2019](?:ve|ll|d|m|re)\b/giu, '')));
 
+/** A short everyday word stands in almost any line and names nothing. */
+const namesSomething = (word: string) => word.length > 4 || gamingSourceTopicTerms(word).length > 0;
+
 type Rule = (text: string) => boolean;
 /** A stretch of a statement and the places of the words that make it a claim. For a later action of the same actor, `after` holds the
  * words between the two actions. */
@@ -311,9 +314,7 @@ function printsClaim({ tokens, places, after }: RuleClaim, statement: string, li
   const beside = tokens.map((token, at) => ({ token, at })).filter(({ at }) => !places.includes(at) && places.some(place => clauses[place] === clauses[at]));
   // A narrator tells of his own play. A first person that turns to the player is this service, unless the line turns to its reader too.
   if (claimed.some(word => FIRST_PERSON.test(word)) && beside.some(({ token }) => ADDRESSES_PLAYER.test(token)) && !ADDRESSES_PLAYER.test(line)) return false;
-  // A short everyday word stands in almost any line and names nothing.
-  const naming = (within: (at: number) => boolean) => beside.filter(({ at }) => within(at)).flatMap(({ token }) => claimWords(token))
-    .filter(word => word.length > 4 || gamingSourceTopicTerms(word).length);
+  const naming = (within: (at: number) => boolean) => beside.filter(({ at }) => within(at)).flatMap(({ token }) => claimWords(token)).filter(namesSomething);
   const [first, last] = [places[0], places[places.length - 1]];
   const before = naming(at => at < first);
   // Who acts is a part of the claim about it. What is called current stands before the word for it.
@@ -342,6 +343,16 @@ export function gamingClaimsBeyondEvidence(answer: string, knowledge: GamingStor
   });
   // The rule is asked again about the whole answer without what its lines print. Nothing else that it recognizes escapes it.
   return objects(rest.join('\n'));
+}
+
+/** Whether a text that a wording rule recognizes is about something that a line it cites names, beside the words of the rule. */
+export function gamingCitedLinesName(answer: string, knowledge: GamingStoredKnowledgeContext, recognizes: Rule): boolean {
+  const evidence = buildGamingJudgeEvidence(knowledge) ?? [];
+  return citedAnswerParts(answer).some(({ text, citations }) => {
+    const named = new Set(evidence.filter(passage => citations.includes(passage.sourceNumber)).flatMap(passage => claimWords(passage.text)).map(wordForm));
+    return Boolean(claimsIn(text, recognizes)?.claims.some(({ tokens, places }) => tokens.some((token, at) => !places.includes(at)
+      && claimWords(token).some(word => namesSomething(word) && named.has(wordForm(word))))));
+  });
 }
 
 /** Source aliases bind the exact selected identity and revision set. The model

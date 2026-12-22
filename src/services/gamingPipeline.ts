@@ -79,7 +79,7 @@ import type { GamingCoverageIntent } from '@shared/gaming/gamingRetrievalPolicy.
 import { gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
 import { checkGamingAnswerIntegrity, checkGamingConversationalAnswerIntegrity, gamingAnswerQualifications,
   createGamingEvidenceClaims, createGamingProseCitations, PARTIAL_EXTRACTION_QUALIFICATION,
-  gamingClaimsBeyondEvidence, gamingVisibleProse, requiresGamingClosedPassages, resolveGamingGuideCitations, retainGamingSubjectClaims } from '@services/gamingAnswerIntegrity.js';
+  gamingCitedLinesName, gamingClaimsBeyondEvidence, gamingVisibleProse, requiresGamingClosedPassages, resolveGamingGuideCitations, retainGamingSubjectClaims } from '@services/gamingAnswerIntegrity.js';
 import { formatGamingGuidePresentation } from '@services/gamingGuidePresentation.js';
 import { GAMING_FILTERED_ANSWER_REASON, GAMING_PRE_LIMITATION_CANDIDATE, GAMING_PRESENTED_ANSWER, GAMING_UNSTATED_PARTS,
   type GamingPresentedAnswer, type GamingUnstatedParts } from '@shared/gaming/gamingPresentedAnswerBinding.js';
@@ -1684,7 +1684,9 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     ).response;
     if (
       trinityResult.reasoningHonesty?.responseMode === "refusal"
+      // A guide can say what nobody can browse or reach yet. A sentence about something that a line it cites names is for the reviews.
       || isPureGamingProviderRefusal(substantiveCandidate)
+        && !(reviewRequired && gamingCitedLinesName(gameplayCandidate, clearKnowledge, isPureGamingProviderRefusal))
       || !hasVisibleContent(substantiveCandidate)
     ) {
       // A citation after the removed sentence can survive as a separate segment.

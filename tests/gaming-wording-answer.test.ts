@@ -18,7 +18,9 @@ interface Block extends Omit<AuthoredStatement, 'says'> { text: string; cites?: 
   beyondNotice?: true }
 interface Case { game: string; question: string; mode?: 'guide' | 'build'; request?: Partial<GamingHybridQuery>; pages: Page[]; answer: Block[]; urls?: string[];
   /** The first page is a publisher's release index. The backend follows it to the article. */
-  release?: true }
+  release?: true;
+  /** A sentence of the page that answers the question and that the answer leaves out. */
+  states?: string }
 type Careless = 'review' | 'counter-review';
 
 let urls: string[] | undefined;
@@ -62,14 +64,14 @@ const messageText = (payload: any): string => (payload.instructions ?? '') + '\n
   : payload.input.map((message: any) => typeof message.content === 'string' ? message.content : message.content.map((part: any) => part.text ?? '').join('')).join('\n'));
 
 /** Ask the question, submit the pages and answer every model request. */
-async function ask({ game, question, mode = 'guide', request = {}, answer, release, ...rest }: Case, careless: Careless[] = []) {
+async function ask({ game, question, mode = 'guide', request = {}, answer, release, states, ...rest }: Case, careless: Careless[] = []) {
   pages = rest.pages;
   urls = rest.urls;
   const reading: AuthoredReading = { request: [{ text: question, status: 'ANSWERED' }],
-    statements: answer.map(({ text, cites: _cites, beyondNotice: _beyond, ...statement }) => ({ says: text.replace(/[*_`]/gu, '').replace(/[.!]\s*$/u, ''), ...statement })) };
+    statements: [...answer.map(({ text, cites: _cites, beyondNotice: _beyond, ...statement }) => ({ says: text.replace(/[*_`]/gu, '').replace(/[.!]\s*$/u, ''), ...statement })), ...(states ? [{ says: states, evidence: [states] }] : [])] };
   // What a careful reviewer makes of the answer beside the notices it is shown.
   const reviewed = ({ qualifications = [] }: { qualifications?: string[] }): AuthoredReading => !qualifications.some(notice => /not been independently verified/u.test(notice)) ? reading
-    : { ...reading, statements: reading.statements.map((statement, index) => answer[index].beyondNotice
+    : { ...reading, statements: reading.statements.map((statement, index) => answer[index]?.beyondNotice
       ? { ...statement, verdict: 'UNSUPPORTED' as const, reason: 'NOT_STATED' as const } : statement) };
   const written = answer.map(block => ({ text: block.text, cites: (block.cites ?? [0]).map(address) }));
   const formats: string[] = [];
@@ -284,6 +286,30 @@ describe('a word such as "live", "latest" or "current" that the cited page print
     const { response, formats } = await ask({ ...row('brazier gate', gate, gate, live, { request: version }), pages: [guide(reach, 'brazier gate', 'Patch: 1.4', gate)] });
     expect(response).toBeUndefined();
     expect(formats.filter(format => SEMANTIC_AUDIT_FORMATS.includes(format))).toEqual([]);
+  });
+});
+
+describe('something that nobody can browse or reach yet', () => {
+  const stalls = 'You cannot browse the market stalls until the festival starts.';
+  const web = 'The web is closed off until the Spider Queen is defeated.';
+  const row = (topic: string, line: string, text: string, more: Partial<Block> = {}): Case => ({ game: reach, question: `What does the guide say about the ${topic}?`,
+    pages: [guide(reach, topic, line)], answer: [{ text, evidence: [line.slice(0, -1)], ...more }] });
+  it.each([
+    ["We can't browse the market stalls until the festival starts.", row('market', stalls, "We can't browse the market stalls until the festival starts.")],
+    ['I cannot browse the stalls of the market before the festival starts.', row('market', stalls, 'I cannot browse the stalls of the market before the festival starts.')],
+    ["We can't access the web until the Spider Queen is defeated.", row('spider cave', web, "We can't access the web until the Spider Queen is defeated.")]
+  ])('is no refusal of the provider: %s', async (_text, answered) => { await expectDelivered(answered); });
+
+  it.each(["I can't browse.", "I can't access the web.", 'I cannot help with this request.'])
+    ('leaves a refusal of the provider a failed generation that nobody reviews: %s', async text => {
+      const { result, response, formats } = await ask(row('spider cave', web, text));
+      expect(response).toBeUndefined();
+      expect(result.reason).toBe('GENERATION_UNAVAILABLE');
+      expect(formats.filter(format => reviews.includes(format))).toEqual([]);
+    });
+
+  it('leaves a refusal that names something of the page to both reviews', async () => {
+    await expectStoppedByReviews({ ...row('market', stalls, "I can't access the web to look at the market stalls.", { verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }), states: stalls.slice(0, -1) });
   });
 });
 
