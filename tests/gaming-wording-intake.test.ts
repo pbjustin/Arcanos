@@ -413,3 +413,58 @@ describe('a platform or a region that stands in the question', () => {
       answer: 'The right lever controls the drawbridge.', evidence: 'The right lever controls the crane', judged: { verdict: 'CONTRADICTED', reason: 'DIFFERENT_SUBJECT' } }
   ])('does not let a page about another one answer: "$question"', expectWithheld);
 });
+
+describe('a version in the question', () => {
+  const smith = { title: 'Lantern Reach blacksmith guide', page: '<h1>Blacksmith</h1><p>This Lantern Reach guide covers version 1.4.</p><p>Since version 1.4 the blacksmith stands beside the north well.</p>',
+    answer: 'The blacksmith stands beside the north well.', evidence: 'the blacksmith stands beside the north well' };
+  const parry = { title: 'Lantern Reach buckler parry guide', page: '<h1>Buckler parry</h1><p>The buckler is a shield in Lantern Reach.</p>'
+    + '<p>The buckler parry window is 8 frames in patch 1.09 and 10 frames in patch 1.10.</p>', evidence: 'The buckler parry window is 8 frames in patch 1.09 and 10 frames in patch 1.10' };
+  it.each<Row>([
+    { question: 'I last played version 1.2. Where is the blacksmith in version 1.4?', context: ['I last played version 1.2.'], ...smith },
+    { question: 'I finished it in patch 1.2, where is the blacksmith in version 1.4?', context: ['I finished it in patch 1.2,'], ...smith },
+    { question: 'I last played version 1.2. Where is the blacksmith now?', context: ['I last played version 1.2.'], ...smith },
+    { question: 'I last played version 1.2. Where is the blacksmith?', context: ['I last played version 1.2.'], request: { version: '1.4' }, ...smith }
+  ])('is context where it only tells about the player: "$question"', expectDelivered);
+
+  it.each<Row>([
+    { question: 'How long is the buckler parry window in patch 1.09 and in patch 1.10?', ...parry, answer: 'The window is 8 frames in patch 1.09 and 10 frames in patch 1.10.' },
+    { question: 'Did the buckler parry window change between version 1.09 and 1.10?', ...parry, answer: 'It is 8 frames in patch 1.09 and 10 frames in patch 1.10.' }
+  ])('may be one of several that the reading compares: "$question"', expectDelivered);
+
+  it.each<Row>([
+    { question: 'Where is the lever in puzzle (1.2)?', title: 'Lantern Reach puzzle 1.2 guide', page: '<h1>Puzzle 1.2</h1><p>Puzzle 1.2 is the second puzzle of Lantern Reach.</p><p>The lever is behind the left statue.</p>',
+      answer: 'The lever is behind the left statue.', evidence: 'The lever is behind the left statue' },
+    { question: 'Which key opens door (2.14) in the mill?', title: 'Lantern Reach mill guide', page: '<h1>Mill</h1><p>The mill is a place in Lantern Reach.</p><p>The iron key opens door 2.14 in the mill.</p>',
+      answer: 'The iron key opens door 2.14.', evidence: 'The iron key opens door 2.14 in the mill' }
+  ])('is no decimal in brackets: "$question"', async row => {
+    await expectDelivered(row);
+    expect((await ask(row)).answer!.response).not.toContain('version');
+  });
+
+  it.each<[string, Record<string, unknown>, string | undefined]>([
+    ['Where is the blacksmith in version 1.4?', {}, '1.4'], ['I play on version 1.2. Where is the blacksmith?', {}, '1.2'], ['Lantern Reach (1.2): where is the blacksmith?', {}, '1.2'], ['Where is the blacksmith (v1.2)?', {}, '1.2'],
+    ['Where is the blacksmith in version 1.4? I finished it in version 1.2.', {}, '1.4'], ['How long is the parry window in patch 1.09 and in patch 1.10?', {}, undefined], ['Compare the smith in version 1.2 with version 1.4.', { version: '1.4' }, '1.4']
+  ])('is handed on as the requested one in "%s" %j: %s', async (question, request, version) => {
+    const retrieve = jest.fn(async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }));
+    // No hint about evidence: a question about releases is never answered from memory.
+    const body = (await createGamingHybridWorkflow({ retrieve }).query(query(question, { ...request, semanticAssistance: { version: 'gaming-semantic-v2' } }), actor)).body;
+    expect(body).toMatchObject({ nextAction: 'search' });
+    expect((retrieve.mock.calls as unknown as Array<[{ requestedVersion?: string }]>)[0][0].requestedVersion).toBe(version);
+  });
+
+  it('still contradicts another version in the field', async () => {
+    expect(await first('Where is the blacksmith in version 1.2?', { version: '1.4' })).toMatchObject({ nextAction: 'stop', reason: 'VERSION_CONTEXT_CONFLICT' });
+    expect(await first('How long is the parry window in patch 1.09 and in patch 1.10?', { version: '1.4' })).toMatchObject({ nextAction: 'stop', reason: 'VERSION_CONTEXT_CONFLICT' });
+  });
+
+  it.each<Row>([
+    { question: 'I last played version 1.2. Where is the blacksmith in version 1.4?', context: ['I last played version 1.2.'], title: 'Lantern Reach blacksmith guide',
+      page: '<h1>Blacksmith</h1><p>The blacksmith is a merchant in Lantern Reach.</p><p>In version 1.2 the blacksmith stands beside the south gate.</p>', answer: 'The blacksmith stands beside the south gate.',
+      evidence: 'the blacksmith stands beside the south gate', judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['In version 1.2'] } },
+    { question: 'How long is the buckler parry window in patch 1.09 and in patch 1.10?', title: 'Lantern Reach buckler parry guide',
+      page: '<h1>Buckler parry</h1><p>The buckler is a shield in Lantern Reach.</p><p>In patch 1.10 the buckler parry window is 10 frames.</p>', answer: 'The buckler parry window is 10 frames.',
+      evidence: 'the buckler parry window is 10 frames', judged: { conditions: ['In patch 1.10'], conditionsPreserved: false, shownBy: ['In patch 1.10'] } },
+    { question: 'Where is the lever in puzzle (1.2)?', title: 'Lantern Reach puzzle 1.3 guide', page: '<h1>Puzzle 1.3</h1><p>Puzzle 1.3 is the third puzzle of Lantern Reach.</p><p>In puzzle 1.3 the lever is behind the right statue.</p>',
+      answer: 'The lever is behind the right statue.', evidence: 'the lever is behind the right statue', judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['In puzzle 1.3'] } }
+  ])('does not make a page about another one an answer: "$question"', expectWithheld);
+});

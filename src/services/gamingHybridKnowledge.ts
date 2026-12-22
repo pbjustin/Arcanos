@@ -155,6 +155,29 @@ function gamingRequestRefersToSpecificSource(question: string, semantic: boolean
     || /\b(?:use|check|read|consult|summari[sz]e|review|explain|analy[sz]e)\s+(?:that|this)\s+(?:pasted\s+)?(?:guide|walkthrough|wiki|article|source|documentation)\b/iu.test(question);
 }
 
+/**
+ * The versions that a question asks about. What the player last played is context, and so is a version in a sentence that
+ * only tells about the player where another one is asked about. A decimal in brackets is a version only after the name of
+ * the game or a release word. Where the question asks about several, the reading compares them and none is the requested one.
+ */
+function gamingAskedVersions(request: { game: string; prompt: string }): string[] {
+  const registered = resolveGamingRegistryGame(request.game);
+  const names = [request.game, ...(registered ? [registered.name, ...registered.aliases] : [])].map(gamingRegistryLiteralPattern).join('|');
+  const named = new RegExp(`(?:${names}|\\b(?:patch|version|update|release|hotfix|build))\\s*$`, 'iu');
+  const prompt = request.prompt.replace(/\(\s*\d{1,3}(?:\.\d{1,3}){1,2}\s*\)/gu, (decimal, at: number) => named.test(request.prompt.slice(0, at)) ? decimal : ' ');
+  const opening = '^\\s*(?:(?:and|but|so|well|because|since|when|before|after|while|although|though)\\s+)*';
+  const tells = new RegExp(opening + '(?:i|we|my|our)\\b', 'iu');
+  const lastPlayed = new RegExp(opening + '(?:i|we)\\s+last\\b', 'iu');
+  // A comma ends such a sentence too: "I last played in 1.2, where is the smith in 1.4?"
+  const sentences = prompt.split(/(?<=[!?;\n]|\.(?!\d))/u).flatMap(sentence => tells.test(sentence) ? sentence.split(/(?<=,)/u) : [sentence]).filter(sentence => sentence.trim());
+  const versions = (parts: string[]) => extractExplicitGamingVersions({ ...request, prompt: parts.join(' ') });
+  const all = versions(sentences.length > 1 ? sentences.filter(sentence => !lastPlayed.test(sentence)) : sentences);
+  if (all.length < 2) return all;
+  const questions = sentences.filter(sentence => /\?\s*$/u.test(sentence));
+  const asked = versions(questions.length ? questions : sentences.filter(sentence => !tells.test(sentence)));
+  return asked.length ? asked : all;
+}
+
 /** A guide handoff does not establish which gameplay question the player wants answered. */
 function gamingGuideHandoffNeedsQuestion(question: string): boolean {
   const wording = gamingHybridCitationLinks(question).reverse().reduce((text, { start, end }) => {
@@ -1503,11 +1526,12 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         return missing;
       }
       const request = { game: input.game, prompt: input.question, mode: input.mode };
-      const versions = assistance ? extractExplicitGamingVersions(request) : [];
-      if (versions.length > 1) return failure(context, 'MULTI_VERSION_SCOPE_UNSUPPORTED', 400, undefined, input.contractVersion);
-      if (versions[0] && input.requestedVersion && versions[0] !== normalizeGamingVersionContext(input.requestedVersion))
+      const readsQuestion = gamingEvidenceValidationMode() !== 'legacy';
+      const versions = !assistance ? [] : readsQuestion ? gamingAskedVersions(request) : extractExplicitGamingVersions(request);
+      if (versions.length > 1 && !readsQuestion) return failure(context, 'MULTI_VERSION_SCOPE_UNSUPPORTED', 400, undefined, input.contractVersion);
+      if (versions.length && input.requestedVersion && !versions.includes(normalizeGamingVersionContext(input.requestedVersion)))
         return failure(context, 'VERSION_CONTEXT_CONFLICT', 400, undefined, input.contractVersion);
-      input.requestedVersion ??= versions[0];
+      if (versions.length === 1) input.requestedVersion ??= versions[0];
       const hint = assistance?.evidenceNeed;
       const explicitFreshness = resolveGamingFreshnessDisposition({ ...request, requestedVersion: input.requestedVersion }) === 'REQUIRED';
       // A version alone can accompany a current-patch request. Explicit historical
@@ -1515,7 +1539,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const historical = GAMING_HISTORICAL_SCOPE.test(input.question.replace(/https?:\/\/\S+/giu, ' '));
       const freshnessRequirement = !historical && !requiresGamingLiveCurrentness(request)
         && (hint === 'live_status' || hint === 'current_patch') ? hint : undefined;
-      const research = !assistance || hint !== undefined || guideUrls.length > 0 || explicitFreshness
+      const research = !assistance || hint !== undefined || guideUrls.length > 0 || explicitFreshness || versions.length > 1
         || gamingRequestNeedsSources(sourceRequest);
       const interpretation = assistance?.interpretation;
       const conversation = research ? undefined : interpretation ? { interpretation: redactString(interpretation) } : {};

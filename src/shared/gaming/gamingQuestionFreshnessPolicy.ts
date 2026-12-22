@@ -53,7 +53,7 @@ function asksCurrentCompatibility(prompt: string): boolean {
     || /\b(?:is|are|does|do)\b.{0,80}\b(?:still (?:work|apply)|current|latest|newest|compatible (?:today|now))\s*[?!.]*$/iu.test(prompt)
     || /(?:(?:^|[.!?,;\n]\s*|\b(?:and|but|or|if|whether)\s+)(?:is|are)\b[^?!.\n]{0,80}|\b(?:is|are)\s+(?:(?:already|still|now)\s+)?)\blive\s*[?!.]*$/iu.test(prompt)
     || /\b(?:current|latest|live)\s+(?:game\s+)?(?:meta|compatibility|mechanics?|rules?|patch|version|update|release|client|servers?)\b/iu.test(prompt)
-    || /\b(?:patch|version|update)\s+v?\d+(?:\.\d+){1,3}\b.{0,40}\b(?:active|live|current|latest|newest|today|now)\b/iu.test(prompt)
+    || /\b(?:patch|version|update)\s+v?\d+(?:\.\d+){1,3}\b[^?!.\n]{0,40}\b(?:active|live|current|latest|newest|today|now)\b/iu.test(prompt)
     || /\b(?:does|do|is|are)\b.{0,80}\b(?:work|apply|valid|accurate|compatible|viable)\s+(?:right\s+)?(?:now|today)\b/iu.test(prompt);
 }
 
