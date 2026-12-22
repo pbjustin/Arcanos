@@ -454,8 +454,33 @@ function requestedFieldBindings(prompt: string, claimShape: GamingStructuralClai
   return bindings;
 }
 
-function conflictingUnits(units: readonly GamingEvidenceUnit[], claimShape: GamingStructuralClaimShape, compareAcrossSources = false): Set<GamingEvidenceUnit> {
+/** The most rows about one thing that are compared pair by pair. More of them are judged by the narrower comparison. */
+const MAX_COMPARED_RECORDS = 256;
+
+/** Of rows that give different values for one thing, those that another one contradicts although it agrees with them in every other column that both
+ * have. Within one page the heading above a row counts as such a column. "Upgrade: +0" and "Upgrade: +10" tell two values apart. Rows of one table
+ * that list several resources of a site, or several changes of a mechanic, contradict nothing. */
+function contradictingRecords(units: readonly GamingEvidenceUnit[], valueKeys: readonly string[]): readonly GamingEvidenceUnit[] {
+  if (units.length > MAX_COMPARED_RECORDS) return units;
+  const rows = units.map(unit => {
+    const { sourceUrl, strategy } = unit.provenance;
+    const { heading, caption, qualifiers, scope } = unit.context;
+    const columns = new Map<string, string>();
+    for (const [key, value] of [...unit.fields.map(field => [fieldKey(field.label), field.value]), ['qualifiers', qualifiers?.join(' ')],
+      ['heading of ' + sourceUrl, heading], ['caption of ' + sourceUrl, caption]] as const)
+      if (key && value) columns.set(key, [columns.get(key), normal(value)].filter(Boolean).join(' | '));
+    const value = (keys: readonly string[]) => JSON.stringify(keys.map(key => columns.get(key) ?? null));
+    return { unit, value: value(valueKeys), measured: value(valueKeys.filter(key => !['resource', 'change'].includes(key))),
+      table: JSON.stringify([sourceUrl, strategy, scope.split('/')[0]]), others: [...columns].filter(([key]) => !valueKeys.includes(key)), columns };
+  });
+  return rows.filter(row => rows.some(other => row.value !== other.value && !(row.table === other.table && row.measured === other.measured)
+    && row.others.every(([key, value]) => !other.columns.has(key) || other.columns.get(key) === value))).map(row => row.unit);
+}
+
+/** Records that give different values for one thing. Without a reading, whatever else they say. `whole`: a reading sees each record with all its columns. */
+function conflictingUnits(units: readonly GamingEvidenceUnit[], claimShape: GamingStructuralClaimShape, compareAcrossSources = false, whole = false): Set<GamingEvidenceUnit> {
   const assertions = new Map<string, { units: GamingEvidenceUnit[]; values: Set<string> }>();
+  const valueKeys = claimShape === 'location' ? ['resource'] : claimShape === 'statistic' ? ['value', 'unit'] : ['change', 'before', 'after'];
   for (const unit of units) {
     const fields = new Map(unit.fields.map(field => [fieldKey(field.label), normal(field.value)]));
     const identityKeys = claimShape === 'location' ? ['system', 'body', 'site']
@@ -463,13 +488,13 @@ function conflictingUnits(units: readonly GamingEvidenceUnit[], claimShape: Gami
       : claimShape === 'patch_change' ? ['mechanic', fields.has('patch') ? 'patch' : 'scope'] : [];
     if (!identityKeys.length || identityKeys.some(key => !fields.get(key))) continue;
     const identity = JSON.stringify([...(compareAcrossSources ? [] : [unit.provenance.sourceUrl]), ...identityKeys.map(key => fields.get(key))]);
-    const valueKeys = claimShape === 'location' ? ['resource'] : claimShape === 'statistic' ? ['value', 'unit'] : ['change', 'before', 'after'];
     if (!valueKeys.some(key => fields.get(key))) continue;
     const assertion = JSON.stringify([...valueKeys.map(key => fields.get(key) ?? null), ...(unit.context.qualifiers ?? []).map(normal)]);
     const entry = assertions.get(identity) ?? { units: [], values: new Set<string>() };
     entry.values.add(assertion); entry.units.push(unit); assertions.set(identity, entry);
   }
-  return new Set([...assertions.values()].filter(entry => entry.values.size > 1).flatMap(entry => entry.units));
+  return new Set([...assertions.values()].filter(entry => entry.values.size > 1)
+    .flatMap(entry => whole ? contradictingRecords(entry.units, valueKeys) : entry.units));
 }
 
 /** Internal normalized tuple projection for optional corroboration. The caller must
@@ -504,7 +529,7 @@ export function readGamingStructuralClaimAssertion(unit: GamingEvidenceUnit): {
 /** Compare full source batches while preserving each document's validation cap. */
 export function gamingCrossSourceStructuralConflict(input: {
   sources: readonly { sourceUrl: string; units: readonly GamingEvidenceUnit[] }[];
-  prompt?: string; mode?: 'guide' | 'build' | 'meta';
+  prompt?: string; mode?: 'guide' | 'build' | 'meta'; semanticEvidence?: boolean;
 }): boolean | undefined {
   // Inspection covers the existing six gameplay + three official artifacts and
   // eight stored sources. Selected generation context keeps its smaller caps.
@@ -526,7 +551,27 @@ export function gamingCrossSourceStructuralConflict(input: {
     bySource.set(source.sourceUrl, unique);
   }
   const units = [...bySource.values()].flatMap(source => [...source.values()]);
-  return conflictingUnits(units, shape(input, units), true).size > 0;
+  return conflictingUnits(units, shape(input, units), true, input.semanticEvidence).size > 0;
+}
+
+const CONTRADICTED = 'contradictory_structural_records';
+const DISPUTED_CLAIMS = ['location', 'statistic', 'patch_change'] as const;
+/** Records that were compared with all their columns. A second pass over the page leaves them as they are. */
+const comparedWhole = new WeakSet<GamingEvidenceUnit>();
+
+/** A page with its records as a reading is shown them. Extraction does not know which lane follows and marks two rows as soon as they give different
+ * values for one thing. Where every row is read with all its columns, only rows that agree in each of the others contradict each other. */
+export function withWholeGamingRecords<T extends { evidenceUnits?: readonly GamingEvidenceUnit[] }>(document: T): T {
+  const units = document.evidenceUnits ?? [];
+  const marked = (unit: GamingEvidenceUnit) => unit.integrity.status === 'ambiguous' && unit.integrity.reasons.length === 1 && unit.integrity.reasons[0] === CONTRADICTED;
+  if (!units.some(marked)) return document;
+  const conflicts = new Set(DISPUTED_CLAIMS.flatMap(claim => [...conflictingUnits(units, claim, false, true)]));
+  return { ...document, evidenceUnits: units.map(unit => {
+    if (!marked(unit) || conflicts.has(unit)) return unit;
+    const whole: GamingEvidenceUnit = { ...unit, integrity: { status: 'complete', reasons: [] } };
+    comparedWhole.add(whole);
+    return whole;
+  }) };
 }
 
 /** Document-wide source disagreements are retained, never resolved toward a user's requested value. */
@@ -537,14 +582,17 @@ export function markGamingEvidenceUnitConflicts(input: readonly GamingEvidenceUn
   const limit = GAMING_STRUCTURAL_EVIDENCE_LIMITS.units;
   if (input.length > limit * 2) return [];
   const units = [...readGamingEvidenceUnits(input.slice(0, limit)), ...readGamingEvidenceUnits(input.slice(limit))];
-  const conflicts = new Set((['location', 'statistic', 'patch_change'] as const).flatMap(claim => [...conflictingUnits(units, claim)]));
+  const open = units.filter(unit => !comparedWhole.has(unit));
+  const conflicts = new Set(DISPUTED_CLAIMS.flatMap(claim => [...conflictingUnits(open, claim)]));
   return units.map(unit => conflicts.has(unit) ? { ...unit, integrity: { status: 'ambiguous' as const,
-    reasons: [...new Set([...unit.integrity.reasons, 'contradictory_structural_records'])].slice(0, 16) } } : unit);
+    reasons: [...new Set([...unit.integrity.reasons, CONTRADICTED])].slice(0, 16) } } : unit);
 }
 
 /** One record must support a tuple. Extraction, authority, applicability and consent stay separate decisions. */
 export function assessGamingStructuralUsability(input: {
   units?: readonly GamingEvidenceUnit[]; prompt?: string; game?: string; mode?: 'guide' | 'build' | 'meta'; proseText?: string; compareAcrossSources?: boolean;
+  /** Set where a reading sees each record with all its columns. */
+  semanticEvidence?: boolean;
 }): GamingStructuralUsability {
   // Required-source identities are handled separately. Apply the existing
   // retrieval URL boundary before binding in-game labels and opaque identifiers.
@@ -598,7 +646,7 @@ export function assessGamingStructuralUsability(input: {
     const relevant = terms.length > 0 && hasValueAnchor && gamingTermCoverage(unit.text, terms) >= 0.25;
     return { unit, missing, relevant, sameScope, qualified };
   });
-  const conflicts = conflictingUnits(units, claimShape, input.compareAcrossSources);
+  const conflicts = conflictingUnits(units, claimShape, input.compareAcrossSources, input.semanticEvidence);
   const contradictory = (unit: GamingEvidenceUnit) => conflicts.has(unit);
   const supporting = candidates.filter(item => !item.missing.length && item.relevant && item.sameScope && !item.qualified && !contradictory(item.unit));
   const nearest = candidates.filter(item => item.relevant && item.sameScope).sort((a, b) => a.missing.length - b.missing.length)[0];

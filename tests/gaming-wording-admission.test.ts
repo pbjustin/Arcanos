@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { ARCANOS_BEHAVIORAL_PROFILE } from '../src/shared/gpt/arcanosBehavioralProfile.js';
+import { assessGamingStructuralUsability, markGamingEvidenceUnitConflicts, withWholeGamingRecords } from '../src/shared/gaming/gamingStructuralEvidence.js';
+import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
+import { chunkGamingDocument } from '../src/services/gamingDurableDocumentChunks.js';
 import { readRuntimeEnv, unsetRuntimeEnv, writeRuntimeEnv } from '../src/platform/runtime/env.js';
 import { configureLiveValidationModelRuntime } from '../scripts/start-live-validation-runtime.mjs';
 import { COORDINATED_MODEL_POLICY, coordinatedStageModels } from '../scripts/live-validation-budget.mjs';
@@ -166,5 +169,67 @@ describe('a table row with a note of its own', () => {
   it('withholds the value of a superseded row for the item that replaced it', async () => {
     await withholds(axe, [{ ...axes(''), body: '<h1>Axes</h1><p>The axes are weapons in Lantern Reach.</p>' + table(['Weapon', 'Stat', 'Value', 'Notes'],
       ['Old Axe', 'Damage', '80', 'Superseded by the Frost Axe']) }], [{ text: 'The Frost Axe deals 80 damage.', evidence: ['Value: 80'], verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT' }]);
+  });
+});
+
+describe('two table rows that give different values for one thing', () => {
+  const lance = { game: 'Starfarer Drift', question: 'What damage does the Frost Lance do at +10?' };
+  const heads = ['Weapon', 'Stat', 'Value', 'Edition', 'Upgrade'];
+  const [plain, upgraded] = [['Frost Lance', 'Damage', '120', 'Base game', '+0'], ['Frost Lance', 'Damage', '240', 'Base game', '+10']];
+  const weapons = (body: string, title = 'Starfarer Drift weapons guide'): Page => ({ title, body: '<h1>' + title + '</h1><p>This Starfarer Drift guide explains the weapons.</p>' + body });
+  const answer = { text: 'At +10 the Frost Lance deals 240 damage.', evidence: ['Value: 240'] };
+
+  it('are both read when another column tells them apart, on one page and on two', async () => {
+    const { shown } = await delivers(lance, [weapons(table(heads, plain, upgraded))], [answer]);
+    expect(shown.lines.filter(line => /Value: \d+/u.test(line))).toHaveLength(2);
+    await delivers(lance, [weapons(table(heads, plain)), weapons(table(heads, upgraded), 'Starfarer Drift upgrade guide')], [{ ...answer, page: 1 }]);
+  });
+
+  it('are both read when they stand under different headings of one page', async () => {
+    const section = (mode: string, value: string) => '<h2>' + mode + '</h2>' + table(heads.slice(0, 4), ['Frost Lance', 'Damage', value, 'Base game']);
+    await delivers({ ...lance, question: 'What damage does the Frost Lance do in hard mode?' }, [weapons(section('Normal mode', '120') + section('Hard mode', '90'))],
+      [{ text: 'In hard mode the Frost Lance deals 90 damage.', evidence: ['Value: 90'] }]);
+  });
+
+  it('are both read when one table lists two finds of a site', async () => {
+    const sites = { title: 'Lantern Reach mining sites guide', body: '<h1>Mining sites</h1><p>The mining sites are places in Lantern Reach.</p>'
+      + table(['System', 'Body', 'Site', 'Resource'], ['Varn', 'Cinder', '4', 'Iron'], ['Varn', 'Cinder', '4', 'Cobalt']) };
+    await delivers({ game: 'Lantern Reach', question: 'What can I mine at site 4 on Cinder?' }, [sites],
+      [{ text: 'You can mine iron there.', evidence: ['Resource: Iron'] }, { text: 'You can mine cobalt there.', evidence: ['Resource: Cobalt'] }]);
+  });
+
+  it('still block when every column that both have agrees', async () => {
+    const other = weapons(table(heads.slice(0, 4), ['Frost Lance', 'Damage', '200', 'Base game']), 'Starfarer Drift lances guide');
+    const disputed = { ...answer, verdict: 'CONTRADICTED' as const, reason: 'CONFLICTING_PASSAGES' as const, shownBy: ['Value: 200'] };
+    await withholds(lance, [weapons(table(heads, upgraded)), other], [disputed]);
+    expect((await ask(lance, [weapons(table(heads, upgraded)), other], [disputed])).body.reason).toBe('CONTRADICTORY_EVIDENCE');
+    // On one page neither row is shown: no lane can tell which of them is right.
+    const { shown } = await ask(lance, [weapons(table(heads, upgraded, ['Frost Lance', 'Damage', '200', 'Base game', '+10']))], [disputed]);
+    expect(shown.lines.join('\n')).not.toMatch(/Value: 2/u);
+  });
+
+  it('withholds the value of the wrong row, and one that leaves out what tells it apart', async () => {
+    const rows = [weapons(table(heads, plain, upgraded))];
+    await withholds(lance, rows, [{ text: 'At +10 the Frost Lance deals 120 damage.', evidence: ['Value: 120'], verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT' }]);
+    await withholds({ ...lance, question: 'What damage does the Frost Lance do?' }, rows, [{ text: 'The Frost Lance deals 240 damage.', evidence: ['Value: 240'],
+      conditions: ['Upgrade: +10'], conditionsPreserved: false, shownBy: ['Upgrade: +10'] }]);
+  });
+
+  it('stay out of every lane that does not read them', async () => {
+    const unit = (id: string, [weapon, stat, value, edition, upgrade]: string[]): GamingEvidenceUnit => {
+      const fields = [weapon, stat, value, edition, upgrade].map((cell, index) => ({ label: heads[index], value: cell }));
+      return { id, kind: 'table_row', fields, text: fields.map(field => field.label + ': ' + field.value).join('; '), context: { scope: 'table-1/' + id },
+        provenance: { sourceUrl: 'https://guide-1.example.org/page', strategy: 'html_table', policyVersion: 'gaming-evidence-units/v1', locator: id, representation: 'html_dom' },
+        integrity: { status: 'complete', reasons: [] } };
+    };
+    const units = markGamingEvidenceUnitConflicts([unit('row-1', plain), unit('row-2', upgraded)]);
+    const text = units.map(row => row.text).join('\n\n');
+    // Extraction marks them for all lanes, and storage leaves them out.
+    expect(units.map(row => row.integrity.reasons)).toEqual([['contradictory_structural_records'], ['contradictory_structural_records']]);
+    expect((await chunkGamingDocument(text, { evidenceUnits: units })).chunks).toEqual([]);
+    const whole = withWholeGamingRecords({ evidenceUnits: units }).evidenceUnits;
+    expect((await chunkGamingDocument(text, { evidenceUnits: whole })).chunks.map(chunk => chunk.text)).toEqual(units.map(row => row.text));
+    const usability = (semanticEvidence: boolean) => assessGamingStructuralUsability({ units: whole, game: lance.game, prompt: lance.question, semanticEvidence }).reasonCodes;
+    expect([usability(false), usability(true)]).toEqual([['CONTRADICTORY_STRUCTURAL_RECORDS'], ['STRUCTURAL_CLAIM_FIELDS_MISSING']]);
   });
 });

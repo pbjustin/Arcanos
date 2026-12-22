@@ -179,8 +179,8 @@ export function assessGamingClearEvidence(
   const coverageProseText = progress.progressionDependent && progress.hasProgressAnchor
     ? gamingClearGuideTopicCoverageText(proseText, input.game) : proseText;
   const coverage = gamingTermCoverage(coverageProseText, focusTerms);
-  const structural = assessGamingStructuralUsability({ units: structuralUnits, ...input, proseText, compareAcrossSources: options.requireRequestCoverage });
-  const fullStructuralConflict = options.requireRequestCoverage ? gamingCrossSourceStructuralConflict({ ...input,
+  const structural = assessGamingStructuralUsability({ units: structuralUnits, ...input, proseText, compareAcrossSources: options.requireRequestCoverage, semanticEvidence: options.evidenceReading });
+  const fullStructuralConflict = options.requireRequestCoverage ? gamingCrossSourceStructuralConflict({ ...input, semanticEvidence: options.evidenceReading,
     sources: knowledge.sources.map(source => ({ sourceUrl: source.url,
       units: chunks.filter(chunk => chunk.sourceId === source.sourceId && chunk.publicUrl === source.url)
         .flatMap(chunk => chunk.evidenceUnits ?? []) })) }) : structural.materialConflict;

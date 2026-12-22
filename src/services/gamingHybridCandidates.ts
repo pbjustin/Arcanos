@@ -36,7 +36,7 @@ import { GAMING_HYBRID_LIMITS } from '@shared/gaming/gamingHybridContract.js';
 import { pickGamingPlayerContext } from '@shared/gaming/gamingPlayerContext.js';
 import type { GamingFreshnessRequirement } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
 import { gamingPlatformEvidenceMatchesRequest, gamingPlatformNames } from '@shared/gaming/gamingPlatformIdentity.js';
-import { assessGamingStructuralUsability, selectGamingSourceEditionScopedEvidence, selectGamingGameScopedDocument } from '@shared/gaming/gamingStructuralEvidence.js';
+import { assessGamingStructuralUsability, selectGamingSourceEditionScopedEvidence, selectGamingGameScopedDocument, withWholeGamingRecords } from '@shared/gaming/gamingStructuralEvidence.js';
 import type { GamingStructureDiagnostics } from '@shared/gaming/gamingEvidenceUnits.js';
 import { GAMING_CURRENTNESS_ADAPTER_VERSION } from '@shared/gaming/gamingCurrentnessAdapters.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage, gamingSelectedEvidenceIds, type GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
@@ -117,6 +117,8 @@ export interface GamingHybridAcceptedCandidate {
   /** The game or edition is unresolved, and only a reading of the evidence can settle it on a line that holds one of
    * the names of each entry. Set with durable storage disallowed. */
   scopePending?: ReadonlyArray<readonly string[]>;
+  /** The page was admitted for a reading, which is shown it as `readablePage` makes it. */
+  evidenceReading?: true;
   sourceContext: GamingStoredKnowledgeInput & { freshnessRequirement?: GamingFreshnessRequirement };
   sourceMetadataBinding: string;
   /** Server-created content-bound records retained for v2 recovery selection. */
@@ -183,6 +185,9 @@ function isReviewedOfficialCurrentnessSource(policy: ReturnType<typeof assessGam
     && (policy.category === 'official_updates' && ['current_index', 'article'].includes(policy.currentness)
       || policy.category === 'official_status' && policy.currentness === 'live_status'));
 }
+
+/** The page as its evidence is taken from it. A reading is shown each record with all its columns. */
+const readablePage = (document: ResolvedGamingDocument, evidenceReading: boolean): ResolvedGamingDocument => evidenceReading ? withWholeGamingRecords(document) : document;
 
 function unsafeHints(candidate: GamingHybridCandidateInput): boolean {
   return Object.entries(candidate).some(([key, value]) => key !== 'url' && value !== undefined
@@ -335,7 +340,7 @@ export async function evaluateGamingHybridCandidates(
         completeRecords: extractionDiagnostic?.completeUnits, partialRecords: extractionDiagnostic?.partialUnits,
         ambiguousRecords: extractionDiagnostic?.ambiguousUnits
       });
-      const gameScoped = selectGamingGameScopedDocument(document, input.game);
+      const gameScoped = selectGamingGameScopedDocument(readablePage(document, evidenceReading), input.game);
       if (gameScoped.status === 'conflict') {
         identityDiagnostic = { ruleId: gameScoped.status === 'conflict' ? 'gaming.identity.structured_game_conflict' : 'gaming.identity.structured_game_scope_unverified', evidenceCategory: 'structured_field' };
         reject(gameScoped.status === 'conflict' ? 'GAME_MISMATCH' : 'GAME_IDENTITY_UNVERIFIED'); continue;
@@ -674,7 +679,7 @@ export async function evaluateGamingHybridCandidates(
         sourceAssessment, assessmentBinding: sourceAssessmentBinding(sourceAssessment, sourceContext, authorityRestrictionCount), sourceContext,
         ...(authorityRestrictionCount === undefined ? {} : { authorityRestrictionCount }),
         sourceMetadataBinding: sourceMetadataBinding(freshness, policy), ...(v2 ? { evidenceRecords: records } : {}),
-        ...(scopePending ? { scopePending } : {}) };
+        ...(evidenceReading ? { evidenceReading } : {}), ...(scopePending ? { scopePending } : {}) };
       const binding = Object.freeze({ candidateId });
       authorityObservations.set(binding, observations);
       await assertGamingHybridAuthorityCurrent([binding], signal);
@@ -801,7 +806,8 @@ function requiredGamingHybridSourceIds(input: GamingStoredKnowledgeInput,
 /** Rebuild the record's text boundary from acquisition and the bound source assessment. */
 function gamingHybridRecordTextBinding(candidate: GamingHybridAcceptedCandidate): { text: string; articleScoped: boolean; prose?: string } {
   const articleScoped = candidate.sourceAssessment.dimensionScores.alignment.reasonCodes.includes('ACQUIRED_ARTICLE_SCOPE_IDENTITY');
-  const { document, sourceContext, freshness } = candidate;
+  const { sourceContext, freshness } = candidate;
+  const document = readablePage(candidate.document, candidate.evidenceReading === true);
   const gameScoped = selectGamingGameScopedDocument(document, sourceContext.game);
   if (gameScoped.status === 'conflict' || gameScoped.status === 'unverified') return { text: '', articleScoped: true };
   const selected = gameScoped.status === 'projected' ? gameScoped.document : document;

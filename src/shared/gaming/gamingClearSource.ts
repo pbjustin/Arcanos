@@ -10,7 +10,7 @@ import { allowsGamingSourceScopedDelivery } from './gamingQuestionFreshnessPolic
 import { assessGamingSourcePolicy, classifyGamingQuestionFreshness, extractGamingFreshnessMetadata, evaluateGamingFreshness, type GamingFreshnessEvidence, type GamingSourcePolicyAssessment } from './gamingFreshnessCore.js';
 import type { GamingStoredKnowledgeInput } from './gamingStoredEvidenceCore.js';
 import type { ResolvedGamingDocument } from '@services/gamingDocumentResolution.js';
-import { assessGamingStructuralUsability, classifyGamingEditionRequirements, readGamingEvidenceUnits, selectGamingEditionScopedEvidence, selectGamingSourceEditionScopedEvidence, selectGamingGameScopedDocument, isGamingDocumentMetadataUnit, isGamingReadableUnit, gamingPrimarySourceDeclarationPattern } from './gamingStructuralEvidence.js';
+import { assessGamingStructuralUsability, classifyGamingEditionRequirements, readGamingEvidenceUnits, selectGamingEditionScopedEvidence, selectGamingSourceEditionScopedEvidence, selectGamingGameScopedDocument, isGamingDocumentMetadataUnit, isGamingReadableUnit, gamingPrimarySourceDeclarationPattern, withWholeGamingRecords } from './gamingStructuralEvidence.js';
 import { createGamingClearAssessment, classifyGamingClearQuestion, gamingClearContextFingerprint,
   type GamingClearSourceRole } from './gamingClearPolicy.js';
 import { detectGamingLeadingGameAlias, isGamingAcquiredTopicTitle } from '@services/gamingGameDetection.js';
@@ -221,6 +221,7 @@ export function gamingClearIntactProseText(document: Pick<ResolvedGamingDocument
 /** A truncated final sentence cannot be evidence for a claim whose qualification may be missing.
  * Where the evidence is read, every whole record is part of it. Otherwise a record needs two of the known labels. */
 export function gamingClearIntactSourceText(document: Pick<ResolvedGamingDocument, 'text' | 'metrics' | 'evidenceUnits'>, evidenceReading = false): string {
+  if (evidenceReading) document = withWholeGamingRecords(document);
   const units = readGamingEvidenceUnits(document.evidenceUnits, undefined, document.text);
   const prose = gamingClearIntactProseText(document);
   if (units.length) {
@@ -307,7 +308,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
         ...classification } });
   // Identity rules read acquired prose as one run of text, as they did before
   // its block line breaks were kept. Offsets and structured records are unchanged.
-  document = { ...document, text: gamingDocumentFlatProse(document.text, document.evidenceUnits) };
+  document = { ...evidenceReading ? withWholeGamingRecords(document) : document, text: gamingDocumentFlatProse(document.text, document.evidenceUnits) };
   if (document.text.length > IDENTITY_SCOPE_SCAN_LIMITS.documentChars)
     return result('unknown', 'GAME_IDENTITY_UNVERIFIED', 'gaming.identity.source_scope_scan_incomplete', 'body_scope');
   input = { ...input, edition: resolveGamingRequestEdition(input), semanticEvidence: evidenceReading };
@@ -1163,7 +1164,7 @@ export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { re
     /** The page's own labels contradict each other or cannot be told apart. Which release it describes is left to the reading. */
     labelsPending?: boolean }) {
   // The source assessment reads the same flat prose view as identity.
-  document = { ...document, text: gamingDocumentFlatProse(document.text, document.evidenceUnits) };
+  document = { ...options.evidenceReading ? withWholeGamingRecords(document) : document, text: gamingDocumentFlatProse(document.text, document.evidenceUnits) };
   input = { ...input, edition: resolveGamingRequestEdition(input), semanticEvidence: options.evidenceReading };
   const role = gamingClearSourceRole(input, options.sourcePolicy);
   const identity = assessGamingClearSourceIdentity(document, input, options.sourcePolicy, options.allowPartialCoverage, options.evidenceReading);
