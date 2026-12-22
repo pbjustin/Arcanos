@@ -688,6 +688,18 @@ describe('stored pages that a model will read', () => {
     });
   });
 
+  test('are searched with a word of the title that the question makes a thing', async () => {
+    // Every word here says little in a search, or belongs to the name of the game.
+    const request = { ...asked, prompt: 'How do I use the synthetic?' };
+    serve(await stored(words));
+    await retrieve(request);
+    expect(search.mock.calls.map(([query]) => (query as { query: string }).query)).toContain('"synthetic"');
+    search.mockClear();
+    // Evidence that is chosen by shared words is not looked up without one.
+    await retrieve({ ...request, semanticEvidence: false });
+    expect(search).not.toHaveBeenCalled();
+  });
+
   test('still leave out a record of another game', async () => {
     const [first, second, last] = await stored(words);
     serve([first, second, { ...last, gameName: 'Another Quest' }]);

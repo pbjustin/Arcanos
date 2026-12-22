@@ -19,6 +19,7 @@ import { getGamingRagChunkChars, getGamingRagMaxChunks, getGamingRagMaxSources, 
   getGamingWebContextMaxChars } from './gamingConfig.js';
 import { canonicalizeGamingGameName, detectGamingLeadingGameAlias } from './gamingGameDetection.js';
 import { normalizeGamingGameIdentity } from '@shared/gaming/gamingGameIdentity.js';
+import { gamingQuestionWords } from '@shared/gaming/gamingProgressionPolicy.js';
 import { buildGamingRetrievalTerms, GAMING_RETRIEVAL_POLICY_VERSION } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '@shared/gaming/gamingClearEvidence.js';
 import { GAMING_CLEAR_POLICY_VERSION, parseGamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
@@ -179,7 +180,10 @@ export function formatStoredGamingEvidence(candidates: readonly GamingStoredEvid
 export async function retrieveStoredGamingKnowledge(input: GamingStoredKnowledgeInput,
   options: { resolveVerifiedPatch: PatchResolver }): Promise<GamingStoredKnowledgeContext> {
   const startedAt = Date.now();
-  const { query } = buildStoredGamingLexicalQuery(input.prompt, input.game, input.mode === 'guide' ? input : undefined);
+  const lexical = buildStoredGamingLexicalQuery(input.prompt, input.game, input.mode === 'guide' ? input : undefined);
+  // "How do I use the ring?" holds no word that says enough for a search by words, because one of them is part of the title. Where
+  // the evidence is read, the words that the question has of its own find the page, and the reading decides.
+  const query = lexical.query || (input.semanticEvidence ? gamingQuestionWords(input).slice(0, 16).map(term => `"${term}"`).join(' OR ') : '');
   if ((!query && input.mode !== 'guide') || input.maxContextChars === 0 || getGamingWebContextMaxChars() === 0) return { context: '', sources: [] };
   input.signal?.throwIfAborted();
   const preciseGameKey = normalizeGamingGameIdentity(input.game).slice(0, 120);
