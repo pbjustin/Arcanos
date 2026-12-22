@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { gamingCatalogAuthorityFixture as fixture, gamingCompiledHttpCatalogFixture } from './fixtures/gaming-catalog-authority.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
+import { semanticAuditReply } from './testUtils/gamingSemanticJudgeModel.js';
 
 const http = jest.fn();
 const trinity = jest.fn();
+const review = jest.fn<(client: unknown, request: unknown) => Promise<unknown>>();
 const forbiddenWrite = jest.fn(async () => { throw new Error('Synthetic catalog fixture forbids durable writes.'); });
 jest.unstable_mockModule('axios', () => ({ default: gamingAcquisitionAxios(http) }));
 jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
@@ -13,6 +15,7 @@ jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
   cancel() {}
 } }));
 jest.unstable_mockModule('@core/logic/trinityWritingPipeline.js', () => ({ runTrinityWritingPipeline: trinity }));
+jest.unstable_mockModule('@services/gamingJudgeProvider.js', () => ({ requestGamingJudge: review }));
 jest.unstable_mockModule('@services/openai/clientBridge.js', () => ({ getOpenAIClientOrAdapter: () => ({ client: {} }) }));
 const { resolveGamingDocument } = await import('../src/services/gamingDocumentResolution.js');
 const { assessGamingClearSourceIdentity, assessGamingClearSource } = await import('../src/shared/gaming/gamingClearSource.js');
@@ -36,14 +39,19 @@ async function acquiredKnowledge(game = fixture.game): Promise<GamingStoredKnowl
       recordType: 'guide', publicUrl: fixture.url, text: document.text, lexicalScore: 1, combinedScore: 1,
       provenance: { fetchedAt }, ...(document.evidenceUnits?.length ? { evidenceUnits: document.evidenceUnits } : {}) }] };
 }
+const evidenceMode = 'ARCANOS_GAMING_EVIDENCE_JUDGE';
+const previousMode = process.env[evidenceMode];
 beforeEach(() => {
+  delete process.env[evidenceMode];
   jest.clearAllMocks();
   trinity.mockResolvedValue({ result: 'Synthetic dry-run sentinel.', fallbackFlag: true, dryRun: true });
   jest.spyOn(logger, 'info').mockImplementation(() => undefined);
   jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
   jest.spyOn(logger, 'error').mockImplementation(() => undefined);
 });
-afterEach(() => { expect(forbiddenWrite).not.toHaveBeenCalled(); jest.restoreAllMocks(); });
+afterEach(() => {
+  if (previousMode === undefined) delete process.env[evidenceMode]; else process.env[evidenceMode] = previousMode;
+  expect(forbiddenWrite).not.toHaveBeenCalled(); jest.restoreAllMocks(); });
 
 describe.each(fixture.cases)('non-authoritative $id through acquired and selected evidence', example => {
   beforeEach(() => http.mockResolvedValue({ status: 200, headers: { 'content-type': 'text/html' }, data: fixture.html(example.text) }));
@@ -87,7 +95,9 @@ describe.each(fixture.cases)('non-authoritative $id through acquired and selecte
     expect(result.knowledge.evidence ?? []).toEqual([]);
   });
 
+  // The rules by themselves, as in the rollback mode. They know a catalogue by the words it uses.
   it('cannot make a hybrid workflow generation-ready or invoke its provider', async () => {
+    process.env[evidenceMode] = 'legacy';
     const workflow = createGamingHybridWorkflow({
       retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }), ingest: forbiddenWrite as never });
     const queried = await workflow.query({ contractVersion: 'gaming-hybrid-v2', idempotencyKey: `${example.id}-query`,
@@ -102,6 +112,21 @@ describe.each(fixture.cases)('non-authoritative $id through acquired and selecte
     expect(submitted.body.nextAction).not.toBe('answer');
     expect(submitted.body.answer).toBeUndefined();
     expect(trinity.mock.calls.length).toBe(0);
+  });
+
+  it('is read in the default mode, states no answer, and no writer is asked', async () => {
+    review.mockImplementation(async (_client, request) => semanticAuditReply(request as never, { statements: [], request: [{ text: fixture.question, status: 'NOT_ANSWERED' }] }));
+    const workflow = createGamingHybridWorkflow({
+      retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }), ingest: forbiddenWrite as never });
+    const queried = await workflow.query({ contractVersion: 'gaming-hybrid-v2', idempotencyKey: `${example.id}-read`,
+      game: fixture.game, mode: 'guide', question: fixture.question, storagePolicy: 'transient_only' }, actor);
+    const submitted = await workflow.candidates({ contractVersion: 'gaming-hybrid-v2', workflowId: queried.body.workflowId,
+      expectedRevision: queried.body.revision, idempotencyKey: `${example.id}-read-candidate`, candidates: [{ url: fixture.url }] }, actor);
+    expect(submitted.body).toMatchObject({ state: 'discovery_required', nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT', coverageSatisfied: false });
+    expect(submitted.body.candidates![0].decision).toBe('accepted_transient');
+    expect(submitted.body.answer).toBeUndefined();
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(trinity).not.toHaveBeenCalled();
   });
 });
 

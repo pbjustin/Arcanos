@@ -2,9 +2,34 @@ import { describe, expect, it } from '@jest/globals';
 import {
   chunkGamingDocument,
   GAMING_DURABLE_DOCUMENT_LIMITS,
-  hashGamingDocumentRevision
+  hashGamingDocumentRevision,
+  joinGamingTableRows
 } from '../src/services/gamingDurableDocumentChunks.js';
+import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
 import { buildGamingLargeGuideFixture } from './testUtils/gamingLargeGuideFixture.js';
+
+describe('rows of a table for the reading of the evidence', () => {
+  const unit = (scope: string, text: string, heading = 'Crops', strategy = 'html_table') => ({ id: scope, kind: 'table_row', text, fields: [{ label: 'Crop', value: text.slice(6) }],
+    context: { scope, heading }, integrity: { status: 'complete', reasons: [] },
+    provenance: { sourceUrl: 'https://guides.example.org/crops', strategy, policyVersion: 'gaming-evidence-units/v1', locator: scope, representation: 'html_dom' } }) as never as GamingEvidenceUnit;
+  const joined = async (units: GamingEvidenceUnit[], between = '\n\n', maxChars?: number) => {
+    const made = await chunkGamingDocument(['Grow these.', ...units.map(row => row.text)].join(between), { evidenceUnits: units });
+    return joinGamingTableRows(made.text, made.chunks, maxChars).map(({ text, evidenceUnits, startChar, endChar }) => {
+      expect(text).toBe(made.text.slice(startChar, endChar));
+      return [text, evidenceUnits?.length ?? 0];
+    });
+  };
+
+  it('joins neighbours of one table up to the bound, and nothing else', async () => {
+    const rows = ['Crop: Melon', 'Crop: Beet', 'Crop: Corn'].map((text, index) => unit('table:0/row:' + index, text));
+    expect(await joined(rows)).toEqual([['Grow these.\n\n', 0], ['Crop: Melon\n\nCrop: Beet\n\nCrop: Corn', 3]]);
+    expect(await joined(rows, '\n\n', 25)).toEqual([['Grow these.\n\n', 0], ['Crop: Melon\n\nCrop: Beet', 2], ['Crop: Corn', 1]]);
+    // Another table, another section, prose between them, or records of another format stay apart.
+    expect(await joined([rows[0], unit('table:1/row:0', 'Crop: Beet'), unit('table:1/row:1', 'Crop: Corn', 'Fish')])).toHaveLength(4);
+    expect(await joined([rows[0], rows[1]], '\n\nSee below.\n\n')).toHaveLength(4);
+    expect(await joined(rows.map(row => ({ ...row, provenance: { ...row.provenance, strategy: 'json_ld' as const } })))).toHaveLength(4);
+  });
+});
 
 describe('durable Gaming document chunks', () => {
   it('covers a synthetic large guide through its near-end marker with deterministic identities', async () => {

@@ -975,7 +975,7 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ['scripts/tutor-package-core.mjs', '1aa853e7dcc157d863dfe6f506e6c8779cd4a1defbea70b453d7d2954cfce2d8'], // gitleaks:allow -- public source semantic SHA-256
   ['scripts/tutor-package-core.d.mts', '4b2596dbe443c4f26069252eee614b810977632ac606c6d12d9c273b1db8ccb8'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/chatgpt/pluginMigrationPreviewFixture.ts', 'c723fbc47ff3faf54ada2c46b991ddcddc7b781076100335d3379c9fb9791b92'], // gitleaks:allow -- public source semantic SHA-256
-  ['src/core/logic/trinityHonesty.ts', '8f4784378647ae7352d91e27833a2305506070036711285d02f20f63b1a02e95'], // gitleaks:allow -- public source semantic SHA-256
+  ['src/core/logic/trinityHonesty.ts', 'bedeb476c9ec3d6daf273ab8abce2c79d8cbc42ca18811c42056efa6a2e55fe6'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/text/countWords.ts', '5a1ff6743306061b9634f2d0f043c29be6e3ec404bda3569d8da0f031ac68fc9'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/text/intentModeClassifier.ts', '848e9b19da342101f6b9dfb20cf83f18c1dae32e650cfec8a3e928fca0bc5fe2'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/promptGuidance.ts', 'de0d8aff69e7aa5bb5e3e80cc45c8a70fcd9c848d0b5257f8038f6b0a524283a'], // gitleaks:allow -- public source semantic SHA-256
@@ -1009,43 +1009,43 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ['src/shared/gaming/gamingSourceAcquisitionPreviewFixture.ts', '1c943c7e72b7919ca99db84126517518898e414f1117873eb903f56cb52614a4'],
   ['src/shared/gaming/gamingClearPreviewFixture.ts', '22fb0d74db10914e6098db13668d3763a5fbd44cd9410f61e4ccda3603e2f302'],
   ['src/shared/gaming/gamingClearPolicy.ts', 'd5a4a4439c78d6e82cf4ac557d6d612d80595d54a68ef9e590f57b8179823c23'],
-  ['src/shared/gaming/gamingClearSource.ts', '4769f23f70ee1fb6483d6dccda8f241d3457c102a7fad94285783241aa817ba7'],
-  ['src/shared/gaming/gamingMaterialClaims.ts', '71b7a5f9a3ead3f0708ffbc5a4934775c97a9127e2cd6bb36eafd9a94a6a4122'],
-  ['src/shared/gaming/gamingClearEvidence.ts', 'a3bf9fa0bd9d62c795197aab364083e9792c31a84cd99cff65edca6fe4a02f6c'],
-  ['src/shared/evidence/semanticFigures.ts', '21fa1e092c103d86084549a593e7ce2a08253969e5ca118bfee5f66a8a9c2455'],
-  ['src/shared/evidence/semanticText.ts', 'dfbb762c5cac53f36640cbde000e1a42aca334834bfea3790723a8313bdcab59'],
+  ['src/shared/gaming/gamingClearSource.ts', 'f181ac35756d4b0d00278177f18a7bf54395790e9ba881be13807f67c700a6fa'],
+  ['src/shared/gaming/gamingMaterialClaims.ts', '14885aaa25c8b26842bf3ed233d460694fd1da9fbc3f37011292ca1c4e56d129'],
+  ['src/shared/gaming/gamingClearEvidence.ts', '36bfa4b55c1fcbf8c2f766f737ddfabe8ee49abb49e591a723c06bd7c2933e85'],
+  ['src/shared/evidence/semanticFigures.ts', '7905c637950d0b3bd3696847fc31756efd92c8cf110668b9f48010b0e46ccb5a'],
+  ['src/shared/evidence/semanticText.ts', '27c3e0a947de26a81cba8d3029c74e7be8a78aa4845a52ca0cd083fd750f45d6'],
   ['src/shared/gaming/gamingClearAnswerBinding.ts', '2f6d1353e2643ae471705f182415521b1a6548ca484c3e684d4920910f3d0f75'],
   ['src/shared/gaming/gamingHybridPolicyCore.ts', 'eca877793a051abeb163c20db8c38a1ab94c0645413cea70b1f25fb224202155'],
   ['src/shared/gaming/gamingHybridKnowledgePreviewFixture.ts', 'bb6670ef4eccf7d833855add2c3889662b42b6b40d09e15f982746b30af95c56'],
   ['src/shared/gaming/gamingHybridContract.ts', 'da58c904c1d8da6b70f1dbc857a546ab188552d168b6ad8c8618832a4728c170'],
   ['src/shared/gaming/gamingCurrentnessAdapters.ts', 'fe5a04d43da5ec6803f5b4d6825bc17fbaabc9219e528322937c343bf80912f1'],
   ['src/shared/gaming/gamingGuideApplicability.ts', '931022c8abf75e6827366ec3908e7373a468e517a1d85dcd349568a8a3dd7289'],
-  ['src/shared/gaming/gamingFreshnessCore.ts', 'ff329c49639457354ac4f7aa772fa03fa47b8848ef7bd946de25e2fceb8133cc'],
+  ['src/shared/gaming/gamingFreshnessCore.ts', 'ea91ea327c2a7190aa8760d7f1b240977d9dafd666ee466fd30d18496be60a71'],
   ['src/shared/gaming/gamingProgressRecoveryPreviewFixture.ts', '3b62bb34437b2152dd991218ee675b567fbf558c6d9e1f55b8d90d61d97eb5ef'],
-  ['src/shared/gaming/gamingGameIdentity.ts', '68d84a1c5407b5cd6c043756a66f6665b177192340f0da2c1c4c79bcaac8f455'],
+  ['src/shared/gaming/gamingGameIdentity.ts', '1aca3e3e407d1ca34ebd5377e52b1f09024b0bb5e95bf0541b8b1b2bd4af4a5b'],
   ['src/shared/gaming/gamingAcquiredIdentity.ts', '84f2ef9cd86a718e6208f25695ca471ad4fe477f344429f37ff413ea7a91bf3d'],
-  ['src/shared/gaming/gamingPlatformIdentity.ts', '5d0e984f05d83fba323975106327d44acbe4f994cca20d6773492ff08cef97e9'],
+  ['src/shared/gaming/gamingPlatformIdentity.ts', 'f3e6b1c756d99477ff1b97c8ac990268ac7fd3a979e670643527f7cbf547c0c4'],
   ['src/shared/gaming/gamingRecoveryResponse.ts', '3a0d1e80f92f84dcf88b9ad63522c14f1acb607bb9b343ef0089f4a949ad25ca'],
   ['src/shared/gaming/gamingProgressionPolicy.ts', '0475fa29ba41761e3746d1b47ed698d30b95b954b2624795039ccee13d721e01'],
   ['src/shared/gaming/gamingGuideIntakeCore.ts', '3690001bc36462b3af27d18d1d2e779a3ab7549c65c24152ef311bd9ffe691f6'],
   ['src/shared/gaming/gamingGuideAssistancePreviewFixture.ts', 'b913a94b6eb908252b426ded9a73547daef5c2af61ad9e12254df0f2b7ff7810'],
-  ['src/shared/gaming/gamingRetrievalPolicy.ts', '00543483c0fa022574439554ba186906e086812be571f746c00d5f0462c4c371'],
-  ['src/shared/gaming/gamingPlayerContext.ts', '607af4e64581a29a4ce3acc2881049570642295b7877a665dbcb4948c404e9c9'],
+  ['src/shared/gaming/gamingRetrievalPolicy.ts', '93483d62985d3cefe9f0ec78ede667a6f83da0e31eebb0fa1edaa5bc90ed4f58'],
+  ['src/shared/gaming/gamingPlayerContext.ts', '437551210c825feca165bcea4d5e9f052f576ccb617e0cf7e107197b860da55b'],
   ['src/shared/gaming/gamingAnswerPolicy.ts', '153422aae26ab21f3fa6ff552431f6017f711712d9f6e3ef4885328c6dd83754'],
   ['src/services/gamingDocumentExtraction.ts', '33974f2cea72653d78d34dfa57562eb576f7c54990fd932d3937994db79112a9'],
   ['src/services/gamingDocumentChunks.ts', 'a758af0d49a08a3d81ac6d6191c437d4080ba481c158169a535f091d8e279815'],
-  ['src/services/gamingDurableDocumentChunks.ts', 'f2d513130e91f0993e7d9367af276f96fc590bfe365d8f5639a65d48484d557d'],
-  ['src/shared/gaming/gamingStoredEvidenceCore.ts', '888db1b21f2ff70fb8ac4602fd52629c3076b3a7a7dd97f34d89c7449cdd1939'],
+  ['src/services/gamingDurableDocumentChunks.ts', '4082ec1249650822137e425ad7127ff0af8770ab36e3b51ab133b63f21565d52'],
+  ['src/shared/gaming/gamingStoredEvidenceCore.ts', '1ba4dc26b5081fd6271d027aea75261b95fd5d2ff706e2d11568e9afad7a69f8'],
   ['src/shared/gaming/gamingSourceAuthority.ts', 'ea2810e5581a63212582894db4b035db99de00525ff25fa2fc7f2d29d6164bdb'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/gaming/gamingDurableRagPreviewFixture.ts', '28b31099cf22c6aa98c74acfcc8f5b8d5d7ce7568bbf7931ac982a2979a971ee'],
   ['src/shared/gaming/gamingLiveSourceValidationPreviewFixture.ts', 'ee48374f834a0b2109244b4677ee86391db2b11a7d7655cabb5c42d199dc8e2e'], // gitleaks:allow -- public source semantic SHA-256
   ['src/services/gamingGameDetection.ts', '6659850800aa7166cb41a855d19e86b7e39482490f70f525924b2faedcb91d80'],
   ['src/shared/gaming/gamingDocumentProjectionCore.ts', '35e36fb1e490b4a9ce6ba9c138f920ad787d21980ee3412d743409f3eb489c4c'],
   ['src/shared/gaming/gamingDocumentTextNormalization.ts', '040d1ceed0fc75315334e03efdbba09c5813ab1faf089a7964e546530263894d'], // gitleaks:allow -- public source semantic SHA-256
-  ['src/shared/gaming/gamingDocumentIngestionCore.ts', '7fe7dd89f8c69c74b1aec8e654fbae1cb81730837cd918e6f170ce818d150575'],
+  ['src/shared/gaming/gamingDocumentIngestionCore.ts', '5e4d1da551179cae0a900781e384b8a7abaa6c8e4b218926d036fca80b05c27f'],
   ['src/shared/gaming/gamingGameDeclaration.ts', '1980841946c28e546a831d1f657a9b7ce57447a54e259b8c2776d989f6b15d6a'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/gaming/gamingEvidenceUnits.ts', '6d1d4e90297a1e454202c175bbc75eea45accd446e5417f4715d7a6adf95f33c'],
-  ['src/shared/gaming/gamingStructuralEvidence.ts', 'd37ceb4b23c11e9e4e221b088ea8386226f88ddd98e7d2d76c328cc7bcf1cdf8'],
+  ['src/shared/gaming/gamingStructuralEvidence.ts', '38cf6ffafb8aea102398dbeecabbd11c96391d42ce537089a94f52068dd823c9'],
   ['src/shared/gaming/gamingDocumentIngestionPreviewFixture.ts', '23519eaae7d849a2e528d5a3f056940471af122faf314297ffe816554feb13c2'],
   [
     'src/shared/gaming/gamingGuideResponsePreviewFixture.ts',

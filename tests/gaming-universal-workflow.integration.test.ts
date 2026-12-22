@@ -398,18 +398,22 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
   it('does not promote unsupported arbitrary table headers into a verified novel mechanic', async () => {
     const fixture = gamingUniversalIdentityFixtures.at(-1)!;
     // Generic identity does not broaden the closed structured-claim adapters.
-    // An intact DOM row is not automatically supported gameplay evidence.
+    // An intact DOM row is not automatically supported gameplay evidence. It
+    // is shown to the reading, which finds no answer in it. Nothing is written.
     currentHtml = `<html><head><title>${fixture.game} guide</title></head><body><article>`
       + `<h1>${fixture.game} guide</h1><p>Game: ${fixture.game}.</p>`
       + '<table><tr><th>Spindle</th><th>Braid</th><th>Pulse</th></tr>'
       + '<tr><td>lumen spindle</td><td>unlinked braid</td><td>ravel pulse</td></tr></table></article></body></html>';
+    reviewReading = pageReading([], fixture.question);
+    reviewReading.request[0].status = 'NOT_ANSWERED';
     const run = harness({ game: fixture.game, question: fixture.question, mode: fixture.mode });
     const initial = await run.start();
     const final = await run.submit(initial.body);
-    expect(final.body.evidenceSelected).toBe(false);
-    expect(final.body.candidates![0].decision).toBe('rejected');
+    expect(final.body).toMatchObject({ nextAction: 'search', coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+    expect(final.body.candidates![0].decision).toBe('accepted_transient');
     expect(final.body.answer).toBeUndefined();
-    expect(mockProvider).not.toHaveBeenCalled();
+    // The row is shown to the reading, which finds no answer in it. Nothing is written.
+    expect(stages).toEqual(['reading']);
   });
 
   it('does not turn an unknown game identity into official current-patch authority', async () => {

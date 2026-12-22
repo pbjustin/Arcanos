@@ -14,7 +14,7 @@ import type { GamingEvidenceUnit } from './gamingEvidenceUnits.js';
 import { extractGamingFreshnessMetadata, GAMING_SOURCE_POLICY_VERSION } from './gamingFreshnessCore.js';
 import { gamingPlatformEvidenceMatchesRequest, gamingProsePlatformDeclarationPattern } from './gamingPlatformIdentity.js';
 import { assessGamingStructuralUsability, readGamingEvidenceUnits, selectGamingGameScopedDocument,
-  selectGamingSourceEditionScopedEvidence, GAMING_STRUCTURAL_EVIDENCE_LIMITS } from './gamingStructuralEvidence.js';
+  selectGamingSourceEditionScopedEvidence, isGamingReadableUnit, GAMING_STRUCTURAL_EVIDENCE_LIMITS } from './gamingStructuralEvidence.js';
 import { GAMING_HYBRID_V2_LIMITS } from './gamingHybridContract.js';
 import { gamingSourceHasAuthorityRestriction } from './gamingSourceAuthority.js';
 
@@ -297,6 +297,13 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
   const editionScoped = selectGamingSourceEditionScopedEvidence(gameScoped.document, input, sourceEdition);
   if (editionScoped.status === 'conflict' || editionScoped.status === 'unverified' && editionScoped.reasonCodes.length) return null;
   evidenceUnits = editionScoped.status === 'verified' ? editionScoped.units : [...gameScoped.document.evidenceUnits];
+  // A reading sees each row with its own platform and region. A row that names another one than the request is left out.
+  if (input.semanticEvidence) evidenceUnits = evidenceUnits.filter(unit => unit.fields.every(field => {
+    const label = field.label.split(/\s+\/\s+/u).at(-1)!;
+    const values = field.value.split(/\s*[,/]\s*/u);
+    return !(/^platforms?$/iu.test(label) && input.platform && !gamingPlatformEvidenceMatchesRequest(values, input.platform)
+      || /^regions?$/iu.test(label) && input.region && !values.some(value => ['all', input.region!.toLowerCase()].includes(value.toLowerCase())));
+  }));
   // An excluded structural record never falls back as flattened source prose.
   if (normalized.evidenceUnits !== undefined && !evidenceUnits.length) return null;
   if (acquiredDocument.evidenceUnits.some(unit => unit.fields.some(field => /^(?:platforms?|regions?)$/iu
@@ -305,19 +312,22 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
     // Inspect acquired restrictions with no publisher/currentness authority and
     // the original fetch time. Preserve global metadata outside selected rows.
     const applicability = extractGamingFreshnessMetadata(acquiredDocument,
-      { ...input, ...(editionScoped.status === 'verified' ? { edition: 'base-game' } : {}) }, record.fetchedAt, []);
+      { ...input, ...(editionScoped.status === 'verified' ? { edition: 'base-game' } : {}) }, record.fetchedAt, [], input.semanticEvidence);
     if (applicability.metadataUnverified || !compatibleScope(applicability)) return null;
   }
   const structural = assessGamingStructuralUsability({ units: evidenceUnits, ...input });
+  // Where the evidence is read, a whole record is shown whatever fields it has. "Weakness: lightning" states a fact alone.
+  const readable = input.semanticEvidence === true && evidenceUnits.every(isGamingReadableUnit);
   if (evidenceUnits.length && structural.claimShape !== 'none' && !structural.claimSupported
-    && !(input.requireRequestCoverage && structural.hasIntactUsableUnit
+    && !((input.requireRequestCoverage && structural.hasIntactUsableUnit || readable)
       && !structural.reasonCodes.includes('CONTRADICTORY_STRUCTURAL_RECORDS'))) return null;
   // Historical lexical-only records remain readable through passage selection.
   // Bind eligibility to the acquired block scope before excerpt selection
   // removes context. Never reintroduce text cut by game or edition scoping.
   const scopedBody = editionScoped.status === 'verified' ? editionScoped.text : gameScoped.document.text;
+  // Where the evidence is read, the reading sees each heading and each correction, and decides what they cover.
   let proseBody = scopedBody;
-  if (!evidenceUnits.length && input.mode === 'guide') {
+  if (!evidenceUnits.length && input.mode === 'guide' && !input.semanticEvidence) {
     const blocks = scopedBody === documentText ? sourceText : restoreGamingDocumentBlocks(scopedBody, sourceText);
     const eligible = scopeGamingGuideBlocks(blocks, input, metadata.headingPath);
     if (!eligible) return null;
@@ -371,12 +381,12 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
       }
     }
   }
-  const flatText = (structuralText ? structuralText.length <= Math.min(2_000, limits.chunkChars) ? structuralText : '' : prose)
+  const flatText = (structuralText ? structuralText.length <= (input.semanticEvidence ? 2_000 : Math.min(2_000, limits.chunkChars)) ? structuralText : '' : prose)
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/gu, '');
   const contentTokens = new Set(tokens(flatText));
   const coverage = terms.filter(term => contentTokens.has(term)).length / Math.max(1, terms.length);
   // Where a reading decides what the evidence states, shared words rank a record and never refuse it.
-  if (!flatText || !whole && coverage < MIN_QUERY_COVERAGE && !(input.requireRequestCoverage
+  if (!flatText || !whole && !(structuralText && readable) && coverage < MIN_QUERY_COVERAGE && !(input.requireRequestCoverage
     && (hasGamingRelevantGuideContribution(flatText, input, requirements)
       || overviewTerms && gamingGuideOverviewFacts(flatText, overviewTerms, input.requestedVersion, metadata.headingPath).length
       || requirements.some(requirement => gamingTermCoverage(flatText, requirement.terms) === 1)))) return null;
@@ -814,7 +824,8 @@ export function formatStoredGamingEvidence(candidates: readonly GamingStoredEvid
       input.spoilerMode === 'full' && candidate.evidence.headingPath?.length
         ? `Sections (source metadata, not progression order): ${candidate.evidence.headingPath.join(' > ')}` : '',
       candidate.evidence.ordinal !== undefined ? `Passage: ${candidate.evidence.ordinal + 1}` : '',
-      ...(candidate.evidence.evidenceUnits?.map(unit => `Record: ${unit.id}; strategy: ${unit.provenance.strategy}; source location: ${unit.provenance.locator}; representation: ${unit.provenance.representation}${unit.provenance.jsonOnly ? '; JSON-only source assertion' : ''}`) ?? [])
+      // Several rows of one table stand at the place of the first.
+      ...(candidate.evidence.evidenceUnits?.slice(0, 1).map(unit => `Record: ${unit.id}; strategy: ${unit.provenance.strategy}; source location: ${unit.provenance.locator}; representation: ${unit.provenance.representation}${unit.provenance.jsonOnly ? '; JSON-only source assertion' : ''}`) ?? [])
     ].filter(Boolean).join('\n');
     const remaining = budget - used - header.length - 1 - (parts.length ? 2 : 0);
     // Retain the selected passage intact: clipping again could remove its only matching fact.

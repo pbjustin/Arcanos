@@ -150,8 +150,10 @@ describe('server-owned judge evidence', () => {
       whole({ startChar: undefined }), whole({ endChar: undefined }), whole({ endChar: start }), whole({ endChar: article.length + 1 }),
       // Scoping or filtering shortened the record, or its text is not what the range holds.
       whole({ text: step }), whole({ text: step + ' ' + restriction + ' It is free.' }),
-      whole({ headingPath: ['Common mistakes'] }), whole({ headingPath: ['a'.repeat(161)] })
+      whole({ headingPath: ['a'.repeat(161)] })
     ]) expect(gamingRecordJudgeSpan(refused, article, input)).toBeNull();
+    // What a section such as "Common mistakes" says about its lines is for the readings, which see the heading.
+    expect(gamingRecordJudgeSpan(whole({ headingPath: ['Common mistakes'] }), article, input)).toMatchObject({ text: body, headingPath: ['Common mistakes'] });
     expect(gamingRecordJudgeSpan(chunk, '', input)).toBeNull();
     expect(gamingRecordJudgeSpan(chunk, article, input, start + 1)).toBeNull();
     expect(gamingRecordJudgeSpan(chunk, article + ' '.repeat(1_000_001), input)).toBeNull();

@@ -1172,6 +1172,10 @@ export function gamingBlockRestriction(line: string): boolean {
     || /\b(?:must|cannot|requires?|required|needs?|only)\b/iu.test(line));
 }
 
+/** Whether a line takes back the text before it: "This advice is outdated." */
+export const gamingLineDisavows = (line: string): boolean =>
+  /\b(?:the (?:above|previous|preceding)|that|this)(?: (?:method|recipe|step|advice|instruction|claim|information))? (?:is|was) (?:false|wrong|incorrect|obsolete|invalid|outdated)\b/iu.test(line);
+
 /** Preserve the source's section boundaries before passage ranking flattens
  * them. A correction or a non-applicable section cannot provide affirmative
  * evidence, even if the disavowing words would score below the topic floor.
@@ -1203,7 +1207,7 @@ export function scopeGamingGuideBlocks(text: string, input: GamingRetrievalPolic
     const scope = heading || !/[.!?]$/u.test(value) ? section(value) : undefined;
     if (scope !== undefined) eligible = scope;
     if (!eligible) continue;
-    if (/\b(?:the (?:above|previous|preceding)|that|this)(?: (?:method|recipe|step|advice|instruction|claim|information))? (?:is|was) (?:false|wrong|incorrect|obsolete|invalid|outdated)\b/iu.test(value)) return '';
+    if (gamingLineDisavows(value)) return '';
     // Never turn a label or an imperative title into a step. Some pages put
     // a complete paragraph in a heading. Keep that prose only when each
     // sentence independently attributes a predicate to a subject. It still

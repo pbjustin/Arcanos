@@ -249,7 +249,10 @@ describe('ordinary Gaming negative controls through authenticated served MCP', (
     expect(mockAuditCompletion).not.toHaveBeenCalled();
   });
 
+  // The rules by themselves, as in the rollback mode. They cannot know whether Copper Vale is a game or a region, so a reading
+  // of the evidence decides that in the default mode: see tests/gaming-evidence-admission.test.ts.
   it('does not let a game-qualified location title hide contradictory ownership of that same location', async () => {
+    process.env[evidenceMode] = 'legacy';
     const url = 'https://guides.example.org/church-of-elleh-conflict';
     const html = fixture('church-elleh').replace('<title>Church of Elleh</title>', '<title>Elden Ring Church of Elleh</title>')
       .replace('</article>', '<p>Church of Elleh is a location in Copper Vale.</p></article>');

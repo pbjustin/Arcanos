@@ -503,15 +503,42 @@ describe('semantic evidence verdict assessment', () => {
       expect(assess(made, amend(careful(made), unit, { lines: [] }))).toEqual(invalid('MISSING_EVIDENCE', unit));
     });
 
-    it('returns INVALID REFERENCE_LIMIT past eight lines', () => {
-      const facts = Array.from({ length: 10 }, (_, index) => 'Shelf ' + word(index) + ' holds a spare.');
+    it('returns INVALID REFERENCE_LIMIT past the limit, which leaves room for a long list', () => {
+      const facts = Array.from({ length: SEMANTIC_EVIDENCE_LIMITS.references + 2 }, (_, index) => 'Shelf ' + word(index) + ' holds a spare.');
       const made = review({ blocks: [{ block: 1, text: 'The shelves hold the spares.', citations: [1] }],
         passages: [{ source: 1, text: facts.join(' ') }] });
       const [unit] = realUnits(made);
       const ids = made.inventory.lines.map(line => line.id);
-      expect(ids).toHaveLength(10);
+      expect(ids).toHaveLength(26);
       expect(assess(made, approving(made))).toEqual({ status: 'SUPPORTED' });
-      expect(assess(made, amend(approving(made), unit, { lines: ids.slice(0, 9) }))).toEqual(invalid('REFERENCE_LIMIT', unit));
+      expect(assess(made, amend(approving(made), unit, { lines: ids.slice(0, SEMANTIC_EVIDENCE_LIMITS.references) }))).toEqual({ status: 'SUPPORTED' });
+      expect(assess(made, amend(approving(made), unit, { lines: ids.slice(0, SEMANTIC_EVIDENCE_LIMITS.references + 1) }))).toEqual(invalid('REFERENCE_LIMIT', unit));
+    });
+
+    describe('for a restriction that two pages state', () => {
+      const passages = [{ source: 1, text: 'A Peeper calms the meter. This only works at night.' },
+        { source: 2, text: 'The trick only works at night. The meter hums in winter.' }];
+      const make = () => review({ question: 'How do I calm the meter?', passages, blocks: [{ block: 1, text: 'Feed the meter a Peeper at night.', citations: [1] }],
+        requests: inventory => [{ id: 'r1', asks: 'How do I calm the meter', lines: [lineIn(inventory, 'A Peeper calms')],
+          limits: [lineIn(inventory, 'This only works at night'), lineIn(inventory, 'The trick only works')] }] });
+      const verdict = (made: SemanticEvidenceReview, ...says: string[]) =>
+        assess(made, amend(approving(made), realUnits(made)[0], support(made, realUnits(made)[0], says.map(text => lineOf(made, text)))));
+
+      it('lets the statement name the line of the page that it does not cite', () => {
+        expect(verdict(make(), 'A Peeper calms', 'This only works at night', 'The trick only works')).toEqual({ status: 'SUPPORTED' });
+        // Neither page's restriction may be passed over.
+        expect(verdict(make(), 'A Peeper calms', 'This only works at night')).toEqual(invalid('CONDITION_DROPPED'));
+      });
+
+      it('takes nothing else from that page, and no support from it', () => {
+        const made = make();
+        const [unit] = realUnits(made);
+        expect(verdict(made, 'A Peeper calms', 'This only works at night', 'The meter hums')).toEqual(invalid('WRONG_CITED_SOURCE', unit));
+        expect(verdict(made, 'The trick only works')).toEqual(invalid('WRONG_CITED_SOURCE', unit));
+        // The quoted words have to stand on the cited page.
+        const row = { ...support(made, unit, ['A Peeper calms', 'This only works at night', 'The trick only works'].map(text => lineOf(made, text))), words: 'The trick only works' };
+        expect(assess(made, amend(approving(made), unit, row))).toEqual(invalid('QUOTE_NOT_FOUND', unit));
+      });
     });
 
     it('returns INVALID DUPLICATE_REFERENCE for a line listed twice', () => {
@@ -805,6 +832,7 @@ describe('semantic evidence verdict assessment', () => {
       ['2 gold', 'two hundred gold'], ['5 gold', 'five thousand gold'], ['2 gold', 'two hundred fifty gold'], ['25 gold', 'twenty five thousand gold'],
       ['200 gold', 'two hundred thousand gold'],
       // The unit of time is not an ordinal.
+      ['2 iron plates', 'an iron plate'], ['1 copper plate', 'an iron plate'], ['1 key', 'a second key'],
       ['2 seconds', 'one second'], ['2 seconds', 'a 30-second duration'], ['2 seconds', 'a 30 second duration'], ['2 seconds', 'a thirty-second duration'],
       ['2 hits', '5 hits per second'], ['2 seconds', 'half a second'], ['2 seconds', '1.5 second'],
       // Versions compare by segment.
@@ -904,6 +932,7 @@ describe('semantic evidence verdict assessment', () => {
       ['5 hundred thousand', '500,000'],
       ['200 gold', 'two hundred gold'], ['250 gold', 'two hundred fifty gold'], ['1,200 gold', 'one thousand two hundred gold'], ['100 gold', 'a hundred gold'],
       ['500,000 gold', 'half a million gold'], ['2.5 hours', 'two and a half hours'], ['2,500,000', 'two and a half million'],
+      ['1 iron plate', 'an iron plate'], ['1 x iron plate', 'an iron plate'], ['1 hour', 'an hour'],
       ['1 second', 'one second'], ['30 seconds', 'a 30-second duration'], ['boss 2', 'the second boss'], ['2 turns', 'every second turn'],
       ['Patch 1.10.0', 'Patch 1.10'], ['patch 1.20', 'patch 1.20.0'], ['version 1.0', 'version 1'], ['version 1', 'version 1.0'],
       ['v1.20', 'patch 1.20'], ['patch 1.20', '1.20'], ['1.20', 'patch 1.20'], ['1.2', 'version 1.2.0'], ['1.20', 'version 1.20.0'],

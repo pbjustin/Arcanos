@@ -15,16 +15,21 @@ export const MARKER_LEAD = '^(?:[^\\S\\n]|[>#*_\u2022]|[-+\u2013\u2014](?=\\s))*
 const STEP_BEFORE = new RegExp(MARKER_LEAD + 'step\\s+#?\\d{1,3}$', 'iu');
 const LEAD_IN = /^\s*#{1,6}\s|^\s*\*\*[^*\n]+\*\*:?\s*$|:\s*$/u;
 
-/** Split on line breaks and sentence-final punctuation. Offsets index the input. */
-export function segmentSemanticText(text: string): SemanticSegment[] {
+/** Split on line breaks and sentence-final punctuation. Offsets index the input. A period inside one of the
+ * given names ("Super Smash Bros. Ultimate") ends no sentence. */
+export function segmentSemanticText(text: string, names: readonly string[] = []): SemanticSegment[] {
   const raw: SemanticSegment[] = [];
   let lineStart = 0;
+  const dotted = names.filter(name => /[.!?]\s/u.test(name)).map(name => name.trim().split(/\s+/u)
+    .map(part => part.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&')).join('\\s+'));
   for (const line of text.split('\n')) {
     let start = 0;
+    const kept = dotted.length ? [...line.matchAll(new RegExp(dotted.join('|'), 'giu'))] : [];
     const boundary = /[.!?]+["'”’)\]]*(?=\s+["'“‘(\[]?[\p{Lu}\p{N}])|[。！？]+/gu;
     for (let match = boundary.exec(line); match; match = boundary.exec(line)) {
       const end = match.index + match[0].length;
       const before = line.slice(start, match.index);
+      if (kept.some(name => name.index < end && end < name.index + name[0].length)) continue;
       if (match[0][0] === '.' && (ABBREVIATION_BEFORE.test(before) || MARKER_BEFORE.test(before) || STEP_BEFORE.test(before))) continue;
       raw.push({ text: line.slice(start, end), start: lineStart + start, end: lineStart + end });
       start = end;

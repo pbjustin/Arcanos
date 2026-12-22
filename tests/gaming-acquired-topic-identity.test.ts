@@ -41,7 +41,7 @@ const assess = (title = genericTitle, text = `${title}\n${prose}`) =>
 const environment = { ARCANOS_GAMING_RAG_ENABLED: 'false', ARCANOS_GAMING_DISCOVERY_ENABLED: 'false', ARCANOS_GAMING_CURATED_SOURCES_JSON: '[]' };
 let previous: Record<string, string | undefined>;
 beforeEach(() => {
-  previous = Object.fromEntries(Object.keys(environment).map(key => [key, process.env[key]]));
+  previous = Object.fromEntries([...Object.keys(environment), 'ARCANOS_GAMING_EVIDENCE_JUDGE'].map(key => [key, process.env[key]]));
   Object.assign(process.env, environment);
   audit.mockImplementation(async (_client: unknown, params: any) => {
     // The drafted answer is the acquired page's own prose, word for word, so the page states all of it.
@@ -186,7 +186,10 @@ describe('acquired generic Samurai topic identity', () => {
     }
   });
 
+  // The rules by themselves, as in the rollback mode. Where the evidence is read, such a page is an open question for the reading:
+  // see tests/gaming-evidence-admission.test.ts.
   it('reports unverified plaintext primary identity before freshness without generation or transient source storage', async () => {
+    process.env.ARCANOS_GAMING_EVIDENCE_JUDGE = 'legacy';
     const plaintext = 'Game: Elden Ring base-game. Edition: base-game. In Elden Ring, Samurai attacks use the starting Uchigatana. Raise Vigor and Dexterity for early combat, and preserve stamina for dodging after each katana attack. Upgrade the starting katana with Smithing Stones before advancing beyond Limgrave.';
     fetch.mockResolvedValue({ status: 200, headers: { 'content-type': 'text/plain' }, data: plaintext });
     const log = jest.spyOn(logger, 'info').mockImplementation(() => undefined);

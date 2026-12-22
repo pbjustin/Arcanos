@@ -141,6 +141,8 @@ export interface GamingEditionRequestContext {
   mode?: string;
   requestedVersion?: string;
   version?: string;
+  /** Set where a reading sees each record with its labels. A column such as "Scope: PvE" is then left to it. */
+  semanticEvidence?: boolean;
 }
 
 /** A request for extra content is distinct from choosing a specific expansion. */

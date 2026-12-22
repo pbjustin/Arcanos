@@ -160,7 +160,10 @@ export function extractGamingFreshnessMetadata(document: { publicUrl: string; ca
     title?: string; headings?: string; applicabilityUnverified?: true; articleDates?: GamingAcquiredSourceDates; articlePreview?: true;
   }; evidenceUnits?: readonly GamingEvidenceUnit[]; metrics?: { truncated?: boolean; instructionFiltered?: boolean }; currentnessDocument?: GamingCurrentnessDocumentMetadata },
   context: GamingEditionRequestContext & { game: string; platform?: string; region?: string }, now = new Date(),
-  rules: readonly GamingReviewedSourceRule[] = REVIEWED_GAMING_SOURCE_RULES): GamingFreshnessEvidence {
+  rules: readonly GamingReviewedSourceRule[] = REVIEWED_GAMING_SOURCE_RULES,
+  /** Set where the evidence is read with its labels. A field of one gameplay record then speaks for that record only:
+   * "Season: Spring" in a table of crops is no statement about the page. */
+  recordLabelsStayLocal = false): GamingFreshnessEvidence {
   context = { ...context, edition: resolveGamingRequestEdition(context) };
   const acquiredDocument = document;
   const gameScoped = selectGamingGameScopedDocument(document, context.game);
@@ -257,7 +260,7 @@ export function extractGamingFreshnessMetadata(document: { publicUrl: string; ca
   const structuralLabel = /^(?:Game|Edition|Platforms?|Regions?|Published at|Source updated at|Effective from|Effective until|Patch|Season|Current patch|Current build|Current season|Baseline valid for patches|Baseline valid for builds|Supersedes patches|Supersedes builds)$/iu;
   const scopedUnits = new Set(editionScoped?.units);
   for (const unit of evidenceUnits) if (unit.integrity.status === 'complete'
-    && (editionScoped?.status !== 'verified' || scopedUnits.has(unit) || isGamingDocumentMetadataUnit(unit))) for (const field of unit.fields) {
+    && (!recordLabelsStayLocal || isGamingDocumentMetadataUnit(unit)) && (editionScoped?.status !== 'verified' || scopedUnits.has(unit) || isGamingDocumentMetadataUnit(unit))) for (const field of unit.fields) {
     const leaf = field.label.split(/\s+\/\s+/u).at(-1)!;
     // Excluded gameplay records cannot supply selected facts' applicability.
     // Metadata-only records retain the same global assertion semantics as prose.

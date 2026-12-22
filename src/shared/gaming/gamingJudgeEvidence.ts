@@ -4,7 +4,7 @@ import { segmentSemanticText } from '@shared/evidence/semanticText.js';
 import { GAMING_CLEAR_POLICY_VERSION, gamingClearHash } from './gamingClearPolicy.js';
 import { normalizeGamingDocumentTextBlocks } from './gamingDocumentTextNormalization.js';
 import type { GamingEvidenceUnit } from './gamingEvidenceUnits.js';
-import { buildGamingRetrievalTerms, gamingAttributableClaimText, gamingBlockRestriction, gamingDetachedQualification,
+import { buildGamingRetrievalTerms, gamingAttributableClaimText, gamingBlockRestriction, gamingDetachedQualification, gamingLineDisavows,
   gamingTermCoverage, requestsGamingGuideOverview, scopeGamingEvidenceParagraphs, scopeGamingGuideBlocks,
   type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
 import type { GamingStoredEvidenceChunk, GamingStoredKnowledgeContext } from './gamingStoredEvidenceCore.js';
@@ -155,7 +155,7 @@ interface Range { start: number; end: number;
   leadIn?: true;
   /** The line that opens the list limits its items, so every range of the record holds it. */
   governed?: true;
-  /** Never shown. Read only for a line that disavows the record. */
+  /** Never shown: lines past the last bound, where one may take the record back. */
   lookAhead?: true }
 
 /** A chunk can start or end inside a sentence, which may cut off the "never" or
@@ -171,7 +171,8 @@ interface Range { start: number; end: number;
  * the record in its own section, up to the bounds above, and with the line that
  * introduces the list the record starts in. That line is not optional when it
  * is itself a qualification ("Never do any of the following:"): each range then
- * starts there. Nothing is returned only when the ends themselves cannot be
+ * starts there. Neither is a neighbour that takes the record back ("This is
+ * outdated."): each range then holds it. Nothing is returned only when the ends themselves cannot be
  * completed within the neighborhood. */
 function recordRanges(source: string, start: number, end: number): Range[] {
   const from = Math.max(0, start - recordNeighborhood);
@@ -217,6 +218,7 @@ function recordRanges(source: string, start: number, end: number): Range[] {
   while (first - above < maxDependentRows && !headingLine.test(lines[rows[above].line][0]) && dependent(rows[above - 1])) above--;
   while (below - last < maxDependentRows && dependent(rows[below + 1])) below++;
   const qualified = { start: rows[above].start, end: rows[below].end };
+  if ([...rows.slice(above, first), ...rows.slice(last + 1, below + 1)].some(row => gamingLineDisavows(source.slice(row.start, row.end)))) Object.assign(complete, qualified);
   // The bound can stop just before a line that disavows the record.
   let beyond = below;
   while (qualifies(rows[beyond + 1])) beyond++;
@@ -239,7 +241,7 @@ function recordRanges(source: string, start: number, end: number): Range[] {
   const governed = leadIn && !leadIn.cut && forbiddingOpening.test(source.slice(leadIn.start, leadIn.end))
     ? { governed: true as const } : {};
   if (leadIn && governed.governed) for (const range of [qualified, complete]) range.start = Math.min(range.start, leadIn.start);
-  return [...(beyond > below ? [{ start: complete.start, end: rows[beyond].end, lookAhead: true as const }] : []),
+  return [...(beyond > below ? [{ start: qualified.end, end: rows[beyond].end, lookAhead: true as const }] : []),
     ...(leadIn && !leadIn.cut && leadIn.start < qualified.start ? [{ start: leadIn.start, end: qualified.end, leadIn: true as const }] : []),
     ...(qualified.start < complete.start || qualified.end > complete.end ? [qualified] : []), { ...complete, ...governed }];
 }
@@ -289,16 +291,13 @@ function recordWitness(chunk: Chunk, source: string, input: GamingRetrievalPolic
   const ranges = recordRanges(source, start, end);
   for (const [i, range] of ranges.entries()) {
     const text = source.slice(range.start, range.end);
-    const scoped = input.mode === 'guide' ? scopeGamingGuideBlocks(text, input, headingPath) : text;
     if (range.lookAhead) {
-      if (!scoped) return 'withheld';
-    } else if (intact(text) && unmarked(scoped) === unmarked(text)) {
+      if (input.mode === 'guide' && text.split('\n').some(gamingLineDisavows)) return 'withheld';
+    } else if (intact(text)) {
       const span = { text, startChar: sourceStart + range.start, endChar: sourceStart + range.end, ...(headingPath.length ? { headingPath } : {}) };
       spans.push({ ...span, binding: bind(chunk, span) });
-    // The record itself must qualify. A neighbour that disavows it ("This is
-    // outdated.") is not left out to make it qualify.
+    // The record itself must qualify.
     } else if (i === ranges.length - 1) return range.governed ? 'withheld' : null;
-    else if (!scoped && !range.leadIn) return 'withheld';
   }
   for (const span of spans) recordSpans.set(span, spans);
   return spans[0] ?? null;
@@ -405,9 +404,12 @@ export function buildGamingJudgeEvidence(knowledge: GamingStoredKnowledgeContext
         if (unitIds.has(unit.id) || unit.integrity.status !== 'complete' || unit.integrity.reasons.length
           || isGamingDocumentMetadataUnit(unit)) return;
         unitIds.add(unit.id);
-        append({ ...base, text: unit.text, unitId: unit.id, locator: unit.provenance.locator, unit: structuredClone(unit),
-          ...(chunk.headingPath?.length ? { headingPath: [...chunk.headingPath] } : {}) });
       }
+      // The rows of one table are one passage with a line for each.
+      const [first] = units;
+      append({ ...base, text: units.map(unit => unit.text).join('\n'), ...(units.length === 1
+        ? { unitId: first.id, locator: first.provenance.locator, unit: structuredClone(first) } : {}),
+        ...(chunk.headingPath?.length ? { headingPath: [...chunk.headingPath] } : {}) });
     } else if (chunk.judgeSpan) {
       const { binding, ...span } = chunk.judgeSpan;
       if (binding !== bind(chunk, span) || span.endChar - span.startChar !== span.text.length || !intact(span.text)) return;

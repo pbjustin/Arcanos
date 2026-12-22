@@ -8,7 +8,7 @@ import { GAMING_HYBRID_V2_LIMITS } from './gamingHybridContract.js';
 import { normalizeGamingEditionIdentity } from './gamingGameIdentity.js';
 import { isGamingAcquiredGameSurface, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
 import { detectGamingRegistryAlias, gamingRegistryEditionKind, gamingRegistryExpansionNames, gamingRegistryLiteralPattern, gamingRegistryRelatedScopeNames,
-  gamingRegistrySourceGameMatchesRequest, normalizeGamingComparableIdentity, resolveGamingRegistryGame } from './gamingGameRegistry.js';
+  gamingRegistrySourceGameMatchesRequest, normalizeGamingComparableIdentity, resolveGamingRegistryGame, gamingRegistryRecognizesEdition } from './gamingGameRegistry.js';
 
 export const GAMING_STRUCTURAL_SUFFICIENCY_VERSION = 'gaming-structural-sufficiency/v1';
 export const GAMING_STRUCTURAL_EVIDENCE_LIMITS = Object.freeze({ units: 2_048, unitChars: 4_096, usableUnitChars: 2_000, fields: 32, valueChars: 1_024 });
@@ -44,6 +44,10 @@ const documentMetadataLabel = /^(?:Game|Edition|Platforms?|Regions?|Published at
 export function isGamingDocumentMetadataUnit(unit: GamingEvidenceUnit): boolean {
   return unit.fields.length > 0 && unit.fields.every(field => documentMetadataLabel.test(normal(field.label.split(/\s+\/\s+/u).at(-1)!)));
 }
+
+/** A whole gameplay record, whatever its labels are. The parser bound each value to its label, so a reading can be shown it. */
+export const isGamingReadableUnit = (unit: GamingEvidenceUnit): boolean => unit.integrity.status === 'complete' && !unit.integrity.reasons.length
+  && unit.text.length <= GAMING_STRUCTURAL_EVIDENCE_LIMITS.usableUnitChars && !isGamingDocumentMetadataUnit(unit);
 
 export const GAMING_GAME_SCOPE_POLICY_VERSION = 'gaming-game-source-scope/v1';
 export interface GamingGameScopedDocument<T> {
@@ -255,7 +259,7 @@ export function classifyGamingEditionRequirements(text: string, completeRecord =
  */
 export function selectGamingEditionScopedEvidence(document: {
   text: string; publicUrl: string; evidenceUnits?: readonly GamingEvidenceUnit[];
-}, input: { game: string; edition?: string }): {
+}, input: { game: string; edition?: string; semanticEvidence?: boolean }): {
   status: 'verified' | 'unverified' | 'conflict'; text: string; units: GamingEvidenceUnit[]; reasonCodes: string[];
 } {
   input = { ...input, edition: resolveGamingRequestEdition(input) };
@@ -284,7 +288,8 @@ export function selectGamingEditionScopedEvidence(document: {
       return result('conflict', [], ['GAME_MISMATCH']);
     }
     const metadataOnly = isGamingDocumentMetadataUnit(unit);
-    const scopes = unit.fields.filter(field => ['edition', 'scope', 'applicability'].includes(leaf(field.label)))
+    const scopes = unit.fields.filter(field => ['edition', 'scope', 'applicability'].includes(leaf(field.label))
+      && (!input.semanticEvidence || leaf(field.label) === 'edition' || namesEdition(field.value, input.game)))
       .map(field => normalizeGamingEditionIdentity(field.value));
     scopedRecords ||= !metadataOnly && scopes.length > 0;
     if (!scopes.includes('base-game')) {
@@ -316,13 +321,17 @@ export function selectGamingEditionScopedEvidence(document: {
   return selected.length ? result('verified', selected, ['INTACT_BASE_GAME_SCOPE'])
     : explicitOtherEdition ? result('conflict', [], ['CONFLICTING_EDITION_SCOPE']) : result('unverified', [], scopedRecords ? ['EDITION_SCOPE_UNVERIFIED'] : []);
 }
+/** Whether the value of a "Scope" column is an edition or an expansion, not a mode such as "PvE". */
+const namesEdition = (value: string, game: string): boolean => normalizeGamingEditionIdentity(value) === 'base-game'
+  || gamingRegistryRecognizesEdition(game, value) || new RegExp(`^(?:${gamingExpansionScopePattern()})$`, 'iu').test(value.trim());
+
 /** Source-scope inspection never fills a missing player edition. */
 export function selectGamingSourceEditionScopedEvidence(document: Parameters<typeof selectGamingEditionScopedEvidence>[0],
   input: GamingEditionRequestContext & { game: string }, sourceEdition?: string) {
   const requestEdition = resolveGamingRequestEdition(input);
   const inspectionEdition = requestEdition ?? (sourceEdition && gamingEditionEvidenceMatchesRequest(sourceEdition, undefined, input)
     ? sourceEdition : undefined);
-  return selectGamingEditionScopedEvidence(document, { game: input.game, edition: inspectionEdition });
+  return selectGamingEditionScopedEvidence(document, { game: input.game, edition: inspectionEdition, semanticEvidence: input.semanticEvidence });
 }
 
 function mentionsValue(request: string, value: string): boolean {

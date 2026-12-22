@@ -291,6 +291,8 @@ export const swtorCases: SemanticCorpusCase[] = [
   control('contradictory-sources', 'contradiction', {
     pages: [article('article', { extra: '<p>You cannot start an Expert Venture on an existing character.</p>' }),
       guidePage(guideRewards, '<p>You can start an Expert Venture on an existing character.</p>')],
+    reading: reading('article', liveRequest, [{ says: startSays[0], verdict: 'CONTRADICTED', reason: 'CONFLICTING_PASSAGES',
+      evidence: ['You cannot start an Expert Venture on an existing character'], shownBy: ['You can start an Expert Venture on an existing character'] }]),
     expect: 'withhold', delivers: undefined }),
   // No validated source states what completion earns.
   control('insufficient-evidence', 'insufficient', {

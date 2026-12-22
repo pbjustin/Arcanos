@@ -6,7 +6,7 @@ import type { GamingClearAssessment, GamingClearDimension, GamingClearDimensions
 import { GAMING_UNVERIFIED_GUIDE_WARNING } from '../src/shared/gaming/gamingFreshnessDisposition.js';
 import type { GamingRetrievalPolicyInput } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { buildGamingDiscoveryQuery } from '../src/services/gamingSourceDiscovery.js';
-import { gamingClaimSupportPending, gamingGameplayEvidenceMissing, gamingSemanticLaneEligible, gamingUnansweredPartLabels } from '../src/shared/gaming/gamingSemanticLane.js';
+import { gamingClaimSupportPending, gamingGameplayEvidenceMissing, gamingRequestNamesNothing, gamingSemanticLaneEligible, gamingUnansweredPartLabels } from '../src/shared/gaming/gamingSemanticLane.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import { SEMANTIC_AUDIT_FORMATS, semanticAuditReply } from './testUtils/gamingSemanticJudgeModel.js';
 
@@ -323,22 +323,29 @@ describe('gamingSemanticLaneEligible', () => {
     ['an execution request in meta mode', { game, mode: 'meta', prompt: 'How do I perform a parry?' }],
     // Its closed renderer is a choice inside the lane and no longer a way around it.
     ['a bound execution request', { game, mode: 'guide', prompt: 'How do I perform a parry?' }],
-    ['a bound execution request beside another question', { game, mode: 'guide', prompt: 'How do I perform a parry? Where is the reef key?' }]
+    ['a bound execution request beside another question', { game, mode: 'guide', prompt: 'How do I perform a parry? Where is the reef key?' }],
+    // The reading splits a question by itself. A count of its parts refuses nothing here.
+    ['a question with many parts', { game, mode: 'guide', prompt: 'key map coin ring lamp bell rope drum horn shell'.split(' ')
+      .map(item => 'Where is the ' + item + '?').join(' ') }]
   ])('admits %s', (_label, input) => {
     expect(gamingSemanticLaneEligible(input)).toBe(true);
   });
 
   it.each<[string, GamingRetrievalPolicyInput]>([
     ['a request without a mode', { game, prompt: 'How do I open the floodgate?' }],
-    ['a question that names nothing', { game, mode: 'guide', prompt: 'How do I do it?' }],
-    ['a build question that names nothing', { game, mode: 'build', prompt: 'What should I do next?' }],
-    ['a question with more parts than a guide covers', { game, mode: 'guide', prompt: 'key map coin ring lamp bell rope drum horn shell'.split(' ')
-      .map(item => 'Where is the ' + item + '?').join(' ') }],
     ['a patch-change question in guide mode', { game, mode: 'guide', prompt: 'What changed in the latest patch?' }],
     ['a patch-change question in meta mode', { game, mode: 'meta', prompt: 'What were the balance changes in the latest update?' }],
     ['a patch-change question in build mode', { game, mode: 'build', prompt: 'What did the newest hotfix nerf?' }]
   ])('does not take %s', (_label, input) => {
     expect(gamingSemanticLaneEligible(input)).toBe(false);
+  });
+});
+
+describe('gamingRequestNamesNothing', () => {
+  it('finds a question without one topic word, unless the player added what it is about', () => {
+    const named = (prompt: string, more: Partial<GamingRetrievalPolicyInput> = {}) => !gamingRequestNamesNothing({ game, mode: 'guide', prompt, ...more });
+    expect([named('How do I do it?'), named('Help'), named('What should I do next?', { mode: 'build' })]).toEqual([false, false, false]);
+    expect([named('How do I open the floodgate?'), named('How do I do it?', { constraints: ['the floodgate'] }), named('What should I do?', { role: 'diver' })]).toEqual([true, true, true]);
   });
 });
 

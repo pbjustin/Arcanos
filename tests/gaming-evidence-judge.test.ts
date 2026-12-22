@@ -126,6 +126,33 @@ function check(review: Prepared, response: unknown) {
   return { result: checkGamingJudgment(review, response, observe), diagnostics: observe.mock.calls.map(([diagnostic]) => diagnostic) };
 }
 
+describe('a disagreement that the reading does not report', () => {
+  const question = 'How many keys does the crypt have?';
+  const pages = (second: string) => fixture({ reading: true, input: { prompt: question },
+    texts: ['Meridian Reef guide. The crypt has 3 keys.', 'Meridian Reef notes. ' + second] });
+  /** A reading that finds every line that names a word stated, and no conflict. */
+  const read = (candidate: Candidate, lines: (text: string) => boolean, limits: (text: string) => boolean = () => false) => {
+    const prepared = prepareGamingReading(candidate)!;
+    const { inventory, binding, segments } = prepared.request;
+    const ids = (holds: (text: string) => boolean) => inventory.lines.filter(line => holds(line.text)).map(line => line.id);
+    return checkGamingReading(prepared, { binding, conflicts: [], sources: inventory.sources.map(({ source }) => ({ source, lines: [], scope: 'APPLIES' })),
+      requests: segments.map(({ id, text }, index) => index === segments.length - 1 ? { segment: id, asks: text, lines: [], limits: [], status: 'NOT_STATED' }
+        : { segment: id, asks: text, lines: ids(lines), limits: ids(limits), status: 'STATED' }) }).status;
+  };
+  const crypt = (text: string) => /crypt/iu.test(text);
+
+  it('stops at two amounts that the reading itself lists for one request', () => {
+    expect(read(pages('The crypt has 5 keys.'), crypt)).toBe('CONFLICTING');
+    expect(read(pages('The crypt has 3 keys.'), crypt)).toBe('STATED');
+  });
+
+  it('leaves lines apart that the reading did not tie to the request, or that a condition tells apart', () => {
+    // An unrelated page may say anything about its own subject.
+    expect(read(pages('The crypt has 5 keys.'), text => /3 keys/u.test(text))).toBe('STATED');
+    expect(read(pages('The crypt has 5 keys. That is so after the siege.'), crypt, text => /siege/u.test(text))).toBe('STATED');
+  });
+});
+
 describe('Gaming semantic evidence authorization', () => {
   afterEach(() => {
     dispatch.mockReset();
@@ -525,7 +552,7 @@ describe('Gaming semantic evidence authorization', () => {
       [{ words: 'private altered quote' }, 'EVIDENCE_BINDING', 'QUOTE_NOT_FOUND'],
       [{ words: '' }, 'EVIDENCE_BINDING', 'QUOTE_NOT_FOUND'],
       [{ lines: [own, own] }, 'INVALID_VERDICT', 'DUPLICATE_REFERENCE'],
-      [{ lines: Array<string>(9).fill(own) }, 'INVALID_VERDICT', 'REFERENCE_LIMIT']
+      [{ lines: Array<string>(25).fill(own) }, 'INVALID_VERDICT', 'REFERENCE_LIMIT']
     ] as const) {
       const { result, diagnostics } = check(review, amend(response, last, { ...change }));
       expect(result).toEqual({ status });

@@ -1967,10 +1967,11 @@ function serviceSaysItObserved(visible: string): boolean {
  * find a backend action or saved state this service did not perform, or
  * something it says it saw or checked. Any other statement about this service
  * is left to the review, whose instructions say no source line supports one.
+ * Quoted words belong to a character or a menu of the game.
  */
 export function gamingProseClaimsServiceActivity(text: string, capabilityFlags: TrinityCapabilityFlags): boolean {
   const evidence = createToolEvidenceReview(capabilityFlags, []);
-  return splitIntoSegments(text).some(segment => {
+  return splitIntoSegments(text.replace(/"[^"\n]*"|\u201C[^\u201D\n]*\u201D/gu, ' ')).some(segment => {
     const visible = visibleClaimText(segment);
     if (!SERVICE_NAME.test(visible) && !firstPersonGovernsAction(visible)) return false;
     const claims = reviewActionClaims(segment, evidence);

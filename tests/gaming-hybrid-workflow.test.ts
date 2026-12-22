@@ -516,8 +516,7 @@ describe('Gaming hybrid authenticated handoff', () => {
     });
 
     it.each(['guide', 'build', 'meta'])('asks for the missing topic in %s mode before any writer request', async mode => {
-      const parts = 'key map coin ring lamp bell rope drum horn shell pearl anchor compass'.split(' ').map(item => 'Where is the ' + item + '?').join(' ');
-      for (const question of ['Help', 'How do I do it?', parts]) {
+      for (const question of ['Help', 'How do I do it?']) {
         const { workflow, generate, review } = setup(passages([{ id: 'guide', text: guideText }]));
         const { body } = await workflow.query({ ...buildQuery, mode, question }, context);
         expect(body).toMatchObject({ state: 'clarification_required', nextAction: 'clarify' });
@@ -525,6 +524,10 @@ describe('Gaming hybrid authenticated handoff', () => {
         expect(generate).not.toHaveBeenCalled();
         expect(review).not.toHaveBeenCalled();
       }
+      // A question of many parts names them. The evidence is read for it, and the player is asked nothing.
+      const { workflow } = setup(passages([{ id: 'guide', text: guideText }]));
+      const question = 'key map coin ring lamp bell rope drum horn shell pearl anchor compass'.split(' ').map(item => 'Where is the ' + item + '?').join(' ');
+      expect((await workflow.query({ ...buildQuery, mode, question }, context)).body.state).not.toBe('clarification_required');
     });
 
     it('does not write from the official article alone when the generation budget drops the guide', async () => {

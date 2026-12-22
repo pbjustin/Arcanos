@@ -2521,12 +2521,13 @@ describe('reviewed claims through final MCP delivery', () => {
     expectRefusedBeforeReview('SOURCE_IDENTITY_MISMATCH');
   });
 
-  it('stops at two unconditional counts for the same circuit before any model request', async () => {
-    const result = await submitNightCircuit(() => writeReviewedAnswer([stageCount], [{ text: question, status: 'ANSWERED' }]), question,
+  it('stops at two unconditional counts for the same circuit before any writer request', async () => {
+    const result = await submitNightCircuit(() => writeReviewedAnswer([{ ...stageCount, verdict: 'CONTRADICTED', reason: 'CONFLICTING_PASSAGES',
+      shownBy: ['Night Circuit has five stages'] }], [{ text: question, status: 'ANSWERED' }]), question,
       '<p>Night Circuit has five stages.</p>');
     expect(result.answer).toBeUndefined();
     expect(result).toMatchObject({ state: 'discovery_required', reason: 'CONTRADICTORY_EVIDENCE' });
-    expect(requests).toEqual([]);
+    expect(requests).toEqual([SEMANTIC_READING_FORMAT]);
   });
 
   it('stops at a conflict that only a reading finds, before any writer request', async () => {

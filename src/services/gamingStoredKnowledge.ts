@@ -114,11 +114,14 @@ export function selectStoredGamingEvidence(records: readonly GamingKnowledgeProv
       || scope.status === 'verified' && scope.text !== text) continue;
     const span = gamingJudgeSpan(evidence, text, input, start);
     const metadata = original.normalized.chunk as { totalChunks: number } | undefined;
+    // A table row or a list item is stored whole, so the prose beside one is not cut there.
+    const besideRecord = (ordinal: number) => records.some(record => (record.normalized?.chunk as { ordinal?: number })?.ordinal === ordinal
+      && Array.isArray(record.normalized.evidenceUnits));
     // A window that starts with the end of the sentence before it does not cut into the next one.
-    const startsWhole = start === 0 || /^\s*[.!?]["'\u201D\u2019)\]]*\s/u.test(text);
+    const startsWhole = start === 0 || /^\s*[.!?]["'\u201D\u2019)\]]*\s/u.test(text) || besideRecord(evidence.ordinal! - 1);
     if (span && metadata && (span.startChar === start + text.length - text.trimStart().length && !startsWhole
       || span.endChar === start + text.trimEnd().length && start + text.length === end
-        && evidence.ordinal! + 1 < metadata.totalChunks)) continue;
+        && evidence.ordinal! + 1 < metadata.totalChunks && !besideRecord(evidence.ordinal! + 1))) continue;
     evidence.judgeSpan = span;
   }
   return selected;

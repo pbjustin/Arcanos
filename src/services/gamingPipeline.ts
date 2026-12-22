@@ -1402,12 +1402,11 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       timeoutMs, failure => { diagnostic = failure; });
     logger.info('gaming.evidence_reading.completed', { ...baseLogContext, status: result.status, timeoutMs, supportPending,
       ...(result.excludedSources ? { excludedSources: result.excludedSources } : {}), ...diagnostic });
-    // An answer has to cite each guide the player supplied. One that is about something else, or that states no part of
-    // the answer, is known here, and an answer that could not be delivered is not written.
-    const unusedGuides = result.reading ? suppliedEvidenceIds().map(id => clearKnowledge.sources.findIndex(source => source.sourceId === id) + 1)
-      .filter(number => !result.reading!.statingSources.has(number)) : [];
-    if (result.status !== 'STATED' || unusedGuides.length) {
-      const guideOutOfScope = unusedGuides.some(number => result.reading!.excludedSources.has(number));
+    // An answer has to rest on the guides the player supplied. When one of them is about something else, or none states any part
+    // of the answer, that is known here, and an answer that could not be delivered is not written.
+    const guides = suppliedEvidenceIds().map(id => clearKnowledge.sources.findIndex(source => source.sourceId === id) + 1);
+    const guideOutOfScope = guides.some(number => result.reading?.excludedSources.has(number));
+    if (result.status !== 'STATED' || guideOutOfScope || guides.length > 0 && !guides.some(number => result.reading?.statingSources.has(number))) {
       const outOfTime = diagnostic?.reason === 'NO_TIME';
       const noReply = result.status === 'UNAVAILABLE' || result.status === 'INVALID_READING';
       // Without a usable reply nothing was generated. That is an outage, not a rejected answer.
@@ -1592,6 +1591,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
               // The review decides each statement. Trinity then rewrites none
               // of them and withholds an answer whose subject is this service.
               ...(semanticReview ? { gamingEvidenceReview: true } : {}),
+              // The reading tied the printed procedure to the question, and the publisher's release the printed report.
+              ...((gameplaySelection || patchSelection) && validationMode !== 'legacy' ? { gamingPrintedEvidence: true } : {}),
               ...(evidenceClaims ? { gamingEvidenceClaims: evidenceClaims } : {}),
               ...(gamingDocumentedVersion ? { gamingDocumentedVersion } : {}),
               ...(prepared?.requireRequestCoverage && runtime?.skipStoredRetrieval && runtime.observeGamingFixtureAnswer
@@ -1607,7 +1608,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
               ...(conversation ? { directAnswerSystemPolicyPrompt: conversation.clarified
                 ? GAMING_CONVERSATIONAL_SYSTEM_POLICY + '\nUse the player’s clarification in the updated context to answer the original request. Do not repeat a resolved question.'
                 : GAMING_CONVERSATIONAL_SYSTEM_POLICY } : {}),
-              ...(params.mode === "guide" || prepared || conversation ? { trustedPolicyPrompt: resolvedParams.prompt, internalMode: false } : {}),
+              // Page text in the prompt is evidence. A word in it, such as "internal cooldown", changes no mode of Trinity.
+              ...(params.mode === "guide" || prepared || conversation || semanticReview ? { trustedPolicyPrompt: resolvedParams.prompt, internalMode: false } : {}),
               intentMode: "EXECUTE_TASK",
               ...(retrievalHadUsableSources
                 ? { toolBackedCapabilities: { verifyProvidedData: true } }
@@ -1757,6 +1759,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       const timeoutMs = Math.min(GAMING_JUDGE_RESERVE_MS, remaining.effectiveStageTimeoutMs);
       // An admitted discovery result cannot stand in for a supplied guide.
       const supplied = suppliedEvidenceIds();
+      // A supplied guide that states no part of the answer has nothing to be cited for.
+      const stating = supplied.filter(id => reading?.statingSources.has(clearKnowledge.sources.findIndex(source => source.sourceId === id) + 1));
       let diagnostic: GamingJudgmentDiagnostic | undefined;
       if (supplied.length < suppliedEvidenceSourceCount) diagnostic = { reason: 'SUPPLIED_GUIDE_MISSING' };
       // Trinity adds no notice to reviewed prose. The capability notices its
@@ -1768,7 +1772,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       const judgment = diagnostic ? { status: 'NOT_ASSESSED' as const }
         : await judgeGamingAnswer(client, {
           input: resolvedParams, answer: trinityResult.result, knowledge: clearKnowledge, assessment: evidenceAssessment, reading,
-          sources, qualifications: answerQualifications, closingNotices, requiredSourceIds: supplied
+          sources, qualifications: answerQualifications, closingNotices, requiredSourceIds: stating
         }, timeoutMs, failure => { diagnostic = failure; });
       logger.info('gaming.evidence_judge.completed', { ...baseLogContext, status: judgment.status, timeoutMs,
         supportPending, ...diagnostic });

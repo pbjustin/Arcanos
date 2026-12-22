@@ -32,6 +32,23 @@ function hashText(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
+/** Neighbouring whole records of one table or list as one passage, as far as the bound allows. A reading then sees rows
+ * together. One passage per row would leave room for a few of them only. */
+export function joinGamingTableRows(text: string, chunks: readonly GamingDocumentChunk[], maxChars = 900): GamingDocumentChunk[] {
+  const table = ({ evidenceUnits: [unit] = [] }: GamingDocumentChunk) => unit && unit.provenance.strategy.startsWith('html_')
+    ? JSON.stringify([unit.context.scope.split('/')[0], unit.context.heading, unit.context.caption]) : undefined;
+  const joined: GamingDocumentChunk[] = [];
+  for (const chunk of chunks) {
+    const last = joined.at(-1);
+    if (last && table(last) !== undefined && table(last) === table(chunk) && text.slice(last.endChar, chunk.startChar) === '\n\n'
+      && chunk.endChar - last.startChar <= maxChars) {
+      joined[joined.length - 1] = { ...last, endChar: chunk.endChar, text: text.slice(last.startChar, chunk.endChar),
+        evidenceUnits: [...last.evidenceUnits!, ...chunk.evidenceUnits!] };
+    } else joined.push(chunk);
+  }
+  return joined;
+}
+
 /** Refresh identity includes all accepted prose, even the portion beyond the record-count bound. */
 export function hashGamingDocumentRevision(
   text: string,

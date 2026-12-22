@@ -578,6 +578,7 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
         acquisitionResponseType = 'text';
         const derivativeText = resource === 'metadata-attested Archive derivative'
           ? `${active.game} walkthrough\n\n${active.passage}` : active.passage.replace('In the game ', 'In ');
+        if (derivativeText !== `${active.game} walkthrough\n\n${active.passage}`) active = { ...active, passage: derivativeText };
         acquisitionResponse = (url, headers) => {
           if (headers.Host === 'archive.org' && url.pathname === '/metadata/KH1.5_guide')
             return { status: 200, headers: { 'content-type': 'application/json' }, data: JSON.stringify(gamingArchiveMetadata(derivativeText)) };
@@ -594,11 +595,12 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
       };
       const answered = await submit(started.result, discovered.candidates.map(candidate => candidate.url));
       if (resource === 'Archive derivative without an exact named game scope') {
+        // Plain text without a title. It names the game in its first sentence only, so the reading settles what it is about.
         expect(acquiredDocument?.metadata).toEqual({});
-        expect(answered.result.answer).toBeUndefined(); expect(answered.result.coverageSatisfied).toBe(false);
-        expect(answered.result.candidates).toEqual([expect.objectContaining({ decision: 'rejected', reasonCodes: ['GAME_IDENTITY_UNVERIFIED'] })]);
-        expect(providerStages).toEqual([]); expect(responsesCreate).not.toHaveBeenCalled(); expect(modelsRetrieve).not.toHaveBeenCalled();
-        expect(acquire).toHaveBeenCalledTimes(2); expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
+        expect(answered.result.candidates).toEqual([expect.objectContaining({ decision: 'accepted_transient', reasonCodes: ['GAME_IDENTITY_PENDING'] })]);
+        expect([answered.result.state, answered.result.reason, providerStages]).toEqual(['answer_ready', 'ACCEPTED_EVIDENCE', ANSWER_STAGES]);
+        expect(providerStages).toEqual(ANSWER_STAGES); expect(acquire).toHaveBeenCalledTimes(2);
+        expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
         return;
       }
       if (archive) expect(acquiredDocument?.text).toContain(`${active.game} walkthrough`);
@@ -681,7 +683,6 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
 
   it.each([
     ['unfinished comparison', 'For comparison, in Fallout 4, buy a wooden shield in the game shop'],
-    ['multiple acquired game scopes', 'For comparison, in Fallout 4, buy a wooden shield, but in Fallout 76, sell the wooden shield.'],
     ['global declaration inside a comparison', 'For comparison: in Fallout 4, this guide is for Fallout 4 and explains shop purchases.'],
     ['independent global contradiction', 'For comparison, in Fallout 4, buy a wooden shield in the shop. This guide is for Fallout 4 and explains shop purchases.']
   ])('keeps %s blocking through the real workflow', async (_label, comparison) => {
@@ -694,6 +695,23 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     expect(rejected.result.evidenceSelected).toBe(false); expect(rejected.result.selectedEvidenceIds).toEqual([]);
     expect(providerStages).toEqual([]); expect(responsesCreate).not.toHaveBeenCalled();
     expect(modelsRetrieve).not.toHaveBeenCalled(); expect(acquire).toHaveBeenCalledTimes(1);
+    expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
+  });
+
+  // Comparisons that the rules cannot cut out of the page. It is still set in the requested game, so the reading sees them with
+  // the rest. It answers from the page's own sentence, and the page is never offered for storage.
+  it.each([
+    ['a comparison with two games', 'For comparison, in Fallout 4, buy a wooden shield, but in Fallout 76, sell the wooden shield.']
+  ])('reads a page with %s and answers from its own game', async (_label, comparison) => {
+    sourceHtml = classBasedSource(`<p>In the game ${active.game}, players follow these acquired gameplay instructions.</p>`
+      + `<p>${active.passage}</p><p>${comparison}</p>`);
+    await serve(); const started = await query();
+    const answered = await submit(started.result);
+    expect(answered.result.candidates).toEqual([expect.objectContaining({ decision: 'accepted_transient', reasonCodes: ['GAME_IDENTITY_PENDING'] })]);
+    expectReviewedAnswer(answered.result);
+    expect(offeredEvidence(responsesCreate.mock.calls[0][0])).toContain('Fallout 4');
+    expect(answered.result.answer?.response).not.toMatch(/Fallout|wooden shield/iu);
+    expect(providerStages).toEqual(ANSWER_STAGES);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
@@ -844,8 +862,7 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     { description, kind: 'incomplete JSON claim', record: '<script type="application/json">{"records":[{"item":"Deku Shield","stat":"defense"}]}</script>' }
   ]))('does not infer from "$description" and an $kind', async ({ description, kind, record }) => {
     sourceHtml = classBasedSource(`<p>In the game ${active.game}, ${description}</p>${record}`);
-    // The "this guide covers" page is rejected as a source, so its JSON record is never read.
-    const admitted = kind === 'incomplete JSON claim' && description !== 'this guide covers tutorial shield locations.';
+    const admitted = kind === 'incomplete JSON claim';
     reviewReading = pageAnswersNothing();
     await serve(); const started = await query();
     const insufficient = await submit(started.result);

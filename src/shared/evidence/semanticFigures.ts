@@ -667,6 +667,9 @@ function readFigures(text: string): FigureReading {
       index = quantity.to;
       continue;
     }
+    // "An iron plate" is one of them. "A second" may be another one, and is read below.
+    const one = (word === 'a' || word === 'an') && tokens[index + 1]?.word;
+    if (one && one !== 'second' && ADJACENT.test(tokens[index + 1].gap)) stated.add('1:' + one);
     const last = quantities[quantities.length - 1];
     const counted = word === undefined ? undefined : COUNTING_WORDS.get(word);
     const time = word === 'second' && isTimeUnit(tokens, index, last?.to === index - 1 && ADJACENT.test(gap), numbered);
@@ -704,6 +707,9 @@ function readFigures(text: string): FigureReading {
     const timed = isWord(tokens[to + 1], TIME_WORDS)
       || (tokens[to + 1]?.word !== undefined && ADJACENT.test(tokens[to + 1].gap) && isWord(tokens[to + 2], TIME_WORDS));
     if (keys.includes('2') && !timed) keys.push('~2');
+    // "1 iron plate" and "1 x iron plate" count what "an iron plate" states.
+    const thing = tokens[to + 1]?.word === 'x' ? tokens[to + 2] : tokens[to + 1];
+    if (keys.includes('1') && thing?.word && ADJACENT.test(thing.gap)) keys.push('1:' + thing.word);
     return (has: ReadonlySet<string>) => keys.some(key => has.has(key)) || (pair !== undefined && pair.every(key => has.has(key)));
   };
   for (let start = 0; start < quantities.length;) {

@@ -22,6 +22,7 @@ import { gamingPlatformEvidenceMatchesRequest } from '@shared/gaming/gamingPlatf
 import { gamingApplicabilityAssertionContext, gamingRegistryLiteralPattern, normalizeGamingRegistryIdentity, resolveGamingRegistryGame } from '@shared/gaming/gamingGameRegistry.js';
 import { gamingSubjectRowValue, matchingGamingLocationReportRows, readGamingEvidenceUnits } from '@shared/gaming/gamingStructuralEvidence.js';
 import { buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
+import { namedVersions } from '@shared/evidence/semanticFigures.js';
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
 import { buildGamingJudgeEvidence } from '@shared/gaming/gamingJudgeEvidence.js';
 import type { GamingClaimDelivery } from '@shared/gaming/gamingPresentedAnswerBinding.js';
@@ -130,6 +131,9 @@ export function resolveGamingGuideCitations(answer: string, knowledge: GamingSto
   return finish(resolved + answer.slice(offset));
 }
 
+/** One line that is a Markdown heading, only bold text, or a lead-in that ends in a colon. */
+const HEADING_PARAGRAPH = /^[ \t]*(?:#{1,6}[ \t][^\n]+|\*\*[^*\n]+\*\*:?|[^\n]+:)[ \t]*$/u;
+
 // Markup that hides text or shows something else in its place: a comment, a tag with a slash or attributes, an image, and a
 // line that only defines a link.
 const REPLACED_TEXT = /(?<!\\)(?:<!|<\/[a-z]|<[a-z][a-z\d-]*(?:\s[^<>]*|\/)>|!\[)/iu;
@@ -162,9 +166,14 @@ export function gamingCitedAnswerBlocks(answer: string, qualifications: readonly
   while (paragraphs.length && closing.delete(paragraphs[paragraphs.length - 1])) paragraphs.pop();
   if (pending.size || closing.size || !withinCitationLimit(answer)) return;
   const blocks: Array<{ block: number; text: string; citations: number[] }> = [];
-  for (const paragraph of paragraphs) {
+  let heading = '';
+  for (const written of paragraphs) {
+    // A heading of its own introduces the paragraph below it. It is reviewed as part of that one and has the same citation.
+    const paragraph = heading + written;
     const view = citationView(paragraph);
     const refs = activeCitationReferences(view);
+    if (!refs.length && HEADING_PARAGRAPH.test(written)) { heading = paragraph + '\n'; continue; }
+    heading = '';
     if (!refs.length) return;
     let start = 0;
     for (let i = 0; i < refs.length; i++) {
@@ -193,7 +202,7 @@ export function gamingCitedAnswerBlocks(answer: string, qualifications: readonly
     // No uncited material after the last reference may escape review.
     if (!/^[\s.,!?]*$/u.test(paragraph.slice(start))) return;
   }
-  return blocks.length ? blocks : undefined;
+  return blocks.length && !heading ? blocks : undefined;
 }
 
 /** Source aliases bind the exact selected identity and revision set. The model
@@ -1535,9 +1544,15 @@ function safeClaimPassage(text: string): boolean {
     && !activeCitationReferences(citationView(text)).length;
 }
 
-function qualifiedClaimExceedsScope(text: string): boolean {
-  return gamingAnswerClaimsVerifiedCurrentness(text) || QUALIFIED_COMPATIBILITY_ASSERTION.test(text)
-    || QUALIFIED_SOURCE_DATE_ASSERTION.test(text);
+/** `notice` is given for prose that a review decides. Only the version whose compatibility it leaves open can then be claimed
+ * by a number: "It applies for 2.5 seconds" names no release. */
+function qualifiedClaimExceedsScope(text: string, notice?: string): boolean {
+  const open = notice === undefined ? undefined : namedVersions(notice);
+  const claimsCompatibility = [...text.matchAll(new RegExp(QUALIFIED_COMPATIBILITY_ASSERTION, 'giu'))].some(([claim]) => {
+    const version = /\d+(?:\.\d+){1,3}$/u.exec(claim)?.[0];
+    return !open || version === undefined || open.includes(namedVersions('version ' + version)[0]);
+  });
+  return gamingAnswerClaimsVerifiedCurrentness(text) || claimsCompatibility || QUALIFIED_SOURCE_DATE_ASSERTION.test(text);
 }
 
 function guideOverviewLines(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
@@ -2451,7 +2466,7 @@ export function checkGamingAnswerIntegrity(input: {
   leadingQualifications?: readonly string[];
   sourceScopedNotice?: string;
   requireCitation?: boolean;
-  /** The review of the answer decides whether it contradicts a stated limit. */
+  /** The review of the answer decides what its statements rest on, by their meaning. */
   reviewed?: boolean;
   observeCitationResolution?: CitationObserver;
 }): string | undefined {
@@ -2505,11 +2520,13 @@ export function checkGamingAnswerIntegrity(input: {
     const prose = paragraphs.slice(start).join('\n').normalize('NFKC').replace(/[*_`]/gu, '');
     if (input.sourceScopedNotice) {
       if (!paragraphs.slice(0, start).includes(input.sourceScopedNotice)) return 'FRESHNESS_WARNING_REQUIRED';
-      if (qualifiedClaimExceedsScope(prose)) return 'UNSUPPORTED_CURRENTNESS_CLAIM';
+      if (qualifiedClaimExceedsScope(prose, input.reviewed ? input.sourceScopedNotice : undefined)) return 'UNSUPPORTED_CURRENTNESS_CLAIM';
     }
     if (patches.size) {
+      // A page can say in which earlier version something was added. The review then holds the number to the lines it cites.
+      const written = input.reviewed ? new Set((input.knowledge?.evidence ?? []).flatMap(chunk => namedVersions(chunk.judgeSpan?.text ?? chunk.text))) : undefined;
       for (const [, version] of prose.replace(GUIDE_PATCH_UNCERTAINTY, '.').matchAll(ANSWER_PATCH_REFERENCE)) {
-        if (!patches.has(version)) return 'UNSUPPORTED_CURRENTNESS_CLAIM';
+        if (!patches.has(version) && !written?.has(namedVersions('version ' + version)[0])) return 'UNSUPPORTED_CURRENTNESS_CLAIM';
       }
     }
   }

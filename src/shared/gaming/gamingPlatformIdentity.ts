@@ -9,6 +9,12 @@ export function normalizeGamingPlatformIdentity(value?: string): string {
   return Object.hasOwn(PLATFORM_ALIASES, key) ? PLATFORM_ALIASES[key] : key;
 }
 
+/** The names a page may use for a platform. */
+export function gamingPlatformNames(platform: string): string[] {
+  const identity = normalizeGamingPlatformIdentity(platform);
+  return [...new Set([platform, identity, ...Object.keys(PLATFORM_ALIASES).filter(alias => PLATFORM_ALIASES[alias] === identity)])];
+}
+
 /** A complete source-wide sentence can state the same restriction as a Platform field. */
 export function gamingProsePlatformDeclarationPattern(): RegExp {
   return /(?:^|(?<=[.!?;]\s)|(?<=\n))[ \t]{0,16}This (?:guide|walkthrough|article) applies only to (PC|Steam|Xbox 360|Xbox One|Xbox Series [XS]|PlayStation [345]|PS[345]|Nintendo Switch)(?:\.(?=\s|$)|$)/giu;

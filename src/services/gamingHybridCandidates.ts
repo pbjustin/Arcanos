@@ -24,18 +24,18 @@ import { gamingExcerptJudgeSpan, gamingJudgeSpan, gamingJudgeSpanChoices, gaming
 import { FINAL_SELECTION_RESERVE_CHARS, selectGamingSemanticEvidence } from '@shared/gaming/gamingSemanticSelection.js';
 import { describeGamingDocumentSource, resolveGamingDocument, isResolvedGamingDocumentIdentityVerified, projectGamingDocumentPublicUrl,
   GamingDocumentAcquisitionError, GAMING_DOCUMENT_ACQUISITION_POLICY_VERSION, type ResolvedGamingDocument } from './gamingDocumentResolution.js';
-import { chunkGamingDocument, normalizeGamingDocumentChunkText, GAMING_DURABLE_DOCUMENT_LIMITS } from './gamingDurableDocumentChunks.js';
+import { chunkGamingDocument, joinGamingTableRows, normalizeGamingDocumentChunkText, GAMING_DURABLE_DOCUMENT_LIMITS } from './gamingDurableDocumentChunks.js';
 import { sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js';
 import { getGamingRagChunkChars, getGamingRagMaxChunks, getGamingRagMaxSources, getGamingWebContextMaxChars, getGamingWebContextFetchTimeoutMs } from './gamingConfig.js';
 import { createApprovedGamingSourceIngestion, hashGamingApprovedDocument, captureGamingSourceAuthorityRestrictionCount,
   type GamingSourceGatewayContext } from './gamingSourceIngestion.js';
-import { assessGamingClearSource, assessGamingClearSourceIdentity, gamingClearEditionReadable, gamingClearIdentityReadable, gamingClearScopeNames, GAMING_AMBIGUOUS_SCOPE_RULE, GAMING_RELEVANCE_DEFERRED, gamingClearScopedArticleText, gamingClearHistoricalSourceVerified, gamingClearIntactSourceText, gamingClearIntactProseText,
+import { assessGamingClearSource, assessGamingClearSourceIdentity, gamingClearEditionReadable, gamingClearScopeNames, GAMING_AMBIGUOUS_SCOPE_RULE, GAMING_RELEVANCE_DEFERRED, gamingClearScopedArticleText, gamingClearHistoricalSourceVerified, gamingClearIntactSourceText, gamingClearIntactProseText,
   type GamingSourceIdentityDiagnostic } from '@shared/gaming/gamingClearSource.js';
 import { GAMING_CLEAR_VERSION, gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
 import { GAMING_HYBRID_LIMITS } from '@shared/gaming/gamingHybridContract.js';
 import { pickGamingPlayerContext } from '@shared/gaming/gamingPlayerContext.js';
 import type { GamingFreshnessRequirement } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
-import { gamingPlatformEvidenceMatchesRequest } from '@shared/gaming/gamingPlatformIdentity.js';
+import { gamingPlatformEvidenceMatchesRequest, gamingPlatformNames } from '@shared/gaming/gamingPlatformIdentity.js';
 import { assessGamingStructuralUsability, selectGamingSourceEditionScopedEvidence, selectGamingGameScopedDocument } from '@shared/gaming/gamingStructuralEvidence.js';
 import type { GamingStructureDiagnostics } from '@shared/gaming/gamingEvidenceUnits.js';
 import { GAMING_CURRENTNESS_ADAPTER_VERSION } from '@shared/gaming/gamingCurrentnessAdapters.js';
@@ -341,10 +341,12 @@ export async function evaluateGamingHybridCandidates(
         reject(gameScoped.status === 'conflict' ? 'GAME_MISMATCH' : 'GAME_IDENTITY_UNVERIFIED'); continue;
       }
       const evidenceDocument = gameScoped.document;
-      const intactText = gamingClearIntactSourceText(evidenceDocument);
-      const quality = classifyGamingDocumentQuality({ cleanedText: intactText, metadata: document.metadata, game: input.game,
+      const intactText = gamingClearIntactSourceText(evidenceDocument, evidenceReading);
+      const grade = (reading: boolean) => classifyGamingDocumentQuality({ cleanedText: reading ? intactText : gamingClearIntactSourceText(evidenceDocument),
+        metadata: document.metadata, game: input.game,
         navigationDensity: document.extraction.navigationDensity, truncated: document.metrics.truncated, minUsefulTextChars: 120,
-        evidenceUnits: evidenceDocument.evidenceUnits });
+        evidenceUnits: evidenceDocument.evidenceUnits, ...(reading ? { evidenceReading: true } : {}) });
+      const quality = grade(false);
       const structural = assessGamingStructuralUsability({ units: evidenceDocument.evidenceUnits, ...input });
       missingClaimFields = structural.missingFields;
       updateGamingSourceEvaluation(evaluation, 'extraction', 'passed', document.metrics.truncated ? 'EXTRACTION_PARTIAL' : 'EXTRACTION_INTACT', {
@@ -366,7 +368,10 @@ export async function evaluateGamingHybridCandidates(
       updateGamingSourceEvaluation(evaluation, 'provenance', 'passed', 'PROVENANCE_ACQUIRED', {
         authority: policy.authority === 'official' ? 'official' : policy.authority === 'unreviewed' ? 'unknown' : 'reviewed_secondary'
       });
-      const freshness = (dependencies.extractFreshness ?? extractGamingFreshnessMetadata)(document, input, now());
+      // The reading sees the labels themselves. Only a reviewed publisher's labels are also authority.
+      const labelsRead = evidenceReading && context.retainUnverified !== true && reviewedPolicy.authority !== 'official';
+      const readLabels = (local: boolean) => (dependencies.extractFreshness ?? extractGamingFreshnessMetadata)(document, input, now(), undefined, local);
+      const freshness = readLabels(labelsRead);
       if (policy.authority === 'official' && (policy.category === 'official_updates'
         || policy.category === 'official_status' && policy.currentness === 'live_status')) {
         logger.info('gaming.currentness.candidate_evaluated', {
@@ -391,9 +396,11 @@ export async function evaluateGamingHybridCandidates(
         }
       };
       const contentHash = hashGamingApprovedDocument(document);
+      // An owner who asked to decide about storage keeps that separate path for a page whose subject is open.
+      const readable = evidenceReading && context.retainUnverified !== true;
       // Inspect the original acquired source before narrower applicability exits.
       // Edition outcomes retain only explicit independent acquired game proof.
-      const acquiredIdentity = assessGamingClearSourceIdentity(document, input, policy, v2);
+      const acquiredIdentity = assessGamingClearSourceIdentity(document, input, policy, v2, readable);
       identityDiagnostic = acquiredIdentity.diagnostic;
       const requiresArticleScope = acquiredIdentity.reasonCodes.includes('ACQUIRED_ARTICLE_SCOPE_IDENTITY');
       // Passage-scoped corroboration does not attest the complete article for ingestion or publisher authority.
@@ -445,13 +452,20 @@ export async function evaluateGamingHybridCandidates(
           decision: 'requires_confirmation', classification: item.classification, generationEligible: false,
           reasonCodes: [reason, item.classification === 'reference_only' ? 'REFERENCE_ONLY_REQUIRES_CONFIRMATION' : 'UNVERIFIED_RETENTION_REQUIRES_CONFIRMATION'] });
       };
-      // The page names the requested game, and the rules neither confirm nor contradict that it is about it.
-      // An owner who asked to decide about storage keeps that separate path for such a page.
-      const readable = evidenceReading && context.retainUnverified !== true;
-      const identityPending = readable && gamingClearIdentityReadable(acquiredIdentity, document, input.game);
+      // The page names the requested game, and no rule confirms or states otherwise that it is about it.
+      const identityPending = acquiredIdentity.pending === true;
+      // Its own game label passed those rules. What stays open is the subject of the page, not how the label is written.
+      if (identityPending) freshness.game = input.game;
+      // Labels that contradict each other, or that cannot be told apart, say nothing the backend could decide by. A page that
+      // disagrees with itself is no source for one exact version, though.
+      const labelsPending = labelsRead && (freshness.metadataConflict === true && !input.requestedVersion
+        || freshness.metadataUnverified === true && Boolean(input.edition || input.platform || input.region));
+      if (labelsPending) for (const label of PAGE_LABELS) delete freshness[label];
       const editionPending = readable && acquiredIdentity.status !== 'conflict' && gamingClearEditionReadable(document, input, freshness.edition);
-      const scopePending = identityPending || editionPending ? [...(identityPending ? [gamingClearScopeNames(input.game)] : []),
-        ...(editionPending ? [gamingClearScopeNames(input.game, input.edition)] : [])] : undefined;
+      const scopePending = identityPending || editionPending || labelsPending ? [...(identityPending ? [gamingClearScopeNames(input.game)] : []),
+        ...(editionPending ? [gamingClearScopeNames(input.game, input.edition)] : []),
+        ...(labelsPending ? [...(input.platform ? [gamingPlatformNames(input.platform)] : []), ...(input.region ? [[input.region]] : []),
+          ...(input.requestedVersion ? [[input.requestedVersion]] : [])] : [])] : undefined;
       // Whatever a reading finds, a page of unresolved scope is never stored.
       if (scopePending) policy = { ...policy, durableAllowed: false, autoStoreAllowed: false };
       const editionOnlyIdentityOutcome = acquiredIdentity.reasonCodes.length > 0
@@ -481,8 +495,11 @@ export async function evaluateGamingHybridCandidates(
       }
       if (!officialApplicability && acquiredIdentity.status !== 'conflict'
         && !structural.hasIntactUsableUnit && (quality === 'unusable' || quality === 'metadata-only')) {
-        retainOfficialMetadataConflict();
-        retainForInspection(quality === 'metadata-only' ? 'INSUFFICIENT_GAMEPLAY_EVIDENCE' : 'INSUFFICIENT_EXTRACTION'); continue;
+        // The rules recognize no gameplay statement in this text. A reading may.
+        if (!readable || grade(true) === 'unusable' || grade(true) === 'metadata-only') {
+          retainOfficialMetadataConflict();
+          retainForInspection(quality === 'metadata-only' ? 'INSUFFICIENT_GAMEPLAY_EVIDENCE' : 'INSUFFICIENT_EXTRACTION'); continue;
+        }
       }
       if (acquiredIdentity.status !== 'verified' && !editionOnlyIdentityOutcome && !identityPending) {
         retainOfficialMetadataConflict();
@@ -499,7 +516,7 @@ export async function evaluateGamingHybridCandidates(
         identityDiagnostic = { ruleId: 'gaming.identity.freshness_game_conflict', evidenceCategory: 'acquired_anchors' };
         reject('GAME_MISMATCH'); continue;
       }
-      const scoped = selectGamingSourceEditionScopedEvidence(evidenceDocument, input, freshness.edition);
+      const scoped = selectGamingSourceEditionScopedEvidence(evidenceDocument, { ...input, semanticEvidence: evidenceReading }, freshness.edition);
       if (scoped.reasonCodes.includes('GAME_MISMATCH')) {
         identityDiagnostic = { ruleId: 'gaming.identity.structured_game_conflict', evidenceCategory: 'structured_field' };
         reject('GAME_MISMATCH'); continue;
@@ -551,11 +568,15 @@ export async function evaluateGamingHybridCandidates(
       const authorityRestrictionCount = remainingMs > 0
         && (context.storagePolicy === 'ask_before_store' || context.storagePolicy === 'auto_store_approved')
         ? await captureGamingSourceAuthorityRestrictionCount(storageGame, document.canonicalUrl, signal, remainingMs) : undefined;
-      const sourceAssessment = assessGamingClearSource(input, document, { subjectId: candidateId, subjectHash: contentHash,
-        actorScopeHash: actorHash(context.actorKey), sourcePolicy: policy, freshness, now: now(),
+      const assessed = { subjectId: candidateId, subjectHash: contentHash, actorScopeHash: actorHash(context.actorKey), sourcePolicy: policy, now: now(),
+        ...(v2 ? { allowPartialCoverage: true, allowSourceScopedDelivery: input.discoveryType !== 'currentness_verification' } : {}) };
+      const sourceAssessment = assessGamingClearSource(input, document, { ...assessed, freshness,
         onIdentityAssessment: identity => { identityDiagnostic = identity.diagnostic; }, ...(evidenceReading ? { evidenceReading } : {}),
-        ...(v2 ? { allowPartialCoverage: true, allowSourceScopedDelivery: input.discoveryType !== 'currentness_verification' } : {}) });
+        ...(labelsPending ? { labelsPending } : {}) });
       sourceAssessed = true;
+      // Storage never follows from a reading. A page that the rules by themselves would refuse serves this request only.
+      if (evidenceReading && policy.durableAllowed && !['accept', 'partial'].includes(assessGamingClearSource(input, document,
+        { ...assessed, freshness: readLabels(false) }).decision)) policy = { ...policy, durableAllowed: false, autoStoreAllowed: false };
       if (sourceAssessment.gates.identity === 'verified') updateGamingSourceEvaluation(evaluation, 'identity', 'passed', 'ACQUIRED_IDENTITY_VERIFIED', {
         identityRuleId: identityDiagnostic?.ruleId, identityCategory: identityDiagnostic?.evidenceCategory,
         identitySubjectKind: identityDiagnostic?.subjectKind, identityScope: identityDiagnostic?.scope,
@@ -608,7 +629,8 @@ export async function evaluateGamingHybridCandidates(
       const requestRequirements = v2 ? (requirements ??= buildGamingRequestRequirements(input)) : [];
       const overviewOnly = (chunk: { text: string; evidenceUnits?: readonly unknown[] }) => !chunk.evidenceUnits?.length
         && isGamingDocumentOverviewOnly(chunk.text, document.metadata, input.game);
-      let records = chunks.chunks.filter(chunk => evidenceReading || !overviewOnly(chunk)).map(chunk => ({
+      const passages = evidenceReading ? joinGamingTableRows(chunks.text, chunks.chunks) : chunks.chunks;
+      let records = passages.filter(chunk => evidenceReading || !overviewOnly(chunk)).map(chunk => ({
         recordId: `${candidateId}:${chunk.ordinal}`, recordType: input.mode === 'guide' ? 'guide' as const : input.mode === 'build' ? 'build' as const : 'meta' as const,
         title: document.metadata.title ?? null, searchText: chunk.text,
         normalized: { text: chunk.text, ...(chunk.evidenceUnits?.length ? { evidenceUnits: chunk.evidenceUnits } : {}), chunk: { ordinal: chunk.ordinal, totalChunks: chunk.totalChunks,
@@ -661,7 +683,7 @@ export async function evaluateGamingHybridCandidates(
       allRecords.push(...records);
       decisions.push({ submittedIndex, ...(origin ? { origin } : {}), candidateId, url: publicUrl,
         decision: policy.durableAllowed && sourceAssessment.qualityEligible && !document.metrics.truncated ? 'eligible_for_ingestion' : 'accepted_transient',
-        reasonCodes: [identityPending ? 'GAME_IDENTITY_PENDING' : editionPending ? 'EDITION_PENDING' : records.length ? 'VALIDATED_RELEVANT_CONTENT' : 'VALIDATED_APPLICABILITY_SOURCE',
+        reasonCodes: [identityPending ? 'GAME_IDENTITY_PENDING' : editionPending ? 'EDITION_PENDING' : labelsPending ? 'APPLICABILITY_PENDING' : records.length ? 'VALIDATED_RELEVANT_CONTENT' : 'VALIDATED_APPLICABILITY_SOURCE',
           ...(document.metrics.truncated ? ['EXTRACTION_PARTIAL'] : [])], sourceCategory: policy.category, contentHash });
       // A reviewed index may require one exact article. Complete that relationship inside
       // this operation's existing document/time budget; arbitrary links and articles cannot recurse.
@@ -781,11 +803,12 @@ function gamingHybridRecordTextBinding(candidate: GamingHybridAcceptedCandidate)
   const gameScoped = selectGamingGameScopedDocument(document, sourceContext.game);
   if (gameScoped.status === 'conflict' || gameScoped.status === 'unverified') return { text: '', articleScoped: true };
   const selected = gameScoped.status === 'projected' ? gameScoped.document : document;
-  const scoped = selectGamingSourceEditionScopedEvidence(selected, sourceContext, freshness.edition);
+  const scoped = selectGamingSourceEditionScopedEvidence(selected, { ...sourceContext, semanticEvidence: true }, freshness.edition);
   if (scoped.status === 'conflict' || scoped.status === 'unverified' && scoped.reasonCodes.length) return { text: '', articleScoped: true };
   const prose = gamingClearIntactProseText(scoped.status === 'verified'
     ? { ...selected, text: scoped.text, evidenceUnits: scoped.units } : selected);
-  if (!articleScoped) return { text: gamingClearIntactSourceText(document), articleScoped, prose };
+  // Records are cut from the acquired page, or from what is left of it without the sentences that belong to another game.
+  if (!articleScoped) return { text: [...new Set([document, selected])].map(item => gamingClearIntactSourceText(item, true)).join('\n\n'), articleScoped, prose };
   const text = normalizeGamingDocumentChunkText(gamingClearScopedArticleText(document, prose, sourceContext.game)).text;
   return { text, articleScoped, prose: text };
 }
@@ -806,11 +829,12 @@ function retainHybridJudgeSpans(chunks: readonly GamingStoredEvidenceChunk[] | u
 /** What each page says it is about, and the names that a reading has to find there where the backend could not settle its
  * game or edition. Every lane needs both: without them a page of unresolved scope would pass for an established one. */
 function retainHybridSourceScope(sources: readonly GamingStoredKnowledgeSource[], accepted: readonly GamingHybridAcceptedCandidate[]) {
-  for (const source of sources) {
-    const candidate = accepted.find(item => item.candidateId === source.sourceId);
-    if (!candidate) continue;
-    source.scopeLines = gamingSourceScopeLines(gamingGameScopedText(candidate.document, candidate.sourceContext.game));
-    if (candidate.scopePending) source.scopePending = candidate.scopePending;
+  for (const candidate of accepted) {
+    const own = sources.filter(source => source.sourceId === candidate.candidateId);
+    if (!own.length) continue;
+    // Read a page once, however many of its records are offered.
+    const scopeLines = gamingSourceScopeLines(gamingGameScopedText(candidate.document, candidate.sourceContext.game));
+    for (const source of own) Object.assign(source, { scopeLines }, candidate.scopePending ? { scopePending: candidate.scopePending } : {});
   }
 }
 
@@ -826,6 +850,10 @@ function hybridJudgeSpan(chunk: GamingStoredEvidenceChunk, prose: string, input:
   if (whole !== null) return whole;
   return gamingRecordWitnessWithheld(chunk, prose, input) ? null : gamingJudgeSpan(chunk, prose, input);
 }
+
+/** What a page's own labels say about the release it describes. */
+const PAGE_LABELS = ['metadataConflict', 'metadataUnverified', 'edition', 'platforms', 'regions', 'patch', 'build', 'season', 'mechanicValues',
+  'effectiveFrom', 'effectiveUntil', 'baselineForPatches', 'baselineForBuilds'] as const satisfies ReadonlyArray<keyof GamingFreshnessEvidence>;
 
 /** The rank of a record that shares no word with the question, and how many records of one source are kept to choose from. */
 const MIN_READ_RELEVANCE = 0.01;

@@ -67,50 +67,19 @@ export function gamingPassageAddressesRequest(input: GamingRetrievalPolicyInput,
   return complete ? checks.every(check => lines.some(check)) : checks.some(check => lines.some(check));
 }
 
-/** Where a passage stands: its source, and the headings above it. */
-export interface GamingPassageSection { source: string; heading: string }
-
-/** The lines of a passage with the heading each stands under. Acquired headings
- * arrive as plain lines: short, without closing punctuation and no list item. */
-function sectionLines(text: string, section: GamingPassageSection): Array<{ raw: string; section: GamingPassageSection }> {
-  let current = section;
-  return text.normalize('NFKC').split(/\n+/u).flatMap(line => {
-    const label = line.trim();
-    if (label && label.length <= 100 && !/[.!?:;,]$|^(?:[-*+\u2022]|\d{1,3}[.)])\s/u.test(label)) {
-      current = { source: section.source, heading: section.heading + '\n' + label.toLowerCase() };
-      return [];
-    }
-    return statements(line).map(raw => ({ raw, section: current }));
-  });
-}
-
 /** Compare independently owned facts before a compact selection can hide a
  * disagreement. Retain the condition and unit in each comparison. Never
  * resolve competing claims by article order or by the model's choice.
- *
- * `sections`, one for each text, is given where a reading of the evidence also
- * looks for conflicts. Two sections of one page word their facts alike about
- * different subjects, so only lines of one section or of two pages are then
- * compared. The comparison of whole recipes, which cannot tell an optional
- * ingredient or a game mode from a disagreement, is left to that reading. */
-export function hasGamingProseConflict(input: GamingRetrievalPolicyInput, texts: readonly string[], beforeSelection = false,
-  sections?: readonly GamingPassageSection[]): boolean {
-  // Each fact with the places that state it. Without sections every place can be compared.
-  const facts = new Map<string, GamingPassageSection[]>();
-  const anywhere: GamingPassageSection = { source: '', heading: '' };
-  const comparable = (left: GamingPassageSection, right: GamingPassageSection) => left.source !== right.source || left.heading === right.heading;
-  const record = (key: string, section: GamingPassageSection) => { facts.set(key, [...(facts.get(key) ?? []), section]); };
-  const stated = (key: string, section: GamingPassageSection) => facts.get(key)?.some(place => comparable(place, section)) ?? false;
-  /** The values stated for one field, with their places. */
-  const fields = new Map<string, Set<string>>();
-  const statedOtherwise = (key: string, value: string, section: GamingPassageSection) =>
-    [...(fields.get(key) ?? [])].some(other => other !== value && stated(key + ':' + other, section));
-  const recipes = new Map<string, string>();
+ * `recipes` is off where a reading compares them: an optional ingredient or
+ * another game mode is no disagreement, and words cannot tell. */
+export function hasGamingProseConflict(input: GamingRetrievalPolicyInput, texts: readonly string[], beforeSelection = false, compareRecipes = true): boolean {
+  const values = new Map<string, string>();
   const denied = new Set<string>();
+  const recipes = new Map<string, string>();
+  const directions = new Map<string, boolean>();
   const question = new Set(gamingLexicalTokens(input.prompt));
-  const crafting = !sections && /\b(?:craft|crafting|recipe|make|making|ingredients?)\b/iu.test(input.prompt);
-  const lines = texts.flatMap((text, index) => sections ? sectionLines(text, sections[index]) : statements(text).map(raw => ({ raw, section: anywhere })));
-  for (const { raw, section } of lines) {
+  const crafting = compareRecipes && /\b(?:craft|crafting|recipe|make|making|ingredients?)\b/iu.test(input.prompt);
+  for (const text of texts) for (const raw of statements(text)) {
     let line = raw.trim();
     if (!line || line.length > 512 || line.endsWith('?')) continue;
     const scope = /^in (?:the game )?([^,]{1,100}),\s*/iu.exec(line);
@@ -121,8 +90,8 @@ export function hasGamingProseConflict(input: GamingRetrievalPolicyInput, texts:
     const direction = gamingClaimWords(polarity ? line.slice(polarity[0].length)
       : line.replace(/^you (?:can|must|should)\s+/iu, ''));
     if (direction.includes(' ') && direction.split(' ').some(word => question.has(word))) {
-      if (stated((polarity ? 'do:' : 'never:') + direction, section)) return true;
-      record((polarity ? 'never:' : 'do:') + direction, section);
+      if (directions.has(direction) && directions.get(direction) !== Boolean(polarity)) return true;
+      directions.set(direction, Boolean(polarity));
     }
     if (!/\b(?:has|have|contains?|spans?|consists|costs?|sells?|price|priced|craft|make|requires?|needs?)\b/iu.test(line)) continue;
     const count = /^(.{1,100}?)\s+((?:has|have|contains?|spans?|consists of)\s+.+)$/iu.exec(line);
@@ -138,20 +107,17 @@ export function hasGamingProseConflict(input: GamingRetrievalPolicyInput, texts:
         : amount ? ['price', amount.input.slice(amount.index + amount[0].length), gamingSubjectAmount(amount[1])] : undefined;
       if (field) {
         const key = JSON.stringify([owner, field[0], field[1]]);
-        if (negated) record('no:' + key + ':' + field[2], section);
-        if (negated ? stated(key + ':' + field[2], section)
-          : stated('no:' + key + ':' + field[2], section) || statedOtherwise(key, String(field[2]), section)) {
+        if (negated) denied.add(key + ':' + field[2]);
+        if (negated ? values.get(key) === field[2]
+          : denied.has(key + ':' + field[2]) || values.has(key) && values.get(key) !== field[2]) {
           // A single intact record with a typed count retains both competing
           // values through the final claims check and its contradiction receipt.
           // With more than one record, selection could hide one side.
-          if (beforeSelection && !sections && texts.length === 1 && fact?.relation === 'count'
+          if (beforeSelection && texts.length === 1 && fact?.relation === 'count'
             && buildGamingRequestRequirements(input).some(part => part.relation === 'subject' && part.terms.join(' ') === owner)) continue;
           return true;
         }
-        if (!negated) {
-          fields.set(key, (fields.get(key) ?? new Set()).add(String(field[2])));
-          record(key + ':' + field[2], section);
-        }
+        if (!negated) values.set(key, field[2]);
       }
     }
     if (!crafting) continue;

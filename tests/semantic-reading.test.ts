@@ -66,6 +66,21 @@ describe('semantic reading request', () => {
     expect(JSON.stringify(pending)).not.toContain('mustName');
   });
 
+  it('ends no sentence at a period inside the name of the subject', () => {
+    const name = 'Super Smash Bros. Ultimate';
+    const question = 'How do I unlock Ness in ' + name + '? I am new.';
+    const passages = [{ source: 1, text: 'In ' + name + ', Ness joins after four matches. The Bros. Ultimate badge is another matter.' }];
+    const split = (names?: string[]) => {
+      const inventory = createSemanticInventory(passages, [], names)!;
+      return { asked: createSemanticReadingRequest({ binding: BINDING, question, inventory, names })!.segments.slice(0, -1).map(segment => segment.text),
+        lines: inventory.lines.map(line => line.text) };
+    };
+    // Without the name, the first part would ask "How do I unlock Ness in Super Smash Bros."
+    expect(split().asked).toHaveLength(3);
+    expect(split([name])).toEqual({ asked: ['How do I unlock Ness in ' + name + '?', 'I am new.'],
+      lines: ['In ' + name + ', Ness joins after four matches.', 'The Bros.', 'Ultimate badge is another matter.'] });
+  });
+
   it('joins the shortest neighbouring sentences of a long question and keeps every word', () => {
     const parts = Array.from({ length: 20 }, (_, index) => 'Where is part ' + String.fromCharCode(97 + index).repeat(3) + '?');
     const made = request({ question: parts.join(' ') });
@@ -209,8 +224,18 @@ describe('semantic reading assessment', () => {
     expect(assessSemanticReading(made, change(careful(made), made))).toEqual(invalid(reason));
   });
 
+  it('takes the lines of a long procedure for one request', () => {
+    const text = Array.from({ length: 28 }, (_, index) => 'Turn the valve named ' + String.fromCharCode(97 + index % 26).repeat(4 + Math.floor(index / 26)) + '.').join(' ');
+    const made = request({ question: 'How do I drain the tank?', passages: [{ source: 1, text }], sources: [] });
+    const lines = made.inventory.lines.map(line => line.id);
+    expect(lines).toHaveLength(28);
+    expect(assessSemanticReading(made, { binding: made.binding, sources: [{ source: 1, lines: [], scope: 'APPLIES' }], conflicts: [],
+      requests: [row('q1', 'How do I drain the tank', { lines, status: 'STATED' }), row('q2', made.segments[1].text, { status: 'NOT_STATED' })] }))
+      .toMatchObject({ status: 'STATED', requests: [{ lines }] });
+  });
+
   it('bounds what one reply may list', () => {
-    const text = Array.from({ length: 30 }, (_, index) => 'Shelf ' + String.fromCharCode(97 + index % 26).repeat(2 + Math.floor(index / 26)) + ' holds a spare.').join(' ');
+    const text = Array.from({ length: SEMANTIC_READING_LIMITS.lines + 6 }, (_, index) => 'Shelf ' + String.fromCharCode(97 + index % 26).repeat(2 + Math.floor(index / 26)) + ' holds a spare.').join(' ');
     const made = request({ question: 'Where are the spares?', passages: [{ source: 1, text }], sources: [] });
     const ids = made.inventory.lines.map(line => line.id);
     const reply = (change: Partial<Row>): SemanticReadingDocument => ({ binding: made.binding, sources: [{ source: 1, lines: [], scope: 'APPLIES' }],

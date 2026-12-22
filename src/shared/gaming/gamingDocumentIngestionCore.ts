@@ -143,6 +143,9 @@ export function classifyGamingDocumentQuality(input: {
   truncated: boolean;
   minUsefulTextChars: number;
   evidenceUnits?: readonly GamingEvidenceUnit[];
+  /** The evidence will be read for the question. Any text that is more than navigation is then worth reading, whatever
+   * language or sentence form it uses. The grade says nothing about what the text states. */
+  evidenceReading?: boolean;
 }): 'unusable' | 'metadata-only' | 'partial' | 'complete' {
   if (assessGamingStructuralUsability({ units: input.evidenceUnits?.filter(unit => !isGamingDocumentMetadataUnit(unit)) }).hasIntactUsableUnit) return input.truncated ? 'partial' : 'complete';
   // Parser-owned metadata remains available for identity/applicability but
@@ -157,6 +160,12 @@ export function classifyGamingDocumentQuality(input: {
         && (after === text.length || text[after] === '\n')
         ? text.slice(0, index) + text.slice(after) : text;
     }, input.cleanedText).trim();
+  if (input.evidenceReading && (input.navigationDensity ?? 0) < 0.62) {
+    // The page's own title and headings state nothing for it.
+    const words = (value: string) => value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+    const labels = [input.metadata?.title ?? '', ...(input.metadata?.headings ?? '').split(/\s+\|\s+/u)].map(label => words(label).join(' '));
+    if (prose.split('\n').some(line => words(line).length >= 3 && !labels.includes(words(line).join(' ')))) return input.truncated ? 'partial' : 'complete';
+  }
   const hasClaims = gamingAttributableClaimText(prose, input.game, input.metadata).trim().length > 0;
   const referenceContext = /\b(?:wiki|catalog|index|glossary|encyclopedia|directory|article titles?|topics?|keywords?|linked walkthrough)\b/iu
     .test([prose, input.metadata?.title, input.metadata?.headings].filter(Boolean).join('\n'));

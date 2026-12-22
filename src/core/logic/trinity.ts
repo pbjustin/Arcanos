@@ -823,7 +823,9 @@ function validateGamingPresentationIntegrity(
   input: Parameters<typeof validateTrinityAnswerIntegrity>[0],
   providerText: string,
   honestyBlockedClaim: boolean,
-  preLimitationCandidate?: string
+  preLimitationCandidate?: string,
+  /** Every part of the answer has steps of its own, so a list may count from 1 again. What a step says is decided by its evidence. */
+  evidenceText = false
 ): ReturnType<typeof validateTrinityAnswerIntegrity> {
   const issues = new Set(validateTrinityAnswerIntegrity(input).issues);
   if (preLimitationCandidate) {
@@ -835,6 +837,7 @@ function validateGamingPresentationIntegrity(
     && !validateTrinityAnswerIntegrity({ ...input, text: providerText }).issues.includes('fallback_spliced_mid_answer')) {
     issues.delete('fallback_spliced_mid_answer');
   }
+  if (evidenceText) issues.delete('broken_numbering');
   return { valid: issues.size === 0, issues: [...issues] };
 }
 
@@ -882,6 +885,9 @@ export async function runThroughBrain(
   // Only model prose is reviewed. A closed selection keeps its own checks.
   const gamingEvidenceReview = Boolean(gamingPresentationPolicy) && options.gamingEvidenceReview === true
     && !gamingFactSelection && !gamingEvidenceClaims;
+  // Text that Trinity neither rewrites nor extends: the caller decides it by its evidence, statement by statement or as printed.
+  const gamingEvidenceText = gamingEvidenceReview
+    || Boolean(gamingPresentationPolicy) && options.gamingPrintedEvidence === true && Boolean(gamingFactSelection);
   const gamingFormat = gamingEvidenceClaims ? 'gaming_evidence_claims_v1' : gamingProseCitations ? 'gaming_prose_citations_v1'
     : gamingGameplaySelection ? 'gaming_gameplay_selection_v1' : 'gaming_patch_selection_v1';
   // Selection is an internal carrier, never a public structured-output contract.
@@ -2413,10 +2419,10 @@ export async function runThroughBrain(
     // A review decides every statement of reviewed prose against the evidence,
     // so no wording is rewritten here and no notice is added. A statement
     // about what this service did or will keep is never one for that review.
-    if (gamingEvidenceReview && gamingProseClaimsServiceActivity(translatedFinalText, capabilityFlags)) {
+    if (gamingEvidenceText && gamingProseClaimsServiceActivity(translatedFinalText, capabilityFlags)) {
       throw new TrinityStructuredOutputError('unsupported_claim');
     }
-    const evidenceBoundText = serverPrintedPassages || gamingEvidenceReview;
+    const evidenceBoundText = serverPrintedPassages || gamingEvidenceText;
     const honestyFilteredFinal = validateStructuredOutput
       ? { text: validateStructuredOutput(translatedFinalText, reasoningHonesty),
           fallbackOnly: false, blocked: false, blockedCategories: [], ruleIds: ['NO_HONESTY_REWRITE' as const] }
@@ -2498,7 +2504,7 @@ export async function runThroughBrain(
       const integrity = validateGamingPresentationIntegrity(
         { text: finalText, reasoningHonesty }, translatedFinalText,
         honestyFilteredFinal.blocked || enforcedFinalOutput.blockedOrRewrittenClaims.length > 0,
-        enforcedFinalOutput.preLimitationCandidate
+        enforcedFinalOutput.preLimitationCandidate, gamingEvidenceText
       );
       if (!integrity.valid) {
         throw Object.assign(new Error('Trinity Gaming final output failed integrity validation.'), {
@@ -2517,7 +2523,7 @@ export async function runThroughBrain(
       }
     }
 
-    const finalProcessedSafely = validateAuditSafeOutput(finalText, auditConfig, gamingEvidenceReview);
+    const finalProcessedSafely = validateAuditSafeOutput(finalText, auditConfig, gamingEvidenceText);
     if ((authorityPolicy || validateStructuredOutput) && !finalProcessedSafely) {
       throw new TrinityStructuredOutputError('unsupported_claim');
     }

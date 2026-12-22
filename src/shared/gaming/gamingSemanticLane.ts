@@ -3,7 +3,7 @@ import { GAMING_GAMEPLAY_EVIDENCE_MISSING } from './gamingClearEvidence.js';
 import { GAMING_CLEAR_DIMENSIONS, GAMING_CLEAR_THRESHOLDS, GAMING_CLEAR_WEIGHTS,
   type GamingClearAssessment, type GamingClearQuestionProfile } from './gamingClearPolicy.js';
 import { isGamingPatchChangeQuestion } from './gamingQuestionFreshnessPolicy.js';
-import { buildGamingClaimCoverageTerms, gamingBoundedWords, gamingLexicalTokens, gamingRequestRequirementLimitExceeded,
+import { buildGamingClaimCoverageTerms, gamingBoundedWords, gamingLexicalTokens,
   type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
 
 /**
@@ -59,24 +59,25 @@ export function gamingClaimSupportPending(assessment: GamingClearAssessment | un
     && scores.resilience.score! >= Math.max(floors.resilience, currentReliabilityRequired ? 3.5 : 0);
 }
 
-/**
- * Requests that the semantic lane can serve. A patch report is not one: its
- * changes are proved by the publisher's release index and article together.
- */
+/** Requests that rest on acquired evidence, and that the semantic lane can serve. */
 export function gamingSemanticLaneServes(input: GamingRetrievalPolicyInput): boolean {
-  return (input.mode === 'guide' || input.mode === 'build' || input.mode === 'meta') && !isGamingPatchChangeQuestion(input.prompt);
+  return input.mode === 'guide' || input.mode === 'build' || input.mode === 'meta';
 }
 
 /**
- * Requests that go to the semantic lane first. A procedure with exact inputs is
- * one of them: its evidence is read whole like any other, and its closed
- * renderer is used inside the lane when the reading agrees with its choice.
- * A question without one topic word ("How do I do it?"), or with more parts
- * than one guide covers, names nothing that evidence could state. The player
- * is asked about it before anything is read.
+ * Requests that go to the semantic lane first. A question about the changes of
+ * a patch tries its closed report before: the publisher's release index and
+ * article prove it together. A procedure with exact inputs goes there at once.
+ * Its evidence is read whole like any other, and its closed renderer is used
+ * inside the lane when the reading agrees with its choice.
  */
 export function gamingSemanticLaneEligible(input: GamingRetrievalPolicyInput): boolean {
-  return gamingSemanticLaneServes(input) && buildGamingClaimCoverageTerms(input).length > 0 && !gamingRequestRequirementLimitExceeded(input);
+  return gamingSemanticLaneServes(input) && !isGamingPatchChangeQuestion(input.prompt);
+}
+
+/** A question without one topic word, such as "How do I do it?", and without a word about it from the player. */
+export function gamingRequestNamesNothing(input: GamingRetrievalPolicyInput): boolean {
+  return !buildGamingClaimCoverageTerms(input).length && !input.constraints?.length && !input.role;
 }
 
 // What the discovery sanitiser (stripUntrustedInstructions in gamingSourceDiscovery.ts)

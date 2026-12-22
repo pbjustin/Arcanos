@@ -120,13 +120,20 @@ describe('a whole-record witness is complete at both ends', () => {
       .toBe('## Frost Warden\n' + body);
   });
 
-  it('is refused when a neighbouring line disavows it', () => {
+  it('is never shown without a neighbouring line that takes it back', () => {
     const body = 'Strike the Frost Warden with the Ember Ring.';
     const page = body + ' This advice is obsolete.';
-    expect(gamingRecordJudgeSpan(ranged(page, 0, body.length), page, input)).toBeNull();
+    const texts = (value: string) => gamingJudgeSpanChoices(gamingRecordJudgeSpan(ranged(value, 0, body.length), value, input)!).map(choice => choice.text);
+    // Whether "this advice" is the record's is a matter of meaning. The readings see both lines.
+    expect(texts(page)).toEqual([page]);
   });
 
-  it.each(['him quickly', 'it'])('is refused when the line that disavows it lies just beyond the bound (stun %s)', object => {
+  it('is shown whole when it holds the line that takes a part of it back', () => {
+    const page = 'Some say the Frost Warden can be skipped. That advice is wrong. Strike him with the Ember Ring.';
+    expect(gamingRecordJudgeSpan(ranged(page, 0, page.length), page, input)!.text).toBe(page);
+  });
+
+  it.each(['him quickly', 'her twice'])('is refused when the line that disavows it lies just beyond the bound (stun %s)', object => {
     const body = 'Light the northern brazier with a torch. Throw the lantern at the Frost Warden to stun ' + object + '.';
     const long = 'It needs ' + 'a torch and '.repeat(60) + 'a rope.';
     for (const between of ['Only do this at midnight. You need the long rope.', long]) {

@@ -14,6 +14,7 @@ import { gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gami
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
 import { resolveGamingRegistryGame } from '@shared/gaming/gamingGameRegistry.js';
 import { buildGamingJudgeEvidence } from '@shared/gaming/gamingJudgeEvidence.js';
+import { hasGamingProseConflict } from '@shared/gaming/gamingMaterialClaims.js';
 import type { GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { gamingClaimSupportPending, gamingUnansweredPartLabels } from '@shared/gaming/gamingSemanticLane.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
@@ -140,7 +141,7 @@ function evidenceScope({ input, knowledge, assessment, sources }: EvidenceContex
     // source. The instructions present all of it as page text, never as authority.
     return { source: p.sourceNumber, text: p.text, context: stated([...(p.headingPath ?? []), source.verifiedPatchVersion, source.edition]) };
   }), ordered.map((source, index) => ({ source: index + 1, about: source.scopeLines ?? stated([source.title]),
-    ...(source.scopePending ? { mustName: source.scopePending } : {}) })));
+    ...(source.scopePending ? { mustName: source.scopePending } : {}) })), names);
   if (!inventory) return;
   const fingerprint = gamingClearHash([GAMING_JUDGE_POLICY, request, ordered, evidence,
     assessment.contextFingerprint, assessment.subjectHash, assessment.rubricVersion, assessment.policyProfile]);
@@ -225,12 +226,12 @@ export function prepareGamingReading(context: EvidenceContext, declined?: (reaso
   const scope = evidenceScope(context);
   if (!scope) return void declined?.('EVIDENCE_SCOPE');
   const request = createSemanticReadingRequest({ binding: bindingOf([scope.fingerprint, 'reading']), question: context.input.prompt,
-    inventory: scope.inventory, controls: GAMING_CONTROLS });
+    inventory: scope.inventory, names: scope.names, controls: GAMING_CONTROLS });
   if (!request) return void declined?.('REVIEW_LIMITS');
   const body = semanticReadingData(request);
   const data = JSON.stringify({ ...body, passages: dated(body.passages, scope.ordered), request: { ...scope.request, question: undefined } });
   if (GAMING_READING_INSTRUCTIONS.length + data.length > MAX_PROMPT_CHARS) return void declined?.('REVIEW_LIMITS');
-  return { request, data, fingerprint: scope.fingerprint };
+  return { request, data, fingerprint: scope.fingerprint, game: context.input.game };
 }
 
 export type GamingReadingStatus = 'STATED' | 'NOT_STATED' | 'OUT_OF_SCOPE' | 'CONFLICTING' | 'INVALID_READING';
@@ -243,7 +244,7 @@ export interface GamingReadingResult {
 }
 
 /** Bind a reading to the exact evidence and question and apply every deterministic check. */
-export function checkGamingReading(prepared: NonNullable<ReturnType<typeof prepareGamingReading>>, response: unknown,
+export function checkGamingReading(prepared: Omit<NonNullable<ReturnType<typeof prepareGamingReading>>, 'game'> & { game?: string }, response: unknown,
   observeFailure?: ObserveFailure): GamingReadingResult {
   const outcome = assessSemanticReading(prepared.request, response);
   if (outcome.status === 'INVALID') {
@@ -259,9 +260,13 @@ export function checkGamingReading(prepared: NonNullable<ReturnType<typeof prepa
     observeFailure?.({ reason: 'INCOMPLETE_REQUEST', unansweredParts: outcome.missing.length });
     return { status: 'NOT_STATED', excludedSources, unanswered: gamingUnansweredPartLabels(outcome.missing, prepared.request.question) };
   }
-  const sources = new Map(prepared.request.inventory.lines.map(line => [line.id, line.source]));
+  const lines = new Map(prepared.request.inventory.lines.map(line => [line.id, line]));
+  // The reading may overlook a disagreement. Lines that it lists for one request, with nothing that limits them, state the same
+  // thing in the same case. They cannot give two amounts for it, or allow and forbid it.
+  if (outcome.requests.some(row => !row.limits.length && hasGamingProseConflict({ prompt: prepared.request.question, game: prepared.game },
+    row.lines.map(id => lines.get(id)!.text), false, false))) return { status: 'CONFLICTING' };
   const reading: GamingEvidenceReading = Object.freeze({ excludedSources: new Set(outcome.excluded.map(item => item.source)),
-    statingSources: new Set(outcome.requests.flatMap(request => [...request.lines, ...request.limits]).map(id => sources.get(id)!)) });
+    statingSources: new Set(outcome.requests.flatMap(request => [...request.lines, ...request.limits]).map(id => lines.get(id)!.source)) });
   readings.set(reading, { fingerprint: prepared.fingerprint, outcome, lines: prepared.request.inventory.lines });
   return { status: 'STATED', reading, excludedSources };
 }
@@ -320,6 +325,7 @@ export function prepareGamingJudgment(candidate: JudgeCandidate, declined?: (rea
     question: candidate.input.prompt, blocks, inventory: scope.inventory, reading: known.outcome, controls: GAMING_CONTROLS,
     numericContext: stated([request.version, request.currentVersion, request.platform, request.edition, request.difficulty,
       ...(request.constraints ?? []), ...Object.values(request.playerContext)]),
+    versions: stated([request.currentVersion]),
     // A sequel number belongs to the title. It supports no quantity in the answer.
     names: scope.names,
     // A conservative spoiler preference limits the answer to what was asked.

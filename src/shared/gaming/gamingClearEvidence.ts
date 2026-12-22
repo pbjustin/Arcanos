@@ -197,12 +197,10 @@ export function assessGamingClearEvidence(
   const prose = chunks.filter(chunk => !chunk.recordId.endsWith(':verification') && !chunk.evidenceUnits?.length);
   // A passage and its enclosing context are two views of the same record.
   // Either view may expose a conflict, but they are not independent reports.
-  const sections = options.evidenceReading ? prose.map(chunk => ({ source: chunk.sourceId,
-    heading: [...(chunk.judgeSpan?.headingPath ?? chunk.headingPath ?? [])].join('\n') })) : undefined;
-  let contradictory = fullStructuralConflict === true || requestCoverage?.materialConflict === true && !options.evidenceReading
-    || knowledge.materialConflict === true || hasGamingProseConflict(input, prose.map(chunk => chunk.text), true, sections)
-    || prose.some(chunk => chunk.judgeSpan && chunk.judgeSpan.text !== chunk.text)
-      && hasGamingProseConflict(input, prose.map(chunk => chunk.judgeSpan?.text ?? chunk.text), true, sections);
+  let contradictory = fullStructuralConflict === true || knowledge.materialConflict === true
+    || !options.evidenceReading && (requestCoverage?.materialConflict === true || hasGamingProseConflict(input, prose.map(chunk => chunk.text), true)
+      || prose.some(chunk => chunk.judgeSpan && chunk.judgeSpan.text !== chunk.text)
+        && hasGamingProseConflict(input, prose.map(chunk => chunk.judgeSpan?.text ?? chunk.text), true));
   for (const item of relevantMetadata) for (const [key, value] of Object.entries(item.mechanicValues ?? {}).slice(0, 16)) {
     if (claims.has(key) && claims.get(key) !== value) contradictory = true;
     claims.set(key, value);
@@ -217,7 +215,10 @@ export function assessGamingClearEvidence(
   if (contradictory) finding('CONTRADICTORY_EVIDENCE');
   if (progress.clarificationNeeded) finding('PROGRESS_POINT_REQUIRED');
   if (!hasSupport) finding('QUESTION_COVERAGE_INSUFFICIENT');
-  if (structuredClaim && !structural.claimSupported && !independentProse && !explicitRequestSupported) for (const reason of structural.reasonCodes) finding(reason);
+  // Where the evidence is read, a record that lacks an expected label is judged there with the prose beside it. One that
+  // contradicts another, or that its own page qualifies ("unconfirmed on this patch"), still supports nothing.
+  if (structuredClaim && !structural.claimSupported && !independentProse && !explicitRequestSupported) for (const reason of structural.reasonCodes)
+    if (!options.evidenceReading || ['CONTRADICTORY_STRUCTURAL_RECORDS', 'QUALIFIED_RECORD_NOT_AFFIRMATIVE'].includes(reason)) finding(reason);
   if (!traceable) finding('CITATION_PROVENANCE_MISSING');
   if (patchSensitive && !freshnessCoversSet) finding(sourceScopedDelivery ? 'SOURCE_FRESHNESS_UNVERIFIED'
     : advisoryFreshness ? 'ADVISORY_FRESHNESS_UNVERIFIED' : 'REQUIRED_FRESHNESS_UNVERIFIED', !advisoryFreshness && !sourceScopedDelivery);

@@ -321,6 +321,9 @@ export interface TrinityRunOptions {
    * answer, so Trinity rewrites none of it and adds no notice of its own. A
    * statement whose subject is this service rejects the whole output. */
   gamingEvidenceReview?: boolean;
+  /** The text a closed selection prints is copied from pages, and the caller bound it to the question or to the publisher's
+   * release. Trinity then keeps it as printed, like prose under review. */
+  gamingPrintedEvidence?: boolean;
   gamingEvidenceClaims?: GamingEvidenceSelection;
   dryRun?: boolean;
   dryRunReason?: string;
