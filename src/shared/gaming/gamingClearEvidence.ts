@@ -161,13 +161,16 @@ export function assessGamingClearEvidence(
     && Number.isFinite(Date.parse(chunk.provenance.fetchedAt)));
   const focusTerms = buildGamingClaimCoverageTerms(input);
   const progress = assessGamingProgressionRequest(input);
+  // Whether a publisher's page states what a guide question asks for is a matter of its text, and the reading decides it. Build and meta advice is not
+  // taken from patch notes.
+  const advises = ['current_build', 'advisory_recommendation'].includes(questionProfile) && !(options.evidenceReading && input.mode === 'guide');
   const gameplayChunks = selected.filter(chunk => {
     const source = sources.find(item => item.sourceId === chunk.sourceId);
     const item = relevantMetadata.find(entry => entry.id === chunk.sourceId || entry.url === chunk.publicUrl);
     const role = source?.clearSourceAssessment?.sourceRole;
     if (chunk.recordId.endsWith(':verification') || role === 'currentness_index' || item?.currentness === 'current_index') return false;
     if (isGamingDocumentOverviewOnly(chunk.text, { title: source?.title, headings: chunk.headingPath?.at(-1) }, input.game)) return false;
-    return !['current_build', 'advisory_recommendation'].includes(questionProfile) || (role !== 'patch_authority' && source?.sourceType !== 'official_updates'
+    return !advises || (role !== 'patch_authority' && source?.sourceType !== 'official_updates'
       && source?.sourceType !== 'patch_notes' && item?.category !== 'official_updates');
   });
   // A status page supports no recommendation either, whether its source type, freshness category or role says what it is.

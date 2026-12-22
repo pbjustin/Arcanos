@@ -4,6 +4,7 @@ import { assessGamingStructuralUsability, markGamingEvidenceUnitConflicts, selec
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
 import { assessGamingSourcePolicy, extractGamingFreshnessMetadata } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { assessGamingClearSourceIdentity } from '../src/shared/gaming/gamingClearSource.js';
+import { createGamingClearAssessment } from '../src/shared/gaming/gamingClearPolicy.js';
 import { chunkGamingDocument } from '../src/services/gamingDurableDocumentChunks.js';
 import { readRuntimeEnv, unsetRuntimeEnv, writeRuntimeEnv } from '../src/platform/runtime/env.js';
 import { configureLiveValidationModelRuntime } from '../scripts/start-live-validation-runtime.mjs';
@@ -42,7 +43,7 @@ jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
 } }));
 const { createGamingHybridWorkflow } = await import('../src/services/gamingHybridKnowledge.js');
 const { evaluateGamingHybridCandidates, selectGamingHybridAcceptedEvidence } = await import('../src/services/gamingHybridCandidates.js');
-const { assessGamingClearEvidence } = await import('../src/shared/gaming/gamingClearEvidence.js');
+const { assessGamingClearEvidence, GAMING_GAMEPLAY_EVIDENCE_MISSING } = await import('../src/shared/gaming/gamingClearEvidence.js');
 const { runGameplayPipeline } = await import('../src/services/gamingPipeline.js');
 const { aiLogger, logger } = await import('../src/platform/logging/structuredLogging.js');
 const { resetSafetyRuntimeStateForTests } = await import('../src/services/safety/runtimeState.js');
@@ -610,5 +611,58 @@ describe('a table row of another game', () => {
     expect(selectGamingGameScopedDocument(document, 'Elden Ring').status).toBe('unverified');
     expect(selectGamingGameScopedDocument(document, 'Elden Ring', true)).toMatchObject({ status: 'projected', excludedUnitIds: ['row'] });
     expect(selectGamingGameScopedDocument(document, 'Elden Ring', true).document.text).not.toContain('Skyrim');
+  });
+});
+
+describe('the kind of question', () => {
+  const giant = 'The best weapon against the Fire Giant is a Bleed katana, because it is weak to blood loss.';
+  // More rows than extraction keeps, so that only a part of the page is read.
+  const rows = '<h2>Item list</h2>' + table(['Item', 'Weight'], ...Array.from({ length: 1_100 }, (_, item) => ['Item ' + (item + 1), String(item % 9 + 1)]));
+  const firePage = (body: string, more = rows): Page => ({ title: 'Elden Ring Fire Giant guide', body: '<h1>Fire Giant</h1><p>The Fire Giant is a boss in Elden Ring.</p>' + body + more });
+  const best = { game: 'Elden Ring', question: 'What is the best weapon against the Fire Giant?' };
+  const lantern = 'The Pale Lantern suits a frost build with high stamina.';
+  const frost = { game: 'Lantern Reach', mode: 'build' as const, question: 'Which lantern suits a frost build with high stamina?' };
+  const frostPage = (body: string): Page => ({ title: 'Lantern Reach frost build guide', body: '<h1>Frost build</h1><p>The frost build is a character build in Lantern Reach.</p>' + body });
+
+  const clips = Array.from({ length: 17 }, (_, clip) => '<script type="application/ld+json">'
+    + JSON.stringify({ '@context': 'https://schema.org', '@type': 'VideoObject', name: 'Clip ' + (clip + 1), uploadDate: '2026-02-' + String(clip + 1).padStart(2, '0') }) + '</script>').join('');
+
+  it.each<[string, Asked, Page, Said[]]>([
+    ['asks for the best', best, firePage('<p>' + giant + '</p>'), [{ text: 'A Bleed katana is the best weapon against it.', evidence: [says(giant)] }]],
+    ['asks for a build', frost, frostPage('<p>' + lantern + '</p>' + rows), [{ text: 'The Pale Lantern suits it.', evidence: [says(lantern)] }]],
+    ['asks for a build on a page with many video records', frost, frostPage('<p>' + lantern + '</p>' + clips), [{ text: 'The Pale Lantern suits it.', evidence: [says(lantern)] }]]
+  ])('does not refuse a page that could be read in part only when it %s', async (_label, asked, page, answer) => {
+    const { reasons, answer: delivered } = await delivers(asked, [page], answer);
+    expect(reasons).toEqual([['VALIDATED_RELEVANT_CONTENT', 'EXTRACTION_PARTIAL']]);
+    // The player is told that the rest of the page was not read.
+    expect(delivered).toContain('only partially extracted');
+  });
+
+  it('still withholds what such a page does not say, or says with a condition', async () => {
+    await withholds(best, [firePage('<p>A Bleed katana deals 40 damage to the Fire Giant.</p>', clips)],
+      [{ text: 'A Bleed katana is the best weapon against it.', evidence: ['A Bleed katana deals 40 damage'], verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }]);
+    await withholds(best, [firePage('<p>' + says(giant) + ', but only before the second phase.</p>', clips)],
+      [{ text: 'A Bleed katana is the best weapon against it.', evidence: [says(giant)], conditions: ['only before the second phase'], conditionsPreserved: false, shownBy: ['only before the second phase'] }]);
+  });
+
+  it('keeps the floor of a partial page for storage and for every lane without a reading', () => {
+    const score = (value: number, reason: string) => ({ status: 'evaluated' as const, score: value, reasonCodes: [reason], evidenceRefs: ['page'], unresolvedFacts: [] });
+    const assess = (evidenceReading: boolean) => createGamingClearAssessment({ profile: 'source', questionProfile: 'current_build', sourceRole: 'build_analysis', evidenceReading,
+      subjectId: 'page', subjectHash: 'a'.repeat(64), contextFingerprint: 'b'.repeat(64), evidenceRefs: ['page'],
+      gates: { identity: 'verified', compatibility: 'verified', claimSupport: 'verified', freshness: 'verified', provenance: 'verified', security: 'verified' },
+      dimensions: { clarity: score(4.5, 'CLEAR'), leverage: score(4.5, 'USEFUL'), efficiency: score(4.5, 'SHORT'), alignment: score(4, 'MATCHES'), resilience: score(3, 'EXTRACTION_PARTIAL') } });
+    expect(assess(false)).toMatchObject({ decision: 'reject', qualityEligible: false });
+    expect(assess(true)).toMatchObject({ decision: 'accept', qualityEligible: false });
+  });
+
+  it('leaves it to the reading whether a page of the publisher answers a guide question', () => {
+    const url = 'https://en.bandainamcoent.eu/elden-ring/news/elden-ring-early-game-tips';
+    const source = { sourceId: 'tips', url, game: 'Elden Ring', sourceType: 'official_updates', fetchedAt: '2026-12-01T00:00:00.000Z', snippet: '' };
+    const knowledge = { context: '', sources: [source], sourceKnown: true, evidence: [{ sourceId: 'tips', revisionId: 'r', recordId: 'tips:0', recordType: 'guide', publicUrl: url,
+      text: 'The Vagabond is the best class for beginners, because it starts with a shield.', lexicalScore: 1, combinedScore: 1, provenance: { fetchedAt: source.fetchedAt } }] };
+    const missing = (mode: 'guide' | 'build', evidenceReading: boolean) => assessGamingClearEvidence({ game: 'Elden Ring', mode, prompt: 'Which class is best for beginners?' }, knowledge as never,
+      { requireRequestCoverage: true, evidenceReading }).dimensionScores.leverage.unresolvedFacts.includes(GAMING_GAMEPLAY_EVIDENCE_MISSING);
+    // Build and meta advice is still not taken from patch notes.
+    expect([missing('guide', true), missing('guide', false), missing('build', true)]).toEqual([false, true, true]);
   });
 });

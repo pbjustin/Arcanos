@@ -169,6 +169,9 @@ export interface GamingClearAssessmentInput {
   /** The source names the requested game or edition and these gates are unresolved, not contradicted. The assessment
    * stays `partial` with the gates unknown, for a reading of the evidence to settle. Never for a durable write. */
   pendingGates?: ReadonlyArray<'identity' | 'compatibility'>;
+  /** The evidence of this source is read for one request. A page that could be extracted in part only then keeps its notice and is not refused for
+   * that, whatever the question asks for. Never for a durable write. */
+  evidenceReading?: boolean;
   assessmentMethod?: GamingClearAssessmentMethod;
   assessmentStatus?: GamingClearAssessmentStatus;
   evaluatedAt?: string;
@@ -248,7 +251,7 @@ export function createGamingClearAssessment(input: GamingClearAssessmentInput): 
     ? exactAnswerOverallMeetsFloor(dimensionScores, weights, threshold.overall) : undefined;
   const meets = (floors: typeof threshold) => overall !== null && (exactAnswerFloorMet ?? overall >= floors.overall)
     && dimensionScores.clarity.score! >= floors.clarity && dimensionScores.alignment.score! >= floors.alignment
-    && dimensionScores.resilience.score! >= Math.max(floors.resilience, currentReliabilityRequired ? 3.5 : 0);
+    && dimensionScores.resilience.score! >= Math.max(floors.resilience, currentReliabilityRequired && !input.evidenceReading ? 3.5 : 0);
   if (status === 'completed' && !allEvaluated) append('DIMENSION_UNEVALUATED');
   if (status === 'completed' && input.profile === 'answer'
     && Object.values(dimensionScores).some(dimension => dimension.unresolvedFacts.length > 0)) append('MATERIAL_FACT_UNRESOLVED');

@@ -1258,7 +1258,7 @@ export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { re
   const substantiveFreshness = options.freshness.sourcePreview ? 'unknown' as const : stable || historical || combinedCurrent ? 'verified' as const : role === 'live_status'
     ? evaluateGamingFreshness({ question: input.prompt, game: input.game, evidence: [options.freshness], now: options.now }).usable
       ? 'verified' as const : 'unknown' as const : supporting ? 'not_applicable' as const : 'unknown' as const;
-  const assessment = createGamingClearAssessment({ profile: 'source', allowSourceScopedDelivery, ...(pendingGates.length ? { pendingGates } : {}),
+  const assessment = createGamingClearAssessment({ profile: 'source', allowSourceScopedDelivery, evidenceReading: options.evidenceReading, ...(pendingGates.length ? { pendingGates } : {}),
     questionProfile: classifyGamingClearQuestion(input), sourceRole: role,
     subjectId: options.subjectId, subjectHash: options.subjectHash,
     contextFingerprint: gamingClearContextFingerprint({ actorScopeHash: options.actorScopeHash, game: input.game, edition: input.edition,
