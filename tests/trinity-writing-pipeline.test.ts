@@ -314,13 +314,13 @@ describe('runTrinityWritingPipeline', () => {
   describe('the words of a question about a game', () => {
     const questions = ['How do I get more workers?', 'How do I get the harvest event hat?', 'How do I start the water pipeline?',
       'How do I inspect the queue of ships?', 'How do I run the workflow of the smelter?'];
-    const classify = (question: string, input: Record<string, unknown> = {}) => classifyTrinityGenerationInput({
+    const classify = (question: string, input: Record<string, unknown> = {}, runOptions: Record<string, unknown> = { gamingQuestion: true }) => classifyTrinityGenerationInput({
       input: { prompt: 'You are ARCANOS:GAMING:GUIDE.\n[REQUEST]\n' + question, moduleId: 'ARCANOS:GAMING', sourceEndpoint: 'arcanos-gaming.guide',
         requestedAction: 'query', body: { mode: 'guide', prompt: question, game: 'Lantern Reach' }, ...input },
-      context: { client: {} as never, runOptions: { trustedPolicyPrompt: question } }
+      context: { client: {} as never, runOptions: { trustedPolicyPrompt: question, ...runOptions } }
     } as never);
 
-    it.each(questions)('do not make it a control request of the Gaming module: %s', question => {
+    it.each(questions)('do not make it a control request where the Gaming module says that it is about a game: %s', question => {
       expect(classify(question)).toMatchObject({ plane: 'writing', kind: 'writing', action: 'query' });
       expect(classify(question, { sourceEndpoint: 'arcanos-gaming.hybrid-build', requestedAction: undefined })).toMatchObject({ plane: 'writing' });
     });
@@ -328,6 +328,9 @@ describe('runTrinityWritingPipeline', () => {
     it.each(questions)('still make it one for every other caller: %s', question => {
       const byWords = classifyWritingPlaneInput({ body: { prompt: question }, promptText: question, requestedAction: 'query' });
       expect(byWords.plane).toBe('control');
+      // The direct route, v1 and the rollback do not say so. A field of the request cannot say it for them.
+      for (const body of [{ mode: 'guide', prompt: question }, { mode: 'guide', prompt: question, gamingQuestion: true, runOptions: { gamingQuestion: true } }])
+        expect(classify(question, { body }, {})).toEqual(byWords);
       for (const input of [{ moduleId: undefined }, { moduleId: 'ARCANOS:CORE' }, { moduleId: 'ARCANOS:TUTOR' }, { moduleId: 'BACKSTAGE:BOOKER' },
         // A name alone is not the server's Gaming module.
         { sourceEndpoint: 'write' }, { moduleId: 'arcanos-gaming' }]) expect(classify(question, input)).toEqual(byWords);

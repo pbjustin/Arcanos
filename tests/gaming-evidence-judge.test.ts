@@ -208,18 +208,15 @@ describe('Gaming semantic evidence authorization', () => {
       expect(request.instructions).not.toContain('Meridian Reef');
     });
 
-    it('lets a closed renderer print only what it tied to the question, with every line and restriction whole', () => {
+    it('lets a closed renderer print only what it tied to the question, with every restriction whole', () => {
       const [condition, action] = ['The floodgate opens only after both warning lights go dark.', 'Rotate the brass wheel to raise it.'];
       const covers = (candidate: Candidate, read: AuthoredReading, ...objectives: Array<Array<{ source?: number; text: string }>>) =>
         gamingReadingCovers(readFor(candidate, read), objectives.map(texts => texts.map(item => ({ source: 1, ...item }))));
       const open = fixture();
       const restricted: AuthoredReading = { ...reading, statements: [reading.statements[1], { ...reading.statements[0],
         conditions: ['opens only after both warning lights go dark'] }] };
-      // The reading listed both lines for the question. A text that holds one of them would leave a step out.
-      expect(covers(open, reading, [{ text: action }])).toBe(false);
+      expect(covers(open, reading, [{ text: action }])).toBe(true);
       expect(covers(open, reading, [{ text: condition + '\n' + action }])).toBe(true);
-      const single: AuthoredReading = { ...reading, statements: [reading.statements[1]] };
-      expect(covers(open, single, [{ text: action }])).toBe(true);
       // The restriction has to be printed, and whole.
       expect(covers(open, restricted, [{ text: action }])).toBe(false);
       expect(covers(open, restricted, [{ text: 'The floodgate opens.\n' + action }])).toBe(false);
@@ -229,14 +226,8 @@ describe('Gaming semantic evidence authorization', () => {
       expect(covers(open, reading, [{ text: action + ' Meridian Reef guide.' }])).toBe(false);
       expect(covers(open, reading, [{ text: 'Rotate the silver wheel to raise it.' }])).toBe(false);
       expect(covers(open, reading, [{ source: 2, text: action }])).toBe(false);
-      // The bare name of the game may be left out before a line. An edition, a mode or another game may not.
-      const turn = 'rotate the brass wheel to open the floodgate';
-      const framed = (frame: string) => covers(fixture({ texts: [`Meridian Reef guide. ${frame}, ${turn}.`, alt], reading: true }),
-        { ...reading, statements: [{ says: turn, evidence: [turn] }] }, [{ text: turn + '.' }]);
-      expect(framed('In the game Meridian Reef')).toBe(true);
-      for (const frame of ['In Meridian Reef Deluxe', 'In co-op', 'In Meridian Reef Tactics']) expect(framed(frame)).toBe(false);
       // Each text that could be chosen has to qualify, and a request that only one of them serves is not served.
-      expect(covers(open, single, [{ text: action }, { text: 'Turning a silver wheel lowers the service lift.' }])).toBe(false);
+      expect(covers(open, reading, [{ text: action }, { text: 'Turning a silver wheel lowers the service lift.' }])).toBe(false);
       expect(covers(open, reading)).toBe(false);
       expect(covers(open, reading, [])).toBe(false);
       expect(covers(open, reading, [{ text: '' }])).toBe(false);
@@ -246,13 +237,45 @@ describe('Gaming semantic evidence authorization', () => {
       const two: AuthoredReading = { statements: [...reading.statements, { says: 'turn a silver wheel', evidence: ['Turning a silver wheel'] }],
         request: [{ text: 'How do I open the floodgate?', status: 'ANSWERED', answeredBy: reading.statements.map(item => item.says) },
           { text: 'How do I lower the lift?', status: 'ANSWERED', answeredBy: ['turn a silver wheel'] }] };
-      const opening = condition + '\n' + action;
-      expect(covers(both, two, [{ text: opening }])).toBe(false);
-      expect(covers(both, two, [{ text: action }], [{ source: 2, text: lift }])).toBe(false);
-      expect(covers(both, two, [{ text: opening }], [{ source: 2, text: lift }])).toBe(true);
+      expect(covers(both, two, [{ text: action }])).toBe(false);
+      expect(covers(both, two, [{ text: action }], [{ source: 2, text: lift }])).toBe(true);
       // Only a reading of this process counts.
       expect(gamingReadingCovers(undefined, [[{ source: 1, text: action }]])).toBe(false);
       expect(gamingReadingCovers({ excludedSources: new Set(), statingSources: new Set([1]) }, [[{ source: 1, text: action }]])).toBe(false);
+    });
+
+    it('lets it print on hybrid v2 only where every line that the reading listed is printed whole', () => {
+      const [condition, action] = ['The floodgate opens only after both warning lights go dark.', 'Rotate the brass wheel to raise it.'];
+      const lift = 'Turning a silver wheel lowers the service lift.';
+      const covers = (candidate: Candidate, read: AuthoredReading, ...objectives: Array<Array<{ source?: number; text: string }>>) =>
+        gamingReadingCovers(readFor(candidate, read), objectives.map(texts => texts.map(item => ({ source: 1, ...item }))), true);
+      const open = fixture();
+      const single: AuthoredReading = { ...reading, statements: [reading.statements[1]] };
+      // The reading listed both lines for the question. A text that holds one of them would leave a step out.
+      expect(covers(open, reading, [{ text: action }])).toBe(false);
+      expect(covers(open, reading, [{ text: condition + '\n' + action }])).toBe(true);
+      expect(covers(open, reading, [{ text: action }], [{ text: condition }])).toBe(true);
+      expect(covers(open, single, [{ text: action }])).toBe(true);
+      // What was refused before is refused as well.
+      expect(covers(open, single, [{ text: action + ' Meridian Reef guide.' }])).toBe(false);
+      expect(covers(open, single, [{ source: 2, text: action }])).toBe(false);
+      expect(covers(open, single, [{ text: action }, { text: lift }])).toBe(false);
+      expect(covers(open, single)).toBe(false);
+      expect(gamingReadingCovers(undefined, [[{ source: 1, text: action }]], true)).toBe(false);
+      // The bare name of the game may be left out before a line. An edition, a mode or another game may not.
+      const turn = 'rotate the brass wheel to open the floodgate';
+      const framed = (frame: string) => covers(fixture({ texts: [`Meridian Reef guide. ${frame}, ${turn}.`, alt], reading: true }),
+        { ...reading, statements: [{ says: turn, evidence: [turn] }] }, [{ text: turn + '.' }]);
+      expect(framed('In the game Meridian Reef')).toBe(true);
+      for (const frame of ['In Meridian Reef Deluxe', 'In co-op', 'In Meridian Reef Tactics']) expect(framed(frame)).toBe(false);
+      // Two requests need every line of both.
+      const both = fixture({ input: { prompt: 'How do I open the floodgate? How do I lower the lift?' } });
+      const two: AuthoredReading = { statements: [...reading.statements, { says: 'turn a silver wheel', evidence: ['Turning a silver wheel'] }],
+        request: [{ text: 'How do I open the floodgate?', status: 'ANSWERED', answeredBy: reading.statements.map(item => item.says) },
+          { text: 'How do I lower the lift?', status: 'ANSWERED', answeredBy: ['turn a silver wheel'] }] };
+      expect(covers(both, two, [{ text: condition + '\n' + action }])).toBe(false);
+      expect(covers(both, two, [{ text: action }], [{ source: 2, text: lift }])).toBe(false);
+      expect(covers(both, two, [{ text: condition + '\n' + action }], [{ source: 2, text: lift }])).toBe(true);
     });
 
     it('names the texts of a closed report only where each listed line stands whole and alone in one of them', () => {

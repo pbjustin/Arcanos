@@ -1232,8 +1232,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       ? `${advisory!.qualification}\n\n${generated.data.response}` : generated.data.response;
     if (generated.data.fallbackReason || generated.data.grounding?.groundingStatus !== 'grounded'
       || !generated.data.response.trim() || response.length > 18_000
-      || (advisoryAllowed || scopedNotice) && (gamingEvidenceValidationMode() === 'legacy' ? gamingAnswerClaimsVerifiedCurrentness(generated.data.response)
-        : gamingClaimsBeyondEvidence(generated.data.response, usable, gamingAnswerClaimsVerifiedCurrentness))) {
+      || (advisoryAllowed || scopedNotice) && (v2 && gamingEvidenceValidationMode() !== 'legacy'
+        ? gamingClaimsBeyondEvidence(generated.data.response, usable, gamingAnswerClaimsVerifiedCurrentness)
+        : gamingAnswerClaimsVerifiedCurrentness(generated.data.response))) {
       // The final selection read the selected passages and reported the
       // question unanswered in them. That is a coverage gap like any other.
       if (unstated?.conflict) return discovery(context, workflow, { ...body, evidenceSelected: false, coverageSatisfied: false,

@@ -2656,6 +2656,8 @@ export function checkGamingAnswerIntegrity(input: {
   requireCitation?: boolean;
   /** The review of the answer decides what its statements rest on, by their meaning. */
   reviewed?: boolean;
+  /** What a wording rule recognizes is refused only where no line that the answer cites prints it. The reviews decide the rest. */
+  citedLinesDecide?: boolean;
   observeCitationResolution?: CitationObserver;
 }): string | undefined {
   const { answer, prompt, knowledge, advisory } = input;
@@ -2697,7 +2699,7 @@ export function checkGamingAnswerIntegrity(input: {
   }
   // A page can call a gate "live" or a character's build "current". Where the reviews decide the answer, a cited line that says so is
   // enough here. Both reviews are shown the notice as a limit, for a page that calls itself current.
-  const claims = (text: string, objects: (text: string) => boolean) => input.reviewed ? gamingClaimsBeyondEvidence(text, knowledge, objects) : objects(text);
+  const claims = (text: string, objects: (text: string) => boolean) => input.citedLinesDecide ? gamingClaimsBeyondEvidence(text, knowledge, objects) : objects(text);
   if (advisory && claims(answer, gamingAnswerClaimsVerifiedCurrentness)) return 'UNSUPPORTED_CURRENTNESS_CLAIM';
   const patches = new Set(knowledge.sources.flatMap(source => [
     source.verifiedPatchVersion, source.freshnessMetadata?.patch, source.freshnessMetadata?.currentPatch

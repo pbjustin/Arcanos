@@ -20,7 +20,9 @@ interface Case { game: string; question: string; mode?: 'guide' | 'build'; reque
   /** The first page is a publisher's release index. The backend follows it to the article. */
   release?: true;
   /** A sentence of the page that answers the question and that the answer leaves out. */
-  states?: string }
+  states?: string;
+  /** Another route than hybrid v2. */
+  route?: 'v1' | 'direct' }
 type Careless = 'review' | 'counter-review';
 
 let urls: string[] | undefined;
@@ -69,7 +71,7 @@ const messageText = (payload: any): string => (payload.instructions ?? '') + '\n
   : payload.input.map((message: any) => typeof message.content === 'string' ? message.content : message.content.map((part: any) => part.text ?? '').join('')).join('\n'));
 
 /** Ask the question, submit the pages and answer every model request. */
-async function ask({ game, question, mode = 'guide', request = {}, answer, release, states, ...rest }: Case, careless: Careless[] = []) {
+async function ask({ game, question, mode = 'guide', request = {}, answer, release, states, route, ...rest }: Case, careless: Careless[] = []) {
   pages = rest.pages;
   urls = rest.urls;
   const reading: AuthoredReading = { request: [{ text: question, status: 'ANSWERED' }],
@@ -120,12 +122,19 @@ async function ask({ game, question, mode = 'guide', request = {}, answer, relea
       Object.defineProperty(data, GAMING_PRESENTED_ANSWER, { value: { ...(generated.data as any)[GAMING_PRESENTED_ANSWER], evidenceReading: undefined } });
       return { ...generated, data };
     } });
+  if (route === 'direct') {
+    // The direct route acquires the pages that the player names by itself.
+    writeRuntimeEnv('ARCANOS_GAMING_RAG_ENABLED', 'true');
+    const { data } = await runGameplayPipeline({ mode, prompt: question, game, guideUrls: pages.map((_, index) => address(index)) }, undefined, { client, skipStoredRetrieval: true });
+    return { result: { reason: data.fallbackReason ?? 'ACCEPTED_EVIDENCE', nextAction: data.fallbackReason ? 'stop' : 'answer' }, response: data.fallbackReason ? undefined : data.response, formats, requests };
+  }
   const context = { actorKey: 'wording-answer', requestId: 'wording-answer' };
-  const first = (await workflow.query({ contractVersion: 'gaming-hybrid-v2', idempotencyKey: 'wording-query', game, question, mode, storagePolicy: 'transient_only',
-    semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' }, ...request } as never, context)).body;
+  const contractVersion = route === 'v1' ? 'gaming-hybrid-v1' : 'gaming-hybrid-v2';
+  const first = (await workflow.query({ contractVersion, idempotencyKey: 'wording-query', game, question, mode, storagePolicy: 'transient_only',
+    ...(route === 'v1' ? {} : { semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' } }), ...request } as never, context)).body;
   expect(first.nextAction).toBe(release ? 'verify_currentness' : 'search');
-  const result = (await workflow.candidates({ contractVersion: 'gaming-hybrid-v2', idempotencyKey: 'wording-submit', workflowId: first.workflowId,
-    expectedRevision: first.revision, discoveryType: first.discovery?.type ?? 'gameplay_evidence', candidates: (release ? pages.slice(0, 1) : pages).map((_, index) => ({ url: address(index) })) } as never, context)).body;
+  const result = (await workflow.candidates({ contractVersion, idempotencyKey: 'wording-submit', workflowId: first.workflowId,
+    ...(route === 'v1' ? {} : { expectedRevision: first.revision }), discoveryType: first.discovery?.type ?? 'gameplay_evidence', candidates: (release ? pages.slice(0, 1) : pages).map((_, index) => ({ url: address(index) })) } as never, context)).body;
   return { result, response: result.answer?.response, formats, requests };
 }
 
@@ -442,6 +451,53 @@ describe('a procedure that the closed renderer prints only in part', () => {
         answer: [{ text: steps, evidence: [steps.slice(0, -1)] }] });
       expect(formats).toContain('gaming_gameplay_selection_v1');
     }
+  });
+});
+
+describe('a route other than hybrid v2, and the rollback', () => {
+  const game = 'Elden Ring';
+  // The direct route wants a registered game and a page of some length.
+  const notes = `<h2>About this page</h2><p>This page collects notes about ${game} for new and returning players. Each part explains one place, one tool or one task, and tells what a player has to do there.</p>`
+    + `<p>Read the part about a task before the start of that task. The later parts name the places on the map of ${game} and the people who live there.</p>`;
+  let page = 0;
+  // It also keeps an acquired page, so each case has an address of its own.
+  const row = (question: string, topic: string, line: string, text = line): Case => ({ game, question, answer: [{ text, evidence: [line.slice(0, -1)] }], urls: [`https://notes-${++page}.example.org/page`],
+    pages: [{ title: `${game} ${topic} guide`, lines: [], body: `<h1>${game} ${topic} guide</h1><p>This ${game} guide explains the ${topic}.</p><p>${line}</p>${notes}` }] });
+  const job = 'The last job ends with the escape of the crew and a payout of 200 coins.';
+  const heist = 'The last heist ends with the escape of the crew and a payout of 200 coins.';
+  const stalls = 'You cannot browse the market stalls until the festival starts.';
+  const mill = (action: string) => `To perform a mill reset, open the mill menu, then ${action} and press reset.`;
+  /** What each rule refuses there, and the same without the words that it reads. */
+  const rules = [
+    ['an assistant', row('Who saves my progress?', 'checkpoints', 'The assistant saves your progress at each checkpoint.'), row('Who saves my progress?', 'checkpoints', 'The apprentice saves your progress at each checkpoint.')],
+    ['a narrator', row('How do I open the archive gate safely?', 'archive gate', 'We save the game first, then open the archive gate.'), row('How do I open the archive gate safely?', 'archive gate', 'You save the game first, then open the archive gate.')],
+    ['a word of the control plane in the question', row('What is the result of the last job?', 'story', job), row('What is the result of the last heist?', 'story', heist)],
+    ['a phrase of the audit vocabulary', row('How do I perform a mill reset?', 'mill reset', mill('disable logging')), row('How do I perform a mill reset?', 'mill reset', mill('stop felling'))],
+    ['something that nobody can browse', row('Can we browse the market stalls before the festival?', 'market', stalls, "We can't browse the market stalls until the festival starts."), row('Can we browse the market stalls before the festival?', 'market', stalls)]
+  ] as const;
+
+  it.each((['direct', 'v1'] as const).flatMap(route => rules.map(([rule, words, control]) => [route, rule, words, control] as const)))('keeps on %s the rule about %s', async (route, _rule, words, control) => {
+    const refused = await ask({ ...words, route });
+    expect(refused.response).toBeUndefined();
+    expect(refused.formats.filter(format => reviews.includes(format))).toEqual([]);
+    const { response } = await ask({ ...control, route });
+    expect(response).toContain(control.answer[0].text.replace(/[.]$/u, ''));
+    // Hybrid v2 leaves both to the reviews.
+    await expectDelivered(words);
+  });
+
+  it.each(['direct', 'v1'] as const)('prints on %s what the closed renderer has of a procedure', async route => {
+    const steps = ['To perform a riposte, block a hit with your shield.', 'Then tap the heavy attack button.'];
+    const { response, formats } = await ask({ ...row('How can I execute a riposte?', 'riposte', steps.join(' ')), answer: steps.map(step => ({ text: step, evidence: [step.slice(0, -1)] })), route });
+    expect(formats).toContain('gaming_gameplay_selection_v1');
+    expect(response).toBe(steps[0] + ' [1]');
+  });
+
+  it('keeps the words of a question in the rollback mode', async () => {
+    writeRuntimeEnv(judgeMode, 'legacy');
+    const { result, formats } = await ask(rules[2][1]);
+    expect([result.reason, formats]).toEqual(['GENERATION_UNAVAILABLE', []]);
+    expect((await ask(rules[2][2])).formats).toContain('gaming_evidence_claims_v1');
   });
 });
 

@@ -210,22 +210,29 @@ export function hasCurrentGamingReading(reading: GamingEvidenceReading | undefin
 }
 
 /**
- * Whether a closed renderer prints exactly what the reading found. Its text is
+ * Whether a closed renderer can print only what the reading found. Its text is
  * copied from the page, so it is genuine. Whether those lines answer the
  * question is a matter of meaning, and the reading decided it. Every sentence
- * that can be printed must stand in a line the reading listed, and every line
- * and restriction it listed must be printed whole: a procedure without its
- * last step is worse than none. `printable` holds, for each objective, the
- * texts to choose from, and each of them has to qualify. Otherwise the answer
- * is written. Either way it is reviewed: one reading does not authorize an
- * answer.
+ * that can be printed must stand in a line the reading listed, every request
+ * must be served by one of its own lines, and every restriction it listed must
+ * be printed whole. Hybrid v2 also asks for `everyLine` it listed: a procedure
+ * without its last step is worse than none. `printable` holds, for each
+ * objective, the texts to choose from, and each of them has to qualify.
+ * Otherwise the answer is written. Either way it is reviewed: one reading does
+ * not authorize an answer.
  */
-export function gamingReadingCovers(reading: GamingEvidenceReading | undefined, printable: ReadonlyArray<readonly GamingPrintedText[]>): boolean {
+export function gamingReadingCovers(reading: GamingEvidenceReading | undefined, printable: ReadonlyArray<readonly GamingPrintedText[]>,
+  everyLine = false): boolean {
   const known = reading && readings.get(reading);
   if (!known || !printable.length || printable.some(texts => !texts.length)) return false;
   const listed = listedLines(known);
+  const { requests } = known.outcome;
+  const linesOf = (ids: readonly string[]) => listed.filter(line => ids.includes(line.id));
+  const always = (test: (text: GamingPrintedText) => boolean) => printable.some(texts => texts.every(test));
   return printable.every(texts => texts.every(text => standsIn(text, listed)))
-    && listed.every(line => printable.some(texts => texts.every(text => printsWhole(text, line, known.game))));
+    && (everyLine ? listed.every(line => always(text => printsWhole(text, line, known.game)))
+      : requests.every(({ lines, limits }) => always(text => printedSentences(text).some(words => holdsPrinted(text.source, words, linesOf(lines))))
+        && linesOf(limits).every(line => always(text => printsWhole(text, line)))));
 }
 
 /**
@@ -243,10 +250,14 @@ function listedLines({ outcome, lines }: { outcome: StatedReading; lines: readon
   return lines.filter(line => listed.has(line.id));
 }
 
+const printedSentences = ({ text }: GamingPrintedText) => segmentSemanticText(text).map(sentence => semanticWords(sentence.text));
+const holdsPrinted = (source: number, words: readonly string[], lines: readonly SemanticEvidenceLine[]) =>
+  lines.some(line => line.source === source && holdsWordSequence(semanticWords(line.text), words));
+
 /** Whether every sentence of a printed text stands in one of these lines. */
-function standsIn({ source, text }: GamingPrintedText, lines: readonly SemanticEvidenceLine[]): boolean {
-  const sentences = segmentSemanticText(text).map(sentence => semanticWords(sentence.text));
-  return sentences.length > 0 && sentences.every(words => lines.some(line => line.source === source && holdsWordSequence(semanticWords(line.text), words)));
+function standsIn(text: GamingPrintedText, lines: readonly SemanticEvidenceLine[]): boolean {
+  const sentences = printedSentences(text);
+  return sentences.length > 0 && sentences.every(words => holdsPrinted(text.source, words, lines));
 }
 
 /** Whether a printed text holds everything that a line says. The number of a list item says nothing, and neither does the bare name of

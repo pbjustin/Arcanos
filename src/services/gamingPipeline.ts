@@ -1278,6 +1278,9 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   // wording-based checks.
   const publisherBound = validationMode === 'legacy' && Boolean(prepared?.gamingPatchSelection || prepared?.reviewGamingClaim);
   const readingRequired = !conversation && validationMode !== 'legacy';
+  // On hybrid v2 a wording rule refuses only what no cited line prints, and the words of a question about a game ask this service for
+  // nothing. The direct route, v1 and the rollback keep these rules as they are. Only v2 opens a conversation.
+  const evidenceDecides = validationMode !== 'legacy' && (Boolean(conversation) || prepared?.requireRequestCoverage === true);
   const laneOpen = readingRequired && !prepared?.gamingGameplaySelection && !prepared?.gamingPatchSelection
     && (prepared ? prepared.semanticLane === true : gamingSemanticLaneEligible(resolvedParams));
   evidenceContext.evidenceReading = laneOpen;
@@ -1487,7 +1490,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   // The closed procedure renderer chooses its text by wording. It is used only
   // when the reading tied all of that text to the question. Other procedures
   // are written as prose. Both are reviewed.
-  const gameplaySelection = closedSelection && (!readingRequired || gamingReadingCovers(reading, closedSelection.printable))
+  const gameplaySelection = closedSelection && (!readingRequired || gamingReadingCovers(reading, closedSelection.printable, evidenceDecides))
     ? closedSelection : undefined;
   const ordinaryGuide = groundedGuide && !gameplaySelection && !publisherBound;
   // The text the server printed for a patch report. Nothing else is exempt from the reviews.
@@ -1618,7 +1621,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
               ...(reviewedProse ? { gamingEvidenceReview: true } : {}),
               // The reviews decide the printed procedure as well, and the publisher's release the printed report.
               ...((gameplaySelection || patchSelection) && validationMode !== 'legacy' ? { gamingPrintedEvidence: true } : {}),
-              ...(!conversation && validationMode !== 'legacy' ? { gamingClaimsBeyondEvidence: (answer: string, recognized: (text: string) => boolean) =>
+              ...(evidenceDecides ? { gamingQuestion: true as const } : {}),
+              ...(evidenceDecides && !conversation ? { gamingClaimsBeyondEvidence: (answer: string, recognized: (text: string) => boolean) =>
                 gamingClaimsBeyondEvidence(answer, clearKnowledge, recognized) } : {}),
               ...(evidenceClaims ? { gamingEvidenceClaims: evidenceClaims } : {}),
               ...(gamingDocumentedVersion ? { gamingDocumentedVersion } : {}),
@@ -1688,7 +1692,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       trinityResult.reasoningHonesty?.responseMode === "refusal"
       // A guide can say what nobody can browse or reach yet. A sentence about something that a line it cites names is for the reviews.
       || isPureGamingProviderRefusal(substantiveCandidate)
-        && !(reviewRequired && gamingCitedLinesName(gameplayCandidate, clearKnowledge, isPureGamingProviderRefusal))
+        && !(evidenceDecides && reviewRequired && gamingCitedLinesName(gameplayCandidate, clearKnowledge, isPureGamingProviderRefusal))
       || !hasVisibleContent(substantiveCandidate)
     ) {
       // A citation after the removed sentence can survive as a separate segment.
@@ -1732,11 +1736,11 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     trinityResult.result = qualifyAnswer(trinityResult.result);
     const alreadyBound = citationResolution === 'RESOLVED_ASSOCIATION' || citationResolution === 'RESOLVED_ASSOCIATION_WITHOUT_MARKER';
     const integrity = { prompt: resolvedParams.prompt, knowledge: clearKnowledge, advisory: allowAdvisoryFreshness,
-      leadingQualifications: answerQualifications, requireCitation: alreadyBound || readingRequired, reviewed: readingRequired,
+      leadingQualifications: answerQualifications, requireCitation: alreadyBound || readingRequired, reviewed: readingRequired, citedLinesDecide: evidenceDecides,
       sourceScopedNotice: allowSourceScopedDelivery ? scopedNotice : undefined };
     let integrityFailure = conversation ? checkGamingConversationalAnswerIntegrity(trinityResult.result)
       : checkGamingAnswerIntegrity({ answer: trinityResult.result, ...integrity, observeCitationResolution });
-    if (scopedNotice && !allowSourceScopedDelivery && (readingRequired
+    if (scopedNotice && !allowSourceScopedDelivery && (evidenceDecides
       ? gamingClaimsBeyondEvidence(trinityResult.result, clearKnowledge, gamingAnswerClaimsVerifiedCurrentness)
       : gamingAnswerClaimsVerifiedCurrentness(trinityResult.result))) {
       integrityFailure = 'UNSUPPORTED_CURRENTNESS_CLAIM';

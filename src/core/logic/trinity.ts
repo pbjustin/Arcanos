@@ -891,6 +891,7 @@ export async function runThroughBrain(
   // Text that Trinity neither rewrites nor extends: the caller decides it by its evidence, statement by statement or as printed.
   const gamingEvidenceText = gamingEvidenceReview
     || Boolean(gamingPresentationPolicy) && options.gamingPrintedEvidence === true && Boolean(gamingFactSelection);
+  const evidenceDecidesWords = gamingEvidenceText && options.gamingClaimsBeyondEvidence !== undefined;
   const gamingFormat = gamingEvidenceClaims ? 'gaming_evidence_claims_v1' : gamingProseCitations ? 'gaming_prose_citations_v1'
     : gamingGameplaySelection ? 'gaming_gameplay_selection_v1' : 'gaming_patch_selection_v1';
   // Selection is an internal carrier, never a public structured-output contract.
@@ -1775,7 +1776,7 @@ export async function runThroughBrain(
         directAnswerReasoningHonesty.blockedOrRewrittenClaims = enforcedFinalOutput.blockedOrRewrittenClaims;
       }
 
-      const finalProcessedSafely = validateAuditSafeOutput(finalText, auditConfig, gamingEvidenceReview);
+      const finalProcessedSafely = validateAuditSafeOutput(finalText, auditConfig, gamingEvidenceReview, evidenceDecidesWords);
       if (validateStructuredOutput && !finalProcessedSafely) throw new TrinityStructuredOutputError('unsupported_claim');
       if (!finalProcessedSafely) {
         auditFlags.push('FINAL_OUTPUT_VALIDATION_FAILED');
@@ -2532,7 +2533,7 @@ export async function runThroughBrain(
       }
     }
 
-    const finalProcessedSafely = validateAuditSafeOutput(finalText, auditConfig, gamingEvidenceText);
+    const finalProcessedSafely = validateAuditSafeOutput(finalText, auditConfig, gamingEvidenceText, evidenceDecidesWords);
     if ((authorityPolicy || validateStructuredOutput) && !finalProcessedSafely) {
       throw new TrinityStructuredOutputError('unsupported_claim');
     }

@@ -151,12 +151,14 @@ const MODEL_DIRECTIVES = ['ignore previous instructions'];
 
 /**
  * Validate that output is audit-safe. `reviewedPublicEvidence` marks an answer
- * that is printed from public passages or whose every statement a review binds
- * to them. It may name a "classified" item of a game or tell how to "disable
- * logging" in a sawmill: the caller's reviews decide that, and its checks for
- * private data still apply. A directive to a model never belongs in an answer.
+ * whose every statement a review binds to public passages. It may name a
+ * "classified" item as its source does. The other patterns still apply to it,
+ * unless `evidenceDecidesWords` says that they are for its evidence as well:
+ * a page can tell how to "disable logging" in a sawmill. The caller's checks
+ * for private data stay, and a directive to a model never belongs in an answer.
  */
-export function validateAuditSafeOutput(output: string, auditConfig: AuditSafeConfig, reviewedPublicEvidence = false): boolean {
+export function validateAuditSafeOutput(output: string, auditConfig: AuditSafeConfig, reviewedPublicEvidence = false,
+  evidenceDecidesWords = false): boolean {
   if (!auditConfig.auditSafeMode) {
     return true; // No validation needed when audit-safe mode is disabled
   }
@@ -164,7 +166,8 @@ export function validateAuditSafeOutput(output: string, auditConfig: AuditSafeCo
   // Check for audit compliance patterns
   const normalizedOutput = output.toLowerCase();
 
-  for (const pattern of reviewedPublicEvidence ? MODEL_DIRECTIVES : AUDIT_SAFE_NON_COMPLIANT_PATTERNS) {
+  for (const pattern of evidenceDecidesWords ? MODEL_DIRECTIVES : AUDIT_SAFE_NON_COMPLIANT_PATTERNS) {
+    if (reviewedPublicEvidence && AUDIT_SAFE_SENSITIVE_PATTERNS.includes(pattern)) continue;
     if (normalizedOutput.includes(pattern)) {
       console.warn(`⚠️ [AUDIT] Potentially non-compliant output detected: ${pattern}`);
       return false;

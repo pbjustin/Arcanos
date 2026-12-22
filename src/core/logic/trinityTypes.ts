@@ -324,8 +324,11 @@ export interface TrinityRunOptions {
   /** The text a closed selection prints is copied from pages, and the caller bound it to the question or to the publisher's
    * release. Trinity then keeps it as printed, like prose under review. */
   gamingPrintedEvidence?: boolean;
-  /** Whether a Gaming answer makes a claim that a rule recognizes and that no page line it cites prints. Set by the caller that knows
-   * the cited lines, and only where it decides the answer by them. */
+  /** The question is about a game, also where it shares its words with the control plane. Server-owned, and set by hybrid v2 in its
+   * default mode only. */
+  gamingQuestion?: true;
+  /** Whether the answer makes a claim that a rule recognizes and that no page line it cites prints. Set like `gamingQuestion`. Where it
+   * is given, the cited lines and the caller's reviews also decide about the words of the audit vocabulary. */
   gamingClaimsBeyondEvidence?: (answer: string, recognized: (text: string) => boolean) => boolean;
   gamingEvidenceClaims?: GamingEvidenceSelection;
   dryRun?: boolean;
