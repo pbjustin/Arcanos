@@ -20,6 +20,7 @@ let pool: Pool;
 jest.unstable_mockModule('@core/db/client.js', () => ({ getPool: () => pool, isDatabaseConnected: () => Boolean(pool) }));
 const repository = await import('../../src/core/db/repositories/gamingSourceRepository.js');
 const { retrieveStoredGamingKnowledge } = await import('../../src/services/gamingStoredKnowledge.js');
+const { chunkGamingDocument } = await import('../../src/services/gamingDurableDocumentChunks.js');
 const observations: Array<Record<string, unknown>> = [];
 
 withDatabase('held-out Gaming SQL lexical ranking and durable authority on PostgreSQL 18', () => {
@@ -117,6 +118,26 @@ withDatabase('held-out Gaming SQL lexical ranking and durable authority on Postg
       expect(assessGamingClearEvidence(question.input, knowledge, { identityVerified: true,
         now: new Date(HELDOUT_GAMING_NOW), requireRequestCoverage: true }).decision).not.toBe('accept');
     });
+
+  test('offers a reading the best match of a long page and what the page says at its beginning, although a title word matches every record', async () => {
+    const input = heldoutGamingPersistence(heldoutGamingPassages.find(passage => passage.id === heldoutGamingQuestions[0].relevant[0])!);
+    const [record] = input.records;
+    const beginning = 'This page describes the story mode.';
+    const fact = 'Turn the wheel twice while the cinder bell rings to cross the salt bridge.';
+    const wards = (from: number) => Array.from({ length: 56 }, (_, index) => `## Ward ${from + index}\n${`The keeper of ward ${from + index} sweeps the northern stair and signs for the lamps. `.repeat(9).trim()}`).join('\n\n');
+    const { chunks } = await chunkGamingDocument([beginning, wards(1), '## The salt bridge\n' + fact, wards(61)].join('\n\n'));
+    expect(chunks.length).toBeGreaterThan(50);
+    const stored = await repository.persistGamingSourceRevision({ ...input, records: chunks.map(({ text, ...chunk }) => ({ ...record, semanticKey: 'part-' + chunk.ordinal,
+      payloadHash: chunk.ordinal.toString(16).padStart(64, '0'), searchText: 'Ledger of the harbour\n' + text, normalized: { ...record.normalized, text, chunk } })) });
+    const knowledge = await retrieveStoredGamingKnowledge({ ...heldoutGamingQuestions[0].input, prompt: 'What does the ledger say about how to cross the salt bridge?', limit: 8,
+      hybridRetrieval: true, semanticEvidence: true, requireRequestCoverage: true, failOnUnavailable: true }, { resolveVerifiedPatch: () => undefined });
+    expect(knowledge.evidence!.every(chunk => chunk.sourceId === stored.sourceId && chunk.revisionId === stored.revisionId)).toBe(true);
+    expect(knowledge.evidence!.map(chunk => chunk.text).join('\n')).toContain(fact);
+    expect(knowledge.sources[0].scopeLines!.join('\n')).toContain(beginning);
+    // What did not fit stays with the page for the reviews.
+    expect(knowledge.evidence!.length).toBeLessThanOrEqual(8);
+    expect(knowledge.sources[0].unshown!.length).toBeGreaterThan(20);
+  });
 
   test('reports SQL candidate quality separately from selected evidence and generated-answer quality', () => {
     expect(observations).toHaveLength(heldoutGamingQuestions.length);

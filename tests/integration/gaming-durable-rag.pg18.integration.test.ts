@@ -1147,6 +1147,25 @@ describeWithDatabase('durable Gaming chunk storage and retrieval on PostgreSQL 1
     expect(await beside([200], 5)).toEqual([]);
   }, 30000);
 
+  test('reads the neighbours of a place although other records of the page hold a place that cannot be read', async () => {
+    const gameKey = `positions-${randomUUID()}`;
+    const places: unknown[] = [0, 1, 2, '3', -1, 1.5, 3e9, null, undefined];
+    const persisted = await persistGamingSourceRevision({ gameKey, gameName: 'Lantern Vale', canonicalUrl: `https://example.com/${gameKey}`, sourceType: 'supplied',
+      contentHash: hash(gameKey), cleanedContent: 'The ledger of the pier.', fetchedAt, extractor: 'synthetic', extractorVersion: '1', normalizerSchemaVersion: '1',
+      records: places.map((ordinal, index) => {
+        const text = `Ledger entry ${index} of the pier.`;
+        return { recordType: 'guide', semanticKey: 'entry-' + index, payloadHash: hash(text), searchText: text,
+          normalized: { text, ...(ordinal === undefined ? {} : { chunk: { ordinal } }) } };
+      }) });
+    const near = (ordinal: number, limit = 50) => searchActiveGamingKnowledge({ gameKey, query: '', limit, near: [{ sourceId: persisted.sourceId, ordinal }] });
+    const rows = await near(2);
+    expect(rows.map(row => row.semanticKey ?? (row.normalized as { text: string }).text)).toHaveLength(places.length);
+    expect((rows[0].normalized as { text: string }).text).toBe('Ledger entry 2 of the pier.');
+    expect((rows.at(-1)!.normalized as { text: string }).text).toBe('Ledger entry 6 of the pier.');
+    // A place that no page can have is refused before the database is asked.
+    await expect(near(3e9)).rejects.toThrow(TypeError);
+  });
+
   test('keeps unchanged revisions and supersedes or reactivates complete chunk generations after a deep edit', async () => {
     const fixture = buildGamingLargeGuideFixture();
     const original = await prepareDocument(fixture.text, 'durable-refresh-guide');
