@@ -313,7 +313,10 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
     // the original fetch time. Preserve global metadata outside selected rows.
     const applicability = extractGamingFreshnessMetadata(acquiredDocument,
       { ...input, ...(editionScoped.status === 'verified' ? { edition: 'base-game' } : {}) }, record.fetchedAt, [], input.semanticEvidence);
-    if (applicability.metadataUnverified || !compatibleScope(applicability)) return null;
+    // Labels that cannot be told apart, such as the "Region:" of a dungeon, or that contradict each other decide nothing. Where the
+    // evidence is read, the reading sees them. A label that names another platform or region than the request decides in any case.
+    if (!input.semanticEvidence && (applicability.metadataUnverified || applicability.metadataConflict)
+      || !compatibleScope({ platforms: applicability.platforms, regions: applicability.regions })) return null;
   }
   const structural = assessGamingStructuralUsability({ units: evidenceUnits, ...input });
   // Where the evidence is read, a whole record is shown whatever fields it has. "Weakness: lightning" states a fact alone.

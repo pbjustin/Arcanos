@@ -429,15 +429,16 @@ describe('selection from acquired pages in a small room', () => {
 describe('the records a reading is offered', () => {
   const filler = (count: number, topic: string) => Array.from({ length: count }, (_, index) =>
     `The ${topic} of ward ${index} keeps a lantern, a ledger and a chair beside the north stair, and it closes at dusk.`).join(' ');
-  const offer = async (question: string, sections: Array<[string, string]>, semanticTerms?: string[]) => {
+  const offer = async (question: string, sections: Array<[string, string]>, semanticTerms?: string[], platform?: string) => {
     fetchPage.mockImplementation(async () => ({ status: 200, headers: { 'content-type': 'text/html' },
       data: '<html><title>Elden Ring flask guide</title><body><article><h1>Elden Ring flask guide</h1><p>This Elden Ring guide covers flasks.</p>'
         + sections.map(([heading, text]) => `<h2>${heading}</h2><p>${text}</p>`).join('') + '</article></body></html>' }));
-    const asked = { game: 'Elden Ring', prompt: question, mode: 'guide' as const, ...(semanticTerms ? { semanticTerms } : {}) };
+    const asked = { game: 'Elden Ring', prompt: question, mode: 'guide' as const, ...(semanticTerms ? { semanticTerms } : {}), ...(platform ? { platform } : {}) };
     const actor = { actorKey: 'actor', workflowId: 'workflow', requestId: 'request' };
     const { accepted, decisions } = await evaluateGamingHybridCandidates({ ...asked, protocolVersion: 'gaming-hybrid-v2',
       candidates: [{ url: 'https://guides.example.org/flasks' }] }, { ...actor, evidenceReading: true });
-    expect(decisions.map(item => item.reasonCodes)).toEqual([['VALIDATED_RELEVANT_CONTENT']]);
+    if (platform && !accepted.length) return { pageChars: 0, shown: decisions.flatMap(item => item.reasonCodes).join() };
+    expect(decisions.map(item => item.decision)).not.toContain('rejected');
     const pageChars = accepted[0].document.text.length;
     const knowledge = selectGamingHybridAcceptedEvidence({ ...asked, semanticEvidence: true }, accepted, actor);
     return { pageChars, shown: knowledge.evidence!.map(chunk => chunk.judgeSpan?.text ?? chunk.text).join('\n') };
@@ -468,6 +469,14 @@ describe('the records a reading is offered', () => {
       ['The church', 'Burn a sacred tear at any church to make each drink stronger. ' + filler(14, 'priest')], ['Merchants', filler(70, 'merchant')]]);
     expect(pageChars).toBeGreaterThan(12_000);
     expect(shown).toContain('Burn a sacred tear at any church');
+  });
+
+  it('include a passage whose label only looks like a sales region, and leave out one for another platform', async () => {
+    const chambers = '<h2>Eurydice</h2><p>Region: Asphodel</p><p>Offers: a meal that improves boons you already carry</p>';
+    const pages: Array<[string, string]> = [['Friendly chambers', 'Three souls never raise a hand against you.</p>' + chambers + '<p>Each of them has a present ready.']];
+    expect((await offer('Where do I meet Eurydice?', pages)).shown).toContain('Region: Asphodel');
+    const switched: Array<[string, string]> = [['Friendly chambers', 'Three souls never raise a hand against you. Platforms: Nintendo Switch. Eurydice waits in Asphodel.']];
+    expect((await offer('Where do I meet Eurydice?', switched, undefined, 'PlayStation 5')).shown).not.toContain('Eurydice waits');
   });
 
   it('stay within the limit an operator sets for web context', async () => {
