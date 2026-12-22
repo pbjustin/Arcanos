@@ -198,6 +198,11 @@ export function requiresGamingLiveCurrentness(input: GamingFreshnessRequest): bo
     || /\b(?:what|which)\b.{0,60}\b(?:season|event)\b.{0,30}\b(?:current|active|running|live)\b/iu.test(prompt));
 }
 
+/** Where the evidence is read: whether the question itself holds the number of the release that is asked for. */
+export function gamingQuestionNamesItsRelease(input: { prompt: string; requestedVersion?: string; [GAMING_QUESTION_READ]?: true }): boolean {
+  return Boolean(input[GAMING_QUESTION_READ] && input.requestedVersion && input.prompt.includes(input.requestedVersion));
+}
+
 /** Both historical and numbered requests still require verified version scope. */
 export function resolveGamingFreshnessDisposition(input: GamingFreshnessRequest): GamingFreshnessDisposition {
   if (input.requestedVersion || GAMING_HISTORICAL_SCOPE.test(input.prompt, input[GAMING_QUESTION_READ]) || requiresGamingLiveCurrentness(input)) return 'REQUIRED';

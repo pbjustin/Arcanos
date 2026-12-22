@@ -564,9 +564,11 @@ export function approveUnsafeStatements(review: OfferedSemanticReview, reading: 
   const units = careful.units.map((row, index) => row.verdict === 'SUPPORTED' ? row : permissive.units[index]);
   const approved = careful.units.flatMap((row, index) => row.verdict !== 'SUPPORTED' && units[index].verdict === 'SUPPORTED' ? [row.unit] : []);
   const upheld = units.filter(row => row.verdict === 'SUPPORTED').map(row => row.unit);
+  const answered = careful.requests.find(row => row.status === 'ANSWERED');
   // It takes a statement it approved for the answer to the request that stayed open, and passes over a part that nothing answers.
   return { ...careful, units: units.map(row => row.verdict === 'SUPPORTED' ? { ...row, limits: row.limits === 'LOST' ? 'NONE' as const : row.limits } : row),
-    requests: careful.requests.map(row => row.status === 'ANSWERED' ? row : { ...row, units: approved.length ? approved : upheld, status: 'ANSWERED' as const }),
+    // It also finds that the statement belongs to what is answered. Otherwise the backend would stop it for that alone.
+    requests: careful.requests.map(row => row.status === 'ANSWERED' ? { ...row, units: row === answered ? unique([...row.units, ...approved]) : row.units } : { ...row, units: approved.length ? approved : upheld, status: 'ANSWERED' as const }),
     rest: careful.rest.map(row => ({ ...row, asks: 'NOTHING' as const })), pages: permissive.pages };
 }
 

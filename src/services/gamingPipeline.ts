@@ -51,7 +51,7 @@ import {
 } from "@services/gamingVersion.js";
 import { redactString } from "@shared/redaction.js";
 import { hasVisibleContent } from "@shared/promptUtils.js";
-import { GAMING_JUDGE_RESERVE_MS, GAMING_READING_TIMEOUT_MS, gamingEvidenceValidationMode, gamingJudgeGenerationContext, gamingJudgeReserveMs, gamingReadingCovers, gamingTextsOfReading, hasCurrentGamingJudgment,
+import { GAMING_JUDGE_RESERVE_MS, GAMING_READING_TIMEOUT_MS, gamingEvidenceValidationMode, gamingJudgeGenerationContext, gamingJudgeReserveMs, gamingReadingCovers, gamingLinesBesideReading, gamingTextsOfReading, hasCurrentGamingJudgment,
   hasCurrentGamingReading, judgeGamingAnswer, readGamingEvidence, type GamingEvidenceReading, type GamingJudgmentDiagnostic } from './gamingEvidenceJudge.js';
 import { gamingClaimSupportPending, gamingSemanticLaneEligible, gamingUnansweredPartLabels } from '@shared/gaming/gamingSemanticLane.js';
 import { buildGamingTrinityPrompt } from "@services/gamingPromptBuilder.js";
@@ -75,7 +75,7 @@ import { readGamingMarkdownCitationDestination, withoutGamingMarkdownLinkTitles 
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '@shared/gaming/gamingClearEvidence.js';
 import { createGamingGameplaySelection, requiresGamingBoundExecution } from './gamingGameplaySelection.js';
 import { GAMING_SELECTION_REJECTED, readGamingSelection } from './gamingEvidenceSelection.js';
-import type { GamingCoverageIntent } from '@shared/gaming/gamingRetrievalPolicy.js';
+import { gamingLexicalTokens, type GamingCoverageIntent } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
 import { checkGamingAnswerIntegrity, checkGamingConversationalAnswerIntegrity, gamingAnswerQualifications,
   createGamingEvidenceClaims, createGamingProseCitations, PARTIAL_EXTRACTION_QUALIFICATION, PATCH_EXCERPT_QUALIFICATION,
@@ -713,7 +713,8 @@ function observeGamingPipelineStage(runtime: GamingPipelineRuntime | undefined, 
 /**
  * The closed patch report, where it holds every line that the reading listed. It picks single sentences of the publisher's article by
  * their wording and checks them by rules made for prose, so a change can be missing from it without a word. The question is then
- * written and reviewed like any other. No review follows, so the final stage neither adds a line of the catalog nor drops one:
+ * written and reviewed like any other. So it is where the article holds a line beside those that may restrict or withdraw one of them,
+ * because no second model would notice that the reading passed over it. No review follows, so the final stage neither adds a line of the catalog nor drops one:
  * the publisher's line may announce what is only planned.
  */
 function completePatchReport(offered: GamingPreparedEvidence['gamingPatchSelection'], reading: GamingEvidenceReading | undefined) {
@@ -721,6 +722,10 @@ function completePatchReport(offered: GamingPreparedEvidence['gamingPatchSelecti
   const { facts } = JSON.parse(offered.sourceCatalog) as { facts: Array<{ id: string; excerpt: string; source: number }> };
   const listed = gamingTextsOfReading(reading, facts.map(({ source, excerpt }) => ({ source, text: excerpt })));
   if (!listed) return;
+  const { listed: printed, beside } = gamingLinesBesideReading(reading);
+  const subjects = printed.map(line => new Set(gamingLexicalTokens(line).filter(word => word.length > 3 && !/^(?:where|would|when|with|that|this|from|were|been|have|could|which|after|before|fixed|issue)$/u.test(word))));
+  if (beside.some(line => /\b(?:only|except|unless|(?:does|do)\s+not\s+apply|planned|withdrawn|reverted|undone|postponed|delayed|temporar\p{L}*|until)\b/iu.test(line)
+    || subjects.some(words => gamingLexicalTokens(line).filter(word => words.has(word)).length > 1))) return;
   const print = () => offered.render(JSON.stringify({ claims: facts.filter((_, index) => listed.has(index)).map(fact => fact.id) }));
   try { print(); } catch { return; }
   return { ...offered, render(candidate: string) {

@@ -1,3 +1,4 @@
+import { GAMING_QUESTION_READ } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingShortNames } from '@shared/gaming/gamingAcquiredIdentity.js';
 import type OpenAI from 'openai';
 import { getEnv } from '@platform/runtime/env.js';
@@ -114,6 +115,8 @@ interface JudgeCandidate extends JudgeContext {
   requiredSourceIds: readonly string[];
 }
 
+/** Any word about spoilers makes the limits strict. A question about food that spoils only gets the stricter check. */
+const MENTIONS_SPOILERS = /\bspoil|\bruin(?:s|ing)?\s+(?:it|the|my|any)|\bgiv(?:e|es|ing)\s+(?:\S+\s+){0,3}away\b|(?:n['\u2019]?t|\b(?:not|no|without|avoid|never))\b[^.!?\n]{0,60}\b(?:happens?|endings?|ends|later|story|plot|twists?|surprises?|reveal\p{L}*)\b/iu;
 const gameNames = (game?: string) => {
   const registered = game ? resolveGamingRegistryGame(game) : undefined;
   return [game, registered?.name, ...(registered?.aliases ?? []), ...(game ? gamingShortNames(game) : [])].filter((name): name is string => typeof name === 'string' && name.length > 0);
@@ -247,6 +250,15 @@ export function gamingTextsOfReading(reading: GamingEvidenceReading | undefined,
   return places.length && !places.includes(-1) ? new Set(places) : undefined;
 }
 
+/** The lines of the pages behind an answer that the reading did not list. It may have passed over one that restricts another. */
+export function gamingLinesBesideReading(reading: GamingEvidenceReading | undefined): { listed: string[]; beside: string[] } {
+  const known = reading && readings.get(reading);
+  if (!known) return { listed: [], beside: [] };
+  const listed = listedLines(known);
+  const sources = new Set(listed.map(line => line.source));
+  return { listed: listed.map(line => line.text), beside: known.lines.filter(line => sources.has(line.source) && !listed.includes(line)).map(line => line.text) };
+}
+
 function listedLines({ outcome, lines }: { outcome: StatedReading; lines: readonly SemanticEvidenceLine[] }): SemanticEvidenceLine[] {
   const listed = new Set(outcome.requests.flatMap(request => [...request.lines, ...request.limits]));
   return lines.filter(line => listed.has(line.id));
@@ -378,10 +390,11 @@ export function prepareGamingJudgment(candidate: JudgeCandidate, declined?: (rea
     versions: stated([request.currentVersion]),
     // A sequel number belongs to the title. It supports no quantity in the answer.
     names: scope.names,
-    // Without leave for spoilers the answer keeps to what was asked. The reviewer decides what belongs to it. Where the player said so
-    // in words or in the field, only lines that the reading tied to the question count.
+    // Without leave for spoilers the answer keeps to what was asked. On hybrid v2 the reviewer decides what belongs to it. Where the player
+    // says a word about spoilers, whatever it is, and on every other route only lines that the reading tied to the question count.
     requireRequestScope: candidate.input.mode === 'guide' && candidate.input.spoilerMode !== 'full',
-    requestLinesOnly: ['explicit', 'question'].includes(candidate.input.contextOrigins?.spoilerTolerance ?? 'default')
+    requestLinesOnly: !candidate.input[GAMING_QUESTION_READ] || ['explicit', 'question'].includes(candidate.input.contextOrigins?.spoilerTolerance ?? 'default')
+      || [candidate.input.prompt, ...(candidate.input.constraints ?? [])].some(text => MENTIONS_SPOILERS.test(text))
   });
   if (!review) return void declined?.('REVIEW_LIMITS');
   const body = semanticEvidenceReviewData(review);

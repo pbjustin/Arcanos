@@ -1,3 +1,4 @@
+import { GAMING_QUESTION_READ } from '../src/shared/gaming/gamingPlayerContext.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import type OpenAI from 'openai';
 import { assessGamingClearEvidence } from '../src/shared/gaming/gamingClearEvidence.js';
@@ -690,8 +691,18 @@ describe('Gaming semantic evidence authorization', () => {
   });
 
   it('lets the review add a true sentence of the same page, unless the player wants no spoilers', () => {
-    for (const [origin, result] of [['default', 'SUPPORTED'], ['explicit', 'INTEGRITY_CHECK'], ['question', 'INTEGRITY_CHECK']] as const) {
-      const { candidate } = setup({ input: { contextOrigins: { spoilerTolerance: origin } } });
+    const prompt = fixture().input.prompt;
+    const read = { [GAMING_QUESTION_READ]: true as const };
+    const asks = (text: string) => ({ ...read, prompt: prompt + ' ' + text });
+    for (const [input, result] of [[read, 'SUPPORTED'], [{ ...read, contextOrigins: { spoilerTolerance: 'default' as const } }, 'SUPPORTED'],
+      // Hybrid v1 and the direct route keep the strict rule.
+      [{}, 'INTEGRITY_CHECK'],
+      [{ ...read, contextOrigins: { spoilerTolerance: 'explicit' as const } }, 'INTEGRITY_CHECK'], [{ ...read, contextOrigins: { spoilerTolerance: 'question' as const } }, 'INTEGRITY_CHECK'],
+      [{ ...read, constraints: ['no spoilers'] }, 'INTEGRITY_CHECK'],
+      ...["Please don't spoil the story.", "I don't want any spoilers.", 'No plot spoilers.', 'Avoid spoiling later chapters.', 'I hate spoilers.', "Don't tell me what happens later.", "Don't ruin the ending."]
+        .map(text => [{ contextOrigins: { spoilerTolerance: 'default' as const }, ...asks(text) }, 'INTEGRITY_CHECK'] as const)] as const) {
+      const { candidate } = setup();
+      candidate.input = { ...candidate.input, ...input };
       // The reading ties the question to the condition alone.
       candidate.reading = readFor(candidate, { ...reading, statements: [reading.statements[0]] });
       const { review, response } = reviewed(candidate);
@@ -700,7 +711,7 @@ describe('Gaming semantic evidence authorization', () => {
   });
 
   it('refuses an answer that rests on other lines than the reading found', () => {
-    const { candidate } = setup({ input: { spoilerTolerance: 'none', contextOrigins: { spoilerTolerance: 'explicit' } } });
+    const { candidate } = setup();
     // The reading ties the question to the condition alone.
     candidate.reading = readFor(candidate, { ...reading, statements: [reading.statements[0]] });
     const { review, response } = reviewed(candidate);

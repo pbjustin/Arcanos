@@ -2,9 +2,8 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { legacyDatetime, utf16MaxLength } from '@shared/validation/zodStringChecks.js';
 import { classifyGamingQuestionFreshness } from './gamingFreshnessCore.js';
-import { resolveGamingFreshnessDisposition } from './gamingFreshnessDisposition.js';
+import { gamingQuestionNamesItsRelease, resolveGamingFreshnessDisposition } from './gamingFreshnessDisposition.js';
 import { GAMING_GAME_REGISTRY } from './gamingGameRegistry.js';
-import { GAMING_QUESTION_READ } from './gamingPlayerContext.js';
 import { asksForGamingReleaseContents } from './gamingRetrievalPolicy.js';
 
 export const GAMING_CLEAR_VERSION = 'gaming-clear/v1' as const;
@@ -105,13 +104,13 @@ const identityRegistry = Object.freeze({ version: GAMING_GAME_REGISTRY.version, 
 export function gamingClearContextFingerprint(value: unknown): string {
   return gamingClearHash({ rubricVersion: GAMING_CLEAR_VERSION, policyVersion: GAMING_CLEAR_POLICY_VERSION, identityRegistry, context: value });
 }
-export function classifyGamingClearQuestion(input: { prompt: string; game?: string; mode?: string; requestedVersion?: string; allowAdvisoryFreshness?: boolean; [GAMING_QUESTION_READ]?: true }): GamingClearQuestionProfile {
+export function classifyGamingClearQuestion(input: { prompt: string; game?: string; mode?: string; requestedVersion?: string; allowAdvisoryFreshness?: boolean } & Parameters<typeof gamingQuestionNamesItsRelease>[0]): GamingClearQuestionProfile {
   if (input.allowAdvisoryFreshness === true && resolveGamingFreshnessDisposition(input) === 'ADVISORY') return 'advisory_recommendation';
   const freshness = classifyGamingQuestionFreshness(input);
   if (freshness === 'live_status') return 'live_status';
   if (freshness !== 'stable') {
     if (input.mode !== 'build' && input.mode !== 'meta' && (asksForGamingReleaseContents(input)
-      || input[GAMING_QUESTION_READ] && input.requestedVersion && input.prompt.includes(input.requestedVersion))) return 'patch_change';
+      || gamingQuestionNamesItsRelease(input))) return 'patch_change';
     return /\b(?:patch|hotfix|nerf|buff|change|changed)\b/iu.test(input.prompt) && !/\bbuild\b/iu.test(input.prompt) ? 'patch_change' : 'current_build';
   }
   return /\b(?:explain|why|how does|what is)\b/iu.test(input.prompt) ? 'explanation' : 'walkthrough';

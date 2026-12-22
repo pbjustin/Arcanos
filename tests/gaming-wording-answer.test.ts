@@ -17,6 +17,8 @@ interface Block extends Omit<AuthoredStatement, 'says'> { text: string; cites?: 
   /** A careful reviewer refuses the statement where it is shown a notice that says otherwise. The page itself states it. */
   beyondNotice?: true }
 interface Case { game: string; question: string; mode?: 'guide' | 'build'; request?: Partial<GamingHybridQuery>; pages: Page[]; answer: Block[]; urls?: string[];
+  /** What a reading that misses something lists. */
+  readAs?: Block[];
   /** The first page is a publisher's release index. The backend follows it to the article. */
   release?: true;
   /** A sentence of the page that answers the question and that the answer leaves out. */
@@ -93,7 +95,7 @@ async function ask({ game, question, mode = 'guide', request = {}, answer, relea
       const user: string = payload.input.find((message: any) => message.role === 'user').content[0].text;
       const offered = JSON.parse(user);
       requests.push({ format, data: offered, instructions: text });
-      if (format === SEMANTIC_READING_FORMAT) return done(readAuthoredEvidence(offered, { own: reading, members: [] }));
+      if (format === SEMANTIC_READING_FORMAT) return done(readAuthoredEvidence(offered, { own: rest.readAs ? { ...reading, statements: rest.readAs.map(({ text, evidence }) => ({ says: text.replace(/[.!]\s*$/u, ''), evidence })) } : reading, members: [] }));
       if (format === SEMANTIC_COUNTER_FORMAT) return done(careless.includes('counter-review') ? counterNothing(offered) : counterAuthoredReading(offered, reviewed(offered)));
       return done(careless.includes('review') ? approveEverything(readOfferedSemanticReview(user), 'all') : judgeAuthoredReading(readOfferedSemanticReview(user), reviewed(offered)));
     }
@@ -562,11 +564,22 @@ describe('a question about the latest patch', () => {
     expect([unproven.response, unproven.result.reason]).toEqual([undefined, 'INVALID_GENERATED_ANSWER']);
   });
 
+  it.each([['limits', 'The increase to charged sword strikes applies only to player versus player combat.'], ['withdraws', 'The increase to charged sword strikes was withdrawn on 10 September.']])(
+    'does not print a line where the article %s it elsewhere and the reading passed over that', async (_label, limit) => {
+      const row = patch(everything, [sword, limit], [says(sword, { conditions: [limit.slice(0, -1)], conditionsPreserved: false, shownBy: [limit.slice(0, -1)] })]);
+      for (const careless of [[], ['review'], ['counter-review']] as Careless[][]) expect((await ask(row, careless)).response).toBeUndefined();
+      // The reading lists the first line alone.
+      const missed = await ask({ ...row, readAs: [says(sword)] });
+      expect(missed.response).toBeUndefined();
+      expect(missed.formats).not.toContain('gaming_patch_selection_v1');
+    });
+
   it('prints no line in the closed report that only the final stage chose', async () => {
     // The final stage of this suite chooses the first line. The reading left it out, because the notes only announce it.
     const { result, response } = await ask(patch(everything, ['The following changes are planned for the next update.', stamina, 'The following changes are part of this update.', sword], [says(sword)]));
+    // A line about what is only planned stands beside them, so the answer is written and reviewed.
     expect(result.reason).toBe('ACCEPTED_EVIDENCE');
-    expect(response).toContain(`- ${sword} [2]`);
+    expect(response).toContain(`${sword} [2]`);
     expect(response).not.toContain('stamina');
   });
 
