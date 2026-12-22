@@ -19,20 +19,23 @@ const PASSAGES: SemanticEvidencePassage[] = [
 const SOURCES: SemanticEvidenceSource[] = [{ source: 1, about: ['Meter Mark IV manual', 'This manual covers the Mark IV.'] },
   { source: 2, about: ['Meter Mark II manual'] }];
 
-function request(change: { question?: string; binding?: string; passages?: SemanticEvidencePassage[]; sources?: SemanticEvidenceSource[] } = {}): SemanticReadingRequest {
+function request(change: { question?: string; binding?: string; passages?: SemanticEvidencePassage[]; sources?: SemanticEvidenceSource[];
+  subject?: Parameters<typeof createSemanticReadingRequest>[0]['subject'] } = {}): SemanticReadingRequest {
   const made = create(change);
   if (!made) throw new Error('The fixture reading was refused.');
   return made;
 }
 function create(change: Parameters<typeof request>[0] = {}) {
   const inventory = createSemanticInventory(change.passages ?? PASSAGES, change.sources ?? SOURCES);
-  return inventory && createSemanticReadingRequest({ binding: change.binding ?? BINDING, question: change.question ?? QUESTION, inventory });
+  return inventory && createSemanticReadingRequest({ binding: change.binding ?? BINDING, question: change.question ?? QUESTION, inventory, subject: change.subject });
 }
+/** The page of the backend, which says that it is about something else. */
+const decoyRow = (made: SemanticReadingRequest) => ({ source: made.decoy.source, lines: made.decoy.about.map(line => line.id), scope: 'OTHER_SUBJECT' as const });
 const row = (segment: string, asks: string, change: Partial<Row> = {}): Row => ({ segment, asks, lines: [], limits: [], status: 'CONTEXT', ...change });
 /** What a careful reader returns for the fixture question: the second page is about another meter. */
 function careful(made: SemanticReadingRequest): SemanticReadingDocument {
   return { binding: made.binding,
-    sources: [{ source: 1, lines: ['a1', 'a2'], scope: 'APPLIES' }, { source: 2, lines: ['a3'], scope: 'OTHER_VERSION' }],
+    sources: [{ source: 1, lines: ['a1', 'a2'], scope: 'APPLIES' }, { source: 2, lines: ['a3'], scope: 'OTHER_VERSION' }, decoyRow(made)],
     requests: [row('q1', 'I moved here today'),
       row('q2', 'How do I reset the meter', { lines: ['e1'], limits: ['e3'], status: 'STATED' }),
       row('q2', 'how long does it take', { lines: ['e2'], status: 'STATED' }),
@@ -53,11 +56,14 @@ describe('semantic reading request', () => {
   });
 
   it('shows the question, what each page says it is about and the evidence, and no answer', () => {
-    const data = semanticReadingData(request());
+    const made = request();
+    const data = semanticReadingData(made);
     expect(Object.keys(data)).toEqual(['binding', 'question', 'sources', 'passages']);
     expect(data.question.map(([id]) => id)).toEqual(['q1', 'q2', 'q3']);
     expect(data.sources).toEqual([{ source: 1, about: [['a1', 'Meter Mark IV manual'], ['a2', 'This manual covers the Mark IV.']] },
-      { source: 2, about: [['a3', 'Meter Mark II manual']] }]);
+      { source: 2, about: [['a3', 'Meter Mark II manual']] }, { source: 3, about: made.decoy.about.map(line => [line.id, line.text]) }]);
+    expect(made.decoy.about.map(line => line.id)).toEqual(['a4', 'a5']);
+    expect(JSON.stringify(data)).not.toMatch(/decoy|control/iu);
     expect(data.passages).toEqual([
       { source: 1, lines: [['e1', 'Holding the red button clears the dial.'], ['e2', 'A reset lasts four minutes.'], ['e3', 'Never reset it while a tap runs.']] },
       { source: 2, context: ['Older meters'], lines: [['e4', 'A reset of the older meter lasts nine minutes.']] }]);
@@ -103,6 +109,17 @@ describe('semantic reading request', () => {
   ])('invents another name when the first one already appears in %s', (_label, change) => {
     const made = create(change)!;
     expect(made.segments.find(segment => segment.id === made.control)!.text).not.toContain(INVENTED.name);
+    expect(JSON.stringify(made.decoy)).not.toContain(INVENTED.name);
+  });
+
+  it('lists one page more, which is about nothing the question names, or about another version where the request names one', () => {
+    const invented = request().decoy;
+    expect(invented.source).toBe(3);
+    expect(invented.about.map(line => line.text).join(' ')).not.toMatch(/meter|[{}]/iu);
+    const versioned = request({ subject: { name: 'Meter Mark IV', version: '2.1' } }).decoy.about.map(line => line.text).join(' ');
+    expect(versioned).toMatch(/Meter Mark IV/u);
+    expect(versioned).toMatch(/version \d+\.1\b/u);
+    expect(versioned).not.toMatch(/version 2\.1\b/u);
   });
 
   it('publishes a closed schema in which the lines come before the result', () => {
@@ -117,7 +134,9 @@ describe('semantic reading request', () => {
 describe('semantic reading assessment', () => {
   it('returns what the question asks, the lines that state and restrict it, and the sources left out', () => {
     const made = request();
-    expect(assessSemanticReading(made, careful(made))).toEqual({ status: 'STATED', excluded: [{ source: 2, scope: 'OTHER_VERSION' }], requests: [
+    expect(assessSemanticReading(made, careful(made))).toEqual({ status: 'STATED', excluded: [{ source: 2, scope: 'OTHER_VERSION' }],
+      // The lines that say what each page is about go to the review of the answer, without what this reading made of them.
+      telling: [{ source: 1, lines: ['Meter Mark IV manual', 'This manual covers the Mark IV.'] }, { source: 2, lines: ['Meter Mark II manual'] }], requests: [
       { id: 'r1', asks: 'How do I reset the meter', lines: ['e1'], limits: ['e3'] }, { id: 'r2', asks: 'how long does it take', lines: ['e2'], limits: [] }] });
   });
 
@@ -198,6 +217,7 @@ describe('semantic reading assessment', () => {
     ['READING_SCHEMA', 'a scope outside the closed set', document => withSource(document, 0, { scope: 'MAYBE' as never })],
     ['READING_BINDING', 'the binding of another request', document => ({ ...document, binding: 'd5b2e10c8f3a6b97d5b2e10c8f3a6b97' })],
     ['SOURCE_INVENTORY', 'a missing source', document => ({ ...document, sources: document.sources.slice(1) })],
+    ['SOURCE_INVENTORY', 'the page of the backend left out', document => ({ ...document, sources: document.sources.slice(0, -1) })],
     ['SOURCE_INVENTORY', 'sources out of order', document => ({ ...document, sources: [...document.sources].reverse() })],
     ['READING_REFERENCE', 'a scope shown by a line of another source', document => withSource(document, 0, { lines: ['a3'] })],
     ['READING_REFERENCE', 'a scope shown by a line that was never offered', document => withSource(document, 0, { lines: ['a9'] })],
@@ -214,6 +234,7 @@ describe('semantic reading assessment', () => {
     ['READING_REFERENCE', 'a title given as evidence', document => withRow(document, 1, { lines: ['a1'] })],
     ['READING_REFERENCE', 'a restriction that was never offered', document => withRow(document, 1, { limits: ['e99'] })],
     ['READING_CONTROL', 'the invented question found stated', document => withRow(document, 3, { lines: ['e1'], status: 'STATED' })],
+    ['READING_CONTROL', 'the page about something else found to apply', document => withSource(document, 2, { scope: 'APPLIES' })],
     ['QUESTION_AS_CONTEXT', 'background that comes with evidence', document => withRow(document, 0, { lines: ['e1'] })],
     ['QUESTION_AS_CONTEXT', 'a whole question called background', document => ({ ...document, requests: [
       row('q1', 'I moved here today', { lines: ['e1'], status: 'STATED' }), row('q2', 'How do I reset the meter and how long does it take'), document.requests[3]] })],
@@ -224,12 +245,21 @@ describe('semantic reading assessment', () => {
     expect(assessSemanticReading(made, change(careful(made), made))).toEqual(invalid(reason));
   });
 
+  it('asks nothing more of the page about something else than that it does not apply', () => {
+    const made = request();
+    for (const change of [{ scope: 'OTHER_VERSION' as const }, { scope: 'NOT_STATED' as const, lines: [] }, { lines: ['e1', 'a1', 'a1'] }]) {
+      expect(assessSemanticReading(made, withSource(careful(made), 2, change))).toEqual(assessSemanticReading(made, careful(made)));
+    }
+    // With every real page left out it does not count as one that applies.
+    expect(assessSemanticReading(made, withSource(careful(made), 0, { scope: 'OTHER_SUBJECT' })).status).toBe('OUT_OF_SCOPE');
+  });
+
   it('takes the lines of a long procedure for one request', () => {
     const text = Array.from({ length: 28 }, (_, index) => 'Turn the valve named ' + String.fromCharCode(97 + index % 26).repeat(4 + Math.floor(index / 26)) + '.').join(' ');
     const made = request({ question: 'How do I drain the tank?', passages: [{ source: 1, text }], sources: [] });
     const lines = made.inventory.lines.map(line => line.id);
     expect(lines).toHaveLength(28);
-    expect(assessSemanticReading(made, { binding: made.binding, sources: [{ source: 1, lines: [], scope: 'APPLIES' }], conflicts: [],
+    expect(assessSemanticReading(made, { binding: made.binding, sources: [{ source: 1, lines: [], scope: 'APPLIES' }, decoyRow(made)], conflicts: [],
       requests: [row('q1', 'How do I drain the tank', { lines, status: 'STATED' }), row('q2', made.segments[1].text, { status: 'NOT_STATED' })] }))
       .toMatchObject({ status: 'STATED', requests: [{ lines }] });
   });
@@ -238,7 +268,7 @@ describe('semantic reading assessment', () => {
     const text = Array.from({ length: SEMANTIC_READING_LIMITS.lines + 6 }, (_, index) => 'Shelf ' + String.fromCharCode(97 + index % 26).repeat(2 + Math.floor(index / 26)) + ' holds a spare.').join(' ');
     const made = request({ question: 'Where are the spares?', passages: [{ source: 1, text }], sources: [] });
     const ids = made.inventory.lines.map(line => line.id);
-    const reply = (change: Partial<Row>): SemanticReadingDocument => ({ binding: made.binding, sources: [{ source: 1, lines: [], scope: 'APPLIES' }],
+    const reply = (change: Partial<Row>): SemanticReadingDocument => ({ binding: made.binding, sources: [{ source: 1, lines: [], scope: 'APPLIES' }, decoyRow(made)],
       requests: [row('q1', 'Where are the spares', { lines: ids.slice(0, 1), status: 'STATED', ...change }), row('q2', made.segments[1].text, { status: 'NOT_STATED' })], conflicts: [] });
     expect(assessSemanticReading(made, reply({ lines: ids.slice(0, SEMANTIC_READING_LIMITS.lines), limits: ids.slice(0, SEMANTIC_READING_LIMITS.limits) })).status).toBe('STATED');
     expect(assessSemanticReading(made, reply({ lines: ids.slice(0, SEMANTIC_READING_LIMITS.lines + 1) }))).toEqual(invalid('READING_REFERENCE'));

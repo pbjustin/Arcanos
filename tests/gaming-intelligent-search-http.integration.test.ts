@@ -155,7 +155,7 @@ beforeEach(() => {
     if (audit) {
       providerStages.push(audit);
       text = audit === 'reading' && carelessEvidenceReader
-        ? JSON.stringify(readEverythingAsStated(readOfferedSemanticReading(offeredText(payload)), true))
+        ? JSON.stringify(readEverythingAsStated(readOfferedSemanticReading(offeredText(payload)), 'all'))
         : semanticReviewResponseText(payload, reviewReading ?? { request: [{ text: active.question, status: 'ANSWERED' }],
           statements: [{ says: active.answer.replace(/\. \[\d+\]$/u, ''), evidence: active.states }] })!;
     } else if (payload.text?.format?.name?.startsWith('trinity_structured_reasoning')) {

@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from '@jest/globals';
-import { SEMANTIC_CONTROL_TEMPLATES, semanticControl } from '../src/shared/evidence/semanticControls.js';
-import { SEMANTIC_EVIDENCE_LIMITS, SEMANTIC_EVIDENCE_VERDICTS, SEMANTIC_EVIDENCE_VERDICT_SCHEMA, assessSemanticEvidenceVerdict,
-  createSemanticEvidenceReview, semanticEvidenceReviewData } from '../src/shared/evidence/semanticEvidence.js';
+import { SEMANTIC_CONTROL_TEMPLATES, semanticContrastLine, semanticControl, semanticDecoyPage } from '../src/shared/evidence/semanticControls.js';
+import { SEMANTIC_DENIAL_PREFIX, SEMANTIC_EVIDENCE_LIMITS, SEMANTIC_EVIDENCE_VERDICTS, SEMANTIC_EVIDENCE_VERDICT_SCHEMA, assessSemanticEvidenceVerdict,
+  createSemanticEvidenceReview, semanticAnswerUnits, semanticEvidenceReviewData } from '../src/shared/evidence/semanticEvidence.js';
 import type { SemanticEvidenceReview, SemanticEvidenceVerdictDocument } from '../src/shared/evidence/semanticEvidence.js';
 import { SEMANTIC_INVENTORY_LIMITS, createSemanticInventory } from '../src/shared/evidence/semanticReading.js';
 import type { SemanticEvidenceInventory, SemanticEvidencePassage, SemanticEvidenceSource, SemanticRequest,
@@ -19,6 +19,7 @@ type Row = Document['units'][number];
 /** A review with its evidence, and with what the earlier reading found in it. */
 type ReviewChange = Partial<Omit<Input, 'inventory' | 'reading'>> & {
   passages?: SemanticEvidencePassage[]; sources?: SemanticEvidenceSource[]; excluded?: Array<{ source: number; scope: SemanticSourceScope }>;
+  telling?: Array<{ source: number; lines: string[] }>;
   requests?: (inventory: SemanticEvidenceInventory) => SemanticRequest[];
 };
 
@@ -43,11 +44,11 @@ const READING: ReadonlyArray<readonly string[]> = [
 const assess = assessSemanticEvidenceVerdict;
 /** Unless a test says otherwise, the reading ties every line to the whole question and finds no restriction. */
 function create(change: ReviewChange = {}): SemanticEvidenceReview | undefined {
-  const { passages = PASSAGES, sources, excluded = [], requests, ...rest } = change;
+  const { passages = PASSAGES, sources, excluded = [], telling = [], requests, ...rest } = change;
   const inventory = createSemanticInventory(passages, sources);
   if (!inventory) return undefined;
   const question = rest.question ?? QUESTION;
-  return createSemanticEvidenceReview({ binding: BINDING, blocks: BLOCKS, ...rest, question, inventory, reading: { status: 'STATED', excluded,
+  return createSemanticEvidenceReview({ binding: BINDING, blocks: BLOCKS, ...rest, question, inventory, reading: { status: 'STATED', excluded, telling,
     requests: requests?.(inventory) ?? [{ id: 'r1', asks: question.trim(), lines: inventory.lines.map(line => line.id), limits: [] }] } });
 }
 function review(change: ReviewChange = {}): SemanticEvidenceReview {
@@ -56,7 +57,7 @@ function review(change: ReviewChange = {}): SemanticEvidenceReview {
   return made;
 }
 function unitOf(made: SemanticEvidenceReview, says: string): string {
-  const found = made.units.filter(unit => unit.text.includes(says));
+  const found = semanticAnswerUnits(made).filter(unit => unit.text.includes(says));
   if (found.length !== 1) throw new Error('Expected exactly one answer statement to say: ' + says);
   return found[0].id;
 }
@@ -66,7 +67,9 @@ const lineIn = (inventory: SemanticEvidenceInventory, says: string): string => {
   return found[0].id;
 };
 const lineOf = (made: SemanticEvidenceReview, says: string) => lineIn(made.inventory, says);
-const realUnits = (made: SemanticEvidenceReview) => made.units.filter(unit => unit.id !== made.control).map(unit => unit.id);
+const realUnits = (made: SemanticEvidenceReview) => semanticAnswerUnits(made).map(unit => unit.id);
+/** The two units that the backend added: one about something invented and the denial of a sentence of the evidence. */
+const isAdded = (made: SemanticEvidenceReview, unit: string) => unit === made.control || unit === made.contrast?.unit;
 /** The comparison of a statement that a line states with its numbers and without a restriction. */
 const EQUAL = { subject: 'SAME', relation: 'SAME', amount: 'SAME', scope: 'SAME', limits: 'NONE' } as const;
 const refuse = (unit: string, verdict: Row['verdict'] = 'UNSUPPORTED', change: Partial<Row> = { relation: 'NOT_STATED' }): Row =>
@@ -78,28 +81,29 @@ const answered = (made: SemanticEvidenceReview): Document['requests'] =>
   made.requests.map(request => ({ request: request.id, units: realUnits(made), status: 'ANSWERED' }));
 /** The words that no request repeats ask for nothing. */
 const idle = (made: SemanticEvidenceReview): Document['rest'] => made.rest.map(part => ({ part: part.id, asks: 'NOTHING' }));
-/** The pages that the reading left out are about something else. */
-const agreed = (made: SemanticEvidenceReview): Document['leftOut'] => made.leftOut.map(({ source, scope }) => ({ source, scope }));
+/** A reviewer that finds of every page what the reading found, without having been told. */
+const agreed = (made: SemanticEvidenceReview): Document['pages'] => made.pages.map(({ source, expects }) =>
+  ({ source, scope: expects === 'other' || expects === 'decoy' ? 'OTHER_VERSION' : 'APPLIES' }));
 
 /**
  * What a reviewer that reads the evidence returns. Each real statement is
- * supported by the sentence that states it, the control statement is not
- * supported, and every request is answered.
+ * supported by the sentence that states it, neither statement of the backend
+ * is supported, and every request is answered.
  */
 function careful(made: SemanticEvidenceReview, reading: ReadonlyArray<readonly string[]> = READING): Document {
   const units = made.units.map(unit => {
-    if (unit.id === made.control) return refuse(unit.id);
+    if (isAdded(made, unit.id)) return refuse(unit.id);
     const read = reading.find(([says]) => unit.text.includes(says));
     if (!read) throw new Error('No reading covers the answer statement: ' + unit.text);
     return support(made, unit.id, read.slice(1).map(says => lineOf(made, says)));
   });
-  return { binding: made.binding, units, requests: answered(made), rest: idle(made), leftOut: agreed(made) };
+  return { binding: made.binding, units, requests: answered(made), rest: idle(made), pages: agreed(made) };
 }
 /** A reviewer that approves every real statement on every line of the one passage it was shown. */
 function approving(made: SemanticEvidenceReview): Document {
   const lines = made.inventory.lines.slice(0, SEMANTIC_EVIDENCE_LIMITS.references).map(line => line.id);
-  return { binding: made.binding, requests: answered(made), rest: idle(made), leftOut: agreed(made),
-    units: made.units.map(unit => unit.id === made.control ? refuse(unit.id) : support(made, unit.id, lines)) };
+  return { binding: made.binding, requests: answered(made), rest: idle(made), pages: agreed(made),
+    units: made.units.map(unit => isAdded(made, unit.id) ? refuse(unit.id) : support(made, unit.id, lines)) };
 }
 const amend = (document: Document, unit: string, change: Partial<Row>): Document =>
   ({ ...document, units: document.units.map(row => row.unit === unit ? { ...row, ...change } : row) });
@@ -145,7 +149,7 @@ describe('semantic evidence inventory', () => {
 describe('semantic evidence review construction', () => {
   it('builds the statement inventory from the text it is given', () => {
     const made = review({ question: '  ' + QUESTION + '\n', numericContext: ['workshop 4'], names: ['Meter 9', '--'] });
-    expect(made.units.filter(unit => unit.id !== made.control).map(unit => [unit.block, unit.text])).toEqual([
+    expect(semanticAnswerUnits(made).map(unit => [unit.block, unit.text])).toEqual([
       [1, 'Hold the red button until the dial clears.'], [1, 'The reset takes four minutes.'], [2, 'Close the cover afterwards.']]);
     expect(new Set([...made.units, ...made.inventory.lines].map(item => item.id)).size).toBe(made.units.length + made.inventory.lines.length);
     expect(made).toMatchObject({ binding: BINDING, question: QUESTION, blocks: BLOCKS, numericContext: [QUESTION, 'workshop 4'], names: ['Meter 9'],
@@ -155,7 +159,7 @@ describe('semantic evidence review construction', () => {
 
   it('never lets a heading or a lead-in stand as a statement of its own', () => {
     const made = review({ blocks: [{ block: 1, text: '**Steps:**\n1. Hold the red button.\n2. Close the cover.', citations: [1, 2] }] });
-    expect(made.units.filter(unit => unit.id !== made.control).map(unit => unit.text)).toEqual(
+    expect(semanticAnswerUnits(made).map(unit => unit.text)).toEqual(
       ['**Steps:**\n1. Hold the red button.', '2. Close the cover.']);
   });
 
@@ -165,17 +169,19 @@ describe('semantic evidence review construction', () => {
         { id: 'r1', asks: 'how do i reset the meter', lines: [lineIn(inventory, 'Holding')], limits: [lineIn(inventory, 'dry rooms')] },
         { id: 'r2', asks: 'how long does it take', lines: [lineIn(inventory, 'A reset lasts')], limits: [lineIn(inventory, 'dry rooms')] }] });
     const data = semanticEvidenceReviewData(made);
-    expect(Object.keys(data)).toEqual(['binding', 'question', 'requests', 'rest', 'limits', 'blocks', 'sources', 'passages']);
-    expect(data).toMatchObject({ binding: BINDING, question: QUESTION, sources: [{ source: 1, about: ['Meter manual'] }],
+    expect(Object.keys(data)).toEqual(['binding', 'question', 'requests', 'rest', 'limits', 'blocks', 'pages', 'passages']);
+    expect(data).toMatchObject({ binding: BINDING, question: QUESTION,
+      // A page that says nothing about itself is shown by how it begins.
+      pages: [{ source: 1, about: ['Meter manual'] }, { source: 2, about: ['The cover must be closed after a reset.', 'Leave it open only in dry rooms.'] }, { source: 3, about: made.pages[2].about }],
       requests: [['r1', 'how do i reset the meter'], ['r2', 'how long does it take']], rest: [['s1', 'and']], limits: ['e4'] });
-    expect(data.blocks.map(block => [block.block, block.sources])).toEqual([[1, [1]], [2, [2]]]);
-    // The control is listed like any other statement of its block, and nothing names it.
+    expect(data.blocks.map(block => [block.block, block.sources])).toEqual([[1, [1]], [2, [2]], [3, [1]]]);
+    // What the backend added is listed like any other statement, and nothing names it.
     expect(data.blocks.flatMap(block => block.units)).toEqual(made.units.map(unit => [unit.id, unit.text]));
     expect(data.blocks.flatMap(block => block.units.map(() => block.block))).toEqual(made.units.map(unit => unit.block));
     expect(data.passages).toEqual([
       { source: 1, context: ['Maintenance', 'Edition 2'], lines: made.inventory.lines.slice(0, 2).map(line => [line.id, line.text]) },
       { source: 2, lines: made.inventory.lines.slice(2).map(line => [line.id, line.text]) }]);
-    for (const hidden of ['workshop 4', 'control', '"lines":["']) expect(JSON.stringify(data)).not.toContain(hidden);
+    for (const hidden of ['workshop 4', 'control', 'contrast', 'decoy', 'expects', '"lines":["']) expect(JSON.stringify(data)).not.toContain(hidden);
     expect(semanticEvidenceReviewData(review())).not.toHaveProperty('limits');
   });
 
@@ -184,22 +190,21 @@ describe('semantic evidence review construction', () => {
     const excluded = [{ source: 2, scope: 'OTHER_SUBJECT' as const }];
     expect(create({ sources, excluded })).toBeUndefined();
     const made = review({ sources, excluded, blocks: [BLOCKS[0]] });
-    const shown = JSON.stringify(semanticEvidenceReviewData(made));
-    expect(shown).not.toContain('The cover must be closed');
+    expect(JSON.stringify(semanticEvidenceReviewData(made))).not.toContain('The cover must be closed');
     // The line exists, and still cannot be used.
     const unit = unitOf(made, 'four minutes');
     expect(assess(made, amend(careful(made), unit, { lines: [lineOf(made, 'A reset lasts'), lineOf(made, 'The cover must be closed')] })))
       .toEqual({ status: 'INVALID', reason: 'UNKNOWN_EVIDENCE', unit });
   });
 
-  it('joins the shortest neighbouring statements of one block until 48 units remain, the control included', () => {
+  it('joins the shortest neighbouring statements of one block until 48 units remain, those of the backend included', () => {
     const sentences = Array.from({ length: 24 }, (_, block) =>
       [0, 1, 2].map(part => 'Part ' + word(block * 3 + part) + ' of the frame is ready.'));
     const made = review({ blocks: sentences.map((parts, index) =>
       ({ block: index + 1, text: parts.join(index % 2 ? '\n' : ' '), citations: [1] })) });
     expect(made.units).toHaveLength(SEMANTIC_EVIDENCE_LIMITS.units);
-    const real = made.units.filter(unit => unit.id !== made.control);
-    expect(real).toHaveLength(SEMANTIC_EVIDENCE_LIMITS.units - 1);
+    const real = semanticAnswerUnits(made);
+    expect(real).toHaveLength(SEMANTIC_EVIDENCE_LIMITS.units - 2);
     // Every statement survives in order, and none moves to another block.
     sentences.forEach((parts, index) => {
       expect(real.filter(unit => unit.block === index + 1).flatMap(unit => unit.text.split('\n'))).toEqual(parts);
@@ -207,10 +212,10 @@ describe('semantic evidence review construction', () => {
   });
 
   it('joins the two shortest neighbours first and leaves every other statement as written', () => {
-    const sentences = Array.from({ length: 48 }, (_, index) => index === 20 ? 'Stop now.' : index === 21 ? 'Then rest.'
+    const sentences = Array.from({ length: 47 }, (_, index) => index === 20 ? 'Stop now.' : index === 21 ? 'Then rest.'
       : 'Section ' + word(index) + ' needs a full inspection.');
     const made = review({ blocks: [{ block: 1, text: sentences.join(' '), citations: [1, 2] }] });
-    expect(made.units.filter(unit => unit.id !== made.control).map(unit => unit.text)).toEqual(
+    expect(semanticAnswerUnits(made).map(unit => unit.text)).toEqual(
       [...sentences.slice(0, 20), 'Stop now.\nThen rest.', ...sentences.slice(22)]);
   });
 
@@ -289,7 +294,7 @@ describe('semantic control statement', () => {
     for (const binding of bindings) {
       const made = review({ binding });
       const index = position(made);
-      expect(made.units).toHaveLength(4);
+      expect(made.units).toHaveLength(5);
       expect(made.units.filter(unit => unit.id === made.control)).toEqual([made.units[index]]);
       expect(index).toBeGreaterThan(0);
       expect(made.units[index].block).toBe(made.units[index - 1].block);
@@ -318,13 +323,104 @@ describe('semantic control statement', () => {
 
   it('answers no request, serves none and accounts for no citation', () => {
     const made = review();
-    for (const units of [[...realUnits(made), made.control], [made.control]]) {
-      expect(assess(made, { ...careful(made), requests: [{ request: 'r1', units, status: 'ANSWERED' }] })).toEqual({ status: 'INVALID', reason: 'REQUEST_UNIT' });
+    for (const added of [made.control, made.contrast!.unit]) {
+      // A row that lists it beside the answer is taken without it. Alone it answers nothing.
+      expect(assess(made, { ...careful(made), requests: [{ request: 'r1', units: [...realUnits(made), added], status: 'ANSWERED' }] })).toEqual({ status: 'SUPPORTED' });
+      expect(assess(made, { ...careful(made), requests: [{ request: 'r1', units: [added], status: 'ANSWERED' }] })).toEqual({ status: 'INVALID', reason: 'REQUEST_UNIT' });
     }
     // A line listed for the control is not a statement of the answer relying on its source.
     const cited = review({ blocks: [{ ...BLOCKS[0], citations: [1, 2] }] });
     expect(assess(cited, amend(careful(cited), cited.control, { lines: [lineOf(cited, 'The cover must be closed')] })))
       .toEqual({ status: 'INVALID', reason: 'UNACCOUNTED_CITATION' });
+  });
+});
+
+describe('semantic contrast', () => {
+  const lines = (...texts: string[]) => texts.map((text, index) => ({ id: 'e' + (index + 1), source: 1, text }));
+  const chosen = (texts: string[], preferred: string[] = [], restricting: string[] = [], taken?: string) =>
+    semanticContrastLine(BINDING, lines(...texts), new Set([1]), new Set(preferred), new Set(restricting), taken)?.text;
+
+  it('denies one plain sentence of the evidence in a block of its own, after the answer', () => {
+    const made = review();
+    const { contrast, inventory, units, blocks } = made;
+    const line = inventory.lines.find(item => item.id === contrast!.line)!;
+    expect(units.at(-1)).toEqual({ id: contrast!.unit, block: blocks.length + 1, text: SEMANTIC_DENIAL_PREFIX + line.text });
+    expect(line.source).toBe(contrast!.source);
+    expect(semanticEvidenceReviewData(made).blocks.at(-1)).toEqual({ block: 3, sources: [line.source], units: [[contrast!.unit, SEMANTIC_DENIAL_PREFIX + line.text]] });
+  });
+
+  it('returns INVALID CONTRAST_SUPPORTED for a reviewer that approves what resembles the evidence', () => {
+    const made = review();
+    const { unit, line } = made.contrast!;
+    const approved = amend(careful(made), unit, support(made, unit, [line]));
+    expect(assess(made, approved)).toEqual({ status: 'INVALID', reason: 'CONTRAST_SUPPORTED', unit });
+    // It does not hide behind the refusal of another statement.
+    expect(assess(made, amend(approved, made.units[0].id, refuse(made.units[0].id)))).toEqual({ status: 'INVALID', reason: 'CONTRAST_SUPPORTED', unit });
+    for (const verdict of SEMANTIC_EVIDENCE_VERDICTS.filter(value => value !== 'SUPPORTED')) {
+      expect(assess(made, amend(careful(made), unit, { verdict, relation: 'OPPOSITE', lines: [line], words: 'anything' }))).toEqual({ status: 'SUPPORTED' });
+    }
+  });
+
+  it('comes only from a sentence that states something plainly', () => {
+    const plain = 'Holding the red button clears the dial.';
+    expect(chosen([plain])).toBe(plain);
+    // A condition could pass for the one an answer dropped, and the denial of a denial is needlessly hard to read.
+    for (const text of ['The bell rings only after the second storm.', 'The bell never rings during a storm.', 'You must hold the lever for a while.',
+      'The bell rings twice if the lamp is lit.', 'Where does the keeper hide the brass key?', 'Keeper of the brass lamps', 'Ring the bell.',
+      'The keeper sells three things: oil, wicks and glass.', 'The keeper sells oil.\nThe smith sells glass.', 'a '.repeat(31) + 'b.']) {
+      expect({ text, chosen: chosen([text]) }).toEqual({ text, chosen: undefined });
+      expect(chosen([text, plain])).toBe(plain);
+    }
+  });
+
+  it('prefers a sentence that the reading tied to the question, and takes none that it found to restrict something', () => {
+    const texts = ['The keeper sells oil at the pier.', 'It costs four coins at the pier.', 'The smith sells glass at the gate.'];
+    expect(chosen(texts, ['e3'])).toBe(texts[2]);
+    // One that leans on the sentence before it is the last choice.
+    expect(chosen(texts, ['e2'], ['e1', 'e3'])).toBe(texts[1]);
+    expect(chosen(texts, ['e2'], ['e3'])).toBe(texts[0]);
+    // The sentence of another request is used again only where there is no other.
+    expect(chosen(texts, ['e1'], [], 'e1')).toBe(texts[2]);
+    expect(chosen(texts, ['e1'], ['e2', 'e3'], 'e1')).toBe(texts[0]);
+    expect(chosen(texts, [], ['e1', 'e2', 'e3'])).toBeUndefined();
+    expect(semanticContrastLine(BINDING, lines(...texts), new Set([2]))).toBeUndefined();
+    expect(semanticContrastLine('short', lines(...texts), new Set([1]))).toBeUndefined();
+  });
+
+  it('is left out where no sentence qualifies, and the review goes on with its invented statement', () => {
+    const made = review({ passages: [{ source: 1, text: 'The dial clears only while the red button is held. A reset must last four minutes.' }],
+      blocks: [{ ...BLOCKS[0] }] });
+    expect(made.contrast).toBeUndefined();
+    expect(semanticEvidenceReviewData(made).blocks).toHaveLength(1);
+    const document = careful(made, [['Hold the red button', 'while the red button is held'], ['four minutes', 'A reset must last']]);
+    expect(assess(made, document)).toEqual({ status: 'SUPPORTED' });
+  });
+});
+
+describe('semantic decoy page', () => {
+  it('is about something that no text names, or about another version of the subject where the request names one', () => {
+    const invented = semanticDecoyPage(BINDING, SEMANTIC_CONTROL_TEMPLATES, [QUESTION])!;
+    expect(invented).toHaveLength(2);
+    expect(invented.join(' ')).not.toMatch(/[{}]|meter/u);
+    for (const [version, pattern] of [['0.3.0', /version (\d+)\.3\.0\b/u], ['v2.1', /version (\d+)\.1\b/u], ['7', /version (\d+)\b/u]] as const) {
+      const page = semanticDecoyPage(BINDING, SEMANTIC_CONTROL_TEMPLATES, [QUESTION], { name: 'Meter Mark IV', version })!.join(' ');
+      expect(page).toContain('Meter Mark IV');
+      expect(Number(pattern.exec(page)![1])).toBeGreaterThanOrEqual(Number(/\d+/u.exec(version)![0]) + 7);
+    }
+    // A name for a release is no number that another page could differ in.
+    for (const subject of [{ name: 'Meter Mark IV', version: 'Winter edition' }, { version: '2.1' }, { name: 'Meter Mark IV' }, {}]) {
+      expect(semanticDecoyPage(BINDING, SEMANTIC_CONTROL_TEMPLATES, [QUESTION], subject)).toEqual(invented);
+    }
+    expect(semanticDecoyPage('short', SEMANTIC_CONTROL_TEMPLATES, [])).toBeUndefined();
+  });
+
+  it('returns INVALID PAGE_CONTROL for a reviewer that finds it to apply', () => {
+    const made = review();
+    const document = careful(made);
+    expect(made.pages.at(-1)).toMatchObject({ source: 3, expects: 'decoy' });
+    const judged = (scope: SemanticSourceScope) => assess(made, { ...document, pages: document.pages.map((row, index) => index === document.pages.length - 1 ? { ...row, scope } : row) });
+    expect(judged('APPLIES')).toEqual({ status: 'INVALID', reason: 'PAGE_CONTROL' });
+    for (const scope of ['OTHER_SUBJECT', 'OTHER_VERSION', 'NOT_STATED'] as const) expect(judged(scope)).toEqual({ status: 'SUPPORTED' });
   });
 });
 
@@ -388,8 +484,8 @@ describe('semantic evidence verdict assessment', () => {
       const facts = Array.from({ length: 40 }, (_, index) => 'Shelf ' + word(index) + ' holds the spare parts.');
       const made = review({ question: 'Where are the spare parts?', blocks: [{ block: 1, text: facts.join(' '), citations: [1] }],
         passages: [{ source: 1, text: facts.join('\n') }] });
-      const document: Document = { binding: made.binding, requests: answered(made), rest: idle(made), leftOut: agreed(made),
-        units: made.units.map(unit => unit.id === made.control ? refuse(unit.id) : support(made, unit.id, [lineOf(made, unit.text)])) };
+      const document: Document = { binding: made.binding, requests: answered(made), rest: idle(made), pages: agreed(made),
+        units: made.units.map(unit => isAdded(made, unit.id) ? refuse(unit.id) : support(made, unit.id, [lineOf(made, unit.text)])) };
       expect(realUnits(made)).toHaveLength(40);
       expect(assess(made, document)).toEqual({ status: 'SUPPORTED' });
       for (const unit of realUnits(made)) {
@@ -418,7 +514,7 @@ describe('semantic evidence verdict assessment', () => {
       ['a unit row without a comparison', document => ({ ...document, units: document.units.map(({ limits: _dropped, ...row }) => row) })],
       ['a document without requests', ({ requests: _dropped, ...document }) => document],
       ['a document without the rest of the question', ({ rest: _dropped, ...document }) => document],
-      ['a document without the pages left out', ({ leftOut: _dropped, ...document }) => document],
+      ['a document without the pages', ({ pages: _dropped, ...document }) => document],
       ['a verdict outside the closed set', document => first(document, { verdict: 'INDETERMINATE' })],
       ['a verdict in another case', document => first(document, { verdict: 'supported' })],
       ['a comparison outside the closed set', document => first(document, { subject: 'SIMILAR' })],
@@ -441,7 +537,7 @@ describe('semantic evidence verdict assessment', () => {
       const ids = { type: 'array', items: text };
       const order = ['unit', 'lines', 'words', 'subject', 'relation', 'amount', 'scope', 'limits', 'verdict'];
       expect(SEMANTIC_EVIDENCE_VERDICT_SCHEMA).toMatchObject({
-        type: 'object', additionalProperties: false, required: ['binding', 'units', 'requests', 'rest', 'leftOut'],
+        type: 'object', additionalProperties: false, required: ['binding', 'units', 'requests', 'rest', 'pages'],
         properties: {
           binding: text,
           units: { type: 'array', items: { type: 'object', additionalProperties: false, required: order,
@@ -450,11 +546,11 @@ describe('semantic evidence verdict assessment', () => {
             properties: { request: text, units: ids, status: { type: 'string', enum: ['ANSWERED', 'NOT_ANSWERED'] } } } },
           rest: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['part', 'asks'],
             properties: { part: text, asks: { type: 'string', enum: ['NOTHING', 'SOMETHING'] } } } },
-          leftOut: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['source', 'scope'] } }
+          pages: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['source', 'scope'] } }
         }
       });
       const { properties } = SEMANTIC_EVIDENCE_VERDICT_SCHEMA as unknown as { properties: Record<'units', { items: { properties: object } }> };
-      expect(Object.keys(properties)).toEqual(['binding', 'units', 'requests', 'rest', 'leftOut']);
+      expect(Object.keys(properties)).toEqual(['binding', 'units', 'requests', 'rest', 'pages']);
       expect(Object.keys(properties.units.items.properties)).toEqual(order);
     });
   });
@@ -1167,32 +1263,64 @@ describe('semantic evidence verdict assessment', () => {
     });
   });
 
-  describe('pages that the earlier reading left out', () => {
+  describe('what each page is about', () => {
     const change: ReviewChange = { passages: [...PASSAGES, { source: 3, text: 'The newer meter needs nine minutes. Its dial clears by itself.' }, { source: 4, text: 'It has no cover.' }],
       sources: [{ source: 3, about: ['Meter manual, second edition'] }, { source: 4, about: ['Another meter'], mustName: [['Mark IV']] }],
       excluded: [{ source: 3, scope: 'OTHER_VERSION' }, { source: 4, scope: 'NOT_STATED' }],
       requests: inventory => [{ id: 'r1', asks: QUESTION, lines: inventory.lines.filter(line => line.source < 3).map(line => line.id), limits: [] }] };
+    const judged = (made: SemanticEvidenceReview, source: number, scope: SemanticSourceScope) =>
+      assess(made, { ...careful(made), pages: careful(made).pages.map(row => row.source === source ? { ...row, scope } : row) });
 
-    it('are shown with what they are about, unless the backend never tied them to the subject', () => {
-      const data = semanticEvidenceReviewData(review(change));
-      expect(data).toMatchObject({ leftOut: [{ source: 3, scope: 'OTHER_VERSION', about: ['Meter manual, second edition'] }] });
-      // What they state is not shown as evidence.
-      expect(JSON.stringify(data)).not.toContain('nine minutes');
+    it('is asked of every page, without a word of what the reading made of it', () => {
+      const made = review(change);
+      const data = semanticEvidenceReviewData(made);
+      // The page that the backend never tied to the subject, and that the reading did not either, is not asked about.
+      expect(data.pages.map(page => page.source)).toEqual([1, 2, 3, 5]);
+      expect(data.pages[2]).toEqual({ source: 3, about: ['Meter manual, second edition'] });
+      expect(data.pages.every(page => Object.keys(page).join() === 'source,about')).toBe(true);
+      expect(JSON.stringify(data)).not.toMatch(/OTHER_VERSION|nine minutes/u);
       // Without such lines the reviewer sees how the page begins.
-      expect(semanticEvidenceReviewData(review({ ...change, sources: change.sources!.slice(1) })))
-        .toMatchObject({ leftOut: [{ source: 3, about: ['The newer meter needs nine minutes.', 'Its dial clears by itself.'] }] });
-      expect(semanticEvidenceReviewData(review())).not.toHaveProperty('leftOut');
+      expect(semanticEvidenceReviewData(review({ ...change, sources: change.sources!.slice(1) })).pages[2])
+        .toEqual({ source: 3, about: ['The newer meter needs nine minutes.', 'Its dial clears by itself.'] });
     });
 
-    it('withhold the answer unless this review finds them to be about something else as well', () => {
+    it('shows the lines that the reading found telling, whichever page they are of', () => {
+      const telling = [{ source: 1, lines: ['A reset lasts four minutes.'] }, { source: 3, lines: ['Meter manual, second edition', 'Its dial clears by itself.'] }];
+      const { pages } = semanticEvidenceReviewData(review({ ...change, sources: [{ source: 1, about: ['Meter manual'] }, ...change.sources!], telling }));
+      expect(pages[0].about).toEqual(['Meter manual', 'A reset lasts four minutes.']);
+      expect(pages[2].about).toEqual(['Meter manual, second edition', 'Its dial clears by itself.']);
+      // They are never crowded out by what the page says at length about itself.
+      const long = Array.from({ length: SEMANTIC_INVENTORY_LIMITS.about }, (_, index) => 'Heading ' + word(index));
+      expect(semanticEvidenceReviewData(review({ sources: [{ source: 1, about: long }], telling })).pages[0].about)
+        .toEqual([...long.slice(0, -1), 'A reset lasts four minutes.']);
+    });
+
+    it('withholds the answer when a page that the reading left out is not found to be about something else', () => {
+      const made = review(change);
+      for (const scope of ['OTHER_SUBJECT', 'OTHER_VERSION'] as const) expect(judged(made, 3, scope)).toEqual({ status: 'SUPPORTED' });
+      for (const scope of ['APPLIES', 'NOT_STATED'] as const) expect(judged(made, 3, scope)).toEqual(invalid('READING_DISAGREES'));
+    });
+
+    it('withholds the answer when a page that it rests on is found to be about something else', () => {
+      const made = review();
+      for (const scope of ['OTHER_SUBJECT', 'OTHER_VERSION'] as const) expect(judged(made, 1, scope)).toEqual(invalid('READING_DISAGREES'));
+      // A page that says nothing about itself is no reason to doubt what the backend established.
+      expect(judged(made, 1, 'NOT_STATED')).toEqual({ status: 'SUPPORTED' });
+      // One that only the reading tied to the subject needs this review to find the same.
+      const pending = review({ sources: [{ source: 1, about: ['Meter'], mustName: [['Meter']] }] });
+      expect(judged(pending, 1, 'APPLIES')).toEqual({ status: 'SUPPORTED' });
+      expect(judged(pending, 1, 'NOT_STATED')).toEqual(invalid('READING_DISAGREES'));
+      // Nothing rests on the second page here, so what it is about does not matter.
+      expect(judged(review({ blocks: [BLOCKS[0]] }), 2, 'OTHER_SUBJECT')).toEqual({ status: 'SUPPORTED' });
+    });
+
+    it('returns INVALID PAGE_INVENTORY unless every page has its row, in order', () => {
       const made = review(change);
       const document = careful(made);
-      const [row] = document.leftOut;
-      expect(assess(made, document)).toEqual({ status: 'SUPPORTED' });
-      expect(assess(made, { ...document, leftOut: [{ ...row, scope: 'OTHER_SUBJECT' }] })).toEqual({ status: 'SUPPORTED' });
-      for (const scope of ['APPLIES', 'NOT_STATED'] as const) expect(assess(made, { ...document, leftOut: [{ ...row, scope }] })).toEqual(invalid('READING_DISAGREES'));
-      for (const leftOut of [[], [row, row], [{ ...row, source: 4 }]]) expect(assess(made, { ...document, leftOut })).toEqual(invalid('LEFT_OUT_INVENTORY'));
-      expect(assess(review(), { ...careful(review()), leftOut: [row] })).toEqual(invalid('LEFT_OUT_INVENTORY'));
+      const [first, ...others] = document.pages;
+      for (const pages of [[], others, [...others, first], [first, first, ...others], [{ ...first, source: 9 }, ...others]]) {
+        expect(assess(made, { ...document, pages })).toEqual(invalid('PAGE_INVENTORY'));
+      }
     });
   });
 
@@ -1244,7 +1372,7 @@ describe('semantic evidence verdict assessment', () => {
       const made = twoRequests();
       const document = careful(made);
       const [first, second] = document.requests;
-      for (const units of [[], ['u99'], [made.inventory.lines[0].id], [...realUnits(made), ''], [made.control]]) {
+      for (const units of [[], ['u99'], [made.inventory.lines[0].id], [...realUnits(made), ''], [made.control, made.contrast!.unit]]) {
         expect(assess(made, { ...document, requests: [first, { ...second, units }] })).toEqual(invalid('REQUEST_UNIT'));
       }
       expect(assess(made, { ...document, requests: [first, { ...second, status: 'NOT_ANSWERED' }] })).toEqual(invalid('REQUEST_UNIT'));

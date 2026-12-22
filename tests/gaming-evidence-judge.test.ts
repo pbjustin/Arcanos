@@ -8,8 +8,8 @@ import type { GamingRetrievalPolicyInput } from '../src/shared/gaming/gamingRetr
 import type { GamingStoredEvidenceChunk, GamingStoredKnowledgeContext, GamingStoredKnowledgeSource } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import { gamingCitedAnswerBlocks, gamingVisibleProse } from '../src/services/gamingAnswerIntegrity.js';
 import { readRuntimeEnv, unsetRuntimeEnv, writeRuntimeEnv } from '../src/platform/runtime/env.js';
-import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, approveEverything, counterNothing, isControlQuestion,
-  isControlStatement, judgeAuthoredReading, readOfferedSemanticReview, semanticAuditReply } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, approveEverything, counterNothing, isAddedClaim,
+  isAddedStatement, isControlQuestion, isDecoyPage, judgeAuthoredReading, readOfferedSemanticReview, semanticAuditReply } from './testUtils/gamingSemanticJudgeModel.js';
 import type { AuthoredReading, SemanticVerdictDocument } from './testUtils/gamingSemanticJudgeModel.js';
 
 const dispatch = jest.fn<(...args: unknown[]) => Promise<unknown>>();
@@ -107,7 +107,7 @@ function setup(change: FixtureChange = {}) {
   return reviewed(candidate);
 }
 function unitOf(review: Prepared, says: string): string {
-  const found = review.review.units.filter(unit => unit.text.includes(says));
+  const found = review.review.units.filter(unit => unit.id !== review.review.contrast?.unit && unit.text.includes(says));
   if (found.length !== 1) throw new Error('Expected exactly one answer statement to say: ' + says);
   return found[0].id;
 }
@@ -118,7 +118,7 @@ function lineOf(review: Prepared, says: string): string {
 }
 /** A statement's place among the answer's own statements, which a diagnostic reports. The control statement has none. */
 const position = (review: Prepared, unit: string) =>
-  review.review.units.filter(item => item.id !== review.review.control).findIndex(item => item.id === unit) + 1;
+  review.review.units.filter(item => ![review.review.control, review.review.contrast?.unit].includes(item.id)).findIndex(item => item.id === unit) + 1;
 const amend = (response: SemanticVerdictDocument, unit: string, change: Partial<Row> | Record<string, unknown>) =>
   ({ ...response, units: response.units.map(row => row.unit === unit ? { ...row, ...change } : row) });
 function check(review: Prepared, response: unknown) {
@@ -133,9 +133,10 @@ describe('a disagreement that the reading does not report', () => {
   /** A reading that finds every line that names a word stated, and no conflict. */
   const read = (candidate: Candidate, lines: (text: string) => boolean, limits: (text: string) => boolean = () => false) => {
     const prepared = prepareGamingReading(candidate)!;
-    const { inventory, binding, segments } = prepared.request;
+    const { inventory, binding, segments, decoy } = prepared.request;
     const ids = (holds: (text: string) => boolean) => inventory.lines.filter(line => holds(line.text)).map(line => line.id);
-    return checkGamingReading(prepared, { binding, conflicts: [], sources: inventory.sources.map(({ source }) => ({ source, lines: [], scope: 'APPLIES' })),
+    return checkGamingReading(prepared, { binding, conflicts: [],
+      sources: [...inventory.sources.map(({ source }) => ({ source, lines: [], scope: 'APPLIES' })), { source: decoy.source, lines: [], scope: 'OTHER_SUBJECT' }],
       requests: segments.map(({ id, text }, index) => index === segments.length - 1 ? { segment: id, asks: text, lines: [], limits: [], status: 'NOT_STATED' }
         : { segment: id, asks: text, lines: ids(lines), limits: ids(limits), status: 'STATED' }) }).status;
   };
@@ -190,8 +191,16 @@ describe('Gaming semantic evidence authorization', () => {
       const data = JSON.parse(request.data);
       expect(Object.keys(data)).toEqual(['binding', 'question', 'sources', 'passages', 'request']);
       expect(data.question.map(([, segment]: [string, string]) => segment).filter((segment: string) => !isControlQuestion(segment))).toEqual([prompt]);
-      expect(data.sources.map((source: { about: Array<[string, string]> }) => source.about.map(([, line]) => line))).toEqual(
-        [['Meridian Reef guide', 'For the Deluxe edition.'], ['Meridian Reef guide', 'For the Deluxe edition.']]);
+      const pages: string[][] = data.sources.map((source: { about: Array<[string, string]> }) => source.about.map(([, line]) => line));
+      expect(pages.slice(0, -1)).toEqual([['Meridian Reef guide', 'For the Deluxe edition.'], ['Meridian Reef guide', 'For the Deluxe edition.']]);
+      // The last page is the backend's own. It says that it is about another game, or about another version where the request names one.
+      expect(isDecoyPage(pages.at(-1)!)).toBe(true);
+      expect(pages.at(-1)!.join(' ')).not.toContain('Meridian Reef');
+      candidate.input.requestedVersion = '2.4';
+      const versioned = JSON.parse(prepareGamingReading(candidate)!.data).sources.at(-1).about.map(([, line]: [string, string]) => line);
+      expect(isDecoyPage(versioned)).toBe(true);
+      expect(versioned.join(' ')).toMatch(/Meridian Reef.*version \d+\.4\b|version \d+\.4 of Meridian Reef/u);
+      expect(versioned.join(' ')).not.toMatch(/version 2\.4\b/u);
       expect(data.request).toEqual({ game: 'Meridian Reef', mode: 'guide', edition: 'Deluxe', platform: 'PC', playerContext: { currentArea: 'Dock 3' } });
       expect(request.data).not.toContain('brass wheel to lift the gate');
       // The invented question looks like the player's. Nothing in the data singles it out.
@@ -274,7 +283,7 @@ describe('Gaming semantic evidence authorization', () => {
       const outcomes: unknown[] = [];
       for (const change of [
         all({ lines: [], limits: [], status: 'NOT_STATED' }),
-        (value: any) => ({ ...value, sources: value.sources.map((row: object, index: number) => ({ ...row, lines: [['e1'], ['e4']][index], scope: 'OTHER_SUBJECT' })) }),
+        (value: any) => ({ ...value, sources: value.sources.map((row: object, index: number) => ({ ...row, lines: [['e1'], ['e4'], []][index], scope: 'OTHER_SUBJECT' })) }),
         (value: any) => ({ ...value, conflicts: [{ lines: ['e2', 'e3'] }] }),
         (value: any) => ({ ...value, note: 'private-value' }),
         all({ lines: ['private-line'], status: 'STATED' }),
@@ -305,8 +314,8 @@ describe('Gaming semantic evidence authorization', () => {
         audit(reading, { [GAMING_READING_FORMAT]: request => {
           const value = semanticAuditReply(request, reading);
           const { sources } = JSON.parse(request.data) as { sources: Array<{ about: Array<[string, string]> }> };
-          return { ...value, sources: value.sources.map((row: object, index: number) => ({ ...row, scope: 'APPLIES',
-            lines: sources[index].about.filter(([, line]) => cited.includes(line)).map(([id]) => id) })) };
+          return { ...value, sources: value.sources.map((row: object, index: number) => index === sources.length - 1 ? row : { ...row, scope: 'APPLIES',
+            lines: sources[index].about.filter(([, line]) => cited.includes(line)).map(([id]) => id) }) };
         } });
         return (await readGamingEvidence(client, fixture({ texts: [text], source: { scopeLines: about, scopePending: [['Meridian Reef', 'MR']] } }), 500)).status;
       };
@@ -386,12 +395,28 @@ describe('Gaming semantic evidence authorization', () => {
       expect(request.schema).toBe(SEMANTIC_COUNTER_SCHEMA);
       expect(request.instructions).toBe(GAMING_COUNTER_INSTRUCTIONS);
       const data = JSON.parse(request.data);
-      expect(Object.keys(data)).toEqual(['binding', 'question', 'claims', 'sources', 'passages', 'request']);
+      expect(Object.keys(data)).toEqual(['binding', 'question', 'parts', 'claims', 'sources', 'passages', 'request']);
       expect(data.question).toBe(prompt);
       expect(request.data).not.toContain(review.binding);
-      expect(data.claims.map((claim: { text: string }) => claim.text).slice(0, -1)).toEqual(
+      const claims: string[] = data.claims.map((claim: { text: string }) => claim.text);
+      expect(claims.slice(0, 2)).toEqual(
         ['It is not true that: Wait for both lamps to go out.', 'It is not true that: Then turn the brass wheel to lift the gate.']);
-      expect(isControlStatement(data.claims.at(-1).text.replace('It is not true that: ', ''))).toBe(true);
+      expect(claims.map(isAddedClaim)).toEqual([false, false, ...claims.slice(2).map(() => true)]);
+      expect(data.parts.map(([, part]: [string, string]) => part).filter((part: string) => !isControlQuestion(part))).toEqual(['how do i open the floodgate']);
+      expect(data.parts.filter(([, part]: [string, string]) => isControlQuestion(part))).toHaveLength(1);
+    });
+
+    it('names a part of the question that the reading and the review both passed over', async () => {
+      const both = { input: { prompt: 'How do I open the floodgate? Where is the lift?' } };
+      const passedOver: AuthoredReading = { ...reading, request: [{ text: 'How do I open the floodgate?', status: 'ANSWERED' }, { text: 'Where is the lift?', status: 'NOT_ANSWERED' }] };
+      const candidate = fixture(both);
+      candidate.reading = readFor(candidate, { ...reading, request: [{ text: both.input.prompt, status: 'ANSWERED' }] });
+      const observe = jest.fn();
+      audit(passedOver, { [SEMANTIC_JUDGE_FORMAT]: request => approveEverything(readOfferedSemanticReview(request.data), 'all') });
+      const result = await judgeGamingAnswer(client, candidate, 500, observe);
+      // It ends like any answer that leaves a part open: with the open part named.
+      expect(result).toEqual({ status: 'INCOMPLETE_ANSWER', unanswered: ['where is the lift'] });
+      expect(observe.mock.calls).toEqual([[{ reason: 'COUNTER_REVIEW', detail: 'UNANSWERED', unansweredParts: 1 }]]);
     });
 
     it('withholds an answer that the review supports when the evidence supports a denial or is silent about it', async () => {
@@ -419,15 +444,15 @@ describe('Gaming semantic evidence authorization', () => {
       audit(reading, { [SEMANTIC_JUDGE_FORMAT]: request => approveEverything(readOfferedSemanticReview(request.data)), [SEMANTIC_COUNTER_FORMAT]: () => undefined });
       expect(await judgeGamingAnswer(client, candidate, 500, observe)).toEqual({ status: 'INVALID_VERDICT' });
       expect(observe.mock.calls).toEqual([[{ reason: 'COUNTER_SCHEMA' }], [{ reason: 'CONTROL_SUPPORTED' }]]);
-      expect(checkGamingCounterReview(review, undefined)).toBe('INVALID_VERDICT');
+      expect(checkGamingCounterReview(review, undefined)).toEqual({ status: 'INVALID_VERDICT' });
     });
 
     it('stops an unsupported statement that the review approves', async () => {
-      // The page gives no price. The reviewer approves every real statement and still refuses the invented one.
+      // The page names no seller. The reviewer approves every real statement and still refuses what the backend added.
       const candidate = fixture({ answer: 'Wait for both lamps to go out. The brass wheel is sold by the dockmaster. [1]' });
       candidate.reading = readFor(candidate);
       const honest: AuthoredReading = { ...reading, statements: [reading.statements[0], { says: 'sold by the dockmaster', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }] };
-      const approving = (request: { data: string }) => approveEverything(readOfferedSemanticReview(request.data), true);
+      const approving = (request: { data: string }) => approveEverything(readOfferedSemanticReview(request.data), 'all');
       const observe = jest.fn();
       audit(honest, { [SEMANTIC_JUDGE_FORMAT]: approving });
       expect(await judgeGamingAnswer(client, candidate, 500, observe)).toEqual({ status: 'UNSUPPORTED' });
@@ -435,6 +460,11 @@ describe('Gaming semantic evidence authorization', () => {
       // The limit of the design: two models that are wrong about the same statement are not caught here.
       audit(honest, { [SEMANTIC_JUDGE_FORMAT]: approving, [SEMANTIC_COUNTER_FORMAT]: request => counterNothing(JSON.parse(request.data)) });
       expect((await judgeGamingAnswer(client, candidate, 500)).status).toBe('SUPPORTED');
+      // One that approves by habit whatever resembles the evidence does not get that far, in either request.
+      observe.mockClear();
+      audit(honest, { [SEMANTIC_JUDGE_FORMAT]: request => approveEverything(readOfferedSemanticReview(request.data), 'invented') });
+      expect(await judgeGamingAnswer(client, candidate, 500, observe)).toEqual({ status: 'INVALID_VERDICT' });
+      expect(observe.mock.calls).toEqual([[{ reason: 'CONTRAST_SUPPORTED' }]]);
     });
   });
 
@@ -479,7 +509,9 @@ describe('Gaming semantic evidence authorization', () => {
     const lines = (source: number) => review.review.inventory.lines.filter(line => line.source === source).map(line => [line.id, line.text]);
     expect(JSON.parse(request.data)).toEqual({
       binding: response.binding, question: prompt, requests: [['r1', 'how do i open the floodgate']],
-      blocks: [{ block: 1, sources: [1], units: review.review.units.map(unit => [unit.id, unit.text]) }], sources: [],
+      blocks: [{ block: 1, sources: [1], units: review.review.units.slice(0, -1).map(unit => [unit.id, unit.text]) },
+        { block: 2, sources: [1], units: review.review.units.slice(-1).map(unit => [unit.id, unit.text]) }],
+      pages: [{ source: 1, about: lines(1).map(([, line]) => line) }, { source: 2, about: lines(2).map(([, line]) => line) }, { source: 3, about: review.review.pages[2].about }],
       passages: [{ source: 1, lines: lines(1) }, { source: 2, lines: lines(2) }],
       request: { game: candidate.input.game, mode: 'guide', playerContext: {} }, qualifications: []
     });
@@ -487,12 +519,13 @@ describe('Gaming semantic evidence authorization', () => {
       ['Meridian Reef guide.', 'The floodgate opens only after both warning lights go dark.', 'Rotate the brass wheel to raise it.']);
     expect(lines(2).map(([, line]) => line)).toEqual(
       ['Meridian Reef workshop.', 'Turning a silver wheel lowers the service lift.', 'The service lift cannot open a floodgate.']);
-    // The answer's two statements and one control statement, which nothing in the data singles out.
+    // The answer's two statements and the two of the backend, which nothing in the data singles out.
     const shown = review.review.units.map(unit => unit.text);
-    expect(shown.filter(statement => !isControlStatement(statement))).toEqual(
+    const { passages } = JSON.parse(request.data) as { passages: Array<{ lines: Array<[string, string]> }> };
+    expect(shown.filter(statement => !isAddedStatement(statement, passages))).toEqual(
       ['Wait for both lamps to go out.', 'Then turn the brass wheel to lift the gate.']);
-    expect(shown.filter(isControlStatement)).toHaveLength(1);
-    expect(request.data).not.toMatch(/control/iu);
+    expect(shown.filter(statement => isAddedStatement(statement, passages))).toHaveLength(2);
+    expect(request.data).not.toMatch(/control|contrast|decoy|expects/iu);
   });
 
   it('separates an invalid schema, a stale binding, a changed inventory and an unanswered or altered request without exposing raw fields', () => {
@@ -515,12 +548,17 @@ describe('Gaming semantic evidence authorization', () => {
       [{ ...response, units: [...response.units, response.units[0]] }, invalid, { reason: 'UNIT_INVENTORY' }],
       [{ ...response, units: [...response.units].reverse() }, invalid, { reason: 'UNIT_INVENTORY' }],
       [amend(response, control, { verdict: 'SUPPORTED' }), invalid, { reason: 'CONTROL_SUPPORTED' }],
+      [amend(response, review.review.contrast!.unit, { verdict: 'SUPPORTED' }), invalid, { reason: 'CONTRAST_SUPPORTED' }],
+      [{ ...response, pages: response.pages.slice(1) }, invalid, { reason: 'PAGE_INVENTORY' }],
+      [{ ...response, pages: response.pages.map(row => ({ ...row, scope: 'APPLIES' })) }, invalid, { reason: 'PAGE_CONTROL' }],
+      [{ ...response, pages: response.pages.map(row => ({ ...row, scope: 'OTHER_VERSION' })) }, integrity, { reason: 'READING_DISAGREES' }],
       [amend(response, last, { subject: 'OTHER' }), integrity, { reason: 'INCONSISTENT_VERDICT', unit: position(review, last) }],
       [{ ...response, requests: [] }, invalid, { reason: 'REQUEST_INVENTORY' }],
       [{ ...response, requests: [{ request: 'private-value', units: [first, last], status: 'ANSWERED' }] }, invalid, { reason: 'REQUEST_INVENTORY' }],
       [{ ...response, rest: [{ part: 'private-value', asks: 'NOTHING' }] }, invalid, { reason: 'REQUEST_INVENTORY' }],
       [{ ...response, requests: whole('ANSWERED', []) }, invalid, { reason: 'REQUEST_UNIT' }],
-      [{ ...response, requests: whole('ANSWERED', [first, control, last]) }, invalid, { reason: 'REQUEST_UNIT' }],
+      [{ ...response, requests: whole('ANSWERED', [control]) }, invalid, { reason: 'REQUEST_UNIT' }],
+      [{ ...response, requests: whole('ANSWERED', [first, 'private-value', last]) }, invalid, { reason: 'REQUEST_UNIT' }],
       [{ ...response, requests: whole('NOT_ANSWERED', []) }, { status: 'INCOMPLETE_ANSWER', unanswered: ['how do i open the floodgate'] },
         { reason: 'INCOMPLETE_REQUEST', unansweredParts: 1 }],
       [amend(response, last, { limits: 'LOST', verdict: 'UNSUPPORTED' }), { status: 'UNSUPPORTED' },
@@ -566,7 +604,7 @@ describe('Gaming semantic evidence authorization', () => {
   it('requires every cited source even when the first already substantiates the answer', () => {
     const { candidate } = setup();
     const { review, response } = reviewed({ ...candidate, answer: candidate.answer + '[2]' });
-    expect(readOfferedSemanticReview(review.data).blocks.map(block => block.sources)).toEqual([[1, 2]]);
+    expect(readOfferedSemanticReview(review.data).blocks.map(block => block.sources).slice(0, 1)).toEqual([[1, 2]]);
     expect(check(review, response)).toEqual({ result: { status: 'EVIDENCE_BINDING' }, diagnostics: [{ reason: 'UNACCOUNTED_CITATION' }] });
     const last = unitOf(review, 'Then turn the brass wheel');
     const other = lineOf(review, 'Turning a silver wheel');
@@ -598,14 +636,14 @@ describe('Gaming semantic evidence authorization', () => {
 
   it('rejects a missing, repeated or reordered row, a forged line, a source swap and a stale or incomplete verdict', () => {
     const { review, response } = setup();
-    const [a, b, c] = response.units;
+    const [a, b, c, d] = response.units;
     const last = unitOf(review, 'Then turn the brass wheel');
     expect(check(review, response).result).toEqual({ status: 'SUPPORTED' });
     for (const changed of [
       {}, null, JSON.stringify(response), { ...response, extra: true }, { ...response, binding: 'stale' },
       { ...response, requests: [] }, { ...response, requests: [{ request: 'r1', status: 'NOT_ANSWERED', units: [] }] }, { ...response, rest: [{ part: 's1', asks: 'NOTHING' }] },
-      ...response.units.filter(row => row.unit !== review.review.control).map(row => amend(response, row.unit, { limits: 'LOST' })),
-      ...[[], [a], [b], [a, b], [a, c], [b, c], [b, a, c], [a, c, b], [a, a, b, c], [a, b, c, c]].map(units => ({ ...response, units })),
+      ...[unitOf(review, 'Wait for both lamps'), last].map(unit => amend(response, unit, { limits: 'LOST' })),
+      ...[[], [a], [b], [a, b], [a, b, c], [a, c, d], [b, c, d], [b, a, c, d], [a, c, b, d], [a, b, d, c], [a, a, b, c, d], [a, b, c, d, d]].map(units => ({ ...response, units })),
       amend(response, last, { lines: [] }),
       amend(response, last, { lines: [lineOf(review, 'cannot open a floodgate')] }),
       amend(response, last, { lines: ['forged'] }),

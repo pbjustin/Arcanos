@@ -13,7 +13,7 @@ import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js
 import { gamingBehavioralReadings, readBehavioralAnswer } from './testUtils/gamingBehavioralReadings.js';
 import { gamingGeneralizationCases } from './testUtils/gamingGeneralizationFixtures.js';
 import { readOfferedGamingParts, selectDraftedGamingPassages, unstatedDraftedGamingParts, type OfferedGamingPart } from './testUtils/gamingEvidenceSelectionModel.js';
-import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, readOfferedSemanticReading,
+import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, isAddedClaim, readOfferedSemanticReading,
   readOfferedSemanticReview, semanticReviewResponseText, type AuthoredReading, type AuthoredRequestPart, type AuthoredStatement,
   type OfferedCounterReview } from './testUtils/gamingSemanticJudgeModel.js';
 import {
@@ -1633,9 +1633,9 @@ describe('grounded mechanic guidance regressions from #1630', () => {
     const steps = 'To perform a guard counter, block an enemy attack, then immediately use a strong attack.';
     const result = await submit({ ...guardCounter, body: `<p>In the game Elden Ring, ${steps}</p>` }, steps, { evidence: [steps] });
     expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
-    // The server prints a bound procedure itself. Its evidence is read, and there is no model prose to review.
+    // The server prints a bound procedure itself. It is reviewed like prose: one reading of its evidence is not enough.
     expect(finalFormats).toEqual(['gaming_gameplay_selection_v1']);
-    expect(requests).toEqual(WRITER_REQUESTS);
+    expect(requests).toEqual(REVIEWED_ANSWER_REQUESTS);
     expect(result.answer?.response).toMatch(/block an enemy attack.*strong attack.*\[1\]/iu);
     expect(result.answer?.sources[0]?.url).toBe(guardCounter.url);
   });
@@ -1696,12 +1696,13 @@ describe('evidence-bound execution of named gameplay mechanics', () => {
       pages: [{ url, title: 'Elden Ring guard counters', body: `<p>In the game Elden Ring, ${required}</p>` }],
       claims: [{ url, draft, answerProbe: /guard counter/u, support: [/block an enemy attack/u, /strong attack/u] }] };
     selectGameplayFacts = response;
-    // The page states the steps. What the server prints of them is no model prose, so only the evidence is read.
+    // The page states the steps, and what the server prints of them is the page's own text.
     reviewerReading = { statements: [{ says: required, evidence: ['A shield is required', 'block an enemy attack, then immediately use a strong attack'] }],
       request: [{ text: scenario.question, status: 'ANSWERED' }] };
     const result = await submitArticleCandidates({ mode: 'guide' }, [url]);
     expect(finalFormats).toEqual(['gaming_gameplay_selection_v1']);
-    expect(requests).toEqual(WRITER_REQUESTS);
+    // A selection that the renderer refuses is never put to review.
+    expect(requests).toEqual(result.answer ? REVIEWED_ANSWER_REQUESTS : WRITER_REQUESTS);
     return result;
   }
 
@@ -1840,8 +1841,8 @@ function readBehavioralRow(fixture: BehavioralFixture, { format, data }: AuditRe
   if (format === SEMANTIC_JUDGE_FORMAT) return readBehavioralAnswer(fixture, readOfferedSemanticReview(data));
   if (format === SEMANTIC_COUNTER_FORMAT) {
     const { binding, claims, passages } = JSON.parse(data) as OfferedCounterReview;
-    const statements = claims.map(({ claim, text }): [string, string] => [claim, text.replace(/^It is not true that: /u, '')]);
-    return readBehavioralAnswer(fixture, { binding, question: fixture.question, requests: [], passages, blocks: [{ block: 1, sources: [], units: statements }] });
+    const statements = claims.filter(({ text }) => !isAddedClaim(text)).map(({ claim, text }): [string, string] => [claim, text.replace(/^It is not true that: /u, '')]);
+    return readBehavioralAnswer(fixture, { binding, question: fixture.question, requests: [], pages: [], passages, blocks: [{ block: 1, sources: [], units: statements }] });
   }
   const labels = fixture.requiredClaims ?? behavioralCorpus.cases.find(row => row.id === fixture.control)?.requiredClaims;
   const evidence = labels ? labels.flatMap(claim => claim.evidence ?? [claim.text])
@@ -5018,10 +5019,9 @@ describe.each(lanes)('held-out Gaming generalization through authenticated MCP, 
     if (fixture.expected) {
       expect(metric).toMatchObject({ coverage: true, approvedFixtureAnswer: true, unsupportedDelivery: false });
       expect(metric.stages).toEqual(['intake', 'reasoning', 'final']);
-      // The server prints the one bound procedure itself, after a reading of its evidence. Every other answer is reviewed.
-      const printed = finalFormats[0] === 'gaming_gameplay_selection_v1';
-      expect(printed).toBe(id === 'xc2-blade-1');
-      if (!closed) expect(requests).toEqual(printed ? WRITER_REQUESTS : REVIEWED_ANSWER_REQUESTS);
+      // The server prints the one bound procedure itself. In the default mode every answer is reviewed.
+      expect(finalFormats[0] === 'gaming_gameplay_selection_v1').toBe(id === 'xc2-blade-1');
+      if (!closed) expect(requests).toEqual(REVIEWED_ANSWER_REQUESTS);
     } else {
       // An admitted page that leaves the question open costs one reading. Any other negative costs nothing.
       expect(metric).toMatchObject({ delivered: false, coverage: false, simulatedProviderCalls: partial ? 1 : 0 });

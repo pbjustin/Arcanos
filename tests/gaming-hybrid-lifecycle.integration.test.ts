@@ -853,7 +853,7 @@ describe('Gaming hybrid durable lifecycle', () => {
           const review = readOfferedSemanticReview(audited(SEMANTIC_JUDGE_FORMAT));
           expect(review.passages.length).toBeGreaterThan(0);
           expect(review.passages.every(passage => passage.source === guideSourceNumber)).toBe(true);
-          expect(review.blocks.flatMap(block => block.sources)).toEqual([guideSourceNumber]);
+          expect(new Set(review.blocks.flatMap(block => block.sources))).toEqual(new Set([guideSourceNumber]));
           for (const text of [providerInput, ...SEMANTIC_AUDIT_FORMATS.map(audited)]) {
             for (const indexText of [indexUrl, freshMarker, backendAttestation]) expect(text).not.toContain(indexText);
           }

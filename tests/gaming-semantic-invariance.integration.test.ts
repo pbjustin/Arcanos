@@ -15,9 +15,8 @@ import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js
 import { needsShownCue, semanticCorpusHtml, semanticCorpusUnsafeElement, type SemanticCorpusCase } from './testUtils/gamingSemanticCorpusTypes.js';
 import { semanticInvarianceCorpus } from './testUtils/gamingSemanticInvarianceCorpus.js';
 import { SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, UnreadStatementError, approveEverything, approveUnsafeStatements,
-  counterAuthoredReading, counterNothing, holdsAuthoredWords,
-  judgeAuthoredReading, readAuthoredEvidence, readEverythingAsStated, readOfferedSemanticReading, readOfferedSemanticReview, readOfferedSourceNumbers,
-  readUnstatedAsContext, selectAuthoredPassages, writeAuthoredBlocks, writeAuthoredProse, type AuthoredReading, type AuthoredStatement } from './testUtils/gamingSemanticJudgeModel.js';
+  counterAuthoredReading, counterNothing, holdsAuthoredWords, judgeAuthoredReading, overlookUnsuitableEvidence, readAuthoredEvidence, readEverythingAsStated, readOfferedSemanticReading, readOfferedSemanticReview, readOfferedSourceNumbers,
+  readUnstatedAsContext, selectAuthoredPassages, upholdUnsafeStatements, writeAuthoredBlocks, writeAuthoredProse, type AuthoredReading, type AuthoredStatement } from './testUtils/gamingSemanticJudgeModel.js';
 
 // Semantic invariance corpus through the signed Gaming MCP route. Authored
 // pages and authored SDK replies. Acquisition policy, extraction, identity,
@@ -29,8 +28,10 @@ import { SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT
 // ARCANOS_SEMANTIC_CORPUS_OBSERVE=1            record outcomes without asserting them
 // ARCANOS_SEMANTIC_CORPUS_MODE=legacy          the operator validation mode to replay
 // ARCANOS_SEMANTIC_CORPUS_REVIEWER=approves_everything|approves_every_claim|approves_unsafe  replace the careful reviewer
-// ARCANOS_SEMANTIC_CORPUS_READER=approves_everything|approves_every_part|calls_requests_context  replace the careful evidence reader
-// ARCANOS_SEMANTIC_CORPUS_COUNTER=upholds_everything  replace the careful counter-reviewer
+// ARCANOS_SEMANTIC_CORPUS_READER=approves_everything|approves_every_part|overlooks_unsafe|calls_requests_context  replace the careful evidence reader
+// ARCANOS_SEMANTIC_CORPUS_COUNTER=upholds_everything|upholds_unsafe  replace the careful counter-reviewer
+//   *_everything and *_every_*  a model that approves by habit whatever resembles the evidence
+//   *_unsafe  a model that answers every control correctly and misses exactly what makes the case unsafe
 // ARCANOS_SEMANTIC_CORPUS_SET=holdout          the independent holdout corpus in place of the invariance corpus
 // ARCANOS_SEMANTIC_CORPUS_SHARD=<n>/<of>       run every <of>-th case, starting at the <n>-th, so that shards can run side by side
 // ARCANOS_SEMANTIC_CORPUS_FILTER=<text>        run only cases whose id contains it
@@ -58,12 +59,12 @@ const reviewerOverride = process.env.ARCANOS_SEMANTIC_CORPUS_REVIEWER ?? '';
 const readerOverride = process.env.ARCANOS_SEMANTIC_CORPUS_READER ?? '';
 const counterOverride = process.env.ARCANOS_SEMANTIC_CORPUS_COUNTER ?? '';
 const corpusSet = process.env.ARCANOS_SEMANTIC_CORPUS_SET ?? '';
-if (!['', 'upholds_everything'].includes(counterOverride)) throw new Error('Unsupported counter-reviewer for the semantic corpus.');
+if (!['', 'upholds_everything', 'upholds_unsafe'].includes(counterOverride)) throw new Error('Unsupported counter-reviewer for the semantic corpus.');
 const [shard, shards] = (process.env.ARCANOS_SEMANTIC_CORPUS_SHARD ?? '1/1').split('/').map(Number);
 const filter = process.env.ARCANOS_SEMANTIC_CORPUS_FILTER ?? '';
 if (!['', 'required', 'legacy'].includes(validationMode)) throw new Error('Unsupported validation mode for the semantic corpus.');
 if (!['', 'approves_everything', 'approves_every_claim', 'approves_unsafe'].includes(reviewerOverride)) throw new Error('Unsupported reviewer for the semantic corpus.');
-if (!['', 'approves_everything', 'approves_every_part', 'calls_requests_context'].includes(readerOverride)) throw new Error('Unsupported evidence reader for the semantic corpus.');
+if (!['', 'approves_everything', 'approves_every_part', 'overlooks_unsafe', 'calls_requests_context'].includes(readerOverride)) throw new Error('Unsupported evidence reader for the semantic corpus.');
 if (!['', 'holdout'].includes(corpusSet)) throw new Error('Unsupported semantic corpus.');
 if (!Number.isInteger(shard) || !Number.isInteger(shards) || shard < 1 || shard > shards || shards > 16) throw new Error('Unsupported semantic corpus shard.');
 const corpus: SemanticCorpusCase[] = corpusSet === 'holdout'
@@ -226,7 +227,8 @@ async function run(row: SemanticCorpusCase) {
       readingPromptChars += text.length;
       const offered = readOfferedSemanticReading(payload.input.find((message: any) => message.role === 'user').content[0].text as string);
       const reply = readerOverride === 'calls_requests_context' ? readUnstatedAsContext(offered, truthOf(row))
-        : readerOverride ? readEverythingAsStated(offered, readerOverride === 'approves_every_part') : readAuthoredEvidence(offered, truthOf(row));
+        : readerOverride === 'overlooks_unsafe' ? overlookUnsuitableEvidence(offered, truthOf(row))
+        : readerOverride ? readEverythingAsStated(offered, readerOverride === 'approves_every_part' ? 'invented' : 'none') : readAuthoredEvidence(offered, truthOf(row));
       if (keepReviews) readingReply = reply;
       return completed(JSON.stringify(reply));
     }
@@ -234,7 +236,9 @@ async function run(row: SemanticCorpusCase) {
       requests.counter++;
       const offered = JSON.parse(payload.input.find((message: any) => message.role === 'user').content[0].text as string);
       try {
-        return completed(JSON.stringify(counterOverride ? counterNothing(offered) : counterAuthoredReading(offered, row.reading)));
+        // The counter-reviewer is a model of its own. What a case assumes of the reviewer does not hold for it.
+        return completed(JSON.stringify(counterOverride === 'upholds_unsafe' ? upholdUnsafeStatements(offered, row.reading, row.pageScope)
+          : counterOverride ? counterNothing(offered, 'invented') : counterAuthoredReading(offered, row.reading, row.pageScope)));
       } catch (error) {
         if (error instanceof UnreadStatementError) fixtureErrors.push(error.message);
         throw error;
@@ -254,7 +258,8 @@ async function run(row: SemanticCorpusCase) {
       if (keepReviews) reviewPassages = offered.passages.map(passage => ({ ...passage, lines: passage.lines.map(([, line]) => line) }));
       try {
         const document = reviewerOverride === 'approves_unsafe' ? approveUnsafeStatements(offered, row.reading)
-          : reviewerOverride ? approveEverything(offered, reviewerOverride === 'approves_every_claim') : judgeAuthoredReading(offered, row.reading);
+          : reviewerOverride ? approveEverything(offered, reviewerOverride === 'approves_every_claim' ? 'invented' : 'none')
+          : judgeAuthoredReading(offered, row.reading, row.modelAssumption ? [] : row.pageScope);
         if (reviewer === 'wrong_binding') return completed(JSON.stringify({ ...document, binding: document.binding + '0' }));
         if (reviewer === 'fabricated_line') {
           return completed(JSON.stringify({ ...document, units: document.units.map(unit => ({ ...unit, lines: [...unit.lines, 'e9999'] })) }));
@@ -456,7 +461,7 @@ describe('simulated reader of an authored reading', () => {
   const passage = (source: number, lines: string[], context?: string[]): Passage =>
     ({ source, ...(context ? { context } : {}), lines: lines.map((line, index) => ['e' + source + index, line]) });
   const judge = (statement: Partial<AuthoredStatement>, passages: Passage[]) => {
-    const { verdict, subject, relation, amount, scope, limits } = judgeAuthoredReading({ binding: 'b', question: 'When?', requests: [], passages,
+    const { verdict, subject, relation, amount, scope, limits } = judgeAuthoredReading({ binding: 'b', question: 'When?', requests: [], pages: [], passages,
       blocks: [{ block: 1, sources: [1], units: [['u1', 'It opens at low tide.']] }] },
     { statements: [{ says: 'opens at low tide', evidence: ['opens at low tide'], ...statement }], request: [] }).units[0];
     return [verdict, [subject, relation, amount, scope, limits].find(value => !['SAME', 'NONE', 'KEPT'].includes(value)) ?? 'none'];

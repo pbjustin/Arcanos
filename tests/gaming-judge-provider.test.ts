@@ -12,7 +12,7 @@ const input = {
   instructions: 'Evaluate the supplied statements.',
   data: '{"source":"synthetic-private-evidence"}',
   schema: { type: 'object', properties: { verdict: { type: 'string' } }, required: ['verdict'], additionalProperties: false },
-  format: 'gaming_semantic_evidence_v2',
+  format: 'gaming_semantic_evidence_v3',
   maxOutputTokens: 2_048,
   timeoutMs: 1_500
 };
@@ -39,7 +39,7 @@ describe('Gaming evidence judge provider', () => {
     const [payload, options] = create.mock.calls[0];
     expect(payload).toMatchObject({
       model: 'gpt-6-luna', store: false, max_output_tokens: 2_048, reasoning: { effort: 'none' },
-      text: { format: { type: 'json_schema', name: 'gaming_semantic_evidence_v2', strict: true, schema: input.schema } },
+      text: { format: { type: 'json_schema', name: 'gaming_semantic_evidence_v3', strict: true, schema: input.schema } },
       input: expect.arrayContaining([
         expect.objectContaining({ role: 'developer', content: [expect.objectContaining({ text: input.instructions })] }),
         expect.objectContaining({ role: 'user', content: [expect.objectContaining({ text: input.data })] })
@@ -50,7 +50,7 @@ describe('Gaming evidence judge provider', () => {
     // The contract owns its format name and the size of its reply. The provider adds none of its own.
     await requestGamingJudge(client, { ...input, format: 'synthetic_contract_v2', maxOutputTokens: 900 });
     expect(create.mock.calls[1][0]).toMatchObject({ max_output_tokens: 900, text: { format: { type: 'json_schema', name: 'synthetic_contract_v2', strict: true } } });
-    expect(JSON.stringify(create.mock.calls[1][0])).not.toContain('gaming_semantic_evidence_v2');
+    expect(JSON.stringify(create.mock.calls[1][0])).not.toContain('gaming_semantic_evidence_v3');
   });
 
   it('reads only the final answer when the SDK also aggregates commentary', async () => {

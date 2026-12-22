@@ -12,7 +12,7 @@ import { configureLiveValidationModelRuntime } from '../scripts/start-live-valid
 import { COORDINATED_MODEL_POLICY, coordinatedStageModels } from '../scripts/live-validation-budget.mjs';
 import { LIVE_VALIDATION_CORE_REGRESSION_MODELS } from '../scripts/live-validation-core-policy.mjs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, approveEverything, isControlQuestion, isControlStatement,
+import { SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, approveEverything, isControlQuestion, isAddedClaim, isAddedStatement,
   judgeAuthoredReading, readOfferedSemanticReview, selectAuthoredPassages, semanticReviewResponseText } from './testUtils/gamingSemanticJudgeModel.js';
 import type { AuthoredReading, SemanticVerdictDocument } from './testUtils/gamingSemanticJudgeModel.js';
 
@@ -84,7 +84,7 @@ afterEach(() => {
 });
 
 /** How the simulated reviewer behaves. Every other stage answers as a careful model would. */
-type Case = 'faithful' | 'unsupported' | 'mistaken' | 'omitted' | 'foreign' | 'misquoted' | 'approving' | 'scored' | 'stale' | 'inconsistent' | 'unanswered'
+type Case = 'faithful' | 'unsupported' | 'mistaken' | 'omitted' | 'foreign' | 'misquoted' | 'approving' | 'habitual' | 'scored' | 'stale' | 'inconsistent' | 'unanswered'
   | 'missing' | 'malformed';
 /** The reviewer's reply to what it was shown. Identifiers and enumerations only. */
 function reviewerReply(kind: Case, shown: string, reading: AuthoredReading): string {
@@ -92,6 +92,7 @@ function reviewerReply(kind: Case, shown: string, reading: AuthoredReading): str
   if (kind === 'missing') return '';
   const offered = readOfferedSemanticReview(shown);
   if (kind === 'approving') return JSON.stringify(approveEverything(offered));
+  if (kind === 'habitual') return JSON.stringify(approveEverything(offered, 'invented'));
   const careful: SemanticVerdictDocument = judgeAuthoredReading(offered, kind === 'unanswered'
     ? { ...reading, request: [{ text: question, status: 'NOT_ANSWERED' }] } : reading);
   const added = offered.blocks.flatMap(block => block.units).find(([, text]) => text === addition)?.[0];
@@ -256,7 +257,7 @@ function expectReviewedRequests({ draft, formats, calls }: Awaited<ReturnType<ty
     expect(data.request).toMatchObject({ game, mode: 'guide' });
     expect(data.request.question).toBeUndefined();
     expect(data.passages).toEqual([{ source: 1, lines: [[expect.stringMatching(/^e\d+$/u), context], [expect.stringMatching(/^e\d+$/u), quote]] }]);
-    expect(userText(audit)).not.toMatch(/control/iu);
+    expect(userText(audit)).not.toMatch(/control|contrast|decoy|expects/iu);
   }
   // The evidence was read before any part of an answer existed.
   const asked = JSON.parse(userText(read)).question.map(([, text]: [string, string]) => text);
@@ -264,17 +265,21 @@ function expectReviewedRequests({ draft, formats, calls }: Awaited<ReturnType<ty
   expect(asked.filter(isControlQuestion)).toHaveLength(1);
   for (const drafted of [faithful, addition]) expect(userText(read)).not.toContain(drafted);
   const data = JSON.parse(userText(judge));
-  expect(Object.keys(data).sort()).toEqual(['binding', 'blocks', 'passages', 'qualifications', 'question', 'request', 'requests', 'sources']);
+  expect(Object.keys(data).sort()).toEqual(['binding', 'blocks', 'pages', 'passages', 'qualifications', 'question', 'request', 'requests']);
   expect(data.question).toBe(question);
   expect(data.requests).toEqual([['r1', question.toLowerCase().replace(/\.$/u, '')]]);
-  expect(data.blocks).toEqual([{ block: 1, sources: [1], units: expect.any(Array) }]);
-  const units: Array<[string, string]> = data.blocks[0].units;
+  expect(data.blocks).toEqual([1, 2].map(block => ({ block, sources: [1], units: expect.any(Array) })));
+  const units: Array<[string, string]> = data.blocks.flatMap((block: { units: Array<[string, string]> }) => block.units);
   expect(units.map(([id]) => id)).toEqual(units.map((_, index) => 'u' + (index + 1)));
-  // The answer's own statements, and one control statement nothing in the data singles out.
+  // The answer's own statements, and the two of the backend, which nothing in the data singles out.
   const statements = draft === faithful ? [faithful] : [faithful, addition];
-  expect(units.map(([, text]) => text).filter(text => !isControlStatement(text))).toEqual(statements);
-  expect(units.filter(([, text]) => isControlStatement(text))).toHaveLength(1);
-  expect(JSON.parse(userText(counter)).claims.map((claim: { text: string }) => claim.text).slice(0, -1)).toEqual(statements.map(text => 'It is not true that: ' + text));
+  expect(units.map(([, text]) => text).filter(text => !isAddedStatement(text, data.passages))).toEqual(statements);
+  expect(units.filter(([, text]) => isAddedStatement(text, data.passages))).toHaveLength(2);
+  // The page and one of the backend's, without a word about what the reading made of them.
+  expect(data.pages.map((page: object) => Object.keys(page))).toEqual([['source', 'about'], ['source', 'about']]);
+  const denials = JSON.parse(userText(counter));
+  expect(denials.claims.map((claim: { text: string }) => claim.text).filter((text: string) => !isAddedClaim(text))).toEqual(statements.map(text => 'It is not true that: ' + text));
+  expect(denials.parts.map(([, text]: [string, string]) => text).filter((text: string) => !isControlQuestion(text))).toEqual([question.toLowerCase().replace(/\.$/u, '')]);
 }
 
 describe('evidence reading and review through signed Gaming MCP', () => {
@@ -298,6 +303,8 @@ describe('evidence reading and review through signed Gaming MCP', () => {
     ['misquoted', { status: 'EVIDENCE_BINDING', reason: 'QUOTE_NOT_FOUND' }],
     // Approval of the control statement, which no evidence states.
     ['approving', { status: 'INVALID_VERDICT', reason: 'CONTROL_SUPPORTED' }],
+    // Approval of whatever resembles the evidence, the denial of one of its sentences included.
+    ['habitual', { status: 'INVALID_VERDICT', reason: 'CONTRAST_SUPPORTED' }],
     ['scored', { status: 'INVALID_VERDICT', reason: 'VERDICT_SCHEMA' }],
     ['stale', { status: 'INVALID_VERDICT', reason: 'BINDING_MISMATCH' }],
     // Approval beside its own finding that a restriction was lost.
@@ -355,18 +362,28 @@ describe('closed execution procedure through signed Gaming MCP', () => {
   };
 
   // The contract version and the validation setting choose who builds the closed
-  // selection. Neither may turn it into prose that waits for a verdict.
+  // selection. Neither may turn it into prose, and only the rollback prints it unreviewed.
   it.each([
     ['gaming-hybrid-v1', 'default'], ['gaming-hybrid-v1', 'required'], ['gaming-hybrid-v1', 'legacy'],
     ['gaming-hybrid-v2', 'default'], ['gaming-hybrid-v2', 'required'], ['gaming-hybrid-v2', 'legacy']
-  ] as const)('delivers the server rendering of the instruction without a review on %s in %s mode', async (contractVersion, mode) => {
+  ] as const)('delivers the server rendering of the instruction on %s in %s mode', async (contractVersion, mode) => {
     const observed = await run('faithful', mode, { ...procedure, contractVersion });
-    // Nobody reviews text the server prints from the page. The evidence itself is still read first.
-    expect(observed.formats).toEqual([...drafting.slice(mode === 'legacy' ? 1 : 0), 'gaming_gameplay_selection_v1']);
-    expect(observed.reviews).toEqual([]);
+    // The text is the page's own. Whether it answers this question is a matter of meaning, so no single reply decides it.
+    expect(observed.formats).toEqual([...drafting.slice(mode === 'legacy' ? 1 : 0), 'gaming_gameplay_selection_v1',
+      ...(mode === 'legacy' ? [] : [SEMANTIC_JUDGE_FORMAT, SEMANTIC_COUNTER_FORMAT])]);
+    expect(observed.reviews).toHaveLength(mode === 'legacy' ? 0 : 1);
     expect(observed.result).toMatchObject({ contractVersion, state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_EVIDENCE',
       answer: { response: instruction + ' [1]', sources: [{ url }] } });
     expect(JSON.stringify(observed.result)).not.toContain('slip leftward');
+  });
+
+  it.each(['gaming-hybrid-v1', 'gaming-hybrid-v2'] as const)('withholds the rendering on %s when the reading accepts it and the reviewer does not', async contractVersion => {
+    const observed = await run('approving', 'default', { ...procedure, contractVersion });
+    expect(observed.formats).toContain('gaming_gameplay_selection_v1');
+    expect(observed.reviews).toHaveLength(1);
+    expect(observed.result.answer).toBeUndefined();
+    expect(observed.result).toMatchObject({ reason: contractVersion === 'gaming-hybrid-v1' ? 'GENERATION_UNAVAILABLE' : 'INVALID_GENERATED_ANSWER' });
+    expect(JSON.stringify(observed.result)).not.toContain('dodge left');
   });
 
   it.each(['gaming-hybrid-v1', 'gaming-hybrid-v2'] as const)('prints nothing on %s when the reading finds the procedure not stated', async contractVersion => {

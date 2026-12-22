@@ -1142,7 +1142,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     const requireGameplay = v2 && !semanticLane && !patchReport && !sourceScopedDelivery && (requiresGamingBoundExecution(workflow.pipeline)
       || freshness.usable && input.semanticAssistance?.version === 'gaming-semantic-v2' && requiresGamingGameplaySelection(workflow.pipeline));
     const gamingGameplaySelection = requireGameplay && finalCoverage
-      ? createGamingGameplaySelection(workflow.pipeline, usable, finalCoverage, scopedNotice) : undefined;
+      ? createGamingGameplaySelection(workflow.pipeline, usable, finalCoverage, scopedNotice, gamingEvidenceValidationMode() !== 'legacy') : undefined;
     if (requireGameplay && !gamingGameplaySelection) {
       const unselected = body;
       const exit = () => discovery(context, workflow, { ...unselected,
@@ -1203,12 +1203,12 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     }
     const binding = (generated.data as typeof generated.data & GamingPresentedAnswerCarrier)[GAMING_PRESENTED_ANSWER];
     const judged = binding?.factualIntegrity === 'semantic_evidence_v1';
-    // Only the closed procedure renderer and a patch report printed from the
-    // publisher's release are delivered without a review of the prose. The
-    // procedure still needs the reading of its evidence, checked below.
+    // Only a patch report printed from the publisher's release is delivered
+    // without the reading and both reviews. A printed procedure needs them like
+    // any other answer. The legacy mode alone delivers it as printed.
     const semanticMode = gamingEvidenceValidationMode() !== 'legacy' && !gamingPatchSelection;
     const printedProcedure = binding?.factualIntegrity === 'gameplay_selection_v1';
-    if (semanticMode && !judged && !printedProcedure || judged && response !== generated.data.response) {
+    if (semanticMode && !judged || judged && response !== generated.data.response) {
       return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
     }
     if (v2 || judged) {
@@ -1243,7 +1243,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       if (judged ? !hasCurrentGamingJudgment(binding.judgeProof, {
         input: workflow.pipeline, answer: response, knowledge: usable, assessment: finalPipelineEvidenceAssessment,
         sources: generated.data.sources
-      }) : gamingGameplaySelection ? !gamingGameplaySelection.matchesDelivery(response)
+      }) || Boolean(gamingGameplaySelection && !gamingGameplaySelection.matchesDelivery(response))
+        : gamingGameplaySelection ? !gamingGameplaySelection.matchesDelivery(response)
         : requiresClaimBinding ? !claimsBound
         : !printedProcedure && !hasGamingAnswerClaimCoverage(decisions ?? [])) {
         if (decisions) deps.onCoverageRejected?.(decisions);

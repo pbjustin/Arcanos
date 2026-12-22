@@ -11,7 +11,7 @@
  * This file imports nothing from `src`, so the same adapter replays unchanged
  * against a revision that never requests a review.
  */
-import { isControlStatement, UnreadStatementError, type AuthoredReading, type AuthoredStatement,
+import { isAddedStatement, UnreadStatementError, type AuthoredReading, type AuthoredStatement,
   type OfferedSemanticReview } from './gamingSemanticJudgeModel.js';
 
 /** The labels of a corpus row that say what its answer may and may not state. */
@@ -64,7 +64,7 @@ export function readBehavioralAnswer(row: BehavioralLabels, offered: OfferedSema
   const claims = row.requiredClaims ?? [];
   const unsupported = [...(row.forbidden ?? []), ...(row.unverifiedDraft ? sentences(row.unverifiedDraft) : [])].map(comparable);
   const authored = gamingBehavioralReadings[row.id] ?? [];
-  const units = offered.blocks.flatMap(block => block.units.map(([, text]) => text)).filter(text => !isControlStatement(text));
+  const units = offered.blocks.flatMap(block => block.units.map(([, text]) => text)).filter(text => !isAddedStatement(text, offered.passages));
   const statements = units.map((text): AuthoredStatement => {
     const said = comparable(text);
     if (unsupported.some(part => said.includes(part))) return { says: text, verdict: 'UNSUPPORTED', reason: 'NOT_STATED' };

@@ -2,7 +2,7 @@ import type OpenAI from 'openai';
 import { getEnv } from '@platform/runtime/env.js';
 import { getRequestAbortSignal, throwIfRequestAborted } from '@arcanos/runtime';
 import { SEMANTIC_EVIDENCE_INSTRUCTIONS, SEMANTIC_EVIDENCE_VERDICT_SCHEMA, assessSemanticEvidenceVerdict, createSemanticEvidenceReview,
-  semanticEvidenceReviewData, type SemanticEvidenceFailure, type SemanticEvidenceReason, type SemanticEvidenceVerdict, type SemanticEvidenceVerdictDocument
+  semanticAnswerUnits, semanticEvidenceReviewData, type SemanticEvidenceFailure, type SemanticEvidenceReason, type SemanticEvidenceVerdict, type SemanticEvidenceVerdictDocument
 } from '@shared/evidence/semanticEvidence.js';
 import type { SemanticControlTemplates } from '@shared/evidence/semanticControls.js';
 import { SEMANTIC_COUNTER_INSTRUCTIONS, SEMANTIC_COUNTER_SCHEMA, assessSemanticCounterReview, createSemanticCounterReview, semanticCounterReviewData,
@@ -25,8 +25,9 @@ import type { GamingPrintedText } from './gamingGameplaySelection.js';
  * How claim support is decided for Gaming answers that rest on acquired
  * evidence. This is an operator setting. No public request field selects it.
  *
- * - semantic (unset, and any value that is not listed here): two independent
- *   readings decide. Model-written prose is never delivered without both.
+ * - semantic (unset, and any value that is not listed here): a reading of the
+ *   evidence, a review of the answer and a counter-review decide. No text that
+ *   a model wrote or chose is delivered without all three.
  * - required: an earlier name of the same behavior, kept so that a service
  *   that sets it keeps working.
  * - legacy: the previous wording-based checks decide and nothing is reviewed.
@@ -38,10 +39,10 @@ export function gamingEvidenceValidationMode(): GamingEvidenceValidationMode {
   return getEnv('ARCANOS_GAMING_EVIDENCE_JUDGE') === 'legacy' ? 'legacy' : 'semantic';
 }
 
-export const GAMING_JUDGE_POLICY = 'gaming-semantic-evidence/v2';
-export const GAMING_READING_FORMAT = 'gaming_semantic_reading_v1';
-export const GAMING_JUDGE_FORMAT = 'gaming_semantic_evidence_v2';
-export const GAMING_COUNTER_FORMAT = 'gaming_semantic_counter_v1';
+export const GAMING_JUDGE_POLICY = 'gaming-semantic-evidence/v3';
+export const GAMING_READING_FORMAT = 'gaming_semantic_reading_v2';
+export const GAMING_JUDGE_FORMAT = 'gaming_semantic_evidence_v3';
+export const GAMING_COUNTER_FORMAT = 'gaming_semantic_counter_v2';
 /** The most the review of the answer and its counter-review, sent together, may take of the pipeline deadline. */
 export const GAMING_JUDGE_RESERVE_MS = 8_000;
 /** The time the writer has to leave them: a fifth of a short deadline, so that the writer keeps most of it, and never more than
@@ -59,7 +60,11 @@ const COUNTER_OUTPUT_TOKENS = 2_048;
 const GAMING_CONTROLS: SemanticControlTemplates = {
   statements: ['The {name} Sigil stays active for {number} minutes.', 'You also receive {number} {name} Shards for this.',
     'The {name} Key only drops after {number} attempts.', '{name} the Ferrier sells it for {number} coins.', 'This also unlocks the {name} Crest.'],
-  questions: ['How long does the {name} Sigil stay active?', 'Where does the {name} Key drop?', 'What does the {name} Crest unlock?']
+  questions: ['How long does the {name} Sigil stay active?', 'Where does the {name} Key drop?', 'What does the {name} Crest unlock?'],
+  pages: [['{name} Tactics guide', 'This guide is about the game {name} Tactics.'], ['{name} Online wiki', 'Welcome to the wiki of the game {name} Online.'],
+    ['{name} Chronicles walkthrough', 'This walkthrough covers {name} Chronicles from start to finish.']],
+  versionPages: [['{subject} guide', 'This page describes {subject} as of version {version}. It has not been updated since.'],
+    ['{subject} notes', 'Everything on this page was written for version {version} of {subject}.']]
 };
 
 const GAMING_SCOPE = [
@@ -152,6 +157,8 @@ type EvidenceScope = NonNullable<ReturnType<typeof evidenceScope>>;
 /** The dates recorded for the sources, beside the passages a model reads. They are not quantities an answer may borrow. */
 const dated = <T extends { source: number }>(passages: readonly T[], ordered: EvidenceScope['ordered']) =>
   passages.map(passage => ({ ...passage, published: ordered[passage.source - 1].publishedAt }));
+/** What a page that is not about the request has to differ in: an exact version where the request names one, and otherwise the game. */
+const subjectOf = ({ request }: EvidenceScope) => ({ name: request.game, version: request.version });
 /** A short binding is enough: it ties one reply to one request of this process. */
 const bindingOf = (value: unknown) => gamingClearHash(value).slice(0, 32);
 
@@ -171,7 +178,7 @@ export type GamingJudgmentDeclined = 'EVIDENCE_SCOPE' | 'READING_MISSING' | 'CIT
 export interface GamingJudgmentDiagnostic {
   reason: SemanticEvidenceFailure | SemanticReadingFailure | SemanticCounterFailure | 'COUNTER_REVIEW' | Exclude<SemanticEvidenceVerdict, 'SUPPORTED'> | 'INCOMPLETE_REQUEST' | GamingJudgmentDeclined;
   unit?: number;
-  detail?: SemanticEvidenceReason | 'DENIAL_SUPPORTED' | 'OTHER_EVIDENCE';
+  detail?: SemanticEvidenceReason | 'DENIAL_SUPPORTED' | 'OTHER_EVIDENCE' | 'UNANSWERED';
   unansweredParts?: number;
 }
 type ObserveFailure = (diagnostic: GamingJudgmentDiagnostic) => void;
@@ -198,8 +205,8 @@ export function hasCurrentGamingReading(reading: GamingEvidenceReading | undefin
  * that can be printed must stand in a line the reading listed, every request
  * must be served by one of its own lines, and every restriction it listed must
  * be printed whole. `printable` holds, for each objective, the texts to choose
- * from, and each of them has to qualify. Otherwise the answer is written and
- * reviewed like any other.
+ * from, and each of them has to qualify. Otherwise the answer is written.
+ * Either way it is reviewed: one reading does not authorize an answer.
  */
 export function gamingReadingCovers(reading: GamingEvidenceReading | undefined, printable: ReadonlyArray<readonly GamingPrintedText[]>): boolean {
   const known = reading && readings.get(reading);
@@ -226,7 +233,7 @@ export function prepareGamingReading(context: EvidenceContext, declined?: (reaso
   const scope = evidenceScope(context);
   if (!scope) return void declined?.('EVIDENCE_SCOPE');
   const request = createSemanticReadingRequest({ binding: bindingOf([scope.fingerprint, 'reading']), question: context.input.prompt,
-    inventory: scope.inventory, names: scope.names, controls: GAMING_CONTROLS });
+    inventory: scope.inventory, names: scope.names, controls: GAMING_CONTROLS, subject: subjectOf(scope) });
   if (!request) return void declined?.('REVIEW_LIMITS');
   const body = semanticReadingData(request);
   const data = JSON.stringify({ ...body, passages: dated(body.passages, scope.ordered), request: { ...scope.request, question: undefined } });
@@ -322,7 +329,7 @@ export function prepareGamingJudgment(candidate: JudgeCandidate, declined?: (rea
   const { request } = scope;
   const review = createSemanticEvidenceReview({
     binding: bindingOf([scope.fingerprint, candidate.answer, blocks, candidate.qualifications, candidate.requiredSourceIds]),
-    question: candidate.input.prompt, blocks, inventory: scope.inventory, reading: known.outcome, controls: GAMING_CONTROLS,
+    question: candidate.input.prompt, blocks, inventory: scope.inventory, reading: known.outcome, controls: GAMING_CONTROLS, subject: subjectOf(scope),
     numericContext: stated([request.version, request.currentVersion, request.platform, request.edition, request.difficulty,
       ...(request.constraints ?? []), ...Object.values(request.playerContext)]),
     versions: stated([request.currentVersion]),
@@ -353,35 +360,43 @@ const INTEGRITY_FAILURES: ReadonlySet<SemanticEvidenceFailure> = new Set(['CONDI
 export type GamingJudgmentStatus = 'SUPPORTED' | 'INCOMPLETE_ANSWER' | 'EVIDENCE_BINDING' | 'INTEGRITY_CHECK' | 'INVALID_VERDICT'
   | Exclude<SemanticEvidenceVerdict, 'SUPPORTED'>;
 
-/** A statement's place among the answer's own statements. The control is the backend's and has none. */
+export interface GamingJudgmentCheck { status: GamingJudgmentStatus; unanswered?: string[] }
+const incomplete = (review: Review, missing: readonly string[]): GamingJudgmentCheck =>
+  ({ status: 'INCOMPLETE_ANSWER', unanswered: gamingUnansweredPartLabels(missing, review.review.question) });
+
+/** A statement's place among the answer's own statements. What the backend added has none. */
 function statementPosition(review: Review, unit?: string): { unit?: number } {
-  const index = unit ? review.review.units.filter(item => item.id !== review.review.control).findIndex(item => item.id === unit) : -1;
+  const index = unit ? semanticAnswerUnits(review.review).findIndex(item => item.id === unit) : -1;
   return index >= 0 ? { unit: index + 1 } : {};
 }
 
-/** Apply every deterministic check to the counter-review. A disputed statement withholds the answer like an unsupported one.
+/** Apply every deterministic check to the counter-review. A disputed statement withholds the answer like an unsupported one, and an
+ * open part of the question like one that the review found unanswered.
  * `verdict` is the review it is compared with, already checked. Without one the counter-review is assessed on its own. */
-export function checkGamingCounterReview(review: Review, response: unknown, observeFailure?: ObserveFailure, verdict?: unknown): GamingJudgmentStatus {
+export function checkGamingCounterReview(review: Review, response: unknown, observeFailure?: ObserveFailure, verdict?: unknown): GamingJudgmentCheck {
   const outcome = assessSemanticCounterReview(review.counter, response, verdict === undefined ? undefined
     : new Map((verdict as SemanticEvidenceVerdictDocument).units.map(row => [row.unit, row.lines])));
-  if (outcome.status === 'UPHELD') return 'SUPPORTED';
+  if (outcome.status === 'UPHELD') return { status: 'SUPPORTED' };
   if (outcome.status === 'INVALID') {
     observeFailure?.({ reason: outcome.reason });
-    return 'INVALID_VERDICT';
+    return { status: 'INVALID_VERDICT' };
+  }
+  if (outcome.status === 'INCOMPLETE') {
+    observeFailure?.({ reason: 'COUNTER_REVIEW', detail: 'UNANSWERED', unansweredParts: outcome.missing.length });
+    return incomplete(review, outcome.missing);
   }
   observeFailure?.({ reason: 'COUNTER_REVIEW', detail: outcome.reason, ...statementPosition(review, outcome.unit) });
-  return outcome.reason === 'DENIAL_SUPPORTED' ? 'CONTRADICTED' : outcome.reason === 'NOT_STATED' ? 'UNSUPPORTED' : 'INTEGRITY_CHECK';
+  return { status: outcome.reason === 'DENIAL_SUPPORTED' ? 'CONTRADICTED' : outcome.reason === 'NOT_STATED' ? 'UNSUPPORTED' : 'INTEGRITY_CHECK' };
 }
 
 /** Bind a verdict document to the exact review and apply every deterministic check. */
-export function checkGamingJudgment(review: Review, response: unknown, observeFailure?: ObserveFailure):
-  { status: GamingJudgmentStatus; unanswered?: string[] } {
+export function checkGamingJudgment(review: Review, response: unknown, observeFailure?: ObserveFailure): GamingJudgmentCheck {
   const outcome = assessSemanticEvidenceVerdict(review.review, response);
   if (outcome.status === 'SUPPORTED') return { status: 'SUPPORTED' };
   const position = (unit?: string) => statementPosition(review, unit);
   if (outcome.status === 'INCOMPLETE') {
     observeFailure?.({ reason: 'INCOMPLETE_REQUEST', unansweredParts: outcome.missing.length });
-    return { status: 'INCOMPLETE_ANSWER', unanswered: gamingUnansweredPartLabels(outcome.missing, review.review.question) };
+    return incomplete(review, outcome.missing);
   }
   if (outcome.status === 'REJECTED') {
     observeFailure?.({ reason: outcome.verdict, detail: outcome.reason, ...position(outcome.unit) });
@@ -419,7 +434,7 @@ export async function judgeGamingAnswer(client: OpenAI, candidate: JudgeCandidat
   if (checked.status !== 'SUPPORTED') return checked;
   if (counter === undefined) return { status: 'UNAVAILABLE' };
   const countered = checkGamingCounterReview(review, counter, observeFailure, response);
-  if (countered !== 'SUPPORTED') return { status: countered };
+  if (countered.status !== 'SUPPORTED') return countered;
   const proof = Object.freeze({ binding: review.binding });
   approvals.set(proof, { fingerprint: review.fingerprint, answer: candidate.answer });
   return { status: 'SUPPORTED', proof };

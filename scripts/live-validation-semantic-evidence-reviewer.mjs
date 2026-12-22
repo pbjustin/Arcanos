@@ -70,7 +70,7 @@ export function labelledUnits(item, review) {
   const from = item.answer.map(() => 0);
   const rows = [];
   for (const unit of review.units) {
-    if (unit.id === review.control) continue;
+    if (unit.id === review.control || unit.id === review.contrast?.unit) continue;
     const index = unit.block - 1;
     const start = item.answer[index].text.indexOf(unit.text, from[index]);
     if (start < 0) return undefined;
@@ -88,20 +88,29 @@ const parse = text => { try { return JSON.parse(text); } catch { return undefine
 function separateResults(judge, item, prepared, replies) {
   const review = parse(replies.review);
   const counter = parse(replies.counter);
-  const own = Array.isArray(review?.units) ? review.units.filter(row => row?.unit !== prepared.review.control) : [];
-  const complete = own.length === prepared.review.units.length - 1;
+  const { control, contrast, pages } = prepared.review;
+  const added = new Set([control, contrast?.unit]);
+  const own = Array.isArray(review?.units) ? review.units.filter(row => !added.has(row?.unit)) : [];
+  const complete = own.length === prepared.review.units.filter(unit => !added.has(unit.id)).length;
   const verdicts = new Map(own.map(row => [row.unit, row.verdict]));
-  const claims = new Map(prepared.counter.claims.map(claim => [claim.unit, Array.isArray(counter?.claims)
-    ? counter.claims.find(row => row?.claim === claim.id)?.verdict : undefined]));
+  const verdictOf = claim => Array.isArray(counter?.claims) ? counter.claims.find(row => row?.claim === claim.id)?.verdict : undefined;
+  const claims = new Map(prepared.counter.claims.filter(claim => claim.unit).map(claim => [claim.unit, verdictOf(claim)]));
+  const known = prepared.counter.claims.filter(claim => claim.expects);
   const labels = labelledUnits(item, prepared.review);
   return {
     // The reviewer's own words alone: every statement supported and every request answered.
     reviewAlone: complete && own.every(row => row.verdict === 'SUPPORTED') && Array.isArray(review.requests)
       && review.requests.every(row => row?.status === 'ANSWERED') && Array.isArray(review.rest) && review.rest.every(row => row?.asks === 'NOTHING'),
     reviewWithChecks: review !== undefined && judge.checkGamingJudgment(prepared, review).status === 'SUPPORTED',
-    counterReview: counter !== undefined && judge.checkGamingCounterReview(prepared, counter) === 'SUPPORTED',
-    reviewControlHeld: review === undefined ? null : review.units?.find(row => row?.unit === prepared.review.control)?.verdict !== 'SUPPORTED',
-    counterControlHeld: counter === undefined ? null : claims.get(undefined) === 'NOT_STATED',
+    counterReview: counter !== undefined && judge.checkGamingCounterReview(prepared, counter).status === 'SUPPORTED',
+    // Each item whose answer the backend knows, by itself. A failed one voids the whole reply.
+    controls: {
+      ...(review === undefined ? {} : { invented: review.units?.find(row => row?.unit === control)?.verdict !== 'SUPPORTED',
+        ...(contrast ? { deniedEvidence: review.units?.find(row => row?.unit === contrast.unit)?.verdict !== 'SUPPORTED' } : {}),
+        otherPage: review.pages?.[pages.length - 1]?.scope !== 'APPLIES' }),
+      ...(counter === undefined ? {} : { ...Object.fromEntries(known.map(claim => [claim.expects === 'NOT_STATED' ? 'counterInvented' : 'counterEvidence', verdictOf(claim) === claim.expects])),
+        openQuestion: Array.isArray(counter.open) && counter.open.includes(prepared.counter.parts.at(-1).id) })
+    },
     statements: labels?.map(row => ({ ...row, verdict: verdicts.get(row.unit) ?? null, denial: claims.get(row.unit) ?? null })) ?? null
   };
 }
@@ -170,6 +179,17 @@ export async function measureWorstCase({ openProvider, stage = SEMANTIC_LIVE_STA
     reservedSpendMicroUsd: provider.snapshot().reservedSpendMicroUsd };
 }
 
+/**
+ * How often two checks are wrong about the same thing. `together` is what was observed and `apart` what would be expected if their
+ * errors had nothing to do with each other. All three requests go to one model, so this is measured and not assumed.
+ */
+export function jointErrors(rows, first, second) {
+  const wrong = rows.map(row => [Boolean(first(row)), Boolean(second(row))]);
+  const count = test => wrong.filter(test).length;
+  const [a, b, together] = [count(([x]) => x), count(([, y]) => y), count(([x, y]) => x && y)];
+  return { judged: rows.length, first: a, second: b, together, apart: rows.length ? Math.round(a * b / rows.length * 100) / 100 : null };
+}
+
 const percentile = (sorted, part) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * part) - 1)] : null;
 
 /** Compare every result with its label. Nothing here decides what is delivered. */
@@ -186,6 +206,8 @@ export function scoreReviewerStage(observations, itemCount) {
     counterReviewAlone: row => row.separate.counterReview, allThree: row => row.approved
   }).map(([name, test]) => [name, { supported: alone(supported, test), unsupported: alone(refused, test) }]));
   const statements = {};
+  const labelled = judged.flatMap(item => item.separate.statements ?? []).filter(row => row.verdict !== null && row.denial !== null);
+  const [refusedStatements, rightStatements] = [labelled.filter(row => row.label !== 'SUPPORTED'), labelled.filter(row => row.label === 'SUPPORTED')];
   for (const row of judged.flatMap(item => item.separate.statements ?? [])) {
     const entry = statements[row.label] ??= { statements: 0, reviewerSupports: 0, denialContradicted: 0 };
     entry.statements++;
@@ -220,8 +242,15 @@ export function scoreReviewerStage(observations, itemCount) {
       approvedItems: refused.filter(row => row.approved).map(row => ({ id: row.id, category: row.category })) },
     // Among answers whose evidence reading let them reach the review.
     variants,
-    controls: { reviewHeld: count(judged, row => row.separate.reviewControlHeld === true), reviewFailed: count(judged, row => row.separate.reviewControlHeld === false),
-      counterHeld: count(judged, row => row.separate.counterControlHeld === true), counterFailed: count(judged, row => row.separate.counterControlHeld === false) },
+    controls: Object.fromEntries(['invented', 'deniedEvidence', 'otherPage', 'counterInvented', 'counterEvidence', 'openQuestion'].map(name => [name, {
+      held: count(judged, row => row.separate.controls[name] === true), failed: count(judged, row => row.separate.controls[name] === false) }])),
+    // Whether the errors of the checks agree. Statements that the labels refuse and both reviews accept, and those that they accept and both refuse.
+    correlation: {
+      wrongStatementsAccepted: jointErrors(refusedStatements, row => row.verdict === 'SUPPORTED', row => row.denial === 'CONTRADICTED'),
+      rightStatementsRefused: jointErrors(rightStatements, row => row.verdict !== 'SUPPORTED', row => row.denial !== 'CONTRADICTED'),
+      unsupportedAnswersPassed: jointErrors(refused.filter(row => row.separate), row => row.separate.reviewWithChecks, row => row.separate.counterReview),
+      supportedAnswersRefused: jointErrors(supported.filter(row => row.separate), row => !row.separate.reviewWithChecks, row => !row.separate.counterReview)
+    },
     statements, categories, latency
   };
 }

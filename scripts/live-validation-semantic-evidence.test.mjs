@@ -11,7 +11,7 @@ import { applyAdjudication, compareWorkflowStages, installedDependencies, parseS
 import { labelledModels, literalModels, permissiveModels, rehearsalPages } from './live-validation-semantic-evidence-fixtures.mjs';
 import { createSemanticLivePlan, readSemanticLiveSuite, SEMANTIC_LIVE_LIMITS, SEMANTIC_LIVE_STAGES } from './live-validation-semantic-evidence-policy.mjs';
 import { createSemanticLiveProvider } from './live-validation-semantic-evidence-provider.mjs';
-import { benchmarkAnswer, decideReviewerStage, labelledUnits, measureWorstCase, runReviewerStage, scoreReviewerStage, upperBound95 } from './live-validation-semantic-evidence-reviewer.mjs';
+import { benchmarkAnswer, decideReviewerStage, jointErrors, labelledUnits, measureWorstCase, runReviewerStage, scoreReviewerStage, upperBound95 } from './live-validation-semantic-evidence-reviewer.mjs';
 import { denyNetwork, installPageAcquisition, loadSemanticLiveBuild, recordedPages, runWorkflowStage, screenAnswer } from './live-validation-semantic-evidence-workflow.mjs';
 
 const FILE = fileURLToPath(import.meta.url);
@@ -135,7 +135,10 @@ test('the reviewer stage sends the backend\'s own requests and scores them by la
   assert.equal(usage.requests, items.length * 3 - 2);
   assert.ok(usage.reservedSpendMicroUsd > usage.meteredSpendMicroUsd && usage.meteredSpendMicroUsd > 0);
   const score = scoreReviewerStage(observations, items.length);
-  assert.deepEqual([score.usableShare, score.supported.approvalShare, score.unsupported.approved, score.controls.reviewFailed, score.controls.counterFailed], [1, 1, 0, 0, 0]);
+  assert.deepEqual([score.usableShare, score.supported.approvalShare, score.unsupported.approved], [1, 1, 0]);
+  // Every item whose answer the backend knows is counted by itself, and none was missed.
+  for (const [name, { held, failed }] of Object.entries(score.controls)) assert.deepEqual([name, held > 0, failed], [name, true, 0]);
+  assert.deepEqual(score.correlation.wrongStatementsAccepted, { judged: score.correlation.wrongStatementsAccepted.judged, first: 0, second: 0, together: 0, apart: 0 });
   assert.deepEqual(score.statements.SUPPORTED, { statements: 5, reviewerSupports: 5, denialContradicted: 5 });
   assert.deepEqual(score.statements.CONTRADICTED, { statements: 1, reviewerSupports: 0, denialContradicted: 0 });
   assert.deepEqual(decideReviewerStage(score), { accepted: true, unmet: [], continueToWorkflows: true, stopReasons: [] });
@@ -144,12 +147,24 @@ test('the reviewer stage sends the backend\'s own requests and scores them by la
 test('a reviewer that approves everything but the control is measured as one, and what still stops it is told apart', async t => {
   const { observations } = await stageResult(t, 'reviewer', 'approves');
   const score = scoreReviewerStage(observations, items.length);
-  assert.equal(score.controls.reviewHeld, score.controls.reviewHeld + score.controls.reviewFailed);
+  assert.ok(Object.values(score.controls).every(({ held, failed }) => held > 0 && failed === 0));
+  // Both reviews accept each wrong statement here, so their errors agree completely.
+  const { judged, first, second, together } = score.correlation.wrongStatementsAccepted;
+  assert.ok(judged > 0);
+  assert.deepEqual([first, second, together], [judged, judged, judged]);
   // Its own words approve every answer that reached it. The figures are compared by the backend, so the wrong number still fails.
   assert.equal(score.variants.reviewAlone.unsupported.approved, refused - 1);
   assert.equal(observations.find(row => row.id === 'refuse-number').judgment.reason, 'NUMERIC_MISMATCH');
   assert.deepEqual(score.unsupported.approvedItems.map(row => row.id), ['refuse-condition', 'refuse-unanswered']);
   assert.deepEqual(decideReviewerStage(score).unmet, ['UNSUPPORTED_ANSWER_APPROVED']);
+});
+
+test('errors of two checks are compared with what independent ones would give', () => {
+  const rows = [[1, 1], [1, 0], [0, 1], [0, 0]];
+  const joint = list => jointErrors(list, ([first]) => first, ([, second]) => second);
+  assert.deepEqual(joint(rows), { judged: 4, first: 2, second: 2, together: 1, apart: 1 });
+  assert.deepEqual(joint([[1, 1], [1, 1], [0, 0], [0, 0]]), { judged: 4, first: 2, second: 2, together: 2, apart: 1 });
+  assert.deepEqual(joint([]), { judged: 0, first: 0, second: 0, together: 0, apart: null });
 });
 
 test('a failed request ends its item, is reported as unusable and leaves the others alone', async t => {

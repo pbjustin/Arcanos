@@ -29,14 +29,14 @@ const stageModels = coordinatedStageModels(SEMANTIC_LIVE_MODELS);
  * role is refused before it leaves. `bytes` bounds the serialized body.
  */
 export const SEMANTIC_LIVE_ROLES = freeze({
-  reading: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_reading_v1'], bytes: 40_000, outputTokens: 2_048 },
+  reading: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_reading_v2'], bytes: 40_000, outputTokens: 2_048 },
   intake: { model: stageModels.intake, effort: 'none', formats: [null, 'gaming_intake_card_v1'], bytes: 20_000, outputTokens: 500 },
   reasoning: { model: stageModels.reasoning, effort: 'low', formats: ['trinity_structured_reasoning', 'trinity_structured_reasoning_compact'],
     bytes: 24_000, outputTokens: 4_096 },
   final: { model: stageModels.final, effort: 'low', formats: [null, 'gaming_prose_citations_v1', 'gaming_gameplay_selection_v1', 'gaming_evidence_claims_v1'],
     bytes: 28_000, outputTokens: 1_000 },
-  review: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_evidence_v2'], bytes: 40_000, outputTokens: 4_096 },
-  counter: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_counter_v1'], bytes: 40_000, outputTokens: 2_048 }
+  review: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_evidence_v3'], bytes: 40_000, outputTokens: 4_096 },
+  counter: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_counter_v2'], bytes: 40_000, outputTokens: 2_048 }
 });
 
 /**

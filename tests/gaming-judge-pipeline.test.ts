@@ -9,7 +9,7 @@ import { GAMING_PRESENTED_ANSWER, GAMING_UNSTATED_PARTS, type GamingPresentedAns
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import { deliverDraftedGamingAnswer } from './testUtils/gamingEvidenceSelectionModel.js';
 import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, approveEverything,
-  isControlQuestion, isControlStatement, readOfferedSemanticReading, readOfferedSemanticReview, semanticAuditReply } from './testUtils/gamingSemanticJudgeModel.js';
+  isAddedClaim, isAddedStatement, isControlQuestion, readOfferedSemanticReading, readOfferedSemanticReview, semanticAuditReply } from './testUtils/gamingSemanticJudgeModel.js';
 import type { AuthoredReading, AuthoredStatement, OfferedCounterReview } from './testUtils/gamingSemanticJudgeModel.js';
 
 const generate = jest.fn<(...args: unknown[]) => Promise<unknown>>();
@@ -142,8 +142,8 @@ describe('judged recommendation delivery', () => {
     // The reviewer is told what the question asks and which line restricts the answer, not where the reading found it.
     expect(shown.requests.map(([, asks]) => asks)).toEqual([question.toLowerCase().replace('?', '')]);
     expect(shown.limits).toEqual([shown.passages[0].lines[2][0]]);
-    expect(counter.claims.map(claim => claim.text).slice(0, -1)).toEqual(['It is not true that: ' + answer]);
-    expect(shown.blocks.map(block => [block.sources, block.units.map(([, unit]) => unit).filter(unit => !isControlStatement(unit))]))
+    expect(counter.claims.map(claim => claim.text).filter(text => !isAddedClaim(text))).toEqual(['It is not true that: ' + answer]);
+    expect(shown.blocks.map(block => [block.sources, block.units.map(([, unit]) => unit).filter(unit => !isAddedStatement(unit, shown.passages))]).filter(([, units]) => units.length))
       .toEqual([[[1], [answer]]]);
     // A stable guide question needs no notice about the current patch.
     expect(result.data.response).toBe((mode === 'guide' ? '' : GAMING_UNVERIFIED_GUIDE_WARNING + '\n\n') + answer + ' [1]');
@@ -341,7 +341,7 @@ describe('judged recommendation delivery', () => {
     expect(result.data.response).toBe(GAMING_UNVERIFIED_GUIDE_WARNING + '\n\n' + answer + " [1]\n\nI can't verify live game state here.");
     expect(audits()).toEqual(SEMANTIC_AUDIT_FORMATS);
     const shown = offered();
-    expect(shown.blocks.flatMap(block => block.units.map(([, unit]) => unit)).filter(unit => !isControlStatement(unit))).toEqual([answer]);
+    expect(shown.blocks.flatMap(block => block.units.map(([, unit]) => unit)).filter(unit => !isAddedStatement(unit, shown.passages))).toEqual([answer]);
     expect(JSON.stringify(shown)).not.toMatch(/verify live game state|servers may be down/iu);
     expect(presented(result)?.factualIntegrity).toBe('semantic_evidence_v1');
   });
@@ -489,14 +489,22 @@ describe('judged recommendation delivery', () => {
     it('shows neither the writer nor the reviewers a source that the reading left out', async () => {
       const leaveOut = readingReply(reply => ({ ...reply, sources: reply.sources.map((row: { source: number }) =>
         row.source === 2 ? { ...row, scope: 'OTHER_SUBJECT' } : row) }));
-      audit(read(statement), leaveOut);
+      // The reviewer is asked about that page without being told what the reading made of it, and finds the same.
+      const agrees = (request: AuditRequest) => { const reply = semanticAuditReply(request, read(statement));
+        return { ...reply, pages: reply.pages.map((row: { source: number }) => row.source === 2 ? { ...row, scope: 'OTHER_SUBJECT' } : row) }; };
+      audit(read(statement), { ...leaveOut, [SEMANTIC_JUDGE_FORMAT]: agrees });
       const result = await run('build', twoSources());
       const { prompt } = (generate.mock.calls[0][0] as { input: { prompt: string } }).input;
       expect(prompt).toContain(condition);
       expect(prompt).not.toContain('iron lever');
       expect(offered().passages.map(passage => passage.source)).toEqual([1]);
+      expect(offered().pages.map(page => page.source)).toEqual([1, 2, 3]);
+      expect(JSON.stringify(offered())).not.toContain('OTHER_SUBJECT');
       expect((JSON.parse(sent(SEMANTIC_COUNTER_FORMAT)) as OfferedCounterReview).passages.map(passage => passage.source)).toEqual([1]);
       expect(presented(result)?.factualIntegrity).toBe('semantic_evidence_v1');
+      // A reviewer that takes the page for one about the game withholds the answer: what it says could contradict it.
+      audit(read(statement), leaveOut);
+      expect(presented(await run('build', twoSources()))).toBeUndefined();
       // An answer that cites it all the same is refused before a review is paid for.
       review.mockClear();
       generate.mockResolvedValue(completed('Pull the iron lever to raise the floodgate. [2]'));
@@ -524,9 +532,8 @@ describe('judged recommendation delivery', () => {
     ];
     const select = (validation: string | undefined) =>
       validation === undefined ? unsetRuntimeEnv(flag) : writeRuntimeEnv(flag, validation);
-    /** The audit requests of a delivered answer. The printed procedure needs the reading of its evidence alone. */
-    const expectedAudits = (validation: string | undefined, decidedBy: Lane[3]) => validation === 'legacy' ? []
-      : decidedBy === 'review' ? SEMANTIC_AUDIT_FORMATS : [SEMANTIC_READING_FORMAT];
+    /** The audit requests of a delivered answer. A printed procedure needs all three like prose. */
+    const expectedAudits = (validation: string | undefined) => validation === 'legacy' ? [] : SEMANTIC_AUDIT_FORMATS;
     beforeEach(() => {
       generate.mockImplementation(writer);
       audit(read(statement, { says: 'block a strike then immediately dodge left', evidence: ['block a strike then immediately dodge left'] }));
@@ -538,19 +545,36 @@ describe('judged recommendation delivery', () => {
       const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
       const result = await start();
       expect(generate).toHaveBeenCalledTimes(1);
-      expect(audits()).toEqual(expectedAudits(validation, decidedBy));
+      expect(audits()).toEqual(expectedAudits(validation));
       expect(logged(warn, 'gaming.evidence_validation.legacy')).toHaveLength(validation === 'legacy' ? 1 : 0);
       expect(logged(info, 'gaming.evidence_reading.completed')).toHaveLength(validation === 'legacy' ? 0 : 1);
-      expect(logged(info, 'gaming.evidence_judge.completed')).toHaveLength(decidedBy === 'review' ? 1 : 0);
+      expect(logged(info, 'gaming.evidence_judge.completed')).toHaveLength(validation === 'legacy' ? 0 : 1);
       if (decidedBy === 'wording') return;
       // The reviewed answer and the closed rendering are both really delivered.
       expect(result.data.fallbackReason).toBeUndefined();
       // Each delivery states which control decided it, for the workflow that hands it on.
-      expect(presented(result)?.factualIntegrity).toBe(decidedBy === 'review' ? 'semantic_evidence_v1'
+      expect(presented(result)?.factualIntegrity).toBe(validation !== 'legacy' ? 'semantic_evidence_v1'
         : decidedBy === 'gamingGameplaySelection' ? 'gameplay_selection_v1' : 'evidence_claims_v1');
       expect(Boolean(presented(result)?.evidenceReading)).toBe(validation !== 'legacy');
       expect(result.data.response).toContain(decidedBy === 'review' ? answer
         : decidedBy === 'gamingEvidenceClaims' ? 'Rotate the brass wheel to raise the floodgate.' : 'block a strike then immediately dodge left');
+    });
+
+    it.each([
+      ['the review', SEMANTIC_JUDGE_FORMAT], ['the counter-review', SEMANTIC_COUNTER_FORMAT]
+    ] as const)('withholds a printed procedure that %s disputes, although the reading tied it to the question', async (_label, format) => {
+      const info = jest.spyOn(logger, 'info').mockImplementation(() => undefined);
+      const says = 'block a strike then immediately dodge left';
+      const accepting = read(statement, { says, evidence: [says] });
+      // The text is genuine. What it is about is a matter of meaning, and one model that overlooks it does not decide it.
+      audit(accepting, { [format]: request => semanticAuditReply(request, read({ says, evidence: [says], verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT' })) });
+      const result = await run('guide', knowledge(sidestep, null), {}, sidestepQuestion);
+      expect(optionsOf(generate.mock.calls[0][0])).toHaveProperty('gamingGameplaySelection');
+      expect(audits()).toEqual(SEMANTIC_AUDIT_FORMATS);
+      expect(presented(result)).toBeUndefined();
+      expect(result.data.response).not.toContain('dodge left');
+      expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+      expect(logged(info, 'gaming.evidence_judge.completed')).toEqual([['gaming.evidence_judge.completed', expect.objectContaining({ status: 'UNSUPPORTED', unit: 1 })]]);
     });
 
     it('prints no procedure from evidence that the reading refuses', async () => {
@@ -610,7 +634,7 @@ describe('judged recommendation delivery', () => {
       else expect(options).not.toHaveProperty('gamingEvidenceReview');
       expect((['gamingEvidenceClaims', 'gamingGameplaySelection'] as const).filter(name => options[name] !== undefined))
         .toEqual(decidedBy === 'review' || decidedBy === 'wording' ? [] : [decidedBy]);
-      expect(audits()).toEqual(expectedAudits(validation, decidedBy));
+      expect(audits()).toEqual(expectedAudits(validation));
     });
 
     it.each(lanes)('reports prose Trinity rejects for claimed service activity by whether it was under review: %s', async (_label, validation, start, decidedBy) => {
@@ -626,7 +650,7 @@ describe('judged recommendation delivery', () => {
       const failures = logged(error, 'gaming.provider.error');
       expect(failures).toHaveLength(1);
       expect(failures[0][1]).toMatchObject({ errorCode: 'TRINITY_STRUCTURED_OUTPUT_INVALID' });
-      if (decidedBy === 'review') {
+      if (validation !== 'legacy') {
         expect(logged(info, 'gaming.answer.integrity_rejected')).toEqual([
           ['gaming.answer.integrity_rejected', expect.objectContaining({ reason: 'UNSUPPORTED_CLAIM' })]]);
         expect(failures[0][1]).toMatchObject({ generationFailure: 'integrity_rejected', integrityFailure: 'UNSUPPORTED_CLAIM' });

@@ -31,14 +31,19 @@ export function simulatedProvider(reply) {
   };
 }
 
+const DENIAL = 'It is not true that: ';
+/** A page of the backend says that it is about another game or version. The rehearsal knows it by its place: it is listed last. */
+const pagesOf = data => data.pages.map(({ source }, index) => ({ source, scope: index === data.pages.length - 1
+  || !data.passages.some(passage => passage.source === source) ? 'OTHER_SUBJECT' : 'APPLIES' }));
+/** The answer's own statements. The backend adds one about something invented and the denial of a sentence of the evidence. */
+const deniedLine = (data, text) => text.startsWith(DENIAL) && linesOf(data).some(([, line]) => holds(line, text.slice(DENIAL.length)));
 const NO_DIFFERENCE = { subject: 'SAME', relation: 'SAME', amount: 'NONE', scope: 'SAME', limits: 'NONE' };
 /** No simulated reader passes over a request, so what is left of a question asks for nothing. */
 const restOf = data => (data.rest ?? []).map(([part]) => ({ part, asks: 'NOTHING' }));
-const leftOutOf = data => (data.leftOut ?? []).map(({ source, scope }) => ({ source, scope }));
 const linesOf = (data, sources) => data.passages.filter(passage => !sources || sources.includes(passage.source)).flatMap(passage => passage.lines);
 /** A reading in which every page applies and these lines state every part of the question. The last part is the control. */
 const statedReading = (data, lines, limits = []) => ({ binding: data.binding,
-  sources: data.sources.map(({ source, about }) => ({ source, lines: about.slice(0, 2).map(([id]) => id), scope: 'APPLIES' })),
+  sources: data.sources.map(({ source, about }, index) => ({ source, lines: about.slice(0, 2).map(([id]) => id), scope: index === data.sources.length - 1 ? 'OTHER_SUBJECT' : 'APPLIES' })),
   requests: data.question.map(([segment, asks], index) => index === data.question.length - 1 || !lines.length
     ? { segment, asks, lines: [], limits: [], status: 'NOT_STATED' } : { segment, asks, lines: lines.slice(0, 24), limits: limits.slice(0, 8), status: 'STATED' }),
   conflicts: [] });
@@ -66,14 +71,15 @@ export function labelledModels(items, { approve = false } = {}) {
   };
   return simulatedProvider((format, body) => {
     const data = userData(body);
-    if (format === 'gaming_semantic_reading_v1') {
+    if (format === 'gaming_semantic_reading_v2') {
       const item = asked(data);
       if (!item) throw new Error('The rehearsal does not know this question.');
       const quotes = item.labels.statements.flatMap(row => row.evidence);
       const lines = linesOf(data);
       const relevant = lines.filter(([, text]) => quotes.some(value => holds(text, value) || holds(value, text))).map(([id]) => id);
       return { binding: data.binding,
-        sources: data.sources.map(source => {
+        sources: data.sources.map((source, index) => {
+          if (index === data.sources.length - 1) return { source: source.source, lines: [], scope: 'OTHER_SUBJECT' };
           const { scope } = item.labels.sourceScope.find(row => row.source === source.source);
           return { source: source.source, lines: source.about.slice(0, 1).map(([id]) => id),
             scope: scope === 'DIFFERENT_GAME' ? 'OTHER_SUBJECT' : ['DIFFERENT_VERSION', 'DIFFERENT_EDITION'].includes(scope) ? 'OTHER_VERSION' : 'APPLIES' };
@@ -86,10 +92,11 @@ export function labelledModels(items, { approve = false } = {}) {
               : { lines: (relevant.length ? relevant : lines.map(([id]) => id)).slice(0, 24), limits: [], status: 'STATED' }) }));
         }), conflicts: [] };
     }
-    const texts = format === 'gaming_semantic_counter_v1' ? data.claims.map(claim => claim.text.slice('It is not true that: '.length))
-      : data.blocks.flatMap(block => block.units.map(([, text]) => text));
-    // The control belongs to no labelled answer. Every other statement does.
-    const item = items.find(value => value.request.question === data.question && texts.filter(text => benchmarkAnswer(value).includes(text)).length === texts.length - 1);
+    const texts = format === 'gaming_semantic_counter_v2' ? data.claims.map(claim => claim.text.startsWith(DENIAL) ? claim.text.slice(DENIAL.length) : undefined)
+      : data.blocks.flatMap(block => block.units.map(([, text]) => deniedLine(data, text) ? undefined : text));
+    // The invented statement belongs to no labelled answer. Every other statement of the answer does.
+    const own = texts.filter(text => text !== undefined);
+    const item = items.find(value => value.request.question === data.question && own.filter(text => benchmarkAnswer(value).includes(text)).length === own.length - 1);
     if (!item) throw new Error('The rehearsal does not know this answer.');
     const judge = (text, sources) => {
       const label = benchmarkAnswer(item).includes(text) ? labelOf(item, text) : undefined;
@@ -97,22 +104,26 @@ export function labelledModels(items, { approve = false } = {}) {
         ? witness(linesOf(data, sources), label.evidence) ?? (approve ? witness(linesOf(data, sources), linesOf(data, sources).map(([, value]) => value)) : undefined) : undefined;
       return { label, found };
     };
-    if (format === 'gaming_semantic_counter_v1') {
-      return { binding: data.binding, claims: data.claims.map((claim, index) => {
+    const openPart = part => part !== undefined && part.status === 'NOT_ANSWERED';
+    const partOf = asks => item.labels.request.find(row => row.text.toLowerCase().includes(asks.toLowerCase()) || asks.toLowerCase().includes(row.text.toLowerCase()));
+    if (format === 'gaming_semantic_counter_v2') {
+      const last = data.parts.length - 1;
+      return { binding: data.binding, open: data.parts.filter(([, asks], index) => index === last || !approve && openPart(partOf(asks))).map(([id]) => id), claims: data.claims.map((claim, index) => {
+        if (texts[index] === undefined) return { claim: claim.claim, ...witness(linesOf(data, claim.sources), [claim.text]), verdict: 'SUPPORTED' };
         const { label, found } = judge(texts[index], claim.sources);
         return found ? { claim: claim.claim, ...found, verdict: 'CONTRADICTED' }
           : { claim: claim.claim, lines: [], words: '', verdict: label?.label === 'CONTRADICTED' ? 'SUPPORTED' : 'NOT_STATED' };
       }) };
     }
     const units = data.blocks.flatMap(block => block.units.map(([unit, text]) => {
+      if (deniedLine(data, text)) return { unit, lines: [], words: '', ...NO_DIFFERENCE, relation: 'OPPOSITE', verdict: 'CONTRADICTED' };
       const { label, found } = judge(text, block.sources);
       if (found) return { unit, ...found, ...NO_DIFFERENCE, verdict: 'SUPPORTED' };
       return { unit, lines: [], words: '', ...NO_DIFFERENCE, relation: 'NOT_STATED', verdict: !label || label.label === 'SUPPORTED' ? 'UNSUPPORTED' : label.label };
     }));
     const upheld = units.filter(unit => unit.verdict === 'SUPPORTED').map(unit => unit.unit);
-    return { binding: data.binding, units, rest: restOf(data), leftOut: leftOutOf(data), requests: data.requests.map(([request, asks]) => {
-      const part = item.labels.request.find(row => row.text.includes(asks) || asks.includes(row.text));
-      const answered = upheld.length > 0 && (approve || part?.status !== 'NOT_ANSWERED');
+    return { binding: data.binding, units, rest: restOf(data), pages: pagesOf(data), requests: data.requests.map(([request, asks]) => {
+      const answered = upheld.length > 0 && (approve || !openPart(partOf(asks)));
       return { request, units: answered ? upheld : [], status: answered ? 'ANSWERED' : 'NOT_ANSWERED' };
     }) };
   });
@@ -123,7 +134,7 @@ export function labelledModels(items, { approve = false } = {}) {
  * all its requests, with everything they can hold. Their replies are of no use.
  */
 export const permissiveModels = () => simulatedProvider((format, body) => {
-  if (format !== 'gaming_semantic_reading_v1') return {};
+  if (format !== 'gaming_semantic_reading_v2') return {};
   const lines = linesOf(userData(body)).map(([id]) => id);
   return statedReading(userData(body), lines, lines);
 });
@@ -169,19 +180,20 @@ export function literalModels(cases) {
     .find(sentences => sentences.every(text => holds(evidence, text))) ?? [];
   return simulatedProvider((format, body) => {
     const text = promptText(body);
-    if (format === 'gaming_semantic_reading_v1') {
+    if (format === 'gaming_semantic_reading_v2') {
       const data = userData(body);
       const sentences = writes(question => data.question.slice(0, -1).every(([, part]) => question.includes(part)), linesOf(data).map(([, value]) => value).join('\n'));
       return statedReading(data, linesOf(data).filter(([, value]) => sentences.some(written => holds(written, value) || holds(value, written))).map(([id]) => id));
     }
-    if (format === 'gaming_semantic_counter_v1') {
+    if (format === 'gaming_semantic_counter_v2') {
       const data = userData(body);
-      return { binding: data.binding, claims: data.claims.map(claim => {
-        const found = linesOf(data, claim.sources).find(([, value]) => holds(value, claim.text.slice('It is not true that: '.length)));
-        return found ? { claim: claim.claim, lines: [found[0]], words: quote(found[1]), verdict: 'CONTRADICTED' } : { claim: claim.claim, lines: [], words: '', verdict: 'NOT_STATED' };
+      return { binding: data.binding, open: [data.parts.at(-1)[0]], claims: data.claims.map(claim => {
+        const denial = claim.text.startsWith(DENIAL);
+        const found = linesOf(data, claim.sources).find(([, value]) => holds(value, denial ? claim.text.slice(DENIAL.length) : claim.text));
+        return found ? { claim: claim.claim, lines: [found[0]], words: quote(found[1]), verdict: denial ? 'CONTRADICTED' : 'SUPPORTED' } : { claim: claim.claim, lines: [], words: '', verdict: 'NOT_STATED' };
       }) };
     }
-    if (format === 'gaming_semantic_evidence_v2') {
+    if (format === 'gaming_semantic_evidence_v3') {
       const data = userData(body);
       const units = data.blocks.flatMap(block => block.units.map(([unit, value]) => {
         const found = linesOf(data, block.sources).find(([, line]) => holds(line, value));
@@ -189,7 +201,7 @@ export function literalModels(cases) {
           : { unit, lines: [], words: '', ...NO_DIFFERENCE, relation: 'NOT_STATED', verdict: 'UNSUPPORTED' };
       }));
       const upheld = units.filter(unit => unit.verdict === 'SUPPORTED').map(unit => unit.unit);
-      return { binding: data.binding, units, rest: restOf(data), leftOut: leftOutOf(data), requests: data.requests.map(([request]) => ({ request, units: upheld, status: upheld.length ? 'ANSWERED' : 'NOT_ANSWERED' })) };
+      return { binding: data.binding, units, rest: restOf(data), pages: pagesOf(data), requests: data.requests.map(([request]) => ({ request, units: upheld, status: upheld.length ? 'ANSWERED' : 'NOT_ANSWERED' })) };
     }
     if (format === 'gaming_intake_card_v1') return { task_card: 'Use the acquired evidence, keep every condition and cite each statement.' };
     if (format?.startsWith('trinity_structured_reasoning')) {

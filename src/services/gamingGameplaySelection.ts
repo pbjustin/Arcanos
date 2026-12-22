@@ -56,9 +56,11 @@ export function requiresGamingGameplaySelection(input: GamingRetrievalPolicyInpu
 
 /** No advisory text enters the catalog. Only selected, attributable passages
  * for the original requirements may supply facts. The ordinary evidence and
- * authority checks still run before generation and after presentation. */
+ * authority checks still run before generation and after presentation.
+ * `reviewed` says that the printed text goes to the semantic reviews, which
+ * decide whether another passage takes a step back. */
 export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
-  coverage: GamingRequestCoverageAssessment, scopedNotice?: string): GamingGameplaySelection | undefined {
+  coverage: GamingRequestCoverageAssessment, scopedNotice?: string, reviewed = false): GamingGameplaySelection | undefined {
   const clear = knowledge.clearEvidenceAssessment;
   if (!input.game || input.mode !== 'guide' || clear?.decision !== 'accept' || clear.profile !== 'evidence'
     || clear.gates.identity !== 'verified' || clear.gates.compatibility !== 'verified' || clear.gates.claimSupport !== 'verified'
@@ -164,7 +166,7 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
       if (binding !== fingerprint() || new Set(blocks).size !== blocks.length || requirements.some(item => {
         const count = chosen.filter(fact => fact.requirement === item.requirement).length;
         return item.completionTitle || item.execution ? count !== 1 : count === 0;
-      }) || checkGamingAnswerIntegrity({ answer, knowledge, prompt: input.prompt, advisory: false })) {
+      }) || checkGamingAnswerIntegrity({ answer, knowledge, prompt: input.prompt, advisory: false, reviewed })) {
         throw gamingSelectionRejection('Invalid Gaming gameplay selection');
       }
       approved = answer;
