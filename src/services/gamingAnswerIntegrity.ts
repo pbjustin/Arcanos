@@ -23,6 +23,7 @@ import { gamingApplicabilityAssertionContext, gamingRegistryLiteralPattern, norm
 import { gamingSubjectRowValue, matchingGamingLocationReportRows, readGamingEvidenceUnits } from '@shared/gaming/gamingStructuralEvidence.js';
 import { buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
 import { namedVersions } from '@shared/evidence/semanticFigures.js';
+import { segmentSemanticText } from '@shared/evidence/semanticText.js';
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
 import { buildGamingJudgeEvidence } from '@shared/gaming/gamingJudgeEvidence.js';
 import type { GamingClaimDelivery } from '@shared/gaming/gamingPresentedAnswerBinding.js';
@@ -203,6 +204,102 @@ export function gamingCitedAnswerBlocks(answer: string, qualifications: readonly
     if (!/^[\s.,!?]*$/u.test(paragraph.slice(start))) return;
   }
   return blocks.length && !heading ? blocks : undefined;
+}
+
+/** An answer cut at its references, whether or not it is fit for review. Text that no reference follows cites nothing. */
+function citedAnswerParts(answer: string): Array<{ text: string; citations: number[] }> {
+  const parts: Array<{ text: string; citations: number[] }> = [];
+  let heading = '';
+  for (const written of answer.split(/\r?\n(?:[ \t]*\r?\n)+/u)) {
+    const paragraph = heading + written;
+    const references = activeCitationReferences(citationView(paragraph));
+    heading = !references.length && HEADING_PARAGRAPH.test(written) ? paragraph + '\n' : '';
+    if (heading) continue;
+    let start = 0;
+    let part: (typeof parts)[number] | undefined;
+    for (const reference of references) {
+      const text = paragraph.slice(start, reference.index);
+      // References in a row belong to the same text.
+      if (!part || /[\p{L}\p{N}]/u.test(text)) parts.push(part = { text, citations: [] });
+      part.citations.push(...(reference[1] ?? reference[2]).split(',').map(Number));
+      start = reference.index + reference[0].length;
+    }
+    parts.push({ text: paragraph.slice(start), citations: [] });
+  }
+  return heading ? [...parts, { text: heading, citations: [] }] : parts;
+}
+
+const CLAIM_TOKEN = /"[^"\n]*"|\u201C[^\u201D\n]*\u201D|\S+/gu;
+const CLAUSE_END = /[,;:\u2013\u2014]["'\u201D\u2019)\]]*$/u;
+const DETERMINER = /\b(?:an?|your|their|its)\b/giu;
+const ADDRESSES_PLAYER = /\byou(?:rs?)?\b/iu;
+const MAX_CLAIM_TOKENS = 120;
+/** One spelling for the forms of a word: "saves", "saved" and "saving" name one action. */
+const wordForm = (word: string) => word.length > 3 ? word.replace(/(?:ing|ed|es|(?<!s)s|e)$/u, '') : word;
+/** The words of a text without its articles and possessives, and without what a contraction adds to a pronoun. */
+const claimWords = (text: string) => gamingLexicalTokens(gamingClaimWords(text.replace(/['\u2019](?:ve|ll|d|m|re)\b/giu, '')));
+
+/** The words without which a rule would not object to a statement: who it says does what, or what it calls current. */
+function objectionableTokens(tokens: readonly string[], objects: (text: string) => boolean): number[] {
+  let kept = tokens.map((_, index) => index);
+  for (const index of [...kept].reverse()) {
+    const rest = kept.filter(at => at !== index);
+    if (objects(rest.map(at => tokens[at]).join(' '))) kept = rest;
+  }
+  return kept;
+}
+
+/**
+ * Whether a line prints the claim that a rule finds in a statement.
+ * - The line holds every word that makes the statement such a claim, in any form of the word.
+ * - The rule finds the claim in the line as well, so these words belong together there: "As I said, the merchant saved the villagers"
+ *   does not print "I saved the villagers".
+ * - The line names what the claim is about: "I saved the villagers" does not print "I saved your progress".
+ */
+function printsClaim(tokens: readonly string[], claim: readonly number[], line: string, objects: (text: string) => boolean): boolean {
+  const printed = new Set(claimWords(line).map(wordForm));
+  const claimed = claim.flatMap(at => claimWords(tokens[at]));
+  if (claimed.some(word => !printed.has(wordForm(word)))) return false;
+  const forms = new Map(claim.flatMap(at => (tokens[at].match(/[\p{L}\p{N}]+/gu) ?? []).map(word => [wordForm(word.toLowerCase()), word])));
+  const plain = line.replace(/["\u201C\u201D]/gu, ' ');
+  const inItsForms = plain.replace(/[\p{L}\p{N}]+/gu, word => forms.get(wordForm(word.toLowerCase())) ?? word);
+  if (![plain, inItsForms].some(text => objects(text) || objects(text.replace(DETERMINER, 'the')))) return false;
+  let clause = 0;
+  const clauses = tokens.map(token => CLAUSE_END.test(token) ? clause++ : clause);
+  const around = tokens.map((token, at) => ({ token, at })).filter(({ at }) => !claim.includes(at) && claim.some(item => clauses[item] === clauses[at]));
+  // A narrator tells of his own play. A first person that turns to the player is this service, unless the line turns to its reader too.
+  if (claimed.some(word => word === 'i' || word === 'we') && around.some(({ token }) => ADDRESSES_PLAYER.test(token)) && !ADDRESSES_PLAYER.test(line)) return false;
+  // What stands inside a short claim belongs to it: "I have already saved".
+  const [first, last] = [claim[0], claim[claim.length - 1]];
+  const outside = around.filter(({ at }) => last - first > 5 || at < first || at > last);
+  const words = [outside, around].map(list => list.flatMap(({ token }) => claimWords(token))).find(list => list.length) ?? [];
+  // A short everyday word stands in almost any line and names nothing.
+  const naming = words.filter(word => word.length > 4 || gamingSourceTopicTerms(word).length);
+  return (naming.length ? naming : words).some(word => printed.has(wordForm(word)));
+}
+
+/**
+ * Whether an answer makes a claim that a wording rule recognizes and that no line it cites prints. A guide has a narrator, a game can
+ * have an assistant, and a gate can be "live". Such a sentence reports its page and belongs to the reviews. A claim that no cited line
+ * prints is the answer's own, and the rule decides about it as before.
+ */
+export function gamingClaimsBeyondEvidence(answer: string, knowledge: GamingStoredKnowledgeContext, objects: (text: string) => boolean): boolean {
+  if (!objects(answer)) return false;
+  const evidence = buildGamingJudgeEvidence(knowledge) ?? [];
+  const rest = citedAnswerParts(answer).flatMap(({ text, citations }) => {
+    const lines = evidence.filter(passage => citations.includes(passage.sourceNumber)).flatMap(passage => segmentSemanticText(passage.text).map(line => line.text));
+    return segmentSemanticText(text).map(statement => {
+      let tokens: string[] = statement.text.match(CLAIM_TOKEN) ?? [];
+      while (tokens.length <= MAX_CLAIM_TOKENS && objects(tokens.join(' '))) {
+        const claim = objectionableTokens(tokens, objects);
+        if (!lines.some(line => printsClaim(tokens, claim, line, objects))) break;
+        tokens = tokens.filter((_, index) => !claim.includes(index));
+      }
+      return tokens.join(' ');
+    });
+  });
+  // The rule is asked again about the whole answer without what its lines print. Nothing else that it recognizes escapes it.
+  return objects(rest.join('\n'));
 }
 
 /** Source aliases bind the exact selected identity and revision set. The model

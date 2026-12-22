@@ -79,7 +79,7 @@ import type { GamingCoverageIntent } from '@shared/gaming/gamingRetrievalPolicy.
 import { gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
 import { checkGamingAnswerIntegrity, checkGamingConversationalAnswerIntegrity, gamingAnswerQualifications,
   createGamingEvidenceClaims, createGamingProseCitations, PARTIAL_EXTRACTION_QUALIFICATION,
-  gamingVisibleProse, requiresGamingClosedPassages, resolveGamingGuideCitations, retainGamingSubjectClaims } from '@services/gamingAnswerIntegrity.js';
+  gamingClaimsBeyondEvidence, gamingVisibleProse, requiresGamingClosedPassages, resolveGamingGuideCitations, retainGamingSubjectClaims } from '@services/gamingAnswerIntegrity.js';
 import { formatGamingGuidePresentation } from '@services/gamingGuidePresentation.js';
 import { GAMING_FILTERED_ANSWER_REASON, GAMING_PRE_LIMITATION_CANDIDATE, GAMING_PRESENTED_ANSWER, GAMING_UNSTATED_PARTS,
   type GamingPresentedAnswer, type GamingUnstatedParts } from '@shared/gaming/gamingPresentedAnswerBinding.js';
@@ -1594,6 +1594,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
               ...(reviewedProse ? { gamingEvidenceReview: true } : {}),
               // The reviews decide the printed procedure as well, and the publisher's release the printed report.
               ...((gameplaySelection || patchSelection) && validationMode !== 'legacy' ? { gamingPrintedEvidence: true } : {}),
+              ...(!conversation && validationMode !== 'legacy' ? { gamingClaimsBeyondEvidence: (answer: string, recognized: (text: string) => boolean) =>
+                gamingClaimsBeyondEvidence(answer, clearKnowledge, recognized) } : {}),
               ...(evidenceClaims ? { gamingEvidenceClaims: evidenceClaims } : {}),
               ...(gamingDocumentedVersion ? { gamingDocumentedVersion } : {}),
               ...(prepared?.requireRequestCoverage && runtime?.skipStoredRetrieval && runtime.observeGamingFixtureAnswer

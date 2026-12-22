@@ -806,6 +806,14 @@ function buildExactLiteralTrinityResult(params: {
   };
 }
 
+/** What the caller of a Gaming answer knows of its evidence. Server-owned, and read only where the caller decides the answer by it. */
+export interface TrinityGamingEvidenceOptions {
+  /** Whether the answer makes a claim that a rule recognizes and that no page line it cites prints. */
+  gamingClaimsBeyondEvidence?: (answer: string, recognized: (text: string) => boolean) => boolean;
+}
+// A page cannot attest to what this service did. A text that names it is no report of a page.
+const OWN_SERVICE_NAME = /\b(?:arcanos|chatgpt)\b/iu;
+
 /** Fail closed on explicit echoes of the internal presentation review. */
 function assertGamingPresentationOutputIsPublic(text: string): void {
   const internalHeading = /^[\s#*_>-]*Gaming CLEAR(?: Presentation)? (?:draft|checklist|review|scores?)(?:\s*[:*_#]|[ \t]*$)/iu;
@@ -860,7 +868,7 @@ export async function runThroughBrain(
   prompt: string,
   sessionId?: string,
   overrideFlag?: string,
-  options: TrinityRunOptions = {},
+  options: TrinityRunOptions & TrinityGamingEvidenceOptions = {},
   runtimeBudget: RuntimeBudget = createRuntimeBudget(),
   internalContext?: { escalated: boolean; originalTier: Tier }
 ): Promise<TrinityResult> {
@@ -943,6 +951,12 @@ export async function runThroughBrain(
   const maxBudget = getInvocationBudget(tier);
   const budget = new InvocationBudget(maxBudget);
   const capabilityFlags = deriveTrinityCapabilityFlags(options.toolBackedCapabilities);
+  // A guide has a narrator and a game can have an assistant. What a cited line prints of them is for the caller's reviews.
+  const claimsServiceActivity = (text: string): boolean => {
+    const recognized = (statement: string) => gamingProseClaimsServiceActivity(statement, capabilityFlags);
+    return options.gamingClaimsBeyondEvidence && !OWN_SERVICE_NAME.test(text)
+      ? options.gamingClaimsBeyondEvidence(text, recognized) : recognized(text);
+  };
   const structuredOutputValidator = finalOutputContract
     ? createTrinityStructuredOutputValidator(finalOutputContract) : undefined;
   const validateStructuredOutput = structuredOutputValidator
@@ -1335,7 +1349,7 @@ export async function runThroughBrain(
         if (gamingEvidenceReview) {
           // As on the staged path: the review decides every statement, so
           // only the limitations the request itself calls for are derived.
-          if (gamingProseClaimsServiceActivity(candidateText, capabilityFlags)) throw new TrinityStructuredOutputError('unsupported_claim');
+          if (claimsServiceActivity(candidateText)) throw new TrinityStructuredOutputError('unsupported_claim');
           const { reasoningHonesty } = prepareTrinityDirectAnswerHonesty({
             candidateText: '', userPrompt: directAnswerUserIntentPrompt, capabilityFlags, outputControls,
           });
@@ -2419,7 +2433,7 @@ export async function runThroughBrain(
     // A review decides every statement of reviewed prose against the evidence,
     // so no wording is rewritten here and no notice is added. A statement
     // about what this service did or will keep is never one for that review.
-    if (gamingEvidenceText && gamingProseClaimsServiceActivity(translatedFinalText, capabilityFlags)) {
+    if (gamingEvidenceText && claimsServiceActivity(translatedFinalText)) {
       throw new TrinityStructuredOutputError('unsupported_claim');
     }
     const evidenceBoundText = serverPrintedPassages || gamingEvidenceText;

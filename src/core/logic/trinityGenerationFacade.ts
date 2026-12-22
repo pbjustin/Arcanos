@@ -11,7 +11,7 @@ import { generateRequestId } from '@shared/idGenerator.js';
 import { resolveGamingGuideIntakePolicy } from '@shared/gaming/gamingGuideIntakeCore.js';
 import { resolveGamingPresentationPolicy } from '@shared/gaming/gamingPromptCore.js';
 
-import { runThroughBrain, type TrinityResult, type TrinityRunOptions } from './trinity.js';
+import { runThroughBrain, type TrinityGamingEvidenceOptions, type TrinityResult, type TrinityRunOptions } from './trinity.js';
 import { readIntentMode, resolveIntentMode } from './trinityHonesty.js';
 
 export type TrinityGenerationMessage = OpenAI.Chat.Completions.ChatCompletionMessageParam;
@@ -37,7 +37,7 @@ export interface TrinityGenerationContext {
   client: OpenAI;
   requestId?: string;
   runtimeBudget?: RuntimeBudget;
-  runOptions?: Omit<TrinityRunOptions, 'sourceEndpoint'>;
+  runOptions?: Omit<TrinityRunOptions, 'sourceEndpoint'> & TrinityGamingEvidenceOptions;
 }
 
 export interface TrinityGenerationFacadeRequest {

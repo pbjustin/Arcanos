@@ -77,11 +77,15 @@ export const GAMING_READING_INSTRUCTIONS = [SEMANTIC_READING_INSTRUCTIONS, ...GA
   'A sequel, a remake, a spin-off or a separately released edition of the requested game is another subject. A mode, class, region, season or feature of the requested game is not.',
   'When the request names no version or edition, a page that names one still APPLIES.'
 ].join('\n');
+// Both reviews have to tell a character of the page from this service: the backend lets a sentence through that repeats a cited line.
+const GAMING_PAGE_ACTORS = 'An assistant, a narrator or a "we" that the lines speak of belongs to the page. It is not this service, and what is said of it is judged by the lines.';
 export const GAMING_JUDGE_INSTRUCTIONS = [SEMANTIC_EVIDENCE_INSTRUCTIONS, ...GAMING_SCOPE,
-  'A unit that says this assistant or service did, saw, checked, saved or will remember something is not gameplay, and no source line supports it: it is UNSUPPORTED. So is a unit that reports what the player\'s own account, save file or inventory holds.',
+  'A unit that says this assistant or service did, saw, checked, saved or will remember something is not gameplay, and no source line supports it: it is UNSUPPORTED. So is a unit that reports what the player\'s own account, save file or inventory holds. ' + GAMING_PAGE_ACTORS,
   'qualifications are server notices already attached to the answer. They are not units and receive no verdict.'
 ].join('\n');
-export const GAMING_COUNTER_INSTRUCTIONS = [SEMANTIC_COUNTER_INSTRUCTIONS, ...GAMING_SCOPE].join('\n');
+export const GAMING_COUNTER_INSTRUCTIONS = [SEMANTIC_COUNTER_INSTRUCTIONS, ...GAMING_SCOPE,
+  'No line speaks about what this assistant or service did, saw, checked, saved or will remember, or about what the player\'s own account, save file or inventory holds: the denial of such a statement is NOT_STATED. ' + GAMING_PAGE_ACTORS
+].join('\n');
 
 export { gamingJudgeGenerationContext } from '@shared/gaming/gamingJudgeEvidence.js';
 
