@@ -1744,8 +1744,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const playerContext = resolveGamingPlayerContext(input, input.question);
       if (!parsed.data.platform && questionScope.platform)
         playerContext.contextOrigins = { ...playerContext.contextOrigins, platform: 'question' };
+      // The changes of a patch are first reported from the publisher's own list, without a reading. That report needs the old questions.
       const read = input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION && research && readsGamingEvidence({ ...request, guideUrls, auditEnabled: false })
-        ? { [GAMING_QUESTION_READ]: true as const } : {};
+        && gamingSemanticLaneEligible(request) ? { [GAMING_QUESTION_READ]: true as const } : {};
       const workflow: Workflow = { id: randomUUID(), actor, budgetKey, createdAt: deps.now(), input, researchInterpretation,
         revision: 0, acquisitionWorkMs: 0, submittedUrls: new Set(), attemptedAcquisitionUrls: new Set(),
         round: 0, currentnessRound: 0, accepted: [], operations: new Map(),

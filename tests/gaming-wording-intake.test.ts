@@ -394,6 +394,10 @@ describe('a platform or a region that stands in the question', () => {
     expect(await first(question)).toMatchObject({ nextAction: 'clarify', reason });
   });
 
+  it('is still asked for before the closed report on a patch, which no reading sees', async () => {
+    expect(await first('What did the latest Elden Ring patch change about the controls on Xbox?', { game: 'Elden Ring' })).toMatchObject({ nextAction: 'clarify', reason: 'PLATFORM_REQUIRED' });
+  });
+
   it('is asked for later where only a page makes it matter', async () => {
     const run = workflow();
     const request = query('Which lever controls the drawbridge?');
