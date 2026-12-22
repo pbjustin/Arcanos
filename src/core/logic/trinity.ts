@@ -806,11 +806,6 @@ function buildExactLiteralTrinityResult(params: {
   };
 }
 
-/** What the caller of a Gaming answer knows of its evidence. Server-owned, and read only where the caller decides the answer by it. */
-export interface TrinityGamingEvidenceOptions {
-  /** Whether the answer makes a claim that a rule recognizes and that no page line it cites prints. */
-  gamingClaimsBeyondEvidence?: (answer: string, recognized: (text: string) => boolean) => boolean;
-}
 // A page cannot attest to what this service did. A text that names it is no report of a page.
 const OWN_SERVICE_NAME = /\b(?:arcanos|chatgpt)\b/iu;
 
@@ -868,7 +863,7 @@ export async function runThroughBrain(
   prompt: string,
   sessionId?: string,
   overrideFlag?: string,
-  options: TrinityRunOptions & TrinityGamingEvidenceOptions = {},
+  options: TrinityRunOptions = {},
   runtimeBudget: RuntimeBudget = createRuntimeBudget(),
   internalContext?: { escalated: boolean; originalTier: Tier }
 ): Promise<TrinityResult> {

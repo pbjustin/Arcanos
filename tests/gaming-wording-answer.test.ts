@@ -40,6 +40,9 @@ jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
 const { createGamingHybridWorkflow } = await import('../src/services/gamingHybridKnowledge.js');
 const { runGameplayPipeline } = await import('../src/services/gamingPipeline.js');
 const { aiLogger, logger } = await import('../src/platform/logging/structuredLogging.js');
+const { GAMING_PRESENTED_ANSWER } = await import('../src/shared/gaming/gamingPresentedAnswerBinding.js');
+/** Set by the one test that takes the proof of the reading off the generated answer. */
+let withoutReading = false;
 
 const environment: Record<string, string> = { ARCANOS_PROCESS_KIND: 'web', RUN_WORKERS: 'false', ALLOW_MOCK_OPENAI: 'false', ARCANOS_GAMING_DISCOVERY_ENABLED: 'false',
   ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED: 'false', ARCANOS_GAMING_RAG_ENABLED: 'false', ARCANOS_GAMING_CURATED_SOURCES_JSON: '[]' };
@@ -48,6 +51,7 @@ configureLiveValidationModelRuntime(coordinatedStageModels(LIVE_VALIDATION_CORE_
 const judgeMode = 'ARCANOS_GAMING_EVIDENCE_JUDGE';
 let saved: Record<string, string | undefined>;
 beforeEach(() => {
+  withoutReading = false;
   saved = Object.fromEntries([...Object.keys(environment), judgeMode].map(key => [key, readRuntimeEnv(key)]));
   for (const [key, value] of Object.entries(environment)) writeRuntimeEnv(key, value);
   unsetRuntimeEnv(judgeMode);
@@ -108,7 +112,13 @@ async function ask({ game, question, mode = 'guide', request = {}, answer, relea
   const client = { responses: { create }, models: { retrieve: async (id: string) => ({ id }) } } as never;
   const workflow = createGamingHybridWorkflow({ retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }),
     ingest: async () => { throw new Error('Nothing is stored here.'); },
-    generate: (input, prepared) => runGameplayPipeline(input, prepared, { client, skipStoredRetrieval: true }) });
+    generate: async (input, prepared) => {
+      const generated = await runGameplayPipeline(input, prepared, { client, skipStoredRetrieval: true });
+      if (!withoutReading) return generated;
+      const data = { ...generated.data };
+      Object.defineProperty(data, GAMING_PRESENTED_ANSWER, { value: { ...(generated.data as any)[GAMING_PRESENTED_ANSWER], evidenceReading: undefined } });
+      return { ...generated, data };
+    } });
   const context = { actorKey: 'wording-answer', requestId: 'wording-answer' };
   const first = (await workflow.query({ contractVersion: 'gaming-hybrid-v2', idempotencyKey: 'wording-query', game, question, mode, storagePolicy: 'transient_only',
     semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' }, ...request } as never, context)).body;
@@ -412,6 +422,10 @@ describe('a question about the latest patch', () => {
     expect(response).toBe(`Patch 1.10, regulation 1.10.1 [1, 2].\n\n### Official patch notes (selected excerpts only)\n\n- ${sword} [2]\n- ${stamina} [2]`);
     // The publisher's own lines are printed. They need no review.
     expect(formats.filter(format => SEMANTIC_AUDIT_FORMATS.includes(format))).toEqual([SEMANTIC_READING_FORMAT]);
+    // They are delivered only beside the proof of that reading.
+    withoutReading = true;
+    const unproven = await ask(patch(everything, [sword, stamina], [says(sword), says(stamina)]));
+    expect([unproven.response, unproven.result.reason]).toEqual([undefined, 'INVALID_GENERATED_ANSWER']);
   });
 
   const only = 'The following applies to PvP only.';

@@ -1215,11 +1215,12 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     const binding = (generated.data as typeof generated.data & GamingPresentedAnswerCarrier)[GAMING_PRESENTED_ANSWER];
     const judged = binding?.factualIntegrity === 'semantic_evidence_v1';
     // Only a patch report printed from the publisher's release is delivered
-    // without the reading and both reviews. A printed procedure needs them like
-    // any other answer. The legacy mode alone delivers it as printed.
-    const semanticMode = gamingEvidenceValidationMode() !== 'legacy' && !gamingPatchSelection;
+    // without the two reviews. A printed procedure needs them like any other
+    // answer. The legacy mode alone delivers it as printed.
+    const readingRequired = gamingEvidenceValidationMode() !== 'legacy';
+    const reviewRequired = readingRequired && !gamingPatchSelection;
     const printedProcedure = binding?.factualIntegrity === 'gameplay_selection_v1';
-    if (semanticMode && !judged || judged && response !== generated.data.response) {
+    if (reviewRequired && !judged || judged && response !== generated.data.response) {
       return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
     }
     if (v2 || judged) {
@@ -1248,7 +1249,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         ? assessGamingAnswerCoverage(response, workflow.pipeline, usable, finalCoverage, releaseIndex, article,
           gamingAnswerQualifications(workflow.pipeline, usable, advisoryAllowed ? qualification : undefined, scopedNotice),
           undefined, binding.typedCoverageDeferred === true) : undefined;
-      if (semanticMode && !hasCurrentGamingReading(binding.evidenceReading, { input: workflow.pipeline, knowledge: usable,
+      if (readingRequired && !hasCurrentGamingReading(binding.evidenceReading, { input: workflow.pipeline, knowledge: usable,
         assessment: finalPipelineEvidenceAssessment, sources: generated.data.sources }))
         return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
       if (judged ? !hasCurrentGamingJudgment(binding.judgeProof, {
