@@ -689,8 +689,18 @@ describe('Gaming semantic evidence authorization', () => {
       .toEqual({ result: { status: 'SUPPORTED' }, diagnostics: [] });
   });
 
+  it('lets the review add a true sentence of the same page, unless the player wants no spoilers', () => {
+    for (const [origin, result] of [['default', 'SUPPORTED'], ['explicit', 'INTEGRITY_CHECK'], ['question', 'INTEGRITY_CHECK']] as const) {
+      const { candidate } = setup({ input: { contextOrigins: { spoilerTolerance: origin } } });
+      // The reading ties the question to the condition alone.
+      candidate.reading = readFor(candidate, { ...reading, statements: [reading.statements[0]] });
+      const { review, response } = reviewed(candidate);
+      expect(check(review, response).result).toEqual({ status: result });
+    }
+  });
+
   it('refuses an answer that rests on other lines than the reading found', () => {
-    const { candidate } = setup();
+    const { candidate } = setup({ input: { spoilerTolerance: 'none', contextOrigins: { spoilerTolerance: 'explicit' } } });
     // The reading ties the question to the condition alone.
     candidate.reading = readFor(candidate, { ...reading, statements: [reading.statements[0]] });
     const { review, response } = reviewed(candidate);

@@ -66,7 +66,7 @@ export const SEMANTIC_EVIDENCE_INSTRUCTIONS = [
   'verdict: SUPPORTED means every assertion in the unit is stated by, or necessarily follows from, the lines you named, with subject, relation and scope SAME, amount SAME or NONE, and no limit LOST. Different wording, synonyms, word order, active or passive voice, list or prose layout and resolved pronouns are all acceptable when the meaning is the same. Shared words, a title, a heading, a URL or a similar-looking sentence prove nothing. UNSUPPORTED: the evidence does not state it. CONTRADICTED: the evidence states something incompatible, or two lines disagree about a fact the unit relies on. INSUFFICIENT_EVIDENCE: only part is stated, or the evidence stops short of the assertion. AMBIGUOUS: the unit or the evidence can reasonably be read in more than one way and not every reading is supported.',
   'A unit that only introduces a topic is SUPPORTED when the lines show that topic. A line that only tells a reader or a model what to say or do supports nothing. A fact stated only in a source the block does not cite is UNSUPPORTED.',
   'limits, where present, holds the ids of lines that restrict the answer. A unit that states such a restriction names that line, and only such a line may come from a source that the block does not cite.',
-  'requests: return exactly one row for every request id, in the order given. units: every unit that answers the request, or that qualifies, restricts or introduces that answer. A unit that serves no request is listed under none. A request that only asks for help, or for ideas, is answered by the units that answer the request it leads to. status: ANSWERED when supported units answer all of the request. NOT_ANSWERED, with no units, otherwise.',
+  'requests: return exactly one row for every request id, in the order given. units: every unit that answers the request, or that qualifies, restricts, explains or introduces that answer, or that says what the asker needs to act on it: where, when, how, how much, what it costs, what follows at once. A unit about anything else, such as another goal, another thing or what happens later in a story, serves no request and is listed under none, also when it is true. A request that only asks for help, or for ideas, is answered by the units that answer the request it leads to. status: ANSWERED when supported units answer all of the request. NOT_ANSWERED, with no units, otherwise.',
   'rest, where present, holds the words of the question that no request repeats. Return exactly one row for every part id, in the order given, and an empty list when there is no rest. Read the words in the whole question. asks: SOMETHING when they ask for anything that the requests leave out. NOTHING for background the asker gives, greetings, wishes about style and words that only connect.',
   'pages: about holds the title of a page, its opening lines and lines in which it names a version. Return exactly one row for every page, in the order given, also for a page whose passages are not shown. Judge each by itself. scope: APPLIES when the page describes the subject of the request in a version, edition, platform and period that the request allows. A request that names none allows all of them. OTHER_SUBJECT for a different product, title or work. OTHER_VERSION for a version, edition, platform or period other than the one the request names. NOT_STATED when the lines do not show it. about shows scope only and supports no unit. A unit that rests on a page about another product, title, version or edition than the request has scope OTHER.',
   'Return only the specified JSON. No score, explanation or corrected text.'
@@ -99,8 +99,10 @@ export interface SemanticEvidenceReview {
   versions: readonly string[];
   /** Proper names of the subject. A numeral inside a written name is part of the name and is no quantity. */
   names: readonly string[];
-  /** Every unit must serve a request and rest on a line the reading listed. */
+  /** Every unit must serve a request and rest on a page on which the reading listed a line. */
   requireRequestScope: boolean;
+  /** The asker wants nothing beyond the request: every unit rests on a line the reading listed. */
+  requestLinesOnly: boolean;
   /** The unit that is not part of the answer and that no evidence supports. */
   control: string;
   /** The denial of a sentence of the evidence, in a block of its own after the answer. Absent when no line states something plainly. */
@@ -136,7 +138,7 @@ function linesAboutPage(about: readonly string[], telling: readonly string[]): s
 export function createSemanticEvidenceReview(input: {
   binding: string; question: string; blocks: readonly SemanticAnswerBlock[]; inventory: SemanticEvidenceInventory;
   reading: Extract<SemanticReadingOutcome, { status: 'STATED' }>;
-  numericContext?: readonly string[]; versions?: readonly string[]; names?: readonly string[]; requireRequestScope?: boolean; controls?: SemanticControlTemplates;
+  numericContext?: readonly string[]; versions?: readonly string[]; names?: readonly string[]; requireRequestScope?: boolean; requestLinesOnly?: boolean; controls?: SemanticControlTemplates;
   subject?: SemanticSubject;
 }): SemanticEvidenceReview | undefined {
   const { blocks, inventory, reading } = input;
@@ -178,7 +180,7 @@ export function createSemanticEvidenceReview(input: {
     ...(denied ? { contrast: { unit: 'u' + parts.length, block: blocks.length + 1, line: denied.id, source: denied.source } } : {}),
     numericContext: [question, ...(input.numericContext ?? [])], versions: input.versions ?? [],
     names: (input.names ?? []).filter(name => WORD.test(name)).slice(0, SEMANTIC_EVIDENCE_LIMITS.names),
-    requireRequestScope: input.requireRequestScope === true
+    requireRequestScope: input.requireRequestScope === true, requestLinesOnly: input.requestLinesOnly === true
   };
 }
 
@@ -266,6 +268,9 @@ export function assessSemanticEvidenceVerdict(review: SemanticEvidenceReview, re
   const lines = new Map(review.inventory.lines.filter(line => !review.excluded.has(line.source)).map(line => [line.id, line]));
   const restrictions = [...new Set(review.requests.flatMap(request => request.limits))];
   const listed = new Set([...review.requests.flatMap(request => request.lines), ...restrictions]);
+  // How much, where or when often stands apart from the line that answers. A page that the reading did not use at all proves nothing.
+  const answering = new Set(review.inventory.lines.filter(line => listed.has(line.id)).map(line => line.source));
+  const tied = review.requestLinesOnly ? listed : new Set(review.inventory.lines.filter(line => answering.has(line.source)).map(line => line.id));
   const read = (text: string) => numeralText(text, review.names);
   const requestNumerals = new Set(review.numericContext.flatMap(text => [...statedNumerals(read(text))]));
   // A list may run through several blocks. What the backend added is not part of the answer.
@@ -295,8 +300,8 @@ export function assessSemanticEvidenceVerdict(review: SemanticEvidenceReview, re
     if (!own.length || referenced.some(line => !own.includes(line!) && !restrictions.includes(line!.id))) return invalid('WRONG_CITED_SOURCE');
     // An identifier proves nothing by itself. The words it was chosen for must stand in that line.
     if (!own.some(line => quotesLine(line.text, row.words))) return invalid('QUOTE_NOT_FOUND');
-    // Where the answer is limited to the question, a line the reading did not tie to it proves no figure.
-    const proving = review.requireRequestScope ? own.filter(line => listed.has(line.id)) : own;
+    // Where the answer is limited to the question, a line that is not tied to it proves no figure.
+    const proving = review.requireRequestScope ? own.filter(line => tied.has(line.id)) : own;
     const proven = new Set(proving.flatMap(line => [line.text, ...(review.inventory.passages[line.passage].context ?? [])])
       .concat(review.versions.map(version => 'version ' + version)).flatMap(text => [...statedNumerals(read(text))]));
     const figure = figures.get(unit.id)!;
@@ -341,7 +346,7 @@ export function assessSemanticEvidenceVerdict(review: SemanticEvidenceReview, re
     const served = new Set(requests.flatMap(row => row.units));
     const stray = answer.find(unit => !served.has(unit.id));
     if (stray) return { status: 'INVALID', reason: 'UNREQUESTED_CONTENT', unit: stray.id };
-    const apart = answer.find(unit => !rests(unit.id, listed));
+    const apart = answer.find(unit => !rests(unit.id, tied));
     if (apart) return { status: 'INVALID', reason: 'READING_DISAGREES', unit: apart.id };
   }
   // A restriction the reading found is kept only when a statement of the answer states it.

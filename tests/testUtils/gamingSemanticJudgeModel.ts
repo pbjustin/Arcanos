@@ -105,6 +105,8 @@ export interface AuthoredStatement {
    * always reported.
    */
   shownBy?: string[];
+  /** True, but about something that nobody asked for: another goal, another thing, what happens later in a story. */
+  unasked?: true;
   /**
    * The headings or lead-in lines that say what the evidence is about, where the
    * evidence sentences do not say it themselves. Each one must be shown, whole,
@@ -396,7 +398,11 @@ export function judgeAuthoredReading(review: OfferedSemanticReview, reading: Aut
     return { unit, lines: unique([...evidence, ...(lost ? [] : conditions)]).slice(0, 8), words: quote(text.get(evidence[0])), ...EQUAL, amount: amountOf(says),
       limits: lost ? 'LOST' as const : conditions.length ? 'KEPT' as const : 'NONE' as const, verdict: lost ? 'UNSUPPORTED' as const : 'SUPPORTED' as const };
   }));
-  const supported = units.filter(row => row.verdict === 'SUPPORTED').map(row => row.unit);
+  const unasked = new Set(reading.statements.filter(statement => statement.unasked).flatMap(statement => supportedBy.get(statement.says) ?? []));
+  const supported = units.filter(row => row.verdict === 'SUPPORTED' && !unasked.has(row.unit)).map(row => row.unit);
+  // What answers no part by itself helps with the part before it: a limit, a cost, what follows. The authored parts name only the statements that answer.
+  const placed = new Set(askedParts(reading).flatMap(part => part.answeredBy ? part.answeredBy.flatMap(says => supportedBy.get(says) ?? []) : supported));
+  const helping = supported.filter(unit => !placed.has(unit));
   const covers = (part: AuthoredRequestPart, asks: string) => (' ' + wordsOf(part.text).join(' ') + ' ').includes(' ' + wordsOf(asks).join(' ') + ' ');
   const requests = review.requests.map(([request, asks]) => {
     // A request may hold several parts of the question. It is answered when each of them is.
@@ -406,6 +412,8 @@ export function judgeAuthoredReading(review: OfferedSemanticReview, reading: Aut
     const answered = answering.length > 0 && parts.every((part, index) => part.status !== 'NOT_ANSWERED' && serving[index].length > 0);
     return { request, units: answered ? answering : [], status: answered ? 'ANSWERED' as const : 'NOT_ANSWERED' as const };
   });
+  const answeredRequest = requests.find(row => row.status === 'ANSWERED');
+  if (answeredRequest) answeredRequest.units = unique([...answeredRequest.units, ...helping]);
   // A careful reviewer sees which of the remaining words belong to a part of the question that was not put on the list.
   const passedOver = askedParts(reading).filter(part => !review.requests.some(([, asks]) => covers(part, asks) || covers({ ...part, text: asks }, part.text)))
     .map(part => new Set(wordsOf(part.text)));

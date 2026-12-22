@@ -1411,7 +1411,7 @@ describe('semantic evidence verdict assessment', () => {
       // Without the limit a supported statement may stand beside the answer.
       expect(assess(twoRequests(), serve(careful(made), [hold], [minutes]))).toEqual({ status: 'SUPPORTED' });
       // It is said to serve a request, on a line the reading tied to none.
-      const apart = twoRequests({ requireRequestScope: true, requests: inventory => [
+      const apart = twoRequests({ requireRequestScope: true, requestLinesOnly: true, requests: inventory => [
         { id: 'r1', asks: 'how do i reset the meter', lines: [lineIn(inventory, 'Holding')], limits: [] },
         { id: 'r2', asks: 'how long does it take', lines: [lineIn(inventory, 'A reset lasts')], limits: [] }] });
       expect(assess(apart, serve(careful(apart), [hold, cover], [minutes]))).toEqual(invalid('READING_DISAGREES', cover));
@@ -1421,10 +1421,20 @@ describe('semantic evidence verdict assessment', () => {
       const answer = { blocks: [{ block: 1, text: 'The reset takes 5 minutes.', citations: [1] }],
         passages: [{ source: 1, text: 'A reset lasts a while. The cover weighs 5 grams.' }],
         requests: (inventory: SemanticEvidenceInventory) => [{ id: 'r1', asks: 'how long does it take', lines: [lineIn(inventory, 'A reset lasts')], limits: [] }] };
-      const conservative = review({ ...answer, requireRequestScope: true });
+      const conservative = review({ ...answer, requireRequestScope: true, requestLinesOnly: true });
       expect(assess(conservative, approving(conservative))).toEqual(invalid('NUMERIC_MISMATCH', realUnits(conservative)[0]));
       const open = review(answer);
       expect(assess(open, approving(open))).toEqual({ status: 'SUPPORTED' });
+    });
+
+    it('takes what stands apart from the answering line from a page that the reading used, and from no other', () => {
+      const pages = { blocks: [{ block: 1, text: 'The reset lasts a while. The cover weighs 5 grams.', citations: [1, 2] }],
+        requests: (inventory: SemanticEvidenceInventory) => [{ id: 'r1', asks: 'how long does it take', lines: [lineIn(inventory, 'A reset lasts')], limits: [] }] };
+      const cover = 'The cover weighs 5 grams.';
+      const same = review({ ...pages, blocks: [{ ...pages.blocks[0], citations: [1] }], passages: [{ source: 1, text: 'A reset lasts a while.' }, { source: 1, text: cover }], requireRequestScope: true });
+      expect(assess(same, approving(same))).toEqual({ status: 'SUPPORTED' });
+      const other = review({ ...pages, passages: [{ source: 1, text: 'A reset lasts a while.' }, { source: 2, text: cover }], requireRequestScope: true });
+      expect(assess(other, approving(other)).status).not.toBe('SUPPORTED');
     });
 
     it('returns INVALID CONDITION_DROPPED when no statement of the answer names a line that the reading found to restrict it', () => {

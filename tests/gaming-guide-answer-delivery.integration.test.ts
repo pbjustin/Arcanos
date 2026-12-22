@@ -1163,8 +1163,8 @@ describe('citation binding for the broad Ventures overview', () => {
   // backend's own number and citation checks stop them.
   it.each<[string, string, Omit<AuthoredStatement, 'says'> | 'careless', string | undefined]>([
     ['off-topic but source-backed', 'Galactic Seasons have four stages.',
-      { evidence: ['Galactic Seasons have four stages.'] }, 'UNREQUESTED_CONTENT'],
-    ['off-topic source-backed description', offTopic, { evidence: [offTopic] }, 'UNREQUESTED_CONTENT'],
+      { evidence: ['Galactic Seasons have four stages.'], unasked: true }, 'UNREQUESTED_CONTENT'],
+    ['off-topic source-backed description', offTopic, { evidence: [offTopic], unasked: true }, 'UNREQUESTED_CONTENT'],
     ['unsupported entry mechanic', 'Players join Ventures by upgrading an existing Venture character.',
       { verdict: 'CONTRADICTED', reason: 'DIFFERENT_SUBJECT', evidence: [join] }, 'CONTRADICTED'],
     ['inconsistent count', 'Expert Ventures have nine stages.',

@@ -1,3 +1,4 @@
+import { gamingShortNames } from '@shared/gaming/gamingAcquiredIdentity.js';
 import type OpenAI from 'openai';
 import { getEnv } from '@platform/runtime/env.js';
 import { getRequestAbortSignal, throwIfRequestAborted } from '@arcanos/runtime';
@@ -115,7 +116,7 @@ interface JudgeCandidate extends JudgeContext {
 
 const gameNames = (game?: string) => {
   const registered = game ? resolveGamingRegistryGame(game) : undefined;
-  return [game, registered?.name, ...(registered?.aliases ?? [])].filter((name): name is string => typeof name === 'string' && name.length > 0);
+  return [game, registered?.name, ...(registered?.aliases ?? []), ...(game ? gamingShortNames(game) : [])].filter((name): name is string => typeof name === 'string' && name.length > 0);
 };
 const stated = (values: ReadonlyArray<string | undefined>) => values.filter((value): value is string => typeof value === 'string' && value.length > 0);
 /** The release that one verified official index among the sources names as current. The index itself is not shown as evidence. */
@@ -377,8 +378,10 @@ export function prepareGamingJudgment(candidate: JudgeCandidate, declined?: (rea
     versions: stated([request.currentVersion]),
     // A sequel number belongs to the title. It supports no quantity in the answer.
     names: scope.names,
-    // A conservative spoiler preference limits the answer to what was asked.
-    requireRequestScope: candidate.input.mode === 'guide' && candidate.input.spoilerMode !== 'full'
+    // Without leave for spoilers the answer keeps to what was asked. The reviewer decides what belongs to it. Where the player said so
+    // in words or in the field, only lines that the reading tied to the question count.
+    requireRequestScope: candidate.input.mode === 'guide' && candidate.input.spoilerMode !== 'full',
+    requestLinesOnly: ['explicit', 'question'].includes(candidate.input.contextOrigins?.spoilerTolerance ?? 'default')
   });
   if (!review) return void declined?.('REVIEW_LIMITS');
   const body = semanticEvidenceReviewData(review);

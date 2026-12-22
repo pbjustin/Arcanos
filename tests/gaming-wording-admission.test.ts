@@ -600,6 +600,39 @@ describe('sentences and titles about an edition', () => {
   });
 });
 
+describe('the names that pages use for a game with a subtitle', () => {
+  const wall = [{ text: 'It stands behind the mill.', evidence: ['The hidden wall stands behind the mill'] }];
+  const about = (name: string, title = name + ' hidden wall guide'): Page => ({ title, body: `<h1>Hidden wall</h1><p>The hidden wall is a secret in ${name}.</p><p>The hidden wall stands behind the mill.</p>` });
+  it.each([['The Witcher 3: Wild Hunt', 'The Witcher 3'], ['The Witcher 3: Wild Hunt', 'Witcher 3'], ['The Legend of Zelda: Ocarina of Time', 'Ocarina of Time'], ['Lantern Reach 2: The Long Night', 'Lantern Reach 2']])('reads a page for %s that says "%s"', async (game, name) => {
+    await delivers({ game, question: 'Where is the hidden wall?' }, [about(name)], wall);
+  });
+  it.each([['Monster Hunter: World', 'Monster Hunter'], ['The Witcher 3: Wild Hunt', 'The Witcher 2'], ['The Witcher 3: Wild Hunt', 'The Witcher'], ['Lantern Reach 2: The Long Night', 'Lantern Reach']])('refuses a page for %s that says "%s"', async (game, name) => {
+    expect((await ask({ game, question: 'Where is the hidden wall?' }, [about(name)], wall)).requests).toBe(0);
+  });
+  it('takes a heading that begins with "In the" for the name of a quest', async () => {
+    const quest: Page = { title: "In the Eternal Fire's Shadow - The Witcher 3: Wild Hunt | Path Wiki", body: "<h1>In the Eternal Fire's Shadow</h1><p>In the Eternal Fire's Shadow is a secondary quest in The Witcher 3: Wild Hunt.</p><p>The hidden wall stands behind the mill.</p>" };
+    await delivers({ game: 'The Witcher 3: Wild Hunt', question: 'Where is the hidden wall?' }, [quest], wall);
+    const other: Page = { title: 'In Fallout 4: hidden wall', body: '<h1>In Fallout 4</h1><p>In Fallout 4 there is a hidden wall, as in The Witcher 3: Wild Hunt.</p><p>The hidden wall stands behind the mill.</p>' };
+    expect((await ask({ game: 'The Witcher 3: Wild Hunt', question: 'Where is the hidden wall?' }, [other], wall)).requests).toBe(0);
+  });
+});
+
+describe('a true sentence that the question did not ask for', () => {
+  const body = '<h1>Ferry</h1><p>The ferry is a ship in Lantern Reach.</p><p>Dock the ferry at the north pier.</p><p>The ferry holds six lanterns.</p>'
+    + '<h2>Later</h2><p>In the last chapter the ferryman burns the ferry.</p>';
+  const ferry: Page = { title: 'Lantern Reach ferry guide', body };
+  const dock: Said = { text: 'Dock it at the north pier.', evidence: ['Dock the ferry at the north pier'] };
+  const holds: Said = { text: 'It holds six lanterns.', evidence: ['The ferry holds six lanterns'] };
+  const burns: Said = { text: 'The ferryman burns it in the last chapter.', evidence: ['In the last chapter the ferryman burns the ferry'], unasked: true };
+  const asked = (question: string, request?: Record<string, unknown>): Asked => ({ game: 'Lantern Reach', question, ...(request ? { request } : {}) });
+  it('stays in the answer where the review finds that it helps', async () => {
+    await delivers(asked('Where do I dock the ferry?'), [ferry], [dock, holds]);
+  });
+  it('withholds an answer that tells what happens later', async () => {
+    expect((await ask(asked('Where do I dock the ferry?'), [ferry], [dock, burns])).answer).toBeUndefined();
+  });
+});
+
 describe('what the backend leaves out of a page, or leaves open', () => {
   const gate = [{ text: 'It opens at dusk.', evidence: ['The harbour gate opens at dusk'] }];
   const opens = '<p>The harbour gate opens at dusk.</p>';
