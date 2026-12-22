@@ -183,6 +183,8 @@ export function selectGamingGameScopedDocument<T extends {
     const games = unit.fields.filter(field => normal(field.label.split(/\s+\/\s+/u).at(-1)!) === 'game');
     if (!games.some(field => otherGame(field.value))) continue;
     if (isGamingDocumentMetadataUnit(unit)) return result('conflict', ['GAME_MISMATCH']);
+    // Where the evidence is read, a record of another game is left out whatever else it holds. One row decides nothing about the rest of the page.
+    if (evidenceReading && !hasUnquotedPrimarySourceDeclaration(unit.text)) { foreign.push(unit); continue; }
     // A foreign game paired with the requested game's specifically registered
     // edition is internally contradictory, rather than an unrelated record.
     const foreignGame = games.find(field => otherGame(field.value))!.value;

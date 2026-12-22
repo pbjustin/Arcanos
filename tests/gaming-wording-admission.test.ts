@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { ARCANOS_BEHAVIORAL_PROFILE } from '../src/shared/gpt/arcanosBehavioralProfile.js';
-import { assessGamingStructuralUsability, markGamingEvidenceUnitConflicts, withWholeGamingRecords } from '../src/shared/gaming/gamingStructuralEvidence.js';
+import { assessGamingStructuralUsability, markGamingEvidenceUnitConflicts, selectGamingGameScopedDocument, withWholeGamingRecords } from '../src/shared/gaming/gamingStructuralEvidence.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
 import { assessGamingSourcePolicy, extractGamingFreshnessMetadata } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { assessGamingClearSourceIdentity } from '../src/shared/gaming/gamingClearSource.js';
@@ -570,5 +570,45 @@ describe('sentences and titles about an edition', () => {
     expect(identity('It stands on a flat floor.', 'Minecraft Bedrock iron farm guide', false).reasonCodes).toEqual(['EDITION_UNVERIFIED']);
     expect(identity('The viewer requires Java 17 on your computer.', 'Minecraft iron farm guide', true)).toMatchObject({ pending: true, restricted: true });
     expect(identity('It stands on a flat floor.', 'Minecraft Bedrock iron farm guide', true).status).toBe('verified');
+  });
+});
+
+describe('a table row of another game', () => {
+  const upgrade = { game: 'Elden Ring', question: 'What do I need to upgrade the Uchigatana?' };
+  const stone = [{ text: 'You need a Smithing Stone.', evidence: ['Smithing Stone'] }];
+  const sword = (body: string): Page => ({ title: 'Elden Ring Uchigatana upgrade guide', body: '<h1>Elden Ring Uchigatana upgrade guide</h1><p>The Uchigatana is a weapon in Elden Ring.</p>' + body });
+
+  it.each([
+    ['holds an empty cell', table(['Game', 'Weapon', 'Material', 'Notes'], ['Elden Ring', 'Uchigatana', 'Smithing Stone', 'Common'], ['Skyrim', 'Katana', 'Steel Ingot', '-'])],
+    ['stands under unusual labels', table(['Game', 'Blade', 'Needed stone', 'Price'], ['Elden Ring', 'Uchigatana', 'Smithing Stone', '200'], ['Skyrim', 'Katana', 'Steel Ingot', '50'])],
+    ['is of a game that no rule knows', table(['Game', 'Blade', 'Needed stone'], ['Elden Ring', 'Uchigatana', 'Smithing Stone'], ['Harbor Keeper', 'Harpoon', 'Coral'])],
+    ['names an expansion of the requested game', table(['Game', 'Edition', 'Blade', 'Needed stone'], ['Elden Ring', 'Base game', 'Uchigatana', 'Smithing Stone'], ['Skyrim', 'Shadow of the Erdtree', 'Katana', 'Steel Ingot'])]
+  ])('is left out and does not refuse the page when it %s', async (_label, rows) => {
+    const { shown } = await delivers(upgrade, [sword(rows)], stone);
+    expect(shown.lines.join('\n')).not.toMatch(/Skyrim|Harbor Keeper|Steel Ingot|Coral/u);
+  });
+
+  it('answers nothing', async () => {
+    const ingot = [{ text: 'You need a Steel Ingot.', evidence: ['Steel Ingot'], verdict: 'UNSUPPORTED' as const, reason: 'DIFFERENT_SUBJECT' as const, shownBy: ['Skyrim'] }];
+    await withholds({ ...upgrade, question: 'What do I need to upgrade the katana?' }, [sword(table(['Game', 'Blade', 'Needed stone'], ['Elden Ring', 'Uchigatana', 'Smithing Stone'], ['Skyrim', 'Katana', 'Steel Ingot']))], ingot);
+    await withholds(upgrade, [sword(table(['Game', 'Blade', 'Needed stone'], ['Skyrim', 'Uchigatana', 'Steel Ingot'], ['Skyrim', 'Katana', 'Steel Ingot']))], ingot);
+  });
+
+  it.each([
+    ['it speaks for the page', table(['Game', 'Blade', 'Needed stone', 'Notes'], ['Elden Ring', 'Uchigatana', 'Smithing Stone', 'Common'], ['Skyrim', 'Katana', 'Steel Ingot', 'This guide is for Skyrim.'])],
+    ['it is a label of the page', '<p>Game: Skyrim</p><p>Hand the smith a Smithing Stone to upgrade the Uchigatana.</p>']
+  ])('still refuses the page when %s', async (_label, body) => {
+    const { requests, reasons } = await ask(upgrade, [sword(body)], stone);
+    expect([requests, reasons]).toEqual([0, [['GAME_MISMATCH']]]);
+  });
+
+  it('refuses the page as before in every lane without a reading', () => {
+    const text = 'Game: Skyrim; Blade: Katana; Notes: -';
+    const row: GamingEvidenceUnit = { id: 'row', kind: 'table_row', text, fields: [{ label: 'Game', value: 'Skyrim' }, { label: 'Blade', value: 'Katana' }, { label: 'Notes', value: '-' }],
+      context: { scope: 'table:0' }, provenance: { sourceUrl: 'https://guide-1.example.org/page', strategy: 'html_table', policyVersion: 'gaming-evidence-units/v1', locator: 'row', representation: 'html_dom' }, integrity: { status: 'ambiguous', reasons: ['ambiguous_field_mapping'] } };
+    const document = { publicUrl: 'https://guide-1.example.org/page', text: 'The Uchigatana needs a Smithing Stone.\n\n' + text, evidenceUnits: [row] };
+    expect(selectGamingGameScopedDocument(document, 'Elden Ring').status).toBe('unverified');
+    expect(selectGamingGameScopedDocument(document, 'Elden Ring', true)).toMatchObject({ status: 'projected', excludedUnitIds: ['row'] });
+    expect(selectGamingGameScopedDocument(document, 'Elden Ring', true).document.text).not.toContain('Skyrim');
   });
 });
