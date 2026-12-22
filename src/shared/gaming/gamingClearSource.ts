@@ -966,10 +966,25 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
  * evidence by itself, and no path stores it: its name may be that of another release. */
 export const GAMING_AMBIGUOUS_SCOPE_RULE = 'gaming.identity.ambiguous_scope_qualifier';
 
+const NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX'];
+/** The short forms that players build from a full name: its number in the other spelling, its initials ("FFXIV", "FF14", "MHW"), and
+ * the beginning of a single word before its number ("Civ 6"). They show a page to a reading. They prove no identity. */
+export function gamingShortNames(game: string): string[] {
+  const words = game.normalize('NFKC').match(/[\p{L}\p{N}'\u2019]+/gu) ?? [];
+  const last = words.at(-1) ?? '';
+  const place = words.length > 1 ? /^\d{1,2}$/u.test(last) ? Number(last) : NUMERALS.indexOf(last) + 1 : 0;
+  const numbers = place > 0 ? [...new Set([last, String(place), ...(NUMERALS[place - 1] ? [NUMERALS[place - 1]] : [])])] : [];
+  const title = numbers.length ? words.slice(0, -1) : words;
+  const initials = title.map(word => word[0].toUpperCase()).join('');
+  const starts = title.length === 1 ? Array.from({ length: Math.max(0, title[0].length - 3) }, (_, index) => title[0].slice(0, index + 3)) : [];
+  return [...new Set([...numbers.flatMap(number => [title.join(' ') + ' ' + number, ...(initials.length > 1 ? [initials + number, initials + ' ' + number] : []),
+    ...starts.map(start => start + ' ' + number)]), ...(!numbers.length && initials.length > 2 ? [initials] : [])])].filter(name => name !== game);
+}
+
 /** The names a page may use for a game, or for one edition of it. */
 export function gamingClearScopeNames(game: string, edition?: string): string[] {
   const registered = resolveGamingRegistryGame(game);
-  if (edition === undefined) return [game, registered?.name ?? '', ...(registered?.aliases ?? [])].filter(Boolean);
+  if (edition === undefined) return [...new Set([game, registered?.name ?? '', ...(registered?.aliases ?? []), ...gamingShortNames(game)])].filter(Boolean);
   const wanted = normalizeGamingRegistryEdition(game, edition);
   const known = registered?.editions.find(item => wanted !== undefined && normalizeGamingRegistryEdition(game, item.name) === wanted);
   return [...new Set([edition, known?.name ?? '', ...(known?.aliases ?? [])])].filter(Boolean);
@@ -996,7 +1011,7 @@ const NAME_CONTINUES = new RegExp('^\\s*[:\\u2013\\u2014-]\\s*\\p{L}|' + SEQUEL_
 /** Behind the last words of a title, a dash and a name are those of the site: "How to craft it in Name - Site". */
 const SITE_FOLLOWS = /^\s+[\u2013\u2014|-]\s+\p{L}/u;
 /** A name that is also an ordinary word names the game only as it is written. */
-const namedAsWritten = (game: string, name: string) => gamingIdentityNeedsExplicitContext(name)
+const namedAsWritten = (game: string, name: string) => gamingIdentityNeedsExplicitContext(name) || gamingShortNames(game).includes(name)
   || resolveGamingRegistryGame(game)?.caseSensitiveAliases?.includes(name) === true;
 
 /** The places where a text names the game, by its longest name there, with the text that follows. */
@@ -1035,6 +1050,11 @@ function usesLongerName(subjects: readonly string[], text: string, headings: str
   }));
 }
 
+/** Whether the clause that leads to a mention compares: "Unlike the ones in Name". The words are those of the scope scan above. */
+const onlyCompares = (text: string, start: number) => gamingApplicabilityAssertionContext(text, start).reference
+  || /(?:\b(?:unlike|compared (?:to|with)|comparison with|contrast to|similar to|rather than|instead of)\b|^\s*(?:(?:just|much)\s+)?like\b)(?:\s+[\p{L}'\u2019-]+){0,8}\s*$/iu
+    .test(text.slice(Math.max(0, start - 160), start).split(/[.!?;,\n]/u).at(-1)!);
+
 /** Whether the number after a game's name in a title counts something: "Name: 10 tips", "Name 100% guide", "Name 1.12 changes". */
 const titleCounts = (title: string, game: string) => {
   const places = gameNamePlaces(title, game);
@@ -1057,9 +1077,9 @@ function statesAnotherGame(subjects: readonly AcquiredBodySubject[], game: strin
 
 /**
  * Whether a page names the requested game where a page says what it is about:
- * in its title, its first heading or a sentence of its opening that is set in
- * that game. A mention elsewhere is not enough. The game must also be named by
- * itself somewhere, and the page's sentences must neither use the longer name
+ * in its title, its first heading or its opening. Many pages are titled by their
+ * topic alone. A first mention further down, or one that only compares, is not
+ * enough. The game must also be named by itself somewhere, and the page's sentences must neither use the longer name
  * of its title nor be set in another game. This admits nothing by itself. It only lets a transient request
  * show the page to a reading, which must cite a line that holds the name.
  * Durable ingestion never asks.
@@ -1067,17 +1087,20 @@ function statesAnotherGame(subjects: readonly AcquiredBodySubject[], game: strin
 function gamingPageNamesGame(document: Pick<ResolvedGamingDocument, 'text' | 'metadata'>, game: string): boolean {
   const title = document.metadata.title ?? '';
   const headings = document.metadata.headings ?? '';
-  const names = gamingClearScopeNames(game);
-  const same = (subject: string, name: string) => namedAsWritten(game, name) ? subject === name
-    : normalizeGamingGameIdentity(subject) === normalizeGamingGameIdentity(name);
   const subjects = [title, headings.split(/\s+\|\s+/u, 1)[0]];
   const text = document.text.slice(0, PRIMARY_IDENTITY_SCOPE_CHARS);
   // Flat prose runs a heading into the sentence below it. That sentence still opens there.
   const parted = [...new Set([title, ...headings.split(/\s+\|\s+/u)])].filter(Boolean).reduce((value, heading) => value.replace(heading + ' ', () => heading + '\n'), text);
   const scopes = acquiredBodySubjects(parted).subjects;
   if (usesLongerName(subjects, text, headings, game) || statesAnotherGame(scopes, game)) return false;
+  // "This Name guide covers ..." under a title with the same name. A mention of the requested game does not outweigh that.
+  const own = /\b[Tt]his\s+((?:\p{Lu}[\p{L}\p{N}'\u2019:-]*\s+){1,6})(?:guide|walkthrough|article|page|wiki)\b/u.exec(parted.slice(0, OPENING_CHARS))?.[1].trim();
+  const ownGame = own && /^\p{Lu}/u.test(own) && subjects.some(subject => containsIdentity(subject, own))
+    && !scopes.some(subject => subject.opensSentence && gamingRegistrySourceGameMatchesRequest(subject.text, game));
   const named = subjects.some(subject => gameNamePlaces(subject, game).length > 0)
-    || scopes.some(subject => subject.index < OPENING_CHARS && names.some(name => same(subject.text, name)));
+    || !ownGame && gameNamePlaces(text.slice(0, OPENING_CHARS), game)
+      // Another capitalized word right behind it ("Name Silksong") may belong to a longer name.
+      .some(({ start, rest }) => !/^\s+\p{Lu}/u.test(rest) && !NAME_CONTINUES.test(rest) && !onlyCompares(text, start));
   return named && (gameNamePlaces(title, game).some(({ start, rest }) => !NAME_CONTINUES.test(rest) || start > 0 && SITE_FOLLOWS.test(rest))
     || [headings, text].some(value => gameNamePlaces(value, game).some(({ rest }) => !NAME_CONTINUES.test(rest))));
 }

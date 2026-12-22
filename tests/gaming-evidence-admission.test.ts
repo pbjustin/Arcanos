@@ -14,6 +14,7 @@ jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
   async resolve6() { return []; }
   cancel() {}
 } }));
+const { gamingShortNames } = await import('../src/shared/gaming/gamingClearSource.js');
 const { evaluateGamingHybridCandidates, createApprovedGamingHybridIngestion } = await import('../src/services/gamingHybridCandidates.js');
 
 const url = 'https://guides.example.org/page';
@@ -70,7 +71,9 @@ describe('a page whose game the rules leave open', () => {
 
   it.each<[string, Question, Page, string]>([
     ['names the game only to compare', asksVenture, { title: 'Expert Ventures explained', body: 'Unlike the ones in SWTOR, these are short. ' + venture }, 'GAME_IDENTITY_UNVERIFIED'],
-    ['is about another game and mentions this one', asksGate, { title: 'Harbor Keeper gate notes', body: 'In Harbor Keeper, ' + gate.toLowerCase() + ' Lantern Voyage has a similar gate.' }, 'GAME_IDENTITY_UNVERIFIED'],
+    ['calls itself a guide to another game and mentions this one', asksVenture, { title: 'Expert Ventures - Harbor Keeper Guide', body: 'This Harbor Keeper guide covers ventures. Players who know SWTOR will find them familiar. ' + venture }, 'GAME_IDENTITY_UNVERIFIED'],
+    ['begins with a longer name', { game: 'Hollow Knight', prompt: 'How do I recover soul?' }, { title: 'Soul Recovery', body: 'In Hollow Knight Silksong, wait for a safe pause before you heal.' }, 'GAME_IDENTITY_UNVERIFIED'],
+    ['names the game far down only', asksVenture, { title: 'Expert Ventures explained', body: venture + ' The walk back is long and quiet.'.repeat(130) + ' SWTOR has the same.' }, 'GAME_IDENTITY_UNVERIFIED'],
     ['names no game', asksVenture, { title: 'Expert Ventures explained', body: venture }, 'GAME_IDENTITY_UNVERIFIED'],
     ['continues the name with a subtitle', asksGate, { title: 'Lantern Voyage: Origins gate notes', body: gate }, 'GAME_IDENTITY_UNVERIFIED'],
     ['continues the name after a dash', asksGate, { title: 'Lantern Voyage \u2013 Origins gate notes', body: gate }, 'GAME_IDENTITY_UNVERIFIED'],
@@ -81,6 +84,17 @@ describe('a page whose game the rules leave open', () => {
       const result = await evaluate(question, page, options);
       expect([result.decision, result.reasons, result.accepted]).toEqual(['rejected', [reason], []]);
     }
+  });
+});
+
+describe('the short forms of a name', () => {
+  it('come from the name itself', () => {
+    expect(gamingShortNames('Final Fantasy XIV')).toEqual(expect.arrayContaining(['FFXIV', 'FF14', 'Final Fantasy 14']));
+    expect(gamingShortNames("Baldur's Gate 3")).toEqual(expect.arrayContaining(['BG3', 'BGIII']));
+    expect(gamingShortNames('Civilization VI')).toEqual(expect.arrayContaining(['Civ VI', 'Civ 6']));
+    expect(gamingShortNames('Monster Hunter: World')).toEqual(['MHW']);
+    // Two initials, or one word, are no name.
+    expect([gamingShortNames('Elden Ring'), gamingShortNames('Hades')]).toEqual([[], []]);
   });
 });
 
@@ -168,6 +182,8 @@ describe('a page that names the requested game, where a rule guesses another one
       { title: 'Hornet Guide', body: 'In Hollow Knight, Hornet waits at the end of the Greenpath.' }],
     ['has a one-word name written with its capital', { game: 'Valheim', prompt: 'What does the Bronze Axe need?' },
       { title: 'Bronze Axe | Valheim Wiki', heading: 'Bronze Axe', body: 'The Bronze Axe is an axe in Valheim. It needs 8 Bronze and 4 Wood.' }],
+    ['is titled by its topic and names the game in its first sentences', { game: 'Final Fantasy XIV', prompt: 'How often does a boat leave?' },
+      { title: 'Ocean Fishing FAQ', body: 'Short answers to what our company keeps asking about ocean fishing in FFXIV. A boat leaves every two hours.' }],
     ['ends its title with the name of the site', asksGate, { title: 'How to open the gate in Lantern Voyage - GameSite', heading: 'How to open the gate', body: gate }],
     ['counts something after a colon', { game: 'Hollow Knight', prompt: 'What should a beginner buy first?' },
       { title: 'Hollow Knight: 10 Tips for Beginners', body: 'Buy the compass from Iselda first. Hollow Knight does not show you on the map without it.' }],
