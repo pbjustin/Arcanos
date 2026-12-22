@@ -305,3 +305,51 @@ describe('the platform, region and edition labels of a page', () => {
     expect(scan('Mechanic: rope strength = 20.', true).mechanicValues).toEqual({ 'rope strength': '20' });
   });
 });
+
+describe('an article whose header names the game', () => {
+  const mission = { game: 'Grand Theft Auto IV', question: 'Where do I park the taxi to end The Cousins Bellic?' };
+  const meets = 'Niko climbs off the ship in Liberty City, where Roman meets him at the docks. Niko and Roman reunite after the voyage.';
+  const park = 'Park inside the yellow marker to end the mission.';
+  const article = (label: string, heading: string, body: string, title = heading): Page => ({ title, body: '<header><div>' + label + '</div><h1>' + heading + '</h1></header>' + body });
+  const parked = [{ text: 'Park it inside the yellow marker.', evidence: [says(park)] }];
+  const bellic = (body: string, label = 'GTA IV - Story Mission Guide', title?: string) => article(label, 'The Cousins Bellic', body, title);
+
+  it.each([
+    ['its title names the game too', bellic('<p>' + meets + '</p><p>' + park + '</p>', undefined, 'The Cousins Bellic | GTA 4 mission guide')],
+    ['only the header names it', bellic('<p>' + meets + '</p><p>' + park + '</p>')],
+    ['its opening is a long one', bellic('<p>' + meets + ' The skyline stays dark while the credits run.'.repeat(20) + '</p><p>' + park + '</p>')],
+    ['its opening tells of something else', bellic('<p>Roman waits by the car.</p><p>' + park + '</p>')]
+  ])('is read whole when %s', async (_label, page) => {
+    const { shown, reasons } = await delivers(mission, [page], parked);
+    expect(reasons).toEqual([['GAME_IDENTITY_PENDING']]);
+    // The reading has to tie the page to the game, and only this line of it holds the name.
+    expect(shown.about).toContain('GTA IV - Story Mission Guide');
+  });
+
+  it('is read whole when no rule knows the game or the topic', async () => {
+    const letter = 'The ferryman waits at the pier with the sealed letter.';
+    await delivers({ game: 'Lantern Reach', question: 'Who waits at the pier in The Long Tide?' }, [article('Lantern Reach - Quest Guide', 'The Long Tide', '<p>The quest opens with a long walk.</p><p>' + letter + '</p>')],
+      [{ text: 'The ferryman waits there with the sealed letter.', evidence: [says(letter)] }]);
+  });
+
+  it('still withholds a possibility told as a fact, and a statement about another game', async () => {
+    const cab = { ...mission, question: 'Does Roman give Niko a cab in The Cousins Bellic?' };
+    const given = { text: 'Roman gives Niko a cab at the depot.', evidence: ['Niko a cab at the depot'] };
+    await withholds(cab, [bellic('<p>' + meets + '</p><p>Roman may give Niko a cab at the depot.</p>')], [{ ...given, conditions: ['may give'], conditionsPreserved: false, shownBy: ['may give'] }]);
+    await withholds(cab, [bellic('<p>' + meets + '</p><p>Roman does not give Niko a cab at the depot.</p>')], [{ ...given, verdict: 'CONTRADICTED', reason: 'NEGATION' }]);
+    await withholds({ ...mission, question: 'Where is the hotel in The Cousins Bellic?' }, [bellic('<p>' + meets + '</p><p>Players of Grand Theft Auto V find the hotel on Vinewood Boulevard.</p>')],
+      [{ text: 'The hotel is on Vinewood Boulevard.', evidence: ['find the hotel on Vinewood Boulevard'], verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT' }]);
+  });
+
+  it.each([
+    ['its header names another game', bellic('<p>' + meets + '</p>', 'GTA V - Story Mission Guide'), 'GAME_MISMATCH', 'GTA V'],
+    ['its header names a sequel', article('Lantern Reach 2 - Quest Guide', 'The Long Tide', '<p>' + meets + '</p>'), 'GAME_IDENTITY_UNVERIFIED', 'Lantern Reach 2'],
+    ['it says which other game it is for', article('Lantern Reach - Quest Guide', 'The Long Tide', '<p>This guide is for Fallout 4.</p><p>' + meets + '</p>'), 'GAME_MISMATCH', 'Fallout 4'],
+    ['a note beside the article says so', article('Lantern Reach - Quest Guide', 'The Long Tide', '<div id="article-body"><p>' + meets + '</p></div><div><p>This guide covers Fallout 4 training edition.</p></div>'), 'GAME_MISMATCH', 'Fallout 4']
+  ])('is still refused when %s', async (_label, page, reason, cue) => {
+    const asked = { game: page.body.includes('GTA') ? 'Grand Theft Auto IV' : 'Lantern Reach', question: 'Where does Roman meet Niko?' };
+    const answer = [{ text: 'Roman meets him at the docks.', evidence: ['Roman meets him at the docks'], verdict: 'UNSUPPORTED' as const, reason: 'DIFFERENT_SCOPE' as const, shownBy: [cue] }];
+    expect((await ask(asked, [page], answer)).reasons).toEqual([[reason]]);
+    await withholds(asked, [page], answer);
+  });
+});

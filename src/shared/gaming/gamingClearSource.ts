@@ -1079,7 +1079,7 @@ function statesAnotherGame(subjects: readonly AcquiredBodySubject[], game: strin
 
 /**
  * Whether a page names the requested game where a page says what it is about:
- * in its title, its first heading or its opening. Many pages are titled by their
+ * in its title, its first heading, the label of its header or its opening. Many pages are titled by their
  * topic alone. A first mention further down, or one that only compares, is not
  * enough. The game must also be named by itself somewhere, and the page's sentences must neither use the longer name
  * of its title nor be set in another game. This admits nothing by itself. It only lets a transient request
@@ -1089,11 +1089,14 @@ function statesAnotherGame(subjects: readonly AcquiredBodySubject[], game: strin
 function gamingPageNamesGame(document: Pick<ResolvedGamingDocument, 'text' | 'metadata'>, game: string): boolean {
   const title = document.metadata.title ?? '';
   const headings = document.metadata.headings ?? '';
-  const subjects = [title, headings.split(/\s+\|\s+/u, 1)[0]];
+  // The line that stands above the heading of an article: "Name - Story Mission Guide".
+  const headerLabel = document.metadata.articleScope?.label ?? '';
+  const subjects = [title, headings.split(/\s+\|\s+/u, 1)[0], headerLabel];
   const text = document.text.slice(0, PRIMARY_IDENTITY_SCOPE_CHARS);
   // Flat prose runs a heading into the sentence below it. That sentence still opens there.
   const parted = [...new Set([title, ...headings.split(/\s+\|\s+/u)])].filter(Boolean).reduce((value, heading) => value.replace(heading + ' ', () => heading + '\n'), text);
-  const scopes = acquiredBodySubjects(parted).subjects;
+  // A statement about the whole article can stand beside the part that is shown. No reading sees it there.
+  const scopes = [parted, (document.metadata.articleScopeAssertions ?? []).join('\n')].flatMap(value => acquiredBodySubjects(value).subjects);
   if (usesLongerName(subjects, text, headings, game) || statesAnotherGame(scopes, game)) return false;
   // "This Name guide covers ..." under a title with the same name. A mention of the requested game does not outweigh that.
   const own = /\b[Tt]his\s+((?:\p{Lu}[\p{L}\p{N}'\u2019:-]*\s+){1,6})(?:guide|walkthrough|article|page|wiki)\b/u.exec(parted.slice(0, OPENING_CHARS))?.[1].trim();
@@ -1104,6 +1107,7 @@ function gamingPageNamesGame(document: Pick<ResolvedGamingDocument, 'text' | 'me
       // Another capitalized word right behind it ("Name Silksong") may belong to a longer name.
       .some(({ start, rest }) => !/^\s+\p{Lu}/u.test(rest) && !NAME_CONTINUES.test(rest) && !onlyCompares(text, start));
   return named && (gameNamePlaces(title, game).some(({ start, rest }) => !NAME_CONTINUES.test(rest) || start > 0 && SITE_FOLLOWS.test(rest))
+    || gameNamePlaces(headerLabel, game).some(({ rest }) => !SEQUEL_FOLLOWS.test(rest))
     || [headings, text].some(value => gameNamePlaces(value, game).some(({ rest }) => !NAME_CONTINUES.test(rest))));
 }
 
@@ -1178,7 +1182,9 @@ export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { re
   const qualifiedSourceEdition = !input.edition && options.freshness.edition
     && gamingEditionEvidenceMatchesRequest(options.freshness.edition, undefined, input);
   const applicableDocument = scoped.status === 'verified' ? { ...selectedDocument, text: scoped.text, evidenceUnits: scoped.units } : selectedDocument;
-  const evidenceDocument = identity.reasonCodes.includes('ACQUIRED_ARTICLE_SCOPE_IDENTITY')
+  // The label above its heading proves the opening of an article. Without a reading only that opening counts. A reading is shown the whole page.
+  const openingOnly = identity.reasonCodes.includes('ACQUIRED_ARTICLE_SCOPE_IDENTITY');
+  const evidenceDocument = openingOnly && !options.evidenceReading
     ? { ...applicableDocument, text: gamingClearScopedArticleText(document, gamingClearIntactProseText(applicableDocument), input.game), evidenceUnits: [] }
     : applicableDocument;
   const supporting = ['patch_authority', 'currentness_index', 'live_status'].includes(role);
@@ -1287,6 +1293,6 @@ export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { re
   // Applicability established for individual records cannot authorize storing the
   // original whole page as base-game content. The existing storage gate enforces this.
   // Neither does a source whose subject or relevance only a reading can settle.
-  return evidenceDocument !== applicableDocument || gameScoped.status === 'projected' || scoped.status === 'verified' || qualifiedSourceEdition
+  return openingOnly || gameScoped.status === 'projected' || scoped.status === 'verified' || qualifiedSourceEdition
     || pendingGates.length || relevant && !matched || usable && !recognized ? { ...assessment, qualityEligible: false } : assessment;
 }

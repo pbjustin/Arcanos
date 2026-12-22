@@ -411,6 +411,7 @@ export async function evaluateGamingHybridCandidates(
       const acquiredIdentity = assessGamingClearSourceIdentity(document, { ...input, semanticEvidence: readingPath }, policy, v2, readable);
       identityDiagnostic = acquiredIdentity.diagnostic;
       const requiresArticleScope = acquiredIdentity.reasonCodes.includes('ACQUIRED_ARTICLE_SCOPE_IDENTITY');
+      const openingOnly = requiresArticleScope && !evidenceReading;
       // Passage-scoped corroboration does not attest the complete article for ingestion or publisher authority.
       if (requiresArticleScope) policy = { ...policy, durableAllowed: false, autoStoreAllowed: false };
       // Storage-only artifacts are kept outside the accepted evidence collection.
@@ -460,8 +461,9 @@ export async function evaluateGamingHybridCandidates(
           decision: 'requires_confirmation', classification: item.classification, generationEligible: false,
           reasonCodes: [reason, item.classification === 'reference_only' ? 'REFERENCE_ONLY_REQUIRES_CONFIRMATION' : 'UNVERIFIED_RETENTION_REQUIRES_CONFIRMATION'] });
       };
-      // The page names the requested game, and no rule confirms or states otherwise that it is about it.
-      const identityPending = acquiredIdentity.pending === true;
+      // The page names the requested game, and no rule confirms or states otherwise that it is about it. The label above the heading of an article
+      // confirms its opening only, so the reading that is shown the rest has to settle the page as well.
+      const identityPending = acquiredIdentity.pending === true || evidenceReading && requiresArticleScope;
       // Its own game label passed those rules. What stays open is the subject of the page, not how the label is written.
       if (identityPending) freshness.game = input.game;
       // Labels that contradict each other, or that cannot be told apart, say nothing the backend could decide by. A page that
@@ -623,11 +625,11 @@ export async function evaluateGamingHybridCandidates(
           ?? sourceAssessment.blockingFindings[0]?.code ?? 'GAMING_CLEAR_SOURCE_REJECTED'); continue;
       }
       const applicableText = scoped.status === 'verified' ? scoped.text : intactText;
-      const applicableProse = requiresArticleScope ? gamingClearIntactProseText(scoped.status === 'verified'
+      const applicableProse = openingOnly ? gamingClearIntactProseText(scoped.status === 'verified'
         ? { ...evidenceDocument, text: scoped.text, evidenceUnits: scoped.units } : evidenceDocument) : undefined;
       const chunks = await chunkGamingDocument(applicableProse === undefined ? applicableText
         : gamingClearScopedArticleText(document, applicableProse, input.game),
-        { signal, evidenceUnits: requiresArticleScope ? [] : scoped.status === 'verified' ? scoped.units : evidenceDocument.evidenceUnits });
+        { signal, evidenceUnits: openingOnly ? [] : scoped.status === 'verified' ? scoped.units : evidenceDocument.evidenceUnits });
       callerSignal?.throwIfAborted();
       if (v2 && (acquisitionSignal?.aborted || Date.now() >= deadlineAt)) { reject('SOURCE_TIMEOUT'); continue; }
       // Use the original acquired headings before display metadata is redacted.
@@ -811,7 +813,7 @@ function requiredGamingHybridSourceIds(input: GamingStoredKnowledgeInput,
 
 /** Rebuild the record's text boundary from acquisition and the bound source assessment. */
 function gamingHybridRecordTextBinding(candidate: GamingHybridAcceptedCandidate): { text: string; articleScoped: boolean; prose?: string } {
-  const articleScoped = candidate.sourceAssessment.dimensionScores.alignment.reasonCodes.includes('ACQUIRED_ARTICLE_SCOPE_IDENTITY');
+  const articleScoped = candidate.evidenceReading !== true && candidate.sourceAssessment.dimensionScores.alignment.reasonCodes.includes('ACQUIRED_ARTICLE_SCOPE_IDENTITY');
   const { sourceContext, freshness } = candidate;
   const document = readablePage(candidate.document, candidate.evidenceReading === true);
   const gameScoped = selectGamingGameScopedDocument(document, sourceContext.game);
@@ -847,7 +849,9 @@ function retainHybridSourceScope(sources: readonly GamingStoredKnowledgeSource[]
     const own = sources.filter(source => source.sourceId === candidate.candidateId);
     if (!own.length) continue;
     // Read a page once, however many of its records are offered.
-    const scopeLines = gamingSourceScopeLines(gamingGameScopedText(candidate.document, candidate.sourceContext.game));
+    const page = gamingGameScopedText(candidate.document, candidate.sourceContext.game);
+    const label = page.metadata.articleScope?.label;
+    const scopeLines = [...(label ? gamingSourceScopeLines({ text: '', metadata: { title: label } }) : []), ...gamingSourceScopeLines(page)];
     for (const source of own) Object.assign(source, { scopeLines }, candidate.scopePending ? { scopePending: candidate.scopePending } : {});
   }
 }

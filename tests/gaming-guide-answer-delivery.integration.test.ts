@@ -4191,7 +4191,8 @@ describe('GTA IV opening mission controls', () => {
     expectReviewedAnswer(result);
     expect(result.answer!.response).toMatch(/^This answer uses your supplied guide\. /u);
     expect(result.selectedEvidenceIds).toHaveLength(1);
-    expect(finalEvidence.map(chunk => chunk.text).join(' ')).not.toContain('LATER_MISSION_SENTINEL');
+    // The article is read whole. What the question does not ask for stays out of the answer.
+    expect(result.answer!.response).not.toContain('LATER_MISSION_SENTINEL');
   });
 
   describe('closed passages and routes in the rollback mode', () => {
@@ -4496,15 +4497,23 @@ describe('GTA IV opening mission controls', () => {
     expect(finalEvidence.some(chunk => chunk.sourceIndex === 1 && chunk.url === storyArticle.url && chunk.text.includes(storyLead))).toBe(true);
   });
 
-  it('withholds the scoped identity when the registered actor is a bystander to the checkpoint', async () => {
+  /** The label above the heading names the game and its opening does not confirm it. The page is read, nothing is taken as proven, and it answers nothing. */
+  async function expectLeftToReading() {
+    writeReviewedAnswer([{ says: "Get into Roman's car.", evidence: ["get into Roman's car"] }], [{ text: opening.question, status: 'NOT_ANSWERED' }]);
+    const { result } = await submit();
+    const { accepted: [source], decisions: [decision] } = evaluations.at(-1)!;
+    expect(decision).toMatchObject({ decision: 'accepted_transient', reasonCodes: ['GAME_IDENTITY_PENDING'] });
+    expect([source.sourceAssessment.gates.identity, source.sourcePolicy.durableAllowed]).toEqual(['unknown', false]);
+    expectUnansweredHandoff(result, ['what should i do next']);
+    expect(readOfferedSemanticReading(auditData(SEMANTIC_READING_FORMAT)).sources[0].about.map(([, line]) => line)).toContain('GTA IV - Story Mission Guide');
+  }
+
+  it('leaves the identity to the reading when the registered actor is a bystander to the checkpoint', async () => {
     const bystanderLead = storyLead.replace('After Niko climbs off the ship in Liberty City, Roman has arrived at the docks to meet him.',
       'A sailor beside Niko climbs off the boat in Liberty City while Roman waits.');
     scenario = storyScenario(openingProgress, { ...storyArticle, body: storyArticle.body.replace(storyLead, bystanderLead) });
-    const result = await submit();
+    await expectLeftToReading();
     expect(documents.at(-1)?.metadata.articleScope?.lead).toBe(bystanderLead);
-    expect(evaluations.at(-1)!.decisions[0]).toMatchObject({ decision: 'rejected', reasonCodes: ['GAME_IDENTITY_UNVERIFIED'] });
-    expect(result.result.answer).toBeUndefined();
-    expect(sdk).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -4512,7 +4521,7 @@ describe('GTA IV opening mission controls', () => {
     'Do not follow it.',
     'It is obsolete.',
     'Only follow this marker if the other route is blocked.'
-  ])('retains the lead but excludes the route when later guidance qualifies it: %s', async qualification => {
+  ])('shows the route with the later guidance that qualifies it: %s', async qualification => {
     scenario = adjacentOpeningScenario(openingProgress);
     writeReviewedAnswer([{ says: 'Get into the car and drive Roman back to his apartment.', evidence: ["Once you're in his car, you'll need to drive him back to his apartment"] }], adjacentRequest());
     const [article] = scenario.pages;
@@ -4522,11 +4531,24 @@ describe('GTA IV opening mission controls', () => {
     const scope = documents.at(-1)?.metadata.articleScope;
     expect(scope?.lead).toContain('drive him back to his apartment.');
     expect(scope).not.toHaveProperty('continuation');
-    // Neither the writer nor a reader of the evidence is offered the qualified route.
+    // The writer and both readers are shown the route and what takes it back. This answer leaves it out.
     expectReviewedAnswer(result);
     for (const { passages } of [readOfferedSemanticReading(auditData(SEMANTIC_READING_FORMAT)), readOfferedSemanticReview(auditData(SEMANTIC_JUDGE_FORMAT))])
-      expect(JSON.stringify(passages)).not.toContain('Follow the yellow marker on the radar.');
-    expect(finalEvidence.map(chunk => chunk.text).join(' ')).not.toContain('Follow the yellow marker on the radar.');
+      for (const line of ['Follow the yellow marker on the radar.', qualification]) expect(JSON.stringify(passages)).toContain(line);
+    expect(finalEvidence.map(chunk => chunk.text).join(' ')).toContain(qualification);
+    expect(result.answer!.response).not.toContain('yellow marker');
+  });
+
+  it('withholds the route that later guidance takes back when the answer leaves that out', async () => {
+    const obsolete = 'Do not follow this marker; the route is obsolete.';
+    scenario = adjacentOpeningScenario(openingProgress);
+    writeReviewedAnswer([{ says: 'Follow the yellow marker on your radar.', evidence: ['Follow the yellow marker on the radar'], conditions: [obsolete], conditionsPreserved: false,
+      shownBy: [obsolete] }], adjacentRequest());
+    const [article] = scenario.pages;
+    article.body = article.body.replace('This is your GPS indicator for the apartment.', 'This is your GPS indicator for the apartment. ' + obsolete);
+    const { result } = await submit();
+    expect(result.answer).toBeUndefined();
+    expectRefusedByReview('UNSUPPORTED', 'CONDITION_DROPPED');
   });
 
   it('withholds the opening answer when the supplied guide cannot establish an additional requested gameplay fact', async () => {
@@ -4543,7 +4565,7 @@ describe('GTA IV opening mission controls', () => {
     expectUnansweredHandoff(result.result, ['requested topic 1']);
   });
 
-  it('keeps a later GTA V walkthrough heading and its actions out of GTA IV evidence and the answer', async () => {
+  it('shows a later GTA V walkthrough under its heading and keeps its actions out of the answer', async () => {
     const mixedArticle = { ...storyArticle, body: storyArticle.body
       + '<h2>GTA V Walkthrough</h2><p>Drive Franklin to the Vinewood sign along the orange route. OTHER_GAME_ACTION_SENTINEL</p>' };
     writeStory('Just arrived by boat.', mixedArticle);
@@ -4556,9 +4578,12 @@ describe('GTA IV opening mission controls', () => {
     expect(accepted[0].sourceAssessment.gates.identity).toBe('verified');
     expectReviewedAnswer(result.result);
     expect(result.result.answer!.sources).toMatchObject([{ url: storyArticle.url }]);
-    expect(evidence).toContain(storyLead);
-    expect(evidence).not.toMatch(/GTA V Walkthrough|Grand Theft Auto V|Franklin|Vinewood|OTHER_GAME_ACTION_SENTINEL/iu);
+    // The heading says whose actions stand under it. The reading decides by it, and no action of the other game answers the question.
+    for (const text of [storyLead, 'GTA V Walkthrough']) expect(evidence).toContain(text);
     expect(result.result.answer?.response).not.toMatch(/Grand Theft Auto V|Franklin|Vinewood|OTHER_GAME_ACTION_SENTINEL/iu);
+    writeReviewedAnswer([{ says: 'Drive Franklin to the Vinewood sign.', evidence: ['Drive Franklin to the Vinewood sign'], verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT' }],
+      [{ text: opening.question, status: 'ANSWERED' }]);
+    expect((await submit()).result.answer).toBeUndefined();
   });
 
   it('withholds next steps when the only acquired walkthrough documents the drive but omits the boat checkpoint', async () => {
@@ -4636,17 +4661,13 @@ describe('GTA IV opening mission controls', () => {
     expect(sdk).not.toHaveBeenCalled();
   });
 
-  it('rejects an otherwise plausible mission heading when its opening lead does not corroborate the boat arrival', async () => {
+  it('leaves a plausible mission heading to the reading when its opening lead does not corroborate the boat arrival', async () => {
     scenario = storyScenario('Just arrived by boat.', { ...storyArticle,
       body: storyArticle.body.replace(storyLead,
         storyLead.replace('After Niko climbs off the ship in Liberty City, Roman has arrived at the docks to meet him.',
           'Niko arrives in Liberty City, where Roman has arrived at the docks to meet him.')) });
-    const result = await submit();
+    await expectLeftToReading();
     expect(documents.at(-1)?.metadata.articleScope).toMatchObject({ label: 'GTA IV - Story Mission Guide', heading: 'The Cousins Bellic' });
-    expect(evaluations.at(-1)!.decisions[0]).toMatchObject({ decision: 'rejected', reasonCodes: ['GAME_IDENTITY_UNVERIFIED'] });
-    expect(evaluations.at(-1)!.accepted).toHaveLength(0);
-    expect(result.result.answer).toBeUndefined();
-    expect(sdk).not.toHaveBeenCalled();
   });
 
   it.each(['Red Dead Redemption', 'Grand Theft Auto V'])('withholds %s even though the URL and action text match', async game => {
@@ -4826,7 +4847,7 @@ describe('scoped article corroboration across games through authenticated MCP', 
     }) as ReturnType<typeof app.query>;
   }
 
-  it.each(guides)('delivers only the acquired $game lead with a bound citation', async guide => {
+  it.each(guides)('delivers what the acquired $game lead states with a bound citation', async guide => {
     scenario = scopedScenario(guide);
     writeReviewedAnswer(guide.draft.split(/(?<=\.) /u).map(says => ({ says, evidence: [guide.lead] })), [{ text: guide.question, status: 'ANSWERED' }], [{ text: guide.draft }]);
     sourceSuffix = '<h2>Later story notes</h2><p>LATER_STORY_SENTINEL. These notes discuss the ending and belong outside this opening.</p>';
@@ -4861,7 +4882,7 @@ describe('scoped article corroboration across games through authenticated MCP', 
     const cited = finalEvidence.find(chunk => chunk.sourceIndex === sourceNumber && chunk.url === url);
     expect(cited?.text).toContain(guide.lead);
     expect(guide.support.every(probe => probe.test(cited?.text ?? ''))).toBe(true);
-    expect(finalEvidence.map(chunk => chunk.text).join('\n')).not.toContain('LATER_STORY_SENTINEL');
+    // The article is read whole. Its later notes are not asked for.
     expect(answer.response).not.toContain('LATER_STORY_SENTINEL');
   });
 
@@ -4877,14 +4898,16 @@ describe('scoped article corroboration across games through authenticated MCP', 
     expect(sdk).not.toHaveBeenCalled();
   });
 
-  it.each(guides)('does not use a quoted $game lead as identity or gameplay proof', async guide => {
+  it.each(guides)('does not use a quoted $game lead as identity proof', async guide => {
     scenario = scopedScenario(guide, guide.game, '<blockquote><p>' + guide.lead + '</p></blockquote>');
+    // A careful reader takes the quotation for no instruction of this page.
+    writeReviewedAnswer([{ says: guide.draft, evidence: [guide.lead] }], [{ text: guide.question, status: 'NOT_ANSWERED' }]);
     const result = await submitScopedCandidate();
     expect(documents.at(-1)?.metadata.articleScope).not.toHaveProperty('lead');
-    expect(evaluations.at(-1)!.decisions[0]).toMatchObject({ decision: 'rejected', reasonCodes: ['GAME_IDENTITY_UNVERIFIED'] });
-    expect(evaluations.at(-1)!.accepted).toEqual([]);
+    expect(evaluations.at(-1)!.decisions[0]).toMatchObject({ decision: 'accepted_transient', reasonCodes: ['GAME_IDENTITY_PENDING'] });
+    expect(evaluations.at(-1)!.accepted[0].sourceAssessment.gates.identity).toBe('unknown');
     expect(result.result.answer).toBeUndefined();
-    expect(sdk).not.toHaveBeenCalled();
+    expect(requests).toEqual([SEMANTIC_READING_FORMAT]);
   });
 });
 
@@ -4936,7 +4959,14 @@ describe.each(lanes)('held-out Gaming generalization through authenticated MCP, 
     'gta-opening-wrapped-header': ['get into Roman’s car and drive him home', 'Follow the yellow GPS route to his apartment in Hove Beach']
   };
   // Admitted pages that do not answer the whole question. A careful reader reports what each one leaves out.
+  // The header of the mission pages names the game. Whether their opening tells the next step is for the reading.
+  const noNextStep = (evidence: string) => ({ statement: { says: evidence, evidence: [evidence] },
+    request: [{ text: 'What should I do next?', status: 'NOT_ANSWERED' as const }], missing: ['what should i do next'] });
   const unanswered: Record<string, { statement: AuthoredReading['statements'][number]; request: AuthoredRequestPart[]; missing: string[] }> = {
+    'negative-quoted-1': noNextStep('immediately follows the yellow GPS route'), 'negative-negated-1': noNextStep('No opening drive is described'),
+    'negative-hypothetical-1': noNextStep('he would follow the yellow GPS route'), 'negative-planned-1': noNextStep('follow the yellow GPS route later'),
+    'negative-different-actor-1': noNextStep('A sailor steps off the boat'), 'negative-locative-1': noNextStep('Niko steps off a platform'),
+    'negative-chronology-1': noNextStep('Niko walks beside Roman at the Liberty City docks after arriving on foot'),
     'negative-wrong-mechanic-1': {
       statement: { says: 'The Dirtmouth Stag Station uses the bell.', evidence: ['the Dirtmouth Stag Station uses the bell'] },
       request: [{ text: 'How do I unlock the Forgotten Crossroads Stag Station?', status: 'NOT_ANSWERED' }],
