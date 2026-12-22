@@ -201,6 +201,54 @@ describe('bounded Gaming Archive resource resolution with the real web extractor
     expect(mockAxiosGet).toHaveBeenCalledTimes(1);
   });
 
+  const renamed = (name: string) => {
+    const metadata = gamingArchiveMetadata();
+    for (const file of metadata.files.slice(0, 6)) {
+      file.name = file.name.replace('001 Combine', name);
+      if (file.original) file.original = file.original.replace('001 Combine', name);
+    }
+    return metadata;
+  };
+
+  it.each(['Ship Logs Walkthrough', 'Arena Review', 'Hidden Metadata Guide'])('reads the only document of an item when it is called "%s"', async (name) => {
+    serve(renamed(name));
+    const result = await resolveGamingArchiveResource(gamingArchiveGuideUrl, 100_000);
+    expect(result?.text).toContain('lantern checkpoint');
+    expect(mockAxiosGet.mock.calls[1][0]).toContain(encodeURIComponent(`${name}_djvu.txt`));
+  });
+
+  it('reads a plain file so called when it is all that the item holds', async () => {
+    const metadata = gamingArchiveMetadata();
+    metadata.files = [{ name: 'Ship Logs.txt', format: 'Text', source: 'original', size: '1000' }];
+    serve(metadata);
+    expect((await resolveGamingArchiveResource(gamingArchiveGuideUrl, 100_000))?.text).toContain('lantern checkpoint');
+  });
+
+  it('never takes what accompanies a document for the document', async () => {
+    // A scanned license beside the guide does not compete with it.
+    const licensed = gamingArchiveMetadata();
+    licensed.files.push({ name: 'License.pdf', source: 'original', format: 'Text PDF', size: '1000' },
+      { name: 'License_djvu.txt', source: 'derivative', original: 'License.pdf', format: 'DjVuTXT', size: '1000' });
+    serve(licensed);
+    expect((await resolveGamingArchiveResource(gamingArchiveGuideUrl, 100_000))?.text).toContain('lantern checkpoint');
+    expect(mockAxiosGet.mock.calls[1][0]).toContain('001%20Combine_djvu.txt');
+    // Where the guide itself cannot be read, neither the license nor the readme stands in for it.
+    for (const patch of [{ private: 'true' }, { size: '1000001' }]) {
+      const unreadable = gamingArchiveMetadata(); Object.assign(unreadable.files[5], patch);
+      unreadable.files[0].private = patch.private;
+      unreadable.files.push(...licensed.files.slice(-2));
+      serve(unreadable);
+      await expect(resolveGamingArchiveResource(gamingArchiveGuideUrl, 5000)).rejects.toMatchObject({ code: 'GAMING_ARCHIVE_NO_READABLE_DERIVATIVE' });
+      mockAxiosGet.mockReset();
+    }
+    // Two guides stay ambiguous, whatever one of them is called.
+    const two = renamed('Ship Logs Walkthrough');
+    two.files.push({ name: 'Arena Reviews.pdf', source: 'original', format: 'Text PDF', size: '1000' },
+      { name: 'Arena Reviews_djvu.txt', source: 'derivative', original: 'Arena Reviews.pdf', format: 'DjVuTXT', size: '1000' });
+    serve(two);
+    await expect(resolveGamingArchiveResource(gamingArchiveGuideUrl, 5000)).rejects.toMatchObject({ code: 'GAMING_ARCHIVE_AMBIGUOUS_DOCUMENTS' });
+  });
+
   it('prefers OCR over a plain-text derivative of the same manual', async () => {
     const metadata = gamingArchiveMetadata();
     metadata.files.push({ name: '000 Plain Text.txt', source: 'derivative', original: '001 Combine.pdf', format: 'Text', size: '1000' });

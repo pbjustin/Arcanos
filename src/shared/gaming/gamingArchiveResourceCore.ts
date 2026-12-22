@@ -106,17 +106,27 @@ function fileIsPublic(file: ArchiveFile): boolean {
   return file.private === undefined || file.private === false || file.private === "false";
 }
 
+function isOriginalDocument(file: ArchiveFile): boolean {
+  return file.source === "original" && /\.(?:pdf|txt|epub|djvu)$/iu.test(file.name)
+    && ["Text", "Plain Text", "Text PDF", "Image Container PDF", "PDF", "EPUB", "DjVu"].includes(String(file.format));
+}
+
+/**
+ * A readme, a license or a log accompanies the document of an item. Its name ranks it behind every other document there, and a plain
+ * file so named behind a scanned one. A name alone never hides the only document: a guide can be called "Ship Logs".
+ */
+function documentRank(name: string): number {
+  if (!/(?:^|[ ._-])(?:readme|license|metadata|reviews?|checksums?|logs?)(?:[ ._-]|$)/iu.test(name)) return 0;
+  return /\.txt$/iu.test(name) ? 2 : 1;
+}
+
 function documentRoot(file: ArchiveFile, files: Map<string, ArchiveFile>): string | undefined {
   const seen = new Set<string>();
   let current: ArchiveFile | undefined = file;
   for (let depth = 0; current && depth < GAMING_ARCHIVE_RESOURCE_LIMITS.provenanceDepth; depth += 1) {
     if (seen.has(current.name) || !fileIsPublic(current)) return undefined;
     seen.add(current.name);
-    if (current.source === "original") {
-      return /\.(?:pdf|txt|epub|djvu)$/iu.test(current.name)
-        && ["Text", "Plain Text", "Text PDF", "Image Container PDF", "PDF", "EPUB", "DjVu"].includes(String(current.format))
-        ? current.name : undefined;
-    }
+    if (current.source === "original") return isOriginalDocument(current) ? current.name : undefined;
     if (current.source !== "derivative" || !safeFilename(current.original)) return undefined;
     current = files.get(current.original);
   }
@@ -125,9 +135,10 @@ function documentRoot(file: ArchiveFile, files: Map<string, ArchiveFile>): strin
 
 function selectTextCandidate(files: Map<string, ArchiveFile>): TextCandidate {
   const candidates: TextCandidate[] = [];
+  // Also a document that nobody can read ranks: what accompanies it is not taken for it.
+  const foremost = Math.min(...[...files.values()].filter(isOriginalDocument).map(file => documentRank(file.name)));
   for (const file of files.values()) {
-    if (!fileIsPublic(file) || !/\.txt$/iu.test(file.name)
-      || /(?:^|[ ._-])(?:readme|license|metadata|reviews?|checksums?|logs?)(?:[ ._-]|$)/iu.test(file.name)) continue;
+    if (!fileIsPublic(file) || !/\.txt$/iu.test(file.name)) continue;
     const priority = file.format === "DjVuTXT" && file.source === "derivative" ? 0
       : ["Text", "Plain Text"].includes(String(file.format)) ? 1 : -1;
     const bytes = typeof file.size === "string" && /^[1-9][0-9]{0,9}$/u.test(file.size)
@@ -135,7 +146,7 @@ function selectTextCandidate(files: Map<string, ArchiveFile>): TextCandidate {
     if (priority < 0 || !Number.isSafeInteger(bytes) || bytes <= 0
       || bytes > GAMING_ARCHIVE_RESOURCE_LIMITS.documentBytes) continue;
     const root = documentRoot(file, files);
-    if (root) candidates.push({ file, root, priority, bytes });
+    if (root && documentRank(root) === foremost) candidates.push({ file, root, priority, bytes });
   }
   candidates.sort((left, right) => left.priority - right.priority
     || (left.file.name < right.file.name ? -1 : left.file.name > right.file.name ? 1 : 0));
