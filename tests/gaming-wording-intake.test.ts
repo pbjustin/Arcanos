@@ -22,6 +22,7 @@ jest.unstable_mockModule('@core/logic/trinityWritingPipeline.js', () => ({ runTr
 jest.unstable_mockModule('@services/gamingJudgeProvider.js', () => ({ requestGamingJudge: audit }));
 const { createGamingHybridWorkflow } = await import('../src/services/gamingHybridKnowledge.js');
 const { logger } = await import('../src/platform/logging/structuredLogging.js');
+const { resolveGamingFreshnessDisposition } = await import('../src/shared/gaming/gamingQuestionFreshnessPolicy.js');
 
 const actor = { actorKey: 'wording-intake-owner' };
 const contractVersion = 'gaming-hybrid-v2';
@@ -230,4 +231,114 @@ describe('the freshness of a guide that the player supplied', () => {
       answer: 'The brass version of the harbour key opens the north gate.', evidence: 'The brass version of the harbour key opens the south gate',
       judged: { verdict: 'CONTRADICTED', reason: 'DIFFERENT_SUBJECT' } });
   });
+});
+
+describe('a release word that belongs to something else', () => {
+  it.each<Row>([
+    { question: 'How do I upgrade my current two-handed weapon?', title: 'Lantern Reach weapon upgrade guide',
+      page: '<h1>Weapon upgrades</h1><p>Two-handed weapons are a weapon type in Lantern Reach.</p><p>To upgrade a two-handed weapon, bring three iron bars to the harbour smith.</p>',
+      answer: 'Bring three iron bars to the harbour smith.', evidence: 'bring three iron bars to the harbour smith' },
+    { question: 'How do I upgrade the two-handed weapon that I currently use?', title: 'Lantern Reach weapon upgrade guide',
+      page: '<h1>Weapon upgrades</h1><p>Two-handed weapons are a weapon type in Lantern Reach.</p><p>To upgrade a two-handed weapon, bring three iron bars to the harbour smith.</p>',
+      answer: 'Bring three iron bars to the harbour smith.', evidence: 'bring three iron bars to the harbour smith' },
+    { question: 'How do I get the latest version of the grappling hook?', title: 'Lantern Reach grappling hook guide',
+      page: '<h1>Grappling hook</h1><p>The grappling hook is a tool in Lantern Reach.</p><p>The latest version of the grappling hook is a reward for winning the regatta.</p>',
+      answer: 'It is a reward for winning the regatta.', evidence: 'The latest version of the grappling hook is a reward for winning the regatta' },
+    { game: 'Stardew Valley', question: 'How do I water a new patch of pumpkins?', title: 'Stardew Valley pumpkin guide',
+      page: '<h1>Pumpkins</h1><p>The pumpkin is a crop in Stardew Valley.</p><p>Water a new patch of pumpkins once a day with the watering can.</p>',
+      answer: 'Water it once a day with the watering can.', evidence: 'Water a new patch of pumpkins once a day with the watering can' },
+    { question: 'How do I fix the power outage in the lab?', title: 'Lantern Reach lab guide',
+      page: '<h1>Lab</h1><p>This Lantern Reach guide covers the lab.</p><p>To end the power outage in the lab, put three fuses into the breaker box.</p>',
+      answer: 'Put three fuses into the breaker box.', evidence: 'put three fuses into the breaker box' },
+    { game: 'Stardew Valley', question: 'Is the Flower Dance event available in the first year?', title: 'Stardew Valley Flower Dance guide',
+      page: '<h1>Flower Dance</h1><p>The Flower Dance is a spring festival in Stardew Valley.</p><p>You can attend the Flower Dance from the first year on.</p>',
+      answer: 'You can attend it from the first year on.', evidence: 'attend the Flower Dance from the first year on' },
+    { question: 'Where is the historical museum?', title: 'Lantern Reach museum guide',
+      page: '<h1>Historical museum</h1><p>The historical museum is a building in Lantern Reach.</p><p>The historical museum stands behind the customs house.</p>',
+      answer: 'It stands behind the customs house.', evidence: 'The historical museum stands behind the customs house' },
+    { question: 'Which harbour quests are open as of chapter 3?', title: 'Lantern Reach harbour quest guide',
+      page: '<h1>Harbour quests</h1><p>This Lantern Reach guide lists the harbour quests.</p><p>As of chapter 3 the harbour quests The Lost Net and The Quiet Bell are open.</p>',
+      answer: 'The Lost Net and The Quiet Bell are open.', evidence: 'the harbour quests The Lost Net and The Quiet Bell are open' },
+    { question: 'Does the lift that I repaired still work after the flood?', title: 'Lantern Reach lift guide',
+      page: '<h1>Lift</h1><p>The lift is a machine in Lantern Reach.</p><p>A repaired lift keeps working after the flood.</p>',
+      answer: 'It keeps working after the flood.', evidence: 'A repaired lift keeps working after the flood' },
+    { question: 'Which lever must be pulled to trigger the release?', title: 'Lantern Reach cage guide',
+      page: '<h1>Cage</h1><p>The cage is a puzzle in Lantern Reach.</p><p>Pull the left lever to trigger the release of the cage door.</p>',
+      answer: 'Pull the left lever.', evidence: 'Pull the left lever' },
+    { game: 'Monster Hunter: World', question: 'Which tribe guards the Plunderblade, and where do they live?', title: 'Monster Hunter: World Plunderblade guide',
+      page: '<h1>Plunderblade</h1><p>The Plunderblade is a weapon in Monster Hunter: World.</p><p>The Gajalaka tribe guards the Plunderblade and lives in the Wildspire Waste.</p>',
+      answer: 'The Gajalaka tribe guards it and lives in the Wildspire Waste.', evidence: 'The Gajalaka tribe guards the Plunderblade and lives in the Wildspire Waste' }
+  ])('asks for no release index in "$question"', expectDelivered);
+
+  it.each<Row>([
+    { game: 'Stardew Valley', question: 'Which crops grow in the spring season?', request: { version: '1.6' }, title: 'Stardew Valley spring crops guide',
+      page: '<h1>Spring crops</h1><p>This Stardew Valley guide covers the farm.</p><p>Parsnips and potatoes grow in the spring season.</p>',
+      answer: 'Parsnips and potatoes grow in the spring season.', evidence: 'Parsnips and potatoes grow in the spring season' },
+    { game: 'Stardew Valley', question: 'Which season do parsnips grow in?', request: { version: '1.6' }, title: 'Stardew Valley parsnip guide',
+      page: '<h1>Parsnip</h1><p>The parsnip is a crop in Stardew Valley.</p><p>Parsnips grow in spring and are ready after four days.</p>',
+      answer: 'Parsnips grow in spring.', evidence: 'Parsnips grow in spring' },
+    { question: 'As of patch 1.2, how many keys did the vendor sell?', title: 'Lantern Reach vendor guide',
+      page: '<h1>Vendor stock</h1><p>The harbour vendor trades in Lantern Reach.</p><p>In patch 1.2 the vendor sold three keys.</p>',
+      answer: 'In patch 1.2 the vendor sold three keys.', evidence: 'In patch 1.2 the vendor sold three keys' },
+    { question: 'In patch 1.2, how many keys did the vendor sell?', title: 'Lantern Reach vendor guide',
+      page: '<h1>Vendor stock</h1><p>The harbour vendor trades in Lantern Reach.</p><p>In patch 1.2 the vendor sold three keys.</p>',
+      answer: 'In patch 1.2 the vendor sold three keys.', evidence: 'In patch 1.2 the vendor sold three keys' }
+  ])('leaves the notice about the named release to "$question"', async row => {
+    await expectDelivered(row);
+    expect((await ask(row)).answer!.response).toMatch(/Compatibility with game version 1\.[26] has not been independently verified\./u);
+  });
+
+  it.each<[string, 'NOT_REQUIRED' | 'ADVISORY']>([
+    ['How do I upgrade my current winter coat?', 'NOT_REQUIRED'], ['I currently carry the rusty axe. How do I sharpen it?', 'NOT_REQUIRED'],
+    ['How do I clear the old patch of weeds behind the barn?', 'NOT_REQUIRED'], ['Why has the color of my last pumpkin patch changed?', 'ADVISORY'],
+    ['Where is the newest version of the map sold?', 'NOT_REQUIRED'], ['Where is the fuse for the power outage?', 'NOT_REQUIRED'], ['How do I finish the Power Outage quest?', 'NOT_REQUIRED'],
+    ['Which fish appear in the rainy season?', 'NOT_REQUIRED'], ['Is the egg event available before year 2?', 'NOT_REQUIRED'], ['How do I join the historical society?', 'NOT_REQUIRED'],
+    ['What can I build as of the second year?', 'NOT_REQUIRED'], ['Does this lever still work if I leave the room?', 'NOT_REQUIRED'],
+    ['What must I do to unlock the release?', 'NOT_REQUIRED'], ['What is the name of the village where the smiths live?', 'NOT_REQUIRED']
+  ])('"%s" is %s', (prompt, disposition) => {
+    expect(resolveGamingFreshnessDisposition({ prompt, mode: 'guide', game: 'Lantern Reach' })).toBe(disposition);
+  });
+
+  it.each<[string, string?]>([
+    ['What is the best current weapon?'], ['What is my current best weapon?'], ['Which build should I currently play?'], ['What is the strongest weapon right now?'], ['What is the current meta?'],
+    ['What is the current season?'], ['What is the latest patch?'], ['What did the last patch change about lamps?'], ['On the current patch, how do I open the return route?'],
+    ['I am on the latest patch. How do I craft a table?'], ['What is the latest patch of WoW?', 'World of Warcraft'], ['what is the latest patch of wow?', 'World of Warcraft'],
+    ['what is the newest version of elden ring?', 'Elden Ring'], ['what is the latest version of the witcher 3?', 'The Witcher 3'], ['what did the latest patch of the witcher 3 change?', 'The Witcher 3'],
+    ['Does this guide work on the latest version of the base game?'], ['Are the servers down right now?'], ['Is there a major outage?'], ['Outage?'], ['What is causing the PSN outage?'],
+    ['When does the network outage end?'], ['Is the event available now in year 2?'], ['Is the event active in season 2?'], ['Is the new raid live?'], ['Which patch is live?'],
+    ['Does the harpoon build still work?'], ['Does that still work?'], ['Does it still work after the nerf?'], ['Does the trick that I saw still work after the update?'], ['Is that guide still accurate?'], ['How did it work in the old patch of the game?'], ['How did it work in the previous patch of Elden Ring?', 'Elden Ring'],
+    ['How did it work as of last year?'], ['How did it work as of March 3?'], ['What was open as of season 2?'], ['Explain the historical dagger build.'],
+    ['Only use information verified for this version. Where is the key?'], ['It must work on the released version. Where is the key?'], ['You must verify this for the release. Where is the key?']
+  ])('still asks for the release in "%s"', (prompt, game = 'Lantern Reach') => {
+    expect(resolveGamingFreshnessDisposition({ prompt, mode: 'guide', game })).toBe('REQUIRED');
+  });
+
+  it.each<[string, string]>([
+    ['What is the best current weapon?', 'CURRENT_OFFICIAL_INDEX_REQUIRED'], ['Does the harpoon build still work?', 'CURRENT_OFFICIAL_INDEX_REQUIRED'],
+    ['Are the servers down right now?', 'LIVE_OFFICIAL_STATUS_REQUIRED'], ['Is there a major outage?', 'LIVE_OFFICIAL_STATUS_REQUIRED'], ['As of 2024-01-15, where is the harpoon?', 'HISTORICAL_AS_OF_UNSUPPORTED']
+  ])('gives no answer from an ordinary page to "%s"', async (question, reason) => {
+    const body = await ask({ question, title: 'Lantern Reach harpoon guide', page: '<h1>Harpoon</h1><p>The harpoon is a weapon in Lantern Reach.</p>'
+      + '<p>The harpoon is the best current weapon, the harpoon build still works, and there is no outage: the servers are up.</p>', answer: 'The harpoon is the best current weapon.', evidence: 'The harpoon is the best current weapon' });
+    expect(body).toMatchObject({ reason });
+    expect(body.answer).toBeUndefined();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it.each<Row>([
+    { question: 'As of patch 1.2, how many keys did the vendor sell?', title: 'Lantern Reach vendor guide',
+      page: '<h1>Vendor stock</h1><p>The harbour vendor trades in Lantern Reach.</p><p>Since patch 1.3 the vendor sells five keys.</p>',
+      answer: 'The vendor sold five keys.', evidence: 'the vendor sells five keys', judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['Since patch 1.3'] } },
+    { question: 'Which harbour quests are open as of chapter 3?', title: 'Lantern Reach harbour quest guide',
+      page: '<h1>Harbour quests</h1><p>This Lantern Reach guide lists the harbour quests.</p><p>As of chapter 5 the harbour quest The Quiet Bell is open.</p>',
+      answer: 'The Quiet Bell is open.', evidence: 'the harbour quest The Quiet Bell is open', judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['As of chapter 5'] } },
+    { game: 'Stardew Valley', question: 'Which crops grow in the spring season?', title: 'Stardew Valley crops guide',
+      page: '<h1>Crops</h1><p>This Stardew Valley guide covers the farm.</p><p>In the summer season you can grow melons and blueberries.</p>',
+      answer: 'You can grow melons and blueberries.', evidence: 'you can grow melons and blueberries', judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['In the summer season'] } },
+    { question: 'How do I upgrade my current two-handed weapon?', title: 'Lantern Reach weapon upgrade guide',
+      page: '<h1>Weapon upgrades</h1><p>This Lantern Reach guide covers weapon upgrades.</p><p>To upgrade a one-handed weapon, bring a whetstone to the harbour smith.</p>',
+      answer: 'Bring a whetstone to the harbour smith.', evidence: 'bring a whetstone to the harbour smith', judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['To upgrade a one-handed weapon'] } },
+    { question: 'How do I fix the power outage in the lab?', title: 'Lantern Reach harbour guide',
+      page: '<h1>Harbour</h1><p>This Lantern Reach guide covers the harbour.</p><p>To end the power outage in the harbour, pull the red switch.</p>',
+      answer: 'Pull the red switch.', evidence: 'pull the red switch', judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['To end the power outage in the harbour'] } }
+  ])('does not make a page about something else an answer: "$question"', expectWithheld);
 });
