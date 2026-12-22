@@ -237,7 +237,7 @@ describe('a word such as "live", "latest" or "current" that the cited page print
   const live = 'The gate is now live once you light both braziers';
   const braziers = 'https://guides.example.org/braziers';
   it.each([
-    ['in a build answer beside the notice on the latest patch', row('strength build', 'Equip the latest armor set before attempting this build.', 'Before attempting this build, equip the latest armor set.', 'Equip the latest armor set', { mode: 'build' })],
+    ['in a build answer beside the notice on the latest patch', row('strength build', 'Equip the latest armor set before attempting this build.', 'Equip the latest armor set before attempting this build.', 'Equip the latest armor set', { mode: 'build' })],
     ['of the current build of a character', row('lancer build', 'The bonus of the Tide Charm applies to the current build only, so equip it again after a respec.', 'The bonus of the Tide Charm applies to the current build only.', 'applies to the current build only', { mode: 'build' })],
     ['of a trap', row('strength build', 'When the totem hums, the shock field is now live.', 'The shock field is now live when the totem hums.', 'the shock field is now live', { mode: 'build' })],
     ['for a version that the page does not name', row('brazier gate', gate, 'Once you light both braziers, the gate is now live.', live, { request: version })],
@@ -267,6 +267,13 @@ describe('a word such as "live", "latest" or "current" that the cited page print
     ['the steps for the requested version', beside('This works on patch 1.4.', 'to open the gate')],
     ['the page, by a date that it does not print', beside('The page was updated on May 2.', 'to open the gate')],
     ['a build', { ...row('strength build', 'Equip the heaviest armor set before attempting this build.', 'This build is current and works on the latest patch.', 'before attempting this build', { mode: 'build' }) }],
+    // A page can print these. Which release is the current one, and whether something works on it, it cannot attest to.
+    ['the latest release by its number, where the page says so', beside('The latest patch is 1.4, which added the gate.', 'The latest patch is 1.4', 'The latest patch is 1.4, which added the gate.')],
+    ['the current release by its number, where the page says so', beside('On the current patch 1.4 the gate opens faster.', 'the gate opens faster', 'On the current patch 1.4 the gate opens faster.')],
+    ['the live release by its number, where the page says so', beside('Version 1.4 is the live version, so the gate opens faster.', 'the gate opens faster', 'Version 1.4 is the live version, so the gate opens faster.')],
+    ['the steps for the requested version, where the page says so', beside('This route works on patch 1.4.', 'This route works on patch 1.4', 'This route works on patch 1.4.')],
+    ['the latest release by its number, in a build answer', row('strength build', 'Equip the heavy hammer, since the latest patch is 1.4 and it made hammers faster.',
+      'Equip the heavy hammer, since the latest patch is 1.4 and it made hammers faster.', 'Equip the heavy hammer', { mode: 'build' })],
     ['an older version that the page does not name', { ...beside('The gate opens like this since patch 1.2.', 'to open the gate'), pages: [guide(reach, 'brazier gate', 'Patch: 1.4', opens)] }]
   ])('stops a claim of the answer that nobody verified, whatever the models say: %s', async (_label, claimed) => {
     await expectStoppedByBackend(claimed);

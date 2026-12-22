@@ -288,6 +288,15 @@ function claimsIn(statement: string, objects: Rule): { claims: RuleClaim[]; rest
   return { claims, rest: tokens.filter((_, at) => !found.some(places => places.includes(at))).join(' ') };
 }
 
+/** Whether a claim calls a numbered release the current one ("the latest patch is 1.4") or says that something works on it ("works on patch
+ * 1.4"). The first is known from the publisher's index, and the second was checked by nobody. A guide can attest to neither. */
+function namesRelease({ tokens, places }: RuleClaim): boolean {
+  const claim = places.map(at => tokens[at]).join(' ');
+  const stretch = tokens.slice(places[0], places[places.length - 1] + 1).join(' ');
+  return /\d/u.test(claim) && gamingAnswerClaimsVerifiedCurrentness(claim)
+    || QUALIFIED_COMPATIBILITY_ASSERTION.test(stretch) && namedVersions(stretch).length > 0;
+}
+
 /**
  * Whether a line prints a claim that a rule finds in a statement.
  * - The rule finds a claim with the same words in the line, in any form of the words. They belong together there: "I saved the villagers
@@ -296,6 +305,7 @@ function claimsIn(statement: string, objects: Rule): { claims: RuleClaim[]; rest
  *   does not print "This guide is now live".
  */
 function printsClaim({ tokens, places, after }: RuleClaim, statement: string, line: string, objects: Rule): boolean {
+  if (namesRelease({ tokens, places })) return false;
   const printed = new Set(claimWords(line).map(wordForm));
   const isPrinted = (word: string) => printed.has(wordForm(word));
   const claimed = places.flatMap(at => claimWords(tokens[at]));
