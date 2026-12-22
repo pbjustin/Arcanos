@@ -322,6 +322,17 @@ describe('the platform, region and edition labels of a page', () => {
   });
 });
 
+describe('a page label that a table row repeats', () => {
+  const value = (page: Page, damage: string) => delivers({ game: 'Copper Vale', question: 'What is the damage of the Copper Staff?', request: { edition: 'base-game', platform: 'PC' } },
+    [page], [{ text: `The Copper Staff deals ${damage} HP damage.`, evidence: ['Value: 20'] }]);
+  const page: Page = { title: 'Copper Vale equipment guide', body: '<h1>Copper Vale equipment guide</h1><p>Game: Copper Vale. Platforms: PC. Edition: Base game.</p>'
+    + '<p>In Copper Vale, this guide reports the damage of the Copper Staff.</p>'
+    + table(['Game', 'Item', 'Stat', 'Value', 'Unit', 'Scope'], ['Copper Vale', 'Copper Staff', 'damage', '20', 'HP', 'base-game']) };
+  it('leaves the row in one piece', async () => {
+    expect((await value(page, '20')).answer).toContain('The Copper Staff deals 20 HP damage');
+  });
+});
+
 describe('an article whose header names the game', () => {
   const mission = { game: 'Grand Theft Auto IV', question: 'Where do I park the taxi to end The Cousins Bellic?' };
   const meets = 'Niko climbs off the ship in Liberty City, where Roman meets him at the docks. Niko and Roman reunite after the voyage.';
@@ -641,13 +652,18 @@ describe('the kind of question', () => {
 
   it.each<[string, Asked, Page, Said[]]>([
     ['asks for the best', best, firePage('<p>' + giant + '</p>'), [{ text: 'A Bleed katana is the best weapon against it.', evidence: [says(giant)] }]],
-    ['asks for a build', frost, frostPage('<p>' + lantern + '</p>' + rows), [{ text: 'The Pale Lantern suits it.', evidence: [says(lantern)] }]],
-    ['asks for a build on a page with many video records', frost, frostPage('<p>' + lantern + '</p>' + clips), [{ text: 'The Pale Lantern suits it.', evidence: [says(lantern)] }]]
+    ['asks for a build', frost, frostPage('<p>' + lantern + '</p>' + rows), [{ text: 'The Pale Lantern suits it.', evidence: [says(lantern)] }]]
   ])('does not refuse a page that could be read in part only when it %s', async (_label, asked, page, answer) => {
     const { reasons, answer: delivered } = await delivers(asked, [page], answer);
     expect(reasons).toEqual([['VALIDATED_RELEVANT_CONTENT', 'EXTRACTION_PARTIAL']]);
     // The player is told that the rest of the page was not read.
     expect(delivered).toContain('only partially extracted');
+  });
+
+  it('reads a page whole that holds many video records, for a build too', async () => {
+    const { reasons, answer: delivered } = await delivers(frost, [frostPage('<p>' + lantern + '</p>' + clips)], [{ text: 'The Pale Lantern suits it.', evidence: [says(lantern)] }]);
+    expect(reasons).toEqual([['VALIDATED_RELEVANT_CONTENT']]);
+    expect(delivered).not.toContain('only partially extracted');
   });
 
   it('still withholds what such a page does not say, or says with a condition', async () => {

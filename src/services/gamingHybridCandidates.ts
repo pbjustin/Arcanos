@@ -37,7 +37,7 @@ import { GAMING_HYBRID_LIMITS } from '@shared/gaming/gamingHybridContract.js';
 import { pickGamingPlayerContext } from '@shared/gaming/gamingPlayerContext.js';
 import type { GamingFreshnessRequirement } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
 import { gamingPlatformEvidenceMatchesRequest, gamingPlatformNames } from '@shared/gaming/gamingPlatformIdentity.js';
-import { assessGamingStructuralUsability, gamingEditionRequirements, selectGamingSourceEditionScopedEvidence, selectGamingGameScopedDocument, withWholeGamingRecords } from '@shared/gaming/gamingStructuralEvidence.js';
+import { assessGamingStructuralUsability, gamingEditionRequirements, isGamingDocumentMetadataUnit, selectGamingSourceEditionScopedEvidence, selectGamingGameScopedDocument, withWholeGamingRecords } from '@shared/gaming/gamingStructuralEvidence.js';
 import type { GamingStructureDiagnostics } from '@shared/gaming/gamingEvidenceUnits.js';
 import { GAMING_CURRENTNESS_ADAPTER_VERSION } from '@shared/gaming/gamingCurrentnessAdapters.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage, gamingSelectedEvidenceIds, type GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
@@ -640,7 +640,8 @@ export async function evaluateGamingHybridCandidates(
       const applicableProse = openingOnly ? gamingClearIntactProseText(applicableDocument) : undefined;
       const chunks = await chunkGamingDocument(applicableProse === undefined ? applicableText
         : gamingClearScopedArticleText(document, applicableProse, input.game),
-        { signal, evidenceUnits: openingOnly ? [] : applicableDocument.evidenceUnits });
+        // The text of a page that is read leaves its labels out. One that a row repeats would be found there, and cut that row in two.
+        { signal, evidenceUnits: openingOnly ? [] : applicableDocument.evidenceUnits?.filter(unit => !evidenceReading || !isGamingDocumentMetadataUnit(unit)) });
       callerSignal?.throwIfAborted();
       if (v2 && (acquisitionSignal?.aborted || Date.now() >= deadlineAt)) { reject('SOURCE_TIMEOUT'); continue; }
       // Use the original acquired headings before display metadata is redacted.
