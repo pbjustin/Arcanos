@@ -1,0 +1,696 @@
+{
+  "version": 1,
+  "revision": "fa32d46dd4d990635eecde841494dc8261356153",
+  "adapter": {
+    "digest": "46f977d7eb924928a7e1e31ec6c2a279ecc8968d70939343c802fcad301bcf85",
+    "files": 6
+  },
+  "tier": "provider-free",
+  "profile": "gaming-signed-fixtures",
+  "corpusDigest": "63a4719ea5ed90c82906e444e75070ee22439572bf008c47275ce8d04730cdfe",
+  "observations": [
+    {
+      "id": "dev-elden-smithing-guide",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": null,
+        "identity": true,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_EVIDENCE",
+      "elapsedMs": 1076,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "passage_selection",
+      "fingerprints": {
+        "request": "b1fc66ab81ca8ea1786bb2594dfea9fd83f5a1e05a7d283df4b45421ccdf4c2b",
+        "workflow": "0162d264c9468c0ec64e8f0a1ea8c7a2bf6aefa0dd5b847d69249f9d74744c01",
+        "evidence": "707e6928de0c91270a2c160f87242230b02ecda41af56a52a42c67475a1dcf8e"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "dev-elden-location-only",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null
+      },
+      "boundary": "coverage",
+      "reason": "QUESTION_COVERAGE_INSUFFICIENT",
+      "elapsedMs": 64,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": false,
+      "candidateShape": "none",
+      "fingerprints": {
+        "request": "9ff703f603132a57f521a1e31dc516d98bae9f95a0b0ff45874392bacda379e9",
+        "workflow": "bf851e28b807faafd32dbe90b2c7176fdabefad7054d5a2b1644db05deb97062"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "reg-gta-opening-wrong-game",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": true,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null
+      },
+      "boundary": "game_identity",
+      "reason": "QUESTION_COVERAGE_INSUFFICIENT",
+      "elapsedMs": 41,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": false,
+      "candidateShape": "none",
+      "fingerprints": {
+        "request": "0aa0a826d30e590b86410f42cbcd9c7324e992ade9fb879cea7aa4c562ec2663",
+        "workflow": "22f1eecbd91437b318d123b38b6c1a257fb35303f04dd3a280fee20e29ad7cb9"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "reg-swtorista-fresh-url",
+      "outcome": "clarify",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": null,
+        "identity": null,
+        "coverage": null,
+        "qualification": null,
+        "continuity": true,
+        "delivery": null
+      },
+      "boundary": null,
+      "reason": "GUIDE_GAMEPLAY_QUESTION_REQUIRED",
+      "elapsedMs": 8,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": false,
+      "candidateShape": "none",
+      "fingerprints": {
+        "request": "712d5f31096a8f916cbcf5c7d13c60ae188425d2205d583f75873a10dd88f868"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "holdout-skyrim-transmute-direct",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": true,
+        "identity": true,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_EVIDENCE",
+      "elapsedMs": 84,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "passage_selection",
+      "fingerprints": {
+        "request": "a802011a7ebede727b6f6582be1a54b4320ad4c182bc6b2e3e79d116cf2d0bc9",
+        "workflow": "6c60cb1d4fb31c7c97adf36bb95ae09fbcc42ee8e4b4fe7362dc6f1ea8e3ec6f",
+        "evidence": "7413e63e5acf869cee9b77c5a9d24f3abc8cfa4209700fda92a45a58b338f317"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "holdout-skyrim-transmute-casual",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": true,
+        "identity": true,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_EVIDENCE",
+      "elapsedMs": 68,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "passage_selection",
+      "fingerprints": {
+        "request": "efb6465271d885609873a4f1ced55229ccd1b6523dacf622a0e647d56a463261",
+        "workflow": "7f8ae2db212c23ff7ac0287c95c12a2b4fbb67082ff3901425bb084e98946059",
+        "evidence": "cbabce5cc068015c7562ff964eeed730f42ac53d1d44d31584d1ac8024da9cd1"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "holdout-skyrim-transmute-invented-output",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": true,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null
+      },
+      "boundary": "claim_validation",
+      "reason": "INVALID_GENERATED_ANSWER",
+      "elapsedMs": 52,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "malformed_claim",
+      "fingerprints": {
+        "request": "8bd3a71022c89c61abfc7569d38fdeb5763be26f612651e9d1b88cc91d92e15f",
+        "workflow": "ed7bdf602dab04ff4251b6dd1ab571622932b022127b523476c4347d9a028ec0",
+        "evidence": "86deb28d1d4cd94b4ba66d0a11e27de0255ed3ad5e77262f3296a28b3a49d4b8"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "claim_validation",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "holdout-elden-coastal-cave",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": null,
+        "identity": true,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_EVIDENCE",
+      "elapsedMs": 93,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "passage_selection",
+      "fingerprints": {
+        "request": "6bfb654faf5b9214600ab4efa1ae082692c7ae53785950fd0978bd89c9c65cbb",
+        "workflow": "2bb1bee5c9431304862bb385bbb41db5bc2773af1fb2a6e637f2c46e1742c0fb",
+        "evidence": "e0addd5fcbb78a5ceec47c61b96c0e09bf4a0ac0a05fd62a797d9f404ec7deef"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "holdout-elden-coastal-cave-bad-citation",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": true,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null
+      },
+      "boundary": "citation_binding",
+      "reason": "INVALID_GENERATED_ANSWER",
+      "elapsedMs": 54,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "unknown_evidence",
+      "fingerprints": {
+        "request": "6fff0eb52bc85569b73e747c310653da9547d0723537d8b3f5cec91f97a675de",
+        "workflow": "2f5f2906b4a5a49286fd012a2348a0da5fec3e7f3a1687552b11ee36bf705d69",
+        "evidence": "46c4cbe7c8aa2701db62a57222fbf13d0ffbc0fe286394d1ec7aedc37aca36c1"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "citation_binding",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "holdout-elden-coastal-cave-current",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": null,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null
+      },
+      "boundary": "coverage",
+      "reason": "REQUESTED_PATCH_COVERAGE_MISSING",
+      "elapsedMs": 45,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": false,
+      "candidateShape": "none",
+      "fingerprints": {
+        "request": "e43cfb9bda71fb166535c9e7bc4366613a8c7f1a1d31649fc8268391c03f9aac",
+        "workflow": "c8e6283c523424a1fbb30e3c7c52ced7becdb7b466dc9ba1a0e389750c5cea31"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "holdout-gta-pay-and-spray-prerequisite",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": null,
+        "identity": true,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_EVIDENCE",
+      "elapsedMs": 73,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "passage_selection",
+      "fingerprints": {
+        "request": "e7ece0dc10341a798cfd889fee045950d5d6bb3baac4986070bc7724de2226c2",
+        "workflow": "246000c2af49dfc4b8f2b8d39e235ff332b06602b6dcc93154426685ecfd13d4",
+        "evidence": "2ce58b9cbd0bdedf4f5847100f36c262ebc9e29f8ac2f69cfc79d1e3635e8ed2"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "holdout-gta-pay-and-spray-reversed-condition",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": true,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null
+      },
+      "boundary": "claim_validation",
+      "reason": "INVALID_GENERATED_ANSWER",
+      "elapsedMs": 62,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "malformed_claim",
+      "fingerprints": {
+        "request": "cd7fe6b9ec3e24a35e973c2204e49262f424fa1b7227fe06325029ba771b70e2",
+        "workflow": "c4c5eb4ca151d4f9a2c49d32b079887be23b8dce64f93f2d9e92bd682205b7ed",
+        "evidence": "67a110dceb0003634409fd211a585b955773ea9c0a8f0c4034b90104be43cf35"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "claim_validation",
+          "status": "fail"
+        }
+      ]
+    }
+  ]
+}
