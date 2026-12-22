@@ -4,6 +4,7 @@ import { normalizeGamingVersionContext, type GamingPlayerContext } from './gamin
 import { assessGamingProgressionRequest, filterGamingNonAffirmativeStateClauses, gamingQuestionWords, hasUsefulGamingProgressValue, isGamingReportedProgressStatement } from './gamingProgressionPolicy.js';
 import { gamingPatchChangeRequest, isGamingPatchChangeQuestion } from './gamingQuestionFreshnessPolicy.js';
 import { GAMING_CURRENTNESS_SOURCE_DATA } from './gamingCurrentnessSourceData.js';
+import { gamingApplicabilityScopeRequired } from './gamingGuideApplicability.js';
 import { gamingApplicabilityAssertionText, gamingRegistryLiteralPattern, resolveGamingRegistryGame } from './gamingGameRegistry.js';
 
 export const GAMING_RETRIEVAL_POLICY_VERSION = 'gaming-player-retrieval/v2';
@@ -3060,6 +3061,20 @@ export function gamingRequestTopicOpen(input: GamingRetrievalPolicyInput): boole
   const prompt = names ? input.prompt.replace(new RegExp('(?<![\\p{L}\\p{N}])(?:' + names + ')(?![\\p{L}\\p{N}])', 'giu'), ' ') : input.prompt;
   return gamingQuestionWords({ ...input, prompt }, STOP_WORDS)
     .every(word => !STOP_WORDS.has(word) && !buildGamingClaimCoverageTerms({ prompt: word }).length);
+}
+
+/**
+ * Whether the question can only be about input, a shop region or another fact that differs by platform or region. The same
+ * words name things in the game: a lever "controls the lift", a "crane controller" is a part, the "regional governor" is a
+ * person, and what somebody looks for with "where" or "who" stands in the world.
+ */
+export function gamingRequestAsksForScope(prompt: string, field: 'platform' | 'region'): boolean {
+  const names = (word: string) => gamingQuestionWords({ prompt: word }, STOP_WORDS).some(term => !STOP_WORDS.has(term) && !/^(?:best|default)$/u.test(term));
+  const rest = prompt.replace(/(?:^|(?<=[.!?;\n]))\s*(?:(?:and|but|so)\s+)?(?:where|who)\b[^.!?;\n]*/giu, clause => clause.replace(/\b(?:controls|controller|keyboard|regional)\b/giu, ' '))
+    .replace(/\bcontrols(?=\s+(?:the|an?|this|that|these|those|my|your|our|his|her|its|their|which|what|how|all|both|each|every)\b)/giu, ' ')
+    .replace(/\b([\p{L}\p{N}'’-]+)\s+(?:controller|keyboard)\b/giu, (words, before: string) => names(before) ? ' ' : words)
+    .replace(/\bregional\s+(?!prices?\b)([\p{L}\p{N}'’-]+)/giu, (words, thing: string) => names(thing) ? thing : words);
+  return gamingApplicabilityScopeRequired({ prompt: rest }, field);
 }
 
 /** Resolve a single player's named conversion and its explicit input. */

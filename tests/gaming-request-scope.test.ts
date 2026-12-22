@@ -33,26 +33,37 @@ describe('v2 explicit question scope is request context, never source truth', ()
   });
 
   it.each([
-    ['Can I use a controller on PC or PlayStation 5?', 'PLATFORM_REQUIRED'],
-    ['Can I use a controller on PC and my console?', 'PLATFORM_REQUIRED'],
-    ['What are the controls on PC (or another device)?', 'PLATFORM_REQUIRED'],
-    ['I play on PC and on PS4. What are the controls?', 'PLATFORM_REQUIRED'],
+    'Can I use a controller on PC or PlayStation 5?',
+    'Can I use a controller on PC and my console?',
+    'What are the controls on PC (or another device)?',
+    'I play on PC and on PS4. What are the controls?',
+    'If I play on PC, what are the controls?',
+    'I am not on PC. What are the controls?',
+    "I don't play on PC. What are the controls?",
+    'What controls apply without playing on PC?',
+    'Show controls excluding playing on PC.',
+    'What controls apply somewhere other than on PC?',
+    'What is the regional release time in Europe or Asia?',
+    'I am in Europe but use a US server. What is the regional release time?',
+    'The guide says controls on PC. What controls should I use?',
+    'The source states controls on PC. What controls should I use?',
+    'According to the guide, controls on PC are listed. What controls should I use?',
+    'What controls should I use? The title is "Controls on PC".',
+    "What controls should I use? The title is 'Controls on PC'."
+  ])('leaves an ambiguous, hypothetical or negated scope to the reading of the evidence in %s', async question => {
+    const { workflow, retrieve } = setup();
+    const result = await workflow.query({ ...query, question }, actor);
+    expect(result.body).toMatchObject({ frontendOutcome: 'need_new_source', nextAction: 'search' });
+    // Nobody chose a platform or a region, so none is handed on as the player's.
+    expect(retrieve).toHaveBeenCalledTimes(1);
+    expect(retrieve.mock.calls[0][0].platform).toBeUndefined();
+    expect(retrieve.mock.calls[0][0].region).toBeUndefined();
+  });
+
+  it.each([
     ['Can I use a controller on an unknown platform?', 'PLATFORM_REQUIRED'],
-    ['If I play on PC, what are the controls?', 'PLATFORM_REQUIRED'],
-    ['I am not on PC. What are the controls?', 'PLATFORM_REQUIRED'],
-    ["I don't play on PC. What are the controls?", 'PLATFORM_REQUIRED'],
-    ['What controls apply without playing on PC?', 'PLATFORM_REQUIRED'],
-    ['Show controls excluding playing on PC.', 'PLATFORM_REQUIRED'],
-    ['What controls apply somewhere other than on PC?', 'PLATFORM_REQUIRED'],
-    ['What is the regional release time in Europe or Asia?', 'REGION_REQUIRED'],
-    ['I am in Europe but use a US server. What is the regional release time?', 'REGION_REQUIRED'],
-    ['The guide says controls on PC. What controls should I use?', 'PLATFORM_REQUIRED'],
-    ['The source states controls on PC. What controls should I use?', 'PLATFORM_REQUIRED'],
-    ['According to the guide, controls on PC are listed. What controls should I use?', 'PLATFORM_REQUIRED'],
-    ['What controls should I use? The title is "Controls on PC".', 'PLATFORM_REQUIRED'],
-    ["What controls should I use? The title is 'Controls on PC'.", 'PLATFORM_REQUIRED'],
     ['What controls should I use? https://guides.example.org/on-PC', 'PLATFORM_REQUIRED']
-  ])('keeps an ambiguous, hypothetical or negated scope unresolved in %s', async (question, reason) => {
+  ])('asks where the question names no scope itself in %s', async (question, reason) => {
     const result = await setup().workflow.query({ ...query, question }, actor);
     expect(result.body).toMatchObject({ frontendOutcome: 'clarification_required', reason });
   });

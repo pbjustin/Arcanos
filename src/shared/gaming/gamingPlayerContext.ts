@@ -89,20 +89,23 @@ function read(values: Record<string, unknown>, key: string): string | undefined 
 const QUESTION_PLATFORMS: Readonly<Record<string, string>> = {
   pc: 'PC', 'playstation 3': 'PlayStation 3', ps3: 'PlayStation 3', 'playstation 5': 'PlayStation 5', ps5: 'PlayStation 5'
 };
+/** Every platform that a page can declare. Where the answer differs by platform, a question is as good as the field. */
+const DECLARED_PLATFORMS: Readonly<Record<string, string>> = { ...QUESTION_PLATFORMS, ps4: 'PlayStation 4', ...Object.fromEntries(
+  ['PlayStation 4', 'Xbox 360', 'Xbox One', 'Xbox Series X', 'Xbox Series S', 'Nintendo Switch'].map(name => [name.toLowerCase(), name])) };
 const QUESTION_REGIONS: Readonly<Record<string, string>> = {
   europe: 'Europe', 'north america': 'North America', 'south america': 'South America',
   asia: 'Asia', oceania: 'Oceania', australia: 'Australia', japan: 'Japan',
   'united states': 'United States', 'united kingdom': 'United Kingdom'
 };
 
-function questionScope(prompt: string, preposition: 'on' | 'in', values: Readonly<Record<string, string>>,
+function questionScope(prompt: string, preposition: string, values: Readonly<Record<string, string>>,
   alternatives: string): string | undefined {
   const names = Object.keys(values).map(value => value.replace(/ /gu, '\\s+')).join('|');
   const mentions = new Set([...prompt.matchAll(new RegExp(`\\b(?:${names}|${alternatives})\\b`, 'giu'))]
     .map(match => values[clean(match[0]).toLowerCase()] ?? 'unknown'));
   if (mentions.size !== 1 || mentions.has('unknown')) return undefined;
   const targets = [...prompt.matchAll(new RegExp(`\\b${preposition}\\s+(${names})\\b`, 'giu'))];
-  if (!targets.length || targets.some(match => /^\s*(?:[/&]|[(,]?\s*(?:and|or|versus|vs)\b)/iu
+  if (!targets.length || targets.some(match => /^\s*(?:[/&|]|[(,]?\s*(?:and|or|versus|vs)\b)/iu
     .test(prompt.slice((match.index ?? 0) + match[0].length)))) return undefined;
   return values[clean(targets[0][1]).toLowerCase()];
 }
@@ -110,21 +113,41 @@ function questionScope(prompt: string, preposition: 'on' | 'in', values: Readonl
 const OTHER_PLATFORMS = 'ps[1-5]|playstation(?:\\s+\\d)?|xbox(?:\\s+(?:one|series\\s+[xs]))?|nintendo(?:\\s+switch)?|switch|steam\\s+deck|linux|windows|mac(?:os)?|console|mobile';
 const OTHER_REGIONS = 'latin\\s+america|middle\\s+east|africa|china|korea|us(?=\\s+(?:servers?|regions?|release))|usa|uk|eu|apac|emea|na|sa|oce';
 
+const scopeNames = (kind: 'platform' | 'region'): string => [...Object.keys(kind === 'platform' ? QUESTION_PLATFORMS : QUESTION_REGIONS), kind === 'platform'
+  ? OTHER_PLATFORMS + '|steam|xbox\\s+(?:360|series\\s+x\\|s)|nintendo\\s+switch\\s+2|switch\\s+2|android|ios|all\\s+platforms' : OTHER_REGIONS + '|us|global|worldwide|asia'].join('|');
+
 /** Whether a label is the name of a platform or a region, and nothing more. */
 export function isGamingScopeName(kind: 'platform' | 'region', value: string): boolean {
-  const [known, others] = kind === 'platform' ? [QUESTION_PLATFORMS, OTHER_PLATFORMS + '|steam|xbox\\s+(?:360|series\\s+x\\|s)|nintendo\\s+switch\\s+2|switch\\s+2|android|ios|all\\s+platforms']
-    : [QUESTION_REGIONS, OTHER_REGIONS + '|us|global|worldwide|asia'];
-  return new RegExp('^(?:' + [...Object.keys(known), others].join('|') + ')$', 'iu').test(clean(value));
+  return new RegExp('^(?:' + scopeNames(kind) + ')$', 'iu').test(clean(value));
 }
 
-/** Narrow user-request scope only. Source claims and acquired metadata never enter this parser. */
-export function resolveGamingQuestionScope(prompt: string): { platform?: string; region?: string } {
+/**
+ * Whether the question names a platform or a region, in whatever words. A name that is also an ordinary word ("switch", "us")
+ * counts where something runs on it, belongs to it or is for it, or as a name in capitals. The address of a page and the title
+ * of the game name none.
+ */
+export function gamingQuestionNamesScope(input: { prompt: string; game?: string }, kind: 'platform' | 'region'): boolean {
+  const title = input.game && new RegExp(clean(input.game).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'giu');
+  const link = input.prompt.replace(/https?:\/\/\S+/giu, ' ');
+  const question = title ? link.replace(title, ' ') : link;
+  return [...question.matchAll(new RegExp('\\b(?:' + scopeNames(kind) + ')s?\\b', 'giu'))].some(({ index, 0: name }) => {
+    const before = question.slice(0, index);
+    return !/^(?:switch|steam|windows|mac|consoles?|mobile|us|na|sa)$/iu.test(name) || /\b(?:on|for|in)\s+(?:(?:the|my|an?)\s+)?$/iu.test(before)
+      || /^\s+(?:versions?|players?|ports?|servers?|regions?|release|controls|controller|keyboard)\b/iu.test(question.slice(index + name.length))
+      || /^\p{Lu}/u.test(name) && /[\p{L}\p{N},]\s+$/u.test(before);
+  });
+}
+
+/** Narrow user-request scope only. Source claims and acquired metadata never enter this parser. With `declared`, every
+ * platform that a page can declare is resolved. */
+export function resolveGamingQuestionScope(prompt: string, declared = false): { platform?: string; region?: string } {
   const question = prompt.replace(/https?:\/\/\S+/giu, '');
   // Comparisons, hypothetical/negative claims and quoted/source-attributed text
   // do not identify one safe request target. Leave them for material clarification.
   if (/["`“”]|(?:^|\s)'[^']+'/u.test(question) || /\b(?:if|suppose|imagine|hypothetical|not|never|without|except|excluding|avoid(?:ing)?|other\s+than|neither|nor|instead|rather|compare|versus|vs|no\s+longer|used\s+to|(?:don|doesn|didn|isn|aren|wasn|weren|won|can)['’]?t)\b/iu.test(question)
     || /\b(?:guide|source|article|page|snippet|title)\s+(?:is|says|states|claims|mentions|describes|reports|lists|contains|includes)\b|\baccording\s+to\b/iu.test(question)) return {};
-  const platform = questionScope(question, 'on', QUESTION_PLATFORMS, OTHER_PLATFORMS);
+  const platform = declared ? questionScope(question, 'on(?:\\s+(?:the|my|an?))?', DECLARED_PLATFORMS, OTHER_PLATFORMS)
+    : questionScope(question, 'on', QUESTION_PLATFORMS, OTHER_PLATFORMS);
   const region = questionScope(question, 'in', QUESTION_REGIONS, OTHER_REGIONS);
   return { ...(platform ? { platform } : {}), ...(region ? { region } : {}) };
 }

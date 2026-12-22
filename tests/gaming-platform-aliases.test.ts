@@ -216,13 +216,14 @@ describe('question platform aliases preserve acquired applicability', () => {
     expect(result.accepted).toHaveLength(0);
   });
 
-  it.each(['What are the controls on PS5 or PC?', 'What are the controls on PS5 or PlayStation 5?',
-    'What are the controls on an unknown platform?'])('requires the unresolved request scope for %s', async prompt => {
+  it.each([['What are the controls on PS5 or PC?', 'need_new_source', 'QUESTION_COVERAGE_INSUFFICIENT'],
+    ['What are the controls on PS5 or PlayStation 5?', 'need_new_source', 'QUESTION_COVERAGE_INSUFFICIENT'],
+    ['What are the controls on an unknown platform?', 'clarification_required', 'PLATFORM_REQUIRED']])('asks for an unresolved scope only where %s names none', async (prompt, frontendOutcome, reason) => {
     expect(resolveGamingQuestionScope(prompt)).not.toHaveProperty('platform');
     const workflow = createGamingHybridWorkflow({ retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }) });
     expect(await workflow.query({ contractVersion: 'gaming-hybrid-v2', game, mode: 'guide', question: prompt,
       idempotencyKey: 'platform-unresolved-query' }, actor))
-      .toMatchObject({ body: { frontendOutcome: 'clarification_required', reason: 'PLATFORM_REQUIRED' } });
+      .toMatchObject({ body: { frontendOutcome, reason } });
   });
 
   it('does not derive a missing request platform from acquired PS5 evidence', async () => {

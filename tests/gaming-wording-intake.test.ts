@@ -342,3 +342,74 @@ describe('a release word that belongs to something else', () => {
       answer: 'Pull the red switch.', evidence: 'pull the red switch', judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['To end the power outage in the harbour'] } }
   ])('does not make a page about something else an answer: "$question"', expectWithheld);
 });
+
+describe('a platform or a region that stands in the question', () => {
+  const controls = (platform: string, button: string) => ({ title: 'Lantern Reach controls guide',
+    page: `<h1>Controls</h1><p>This Lantern Reach guide lists the default controls.</p><p>${platform}, the default control for a parry is ${button}.</p>` });
+  it.each<Row>([
+    { question: 'What are the default controls for a parry on Xbox?', ...controls('On Xbox', 'the left bumper'), answer: 'On Xbox, the default control for a parry is the left bumper.',
+      evidence: 'On Xbox, the default control for a parry is the left bumper' },
+    { question: 'Which controls on PC should I use for a parry instead of the mouse?', ...controls('On PC', 'the Q key'), answer: 'On PC, the default control for a parry is the Q key.',
+      evidence: 'On PC, the default control for a parry is the Q key' },
+    { question: "I don't play on PC. What are the controls for a parry?", context: ["I don't play on PC."], ...controls('On a console', 'the left bumper'),
+      answer: 'On a console, the default control for a parry is the left bumper.', evidence: 'On a console, the default control for a parry is the left bumper' },
+    { question: 'What are the parry controls on PS5 or Xbox?', ...controls('On PS5 and Xbox', 'the left bumper'), answer: 'On PS5 and Xbox, the default control for a parry is the left bumper.',
+      evidence: 'On PS5 and Xbox, the default control for a parry is the left bumper' },
+    { question: 'When is the regional release time in Europe or Asia?', title: 'Lantern Reach release times', page: '<h1>Release times</h1><p>This page lists the release times of Lantern Reach.</p>'
+      + '<p>In Europe the game opens at 18:00 and in Asia at 02:00.</p>', answer: 'In Europe the game opens at 18:00 and in Asia at 02:00.', evidence: 'In Europe the game opens at 18:00 and in Asia at 02:00' }
+  ])('is not asked for in "$question"', expectDelivered);
+
+  it.each<Row>([
+    { question: 'Which lever controls the drawbridge?', title: 'Lantern Reach drawbridge guide', page: '<h1>Drawbridge</h1><p>The drawbridge is a place in Lantern Reach.</p><p>The left lever controls the drawbridge.</p>',
+      answer: 'The left lever controls it.', evidence: 'The left lever controls the drawbridge' },
+    { question: 'How do I repair the crane controller?', title: 'Lantern Reach crane controller guide', page: '<h1>Crane controller</h1><p>The crane controller is an item in Lantern Reach.</p>'
+      + '<p>To repair the crane controller, solder two copper wires.</p>', answer: 'Solder two copper wires.', evidence: 'solder two copper wires' },
+    { question: 'Where is the broken controller item in the factory level?', title: 'Lantern Reach factory guide', page: '<h1>Factory level</h1><p>This Lantern Reach guide covers the factory level.</p>'
+      + '<p>The broken controller item lies under the conveyor belt.</p>', answer: 'It lies under the conveyor belt.', evidence: 'The broken controller item lies under the conveyor belt' },
+    { question: 'What does the regional governor give me for the seal?', title: 'Lantern Reach governor guide', page: '<h1>Regional governor</h1><p>The regional governor is a character in Lantern Reach.</p>'
+      + '<p>The regional governor gives you a lantern for the seal.</p>', answer: 'He gives you a lantern.', evidence: 'The regional governor gives you a lantern for the seal' },
+    { question: 'Where do I sell regional spices?', title: 'Lantern Reach spice guide', page: '<h1>Regional spices</h1><p>Regional spices are trade goods in Lantern Reach.</p><p>Sell regional spices to the cook at the inn.</p>',
+      answer: 'Sell them to the cook at the inn.', evidence: 'Sell regional spices to the cook at the inn' }
+  ])('is not asked for where the words name a thing in the game: "$question"', expectDelivered);
+
+  it('is as good as the field where a page is labelled for that platform', async () => {
+    const row: Row = { question: 'What are the default controls for a parry on my PS4?', title: 'Lantern Reach controls guide', page: '<h1>Controls</h1><p>Platform: PS4</p>'
+      + '<p>This Lantern Reach guide lists the default controls.</p><p>The default control for a parry is the L1 button.</p>', answer: 'The default control for a parry is the L1 button.',
+      evidence: 'The default control for a parry is the L1 button' };
+    await expectDelivered(row);
+    const other = await ask({ ...row, question: 'What are the default controls for a parry on Xbox One?' });
+    expect(other.answer).toBeUndefined();
+    expect(other.candidates).toEqual([expect.objectContaining({ reasonCodes: expect.arrayContaining(['PLATFORM_MISMATCH']) })]);
+  });
+
+  it.each<[string, string]>([
+    ['What are the default controls?', 'PLATFORM_REQUIRED'], ['What keybindings should I use for a parry?', 'PLATFORM_REQUIRED'], ['Can I use a controller?', 'PLATFORM_REQUIRED'], ['What is the default controller layout?', 'PLATFORM_REQUIRED'],
+    ['Which controls switch weapons?', 'PLATFORM_REQUIRED'], ['What are the controls of the steam engine?', 'PLATFORM_REQUIRED'], ['Can I use a controller on an unknown platform?', 'PLATFORM_REQUIRED'],
+    ['What controls should I use? https://guides.example.org/on-PC', 'PLATFORM_REQUIRED'], ['What is the regional release time?', 'REGION_REQUIRED'], ['Tell us the regional prices.', 'REGION_REQUIRED'], ['When does server maintenance end?', 'REGION_REQUIRED']
+  ])('is still asked for where nothing names it: "%s"', async (question, reason) => {
+    expect(await first(question)).toMatchObject({ nextAction: 'clarify', reason });
+  });
+
+  it('is asked for later where only a page makes it matter', async () => {
+    const run = workflow();
+    const request = query('Which lever controls the drawbridge?');
+    const initial = (await run.query(request, actor)).body;
+    expect(initial.nextAction).toBe('search');
+    http.mockImplementation(async () => ({ status: 200, headers: { 'content-type': 'text/html' }, data: '<html><head><title>Lantern Reach drawbridge guide</title></head><body><main><article>'
+      + '<h1>Drawbridge</h1><p>Platform: PC</p><p>The drawbridge is a place in Lantern Reach.</p><p>The left lever controls the drawbridge.</p></article></main></body></html>' }));
+    const labelled = (await run.candidates({ contractVersion, workflowId: initial.workflowId, expectedRevision: initial.revision, idempotencyKey: 'wording-labelled',
+      discoveryType: 'gameplay_evidence', candidates: [{ url }] }, actor)).body;
+    expect(labelled).toMatchObject({ nextAction: 'clarify', reason: 'PLATFORM_REQUIRED' });
+    const reply = (await run.query({ ...request, platform: 'PC', workflowId: labelled.workflowId, expectedRevision: labelled.revision, idempotencyKey: 'wording-labelled-reply' }, actor)).body;
+    expect(reply.nextAction).toBe('search');
+  });
+
+  it.each<Row>([
+    { question: 'What are the default controls for a parry on Xbox?', ...controls('On PC', 'the Q key'), answer: 'The default control for a parry is the Q key.',
+      evidence: 'the default control for a parry is the Q key', judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['On PC'] } },
+    { question: 'What are the parry controls on PS5 or PC?', ...controls('On PS5', 'the L1 button'), answer: 'The default control for a parry is the L1 button.',
+      evidence: 'the default control for a parry is the L1 button', judged: { conditions: ['On PS5'], conditionsPreserved: false, shownBy: ['On PS5'] } },
+    { question: 'Which lever controls the drawbridge?', title: 'Lantern Reach crane guide', page: '<h1>Crane</h1><p>The crane is a machine in Lantern Reach.</p><p>The right lever controls the crane.</p>',
+      answer: 'The right lever controls the drawbridge.', evidence: 'The right lever controls the crane', judged: { verdict: 'CONTRADICTED', reason: 'DIFFERENT_SUBJECT' } }
+  ])('does not let a page about another one answer: "$question"', expectWithheld);
+});

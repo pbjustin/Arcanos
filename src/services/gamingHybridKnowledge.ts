@@ -13,9 +13,9 @@ import { GAMING_HYBRID_CONTRACT_VERSION, GAMING_HYBRID_V2_CONTRACT_VERSION, GAMI
   type GamingHybridQuery, type GamingHybridResponse, type GamingSemanticAssistance } from '@shared/gaming/gamingHybridContract.js';
 import { GAMING_CONTEXT_MAX_CHARACTERS, GAMING_CONTEXT_MAX_CONSTRAINTS, GAMING_CONTEXT_MAX_CONSTRAINT_CHARACTERS,
   GAMING_CONTEXT_PUBLIC_FIELDS, GAMING_QUESTION_READ, normalizeGamingVersionContext,
-  isGamingScopeName, resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
+  gamingQuestionNamesScope, isGamingScopeName, resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingApplicabilityScopeRequired } from '@shared/gaming/gamingGuideApplicability.js';
-import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingLexicalTokens, gamingRequestFraming, gamingSemanticTerms, gamingRequestTopicOpen, gamingSelectedPreference, resolveGamingCoverageIntent, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
+import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingLexicalTokens, gamingRequestFraming, gamingSemanticTerms, gamingRequestAsksForScope, gamingRequestTopicOpen, gamingSelectedPreference, resolveGamingCoverageIntent, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { allowsGamingSourceScopedDelivery, GAMING_HISTORICAL_SCOPE, isGamingPatchChangeQuestion, requiresGamingLiveCurrentness } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
 import { assessGamingProgressionRequest } from '@shared/gaming/gamingProgressionPolicy.js';
 import { buildGamingRecoveryResponse, resolveGamingGenerationFailureReason } from '@shared/gaming/gamingRecoveryResponse.js';
@@ -716,10 +716,15 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         candidateFreshness, acceptedCandidates, exit);
     };
     if (v2) {
-      if (!workflow.pipeline.platform && gamingApplicabilityScopeRequired(workflow.pipeline, 'platform'))
+      // What the question names is given, in whatever words. Where its words may just as well name a thing in the game, the
+      // player is asked once a page turns up that is labelled for one platform or region.
+      const scopeOpen = (field: 'platform' | 'region') => !workflow.pipeline[field] && gamingApplicabilityScopeRequired(workflow.pipeline, field)
+        && (!workflow.pipeline[GAMING_QUESTION_READ] || !gamingQuestionNamesScope(workflow.pipeline, field) && (gamingRequestAsksForScope(workflow.pipeline.prompt, field)
+          || workflow.candidateDecisions?.some(candidate => candidate.reasonCodes.includes(field === 'platform' ? 'PLATFORM_UNVERIFIED' : 'REGION_UNVERIFIED')) === true));
+      if (scopeOpen('platform'))
         return { status: 200, body: { ...body, state: 'clarification_required', nextAction: 'clarify',
           reason: 'PLATFORM_REQUIRED', clarification: 'Which platform should the controls or platform-specific guidance cover?' } };
-      if (!workflow.pipeline.region && gamingApplicabilityScopeRequired(workflow.pipeline, 'region'))
+      if (scopeOpen('region'))
         return { status: 200, body: { ...body, state: 'clarification_required', nextAction: 'clarify',
           reason: 'REGION_REQUIRED', clarification: 'Which region should the regional guidance cover?' } };
       const editionChoices = gamingRegistryEditionChoices(input.game);
@@ -1462,8 +1467,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const denied = admit(context, parsed.success ? parsed.data.contractVersion : gamingHybridRequestedContractVersion(payload)); if (denied) return denied;
       if (!parsed.success) return failure(context, 'INVALID_REQUEST', 400, undefined, gamingHybridRequestedContractVersion(payload));
       if (validateGamingPlayerContextInput(parsed.data)) return failure(context, 'INVALID_REQUEST', 400, undefined, parsed.data.contractVersion);
-      const questionScope = parsed.data.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION
-        ? resolveGamingQuestionScope(parsed.data.question) : {};
+      const questionScope = parsed.data.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION ? resolveGamingQuestionScope(parsed.data.question,
+        gamingEvidenceValidationMode() !== 'legacy' && gamingApplicabilityScopeRequired(parsed.data, 'platform')) : {};
       // Canonicalize the effective request before idempotency and budget identity;
       // equivalent explicit fields and unambiguous question scope share the fences.
       const input = parsed.data.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION
