@@ -75,8 +75,6 @@ describe('a page whose game the rules leave open', () => {
     ['begins with a longer name', { game: 'Hollow Knight', prompt: 'How do I recover soul?' }, { title: 'Soul Recovery', body: 'In Hollow Knight Silksong, wait for a safe pause before you heal.' }, 'GAME_IDENTITY_UNVERIFIED'],
     ['names the game far down only', asksVenture, { title: 'Expert Ventures explained', body: venture + ' The walk back is long and quiet.'.repeat(130) + ' SWTOR has the same.' }, 'GAME_IDENTITY_UNVERIFIED'],
     ['names no game', asksVenture, { title: 'Expert Ventures explained', body: venture }, 'GAME_IDENTITY_UNVERIFIED'],
-    ['continues the name with a subtitle', asksGate, { title: 'Lantern Voyage: Origins gate notes', body: gate }, 'GAME_IDENTITY_UNVERIFIED'],
-    ['continues the name after a dash', asksGate, { title: 'Lantern Voyage \u2013 Origins gate notes', body: gate }, 'GAME_IDENTITY_UNVERIFIED'],
     ['is about a registered separate release', { game: 'Elden Ring', prompt: 'How do I open the gate?' },
       { title: 'Elden Ring Nightreign gate notes', body: 'In Elden Ring Nightreign, ' + gate.toLowerCase() }, 'GAME_MISMATCH']
   ])('is refused with and without a reading when it %s', async (_label, question, page, reason) => {
@@ -187,6 +185,9 @@ describe('a page that names the requested game, where a rule guesses another one
     ['ends its title with the name of the site', asksGate, { title: 'How to open the gate in Lantern Voyage - GameSite', heading: 'How to open the gate', body: gate }],
     ['counts something after a colon', { game: 'Hollow Knight', prompt: 'What should a beginner buy first?' },
       { title: 'Hollow Knight: 10 Tips for Beginners', body: 'Buy the compass from Iselda first. Hollow Knight does not show you on the map without it.' }],
+    // "Origins" may be a topic or a subtitle. No sentence repeats the longer name.
+    ['puts words behind a colon that no sentence repeats', asksGate, { title: 'Lantern Voyage: Origins gate notes', body: gate }],
+    ['puts words behind a dash that no sentence repeats', asksGate, { title: 'Lantern Voyage \u2013 Origins gate notes', body: gate }],
     ['names a percentage', { game: 'Hollow Knight', prompt: 'How do I reach 100%?' },
       { title: 'Hollow Knight 100% Guide', body: 'Finish the Pantheon of the Master to reach 100%.' }],
     ['compares two other games in one sentence', parry, { title: 'Elden Ring parry guide', body: 'In Elden Ring, ' + press.toLowerCase()

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { ARCANOS_BEHAVIORAL_PROFILE } from '../src/shared/gpt/arcanosBehavioralProfile.js';
 import { assessGamingStructuralUsability, markGamingEvidenceUnitConflicts, withWholeGamingRecords } from '../src/shared/gaming/gamingStructuralEvidence.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
-import { extractGamingFreshnessMetadata } from '../src/shared/gaming/gamingFreshnessCore.js';
+import { assessGamingSourcePolicy, extractGamingFreshnessMetadata } from '../src/shared/gaming/gamingFreshnessCore.js';
+import { assessGamingClearSourceIdentity } from '../src/shared/gaming/gamingClearSource.js';
 import { chunkGamingDocument } from '../src/services/gamingDurableDocumentChunks.js';
 import { readRuntimeEnv, unsetRuntimeEnv, writeRuntimeEnv } from '../src/platform/runtime/env.js';
 import { configureLiveValidationModelRuntime } from '../scripts/start-live-validation-runtime.mjs';
@@ -351,5 +352,67 @@ describe('an article whose header names the game', () => {
     const answer = [{ text: 'Roman meets him at the docks.', evidence: ['Roman meets him at the docks'], verdict: 'UNSUPPORTED' as const, reason: 'DIFFERENT_SCOPE' as const, shownBy: [cue] }];
     expect((await ask(asked, [page], answer)).reasons).toEqual([[reason]]);
     await withholds(asked, [page], answer);
+  });
+});
+
+describe('words behind the name of the game', () => {
+  const key = 'The brass key hangs behind the clock in the east tower.';
+  const reach = { game: 'Lantern Reach', question: 'Where is the brass key?' };
+  const found = [{ text: 'It hangs behind the clock in the east tower.', evidence: ['brass key hangs behind the clock in the east tower'] }];
+  const keyPage = (title: string, body = '<h1>Brass key</h1><p>' + key + '</p>'): Page => ({ title, body });
+  const swtor = { game: 'Star Wars: The Old Republic', question: 'What does a Venture pay?' };
+  const pays = [{ text: 'It pays 40 tokens.', evidence: ['pays 40 tokens'] }];
+  const ventures = (title: string, sentence: string): Page => ({ title, body: '<h1>Ventures</h1><p>' + sentence + ' A Venture pays 40 tokens.</p>' });
+
+  it.each<[string, Asked, Page, Said[]]>([
+    ['a topic behind a colon', reach, keyPage('Lantern Reach: where to find the brass key'), found],
+    ['a topic with capitals behind a colon', reach, keyPage('Lantern Reach: Brass Key Location'), found],
+    ['a topic behind a dash', reach, keyPage('Lantern Reach - Brass Key Location'), found],
+    ['a condition', reach, keyPage('Lantern Reach brass key guide', '<h1>Brass key</h1><p>In the game Lantern Reach after the flood, ' + key.replace('The', 'the') + '</p>'),
+      [{ text: 'After the flood it hangs behind the clock in the east tower.', evidence: found[0].evidence, conditions: ['after the flood'] }]],
+    ['a release word that belongs to a topic in the title', swtor, ventures('SWTOR Classic Ventures explained', 'A Classic Venture takes an hour.'), pays],
+    ['a release word that belongs to a topic in a sentence', swtor, ventures('SWTOR: Ventures guide', 'A SWTOR Classic Ventures character starts the campaign.'), pays],
+    ['platforms in a label of its own', reach, keyPage('Brass key guide', '<h1>Brass key</h1><p>Game: Lantern Reach (PC, PS5)</p><p>' + key + '</p>'), found],
+    ['further fields in a label within a sentence', reach, keyPage('Lantern Reach brass key guide', '<h1>Brass key</h1><p>The brass key is an item in Lantern Reach. Game: Lantern Reach, Area: East tower.</p><p>' + key + '</p>'), found],
+    ['nothing, in a label with the short form of the name', { ...reach, game: 'Lantern Reach Tides XIV' }, keyPage('Lantern Reach Tides XIV brass key guide', '<h1>Brass key</h1><p>Game: LRT14</p><p>' + key + '</p>'), found]
+  ])('leave the page to the reading when they are %s', async (_label, asked, page, answer) => {
+    expect((await delivers(asked, [page], answer)).reasons).toEqual([['GAME_IDENTITY_PENDING']]);
+  });
+
+  it.each<[string, Asked, Page, string]>([
+    ['a subtitle behind a colon', reach, keyPage('Lantern Reach: Echoes brass key guide'), 'Lantern Reach: Echoes'],
+    ['a release word and a guide', swtor, ventures('SWTOR Classic Guide', 'A Venture takes an hour.'), 'SWTOR Classic'],
+    ['a release word and a longer name', swtor, ventures('SWTOR Remake Intergrade venture guide', 'In SWTOR Remake Intergrade, a venture takes an hour.'), 'SWTOR Remake Intergrade']
+  ])('withhold the answer when they are %s', async (_label, asked, page, name) => {
+    const answer = [{ ...(asked === reach ? found : pays)[0], verdict: 'UNSUPPORTED' as const, reason: 'DIFFERENT_SCOPE' as const, shownBy: [name] }];
+    expect((await ask(asked, [page], answer)).reasons).toEqual([['GAME_IDENTITY_PENDING']]);
+    await withholds(asked, [page], answer);
+  });
+
+  it.each<[string, Asked, Page]>([
+    ['a sequel number', reach, keyPage('Lantern Reach 2: where to find the brass key')],
+    ['a longer name in every sentence', reach, keyPage('Lantern Reach: Echoes key guide', '<h1>Brass key</h1><p>In Lantern Reach: Echoes, the brass key hangs behind the clock in the east tower.</p>')],
+    ['a capitalized word where nothing else names the game', reach, keyPage('Brass key guide', '<h1>Brass key</h1><p>In Lantern Reach Echoes, the brass key hangs behind the clock in the east tower.</p>')],
+    ['the name of a registered release', { ...reach, game: 'Elden Ring' }, keyPage('Elden Ring Nightreign: where to find the brass key')],
+    ['a release word alone', swtor, ventures('SWTOR Classic guide to ventures', 'SWTOR Classic ventures take an hour.')],
+    ['a sequel number in a label', reach, keyPage('Lantern Reach brass key guide', '<h1>Brass key</h1><p>Game: Lantern Reach 2 (PC, PS5)</p><p>' + key + '</p>')],
+    ['a longer name in a label', reach, keyPage('Lantern Reach brass key guide', '<h1>Brass key</h1><p>Game: Lantern Reach Echoes (PC)</p><p>' + key + '</p>')],
+    ['a second, registered game in a label', { ...reach, game: 'Elden Ring' }, keyPage('Elden Ring brass key guide', '<h1>Brass key</h1><p>Game: Elden Ring, Fallout 4</p><p>' + key + '</p>')]
+  ])('still refuse the page when they are %s', async (_label, asked, page) => {
+    const { body, requests, reasons } = await ask(asked, [page], asked === swtor ? pays : found);
+    expect([body.answer, requests]).toEqual([undefined, 0]);
+    expect([['GAME_MISMATCH'], ['GAME_IDENTITY_UNVERIFIED']]).toContainEqual(reasons[0]);
+  });
+
+  it('refuse the page as before in every lane without a reading', () => {
+    const policy = assessGamingSourcePolicy('https://guide-1.example.org/page', 'Lantern Reach');
+    const identity = (text: string, title: string, evidenceReading: boolean) => assessGamingClearSourceIdentity({ publicUrl: 'https://guide-1.example.org/page', text, metadata: { title } },
+      { game: 'Lantern Reach', prompt: reach.question, mode: 'guide' }, policy, true, evidenceReading);
+    for (const [text, title] of [['Brass key Game: Lantern Reach (PC, PS5). ' + key, 'Lantern Reach brass key guide'], [key, 'Lantern Reach: Brass Key Location'],
+      ['In the game Lantern Reach after the flood, ' + key, 'Lantern Reach brass key guide']]) {
+      expect(identity(text, title, false).status).not.toBe('verified');
+      expect(identity(text, title, false).pending).toBeUndefined();
+      expect(identity(text, title, true)).toMatchObject({ status: 'unknown', pending: true });
+    }
   });
 });

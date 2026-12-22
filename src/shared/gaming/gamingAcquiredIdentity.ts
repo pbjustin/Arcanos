@@ -1,5 +1,5 @@
 import { detectGamingRegistryAlias, gamingRegistrySourceGameMatchesRequest, gamingRegistryDistinctScopeQualifier, gamingApplicabilityAssertionText,
-  gamingRegistryLiteralPattern, normalizeGamingComparableIdentity, resolveGamingRegistryGame } from './gamingGameRegistry.js';
+  gamingRegistryLiteralPattern, normalizeGamingComparableIdentity, normalizeGamingRegistryEdition, resolveGamingRegistryGame } from './gamingGameRegistry.js';
 import { isGamingAcquiredTopicTitle } from '@services/gamingGameDetection.js';
 
 export type GamingIdentityResolutionState = 'IDENTITY_VERIFIED' | 'IDENTITY_UNVERIFIED'
@@ -304,4 +304,53 @@ export function readGamingAcquiredAliasDeclarations(unquotedText: string): {
     declarations.push({ canonical: match[1].trim(), alias: match[2].trim(), index: match.index });
   }
   return { declarations, complete: true };
+}
+
+const NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX'];
+/** The short forms that players build from a full name: its number in the other spelling, its initials ("FFXIV", "FF14", "MHW"), and
+ * the beginning of a single word before its number ("Civ 6"). They show a page to a reading. They prove no identity. */
+export function gamingShortNames(game: string): string[] {
+  const words = game.normalize('NFKC').match(/[\p{L}\p{N}'\u2019]+/gu) ?? [];
+  const last = words.at(-1) ?? '';
+  const place = words.length > 1 ? /^\d{1,2}$/u.test(last) ? Number(last) : NUMERALS.indexOf(last) + 1 : 0;
+  const numbers = place > 0 ? [...new Set([last, String(place), ...(NUMERALS[place - 1] ? [NUMERALS[place - 1]] : [])])] : [];
+  const title = numbers.length ? words.slice(0, -1) : words;
+  const initials = title.map(word => word[0].toUpperCase()).join('');
+  const starts = title.length === 1 ? Array.from({ length: Math.max(0, title[0].length - 3) }, (_, index) => title[0].slice(0, index + 3)) : [];
+  return [...new Set([...numbers.flatMap(number => [title.join(' ') + ' ' + number, ...(initials.length > 1 ? [initials + number, initials + ' ' + number] : []),
+    ...starts.map(start => start + ' ' + number)]), ...(!numbers.length && initials.length > 2 ? [initials] : [])])].filter(name => name !== game);
+}
+
+/** The names a page may use for a game, or for one edition of it. */
+export function gamingClearScopeNames(game: string, edition?: string): string[] {
+  const registered = resolveGamingRegistryGame(game);
+  if (edition === undefined) return [...new Set([game, registered?.name ?? '', ...(registered?.aliases ?? []), ...gamingShortNames(game)])].filter(Boolean);
+  const wanted = normalizeGamingRegistryEdition(game, edition);
+  const known = registered?.editions.find(item => wanted !== undefined && normalizeGamingRegistryEdition(game, item.name) === wanted);
+  return [...new Set([edition, known?.name ?? '', ...(known?.aliases ?? [])])].filter(Boolean);
+}
+
+/** A name that is also an ordinary word names the game only as it is written. */
+const namedAsWritten = (game: string, name: string) => gamingIdentityNeedsExplicitContext(name) || gamingShortNames(game).includes(name)
+  || resolveGamingRegistryGame(game)?.caseSensitiveAliases?.includes(name) === true;
+
+/** The places where a text names the game, by its longest name there, with the text that follows. */
+export function gamingNamePlaces(text: string, game: string): Array<{ start: number; name: string; rest: string }> {
+  const ends = new Map<number, number>();
+  for (const name of gamingClearScopeNames(game)) {
+    const pattern = new RegExp('(?<![\\p{L}\\p{N}])' + gamingRegistryLiteralPattern(name) + '(?![\\p{L}\\p{N}])', namedAsWritten(game, name) ? 'gu' : 'giu');
+    for (const match of text.matchAll(pattern)) ends.set(match.index, Math.max(ends.get(match.index) ?? 0, match.index + match[0].length));
+  }
+  return [...ends].map(([start, end]) => ({ start, name: text.slice(start, end), rest: text.slice(end, end + 80) }));
+}
+
+/** Whether a text begins with the requested name and goes on in lower case ("Name after the flood"). No longer name begins that way. */
+export const gamingNameThenSpeaks = (text: string, game: string) => gamingNamePlaces(text, game).some(({ start, rest }) => start === 0 && /^\s+\p{Ll}/u.test(rest));
+
+/** Whether the value of a "Game" label is a short form of the requested name, or begins with that name and goes on with something else than a name:
+ * "Name (PC, PS5)", "Name, Boss: Giant". Such a value names no other game. Whether the page is about the requested one is left open. */
+export function gamingLabelNamesGameFirst(value: string, game: string): boolean {
+  const label = value.trim();
+  const place = gamingNamePlaces(label, game).find(({ start }) => start === 0);
+  return place !== undefined && (/^\s*(?:$|[,(\[/|])/u.test(place.rest) || gamingNameThenSpeaks(label, game)) && !detectGamingRegistryAlias(label.slice(place.name.length));
 }

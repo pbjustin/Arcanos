@@ -6,7 +6,7 @@ import { resolveGamingAnswerPolicy } from './gamingAnswerPolicy.js';
 import { buildGamingRetrievalTerms, gamingObjectiveRowProcedure, gamingLexicalTokens, gamingSubjectNamePattern, gamingTermCoverage, isGamingQualifiedRecord } from './gamingRetrievalPolicy.js';
 import { GAMING_HYBRID_V2_LIMITS } from './gamingHybridContract.js';
 import { normalizeGamingEditionIdentity } from './gamingGameIdentity.js';
-import { isGamingAcquiredGameSurface, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
+import { isGamingAcquiredGameSurface, gamingLabelNamesGameFirst, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
 import { detectGamingRegistryAlias, gamingRegistryEditionKind, gamingRegistryExpansionNames, gamingRegistryLiteralPattern, gamingRegistryRelatedScopeNames,
   gamingRegistrySourceGameMatchesRequest, normalizeGamingComparableIdentity, resolveGamingRegistryGame, gamingRegistryRecognizesEdition } from './gamingGameRegistry.js';
 
@@ -144,7 +144,7 @@ export function selectGamingGameScopedDocument<T extends {
   text: string; publicUrl: string; evidenceUnits?: readonly GamingEvidenceUnit[];
   metadata?: { title?: string; headings?: string;
     localTopicReferences?: readonly { start: number; length: number; contentHash: string; gameHash: string }[] };
-}>(document: T, game: string): GamingGameScopedDocument<T> {
+}>(document: T, game: string, evidenceReading = false): GamingGameScopedDocument<T> {
   const suppliedReferences = document.metadata?.localTopicReferences ?? [];
   const boundedReferences = suppliedReferences.length <= 64 ? suppliedReferences : [];
   const registry = boundedReferences.length ? resolveGamingRegistryGame(game) : undefined;
@@ -178,13 +178,14 @@ export function selectGamingGameScopedDocument<T extends {
   const units = readGamingEvidenceUnits(document.evidenceUnits, document.publicUrl, document.text);
   if (units.length !== document.evidenceUnits.length) return result('unverified', ['LOCAL_GAME_SCOPE_NOT_INTACT']);
   const foreign: GamingEvidenceUnit[] = [];
+  const otherGame = (value: string) => !gamingRegistrySourceGameMatchesRequest(value, game) && !(evidenceReading && gamingLabelNamesGameFirst(value, game));
   for (const unit of units) {
     const games = unit.fields.filter(field => normal(field.label.split(/\s+\/\s+/u).at(-1)!) === 'game');
-    if (!games.some(field => !gamingRegistrySourceGameMatchesRequest(field.value, game))) continue;
+    if (!games.some(field => otherGame(field.value))) continue;
     if (isGamingDocumentMetadataUnit(unit)) return result('conflict', ['GAME_MISMATCH']);
     // A foreign game paired with the requested game's specifically registered
     // edition is internally contradictory, rather than an unrelated record.
-    const foreignGame = games.find(field => !gamingRegistrySourceGameMatchesRequest(field.value, game))!.value;
+    const foreignGame = games.find(field => otherGame(field.value))!.value;
     if (unit.fields.some(field => /^(?:edition|scope|applicability)$/iu.test(field.label.split(/\s+\/\s+/u).at(-1)!)
       && gamingRegistryEditionKind(game, field.value) !== undefined
       && gamingRegistryEditionKind(game, field.value) !== 'base'
@@ -265,7 +266,7 @@ export function selectGamingEditionScopedEvidence(document: {
   input = { ...input, edition: resolveGamingRequestEdition(input) };
   const result = (status: 'verified' | 'unverified' | 'conflict', units: GamingEvidenceUnit[] = [], reasonCodes: string[] = []) =>
     ({ status, units, text: units.map(unit => unit.text).join('\n\n'), reasonCodes });
-  const gameScoped = selectGamingGameScopedDocument(document, input.game);
+  const gameScoped = selectGamingGameScopedDocument(document, input.game, input.semanticEvidence);
   if (gameScoped.status === 'conflict') return result('conflict', [], gameScoped.reasonCodes);
   // Keep the existing edition selector's public reason contract. The independent
   // game-scope stage retains its more specific LOCAL_GAME_SCOPE_NOT_INTACT trace.
@@ -283,8 +284,8 @@ export function selectGamingEditionScopedEvidence(document: {
   for (const unit of units) {
     const leaf = (label: string) => normal(label.split(/\s+\/\s+/u).at(-1)!);
     // Even an excluded record cannot hide an explicit different game.
-    if (unit.fields.some(field => leaf(field.label) === 'game'
-      && !gamingRegistrySourceGameMatchesRequest(field.value, input.game))) {
+    if (unit.fields.some(field => leaf(field.label) === 'game' && !gamingRegistrySourceGameMatchesRequest(field.value, input.game)
+      && !(input.semanticEvidence && gamingLabelNamesGameFirst(field.value, input.game)))) {
       return result('conflict', [], ['GAME_MISMATCH']);
     }
     const metadataOnly = isGamingDocumentMetadataUnit(unit);

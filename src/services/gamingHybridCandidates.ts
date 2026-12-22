@@ -341,7 +341,7 @@ export async function evaluateGamingHybridCandidates(
         completeRecords: extractionDiagnostic?.completeUnits, partialRecords: extractionDiagnostic?.partialUnits,
         ambiguousRecords: extractionDiagnostic?.ambiguousUnits
       });
-      const gameScoped = selectGamingGameScopedDocument(readablePage(document, evidenceReading), input.game);
+      const gameScoped = selectGamingGameScopedDocument(readablePage(document, evidenceReading), input.game, evidenceReading);
       if (gameScoped.status === 'conflict') {
         identityDiagnostic = { ruleId: gameScoped.status === 'conflict' ? 'gaming.identity.structured_game_conflict' : 'gaming.identity.structured_game_scope_unverified', evidenceCategory: 'structured_field' };
         reject(gameScoped.status === 'conflict' ? 'GAME_MISMATCH' : 'GAME_IDENTITY_UNVERIFIED'); continue;
@@ -816,7 +816,7 @@ function gamingHybridRecordTextBinding(candidate: GamingHybridAcceptedCandidate)
   const articleScoped = candidate.evidenceReading !== true && candidate.sourceAssessment.dimensionScores.alignment.reasonCodes.includes('ACQUIRED_ARTICLE_SCOPE_IDENTITY');
   const { sourceContext, freshness } = candidate;
   const document = readablePage(candidate.document, candidate.evidenceReading === true);
-  const gameScoped = selectGamingGameScopedDocument(document, sourceContext.game);
+  const gameScoped = selectGamingGameScopedDocument(document, sourceContext.game, candidate.evidenceReading);
   if (gameScoped.status === 'conflict' || gameScoped.status === 'unverified') return { text: '', articleScoped: true };
   const selected = gameScoped.status === 'projected' ? gameScoped.document : document;
   const scoped = selectGamingSourceEditionScopedEvidence(selected, { ...sourceContext, semanticEvidence: true }, freshness.edition);
@@ -849,7 +849,7 @@ function retainHybridSourceScope(sources: readonly GamingStoredKnowledgeSource[]
     const own = sources.filter(source => source.sourceId === candidate.candidateId);
     if (!own.length) continue;
     // Read a page once, however many of its records are offered.
-    const page = gamingGameScopedText(candidate.document, candidate.sourceContext.game);
+    const page = gamingGameScopedText(candidate.document, candidate.sourceContext.game, candidate.evidenceReading);
     const label = page.metadata.articleScope?.label;
     const scopeLines = [...(label ? gamingSourceScopeLines({ text: '', metadata: { title: label } }) : []), ...gamingSourceScopeLines(page)];
     for (const source of own) Object.assign(source, { scopeLines }, candidate.scopePending ? { scopePending: candidate.scopePending } : {});
@@ -962,8 +962,8 @@ function hybridReadingLimits(): ReturnType<typeof hybridEvidenceLimits> {
 }
 
 /** The page as its evidence was taken from it: sentences that the identity check gave to another game are left out. */
-function gamingGameScopedText(document: ResolvedGamingDocument, game: string): ResolvedGamingDocument {
-  const scoped = selectGamingGameScopedDocument(document, game);
+function gamingGameScopedText(document: ResolvedGamingDocument, game: string, evidenceReading?: boolean): ResolvedGamingDocument {
+  const scoped = selectGamingGameScopedDocument(document, game, evidenceReading);
   return scoped.status === 'projected' ? { ...document, text: scoped.document.text } : document;
 }
 

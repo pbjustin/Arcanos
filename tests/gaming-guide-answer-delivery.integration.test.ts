@@ -4497,22 +4497,22 @@ describe('GTA IV opening mission controls', () => {
     expect(finalEvidence.some(chunk => chunk.sourceIndex === 1 && chunk.url === storyArticle.url && chunk.text.includes(storyLead))).toBe(true);
   });
 
-  /** The label above the heading names the game and its opening does not confirm it. The page is read, nothing is taken as proven, and it answers nothing. */
-  async function expectLeftToReading() {
-    writeReviewedAnswer([{ says: "Get into Roman's car.", evidence: ["get into Roman's car"] }], [{ text: opening.question, status: 'NOT_ANSWERED' }]);
+  /** The page names the game and no rule confirms that it is about it. The page is read, nothing is taken as proven, and it answers nothing. */
+  async function expectLeftToReading(evidence = "get into Roman's car") {
+    writeReviewedAnswer([{ says: evidence, evidence: [evidence] }], [{ text: opening.question, status: 'NOT_ANSWERED' }]);
     const { result } = await submit();
     const { accepted: [source], decisions: [decision] } = evaluations.at(-1)!;
     expect(decision).toMatchObject({ decision: 'accepted_transient', reasonCodes: ['GAME_IDENTITY_PENDING'] });
     expect([source.sourceAssessment.gates.identity, source.sourcePolicy.durableAllowed]).toEqual(['unknown', false]);
     expectUnansweredHandoff(result, ['what should i do next']);
-    expect(readOfferedSemanticReading(auditData(SEMANTIC_READING_FORMAT)).sources[0].about.map(([, line]) => line)).toContain('GTA IV - Story Mission Guide');
+    return readOfferedSemanticReading(auditData(SEMANTIC_READING_FORMAT)).sources[0].about.map(([, line]) => line);
   }
 
   it('leaves the identity to the reading when the registered actor is a bystander to the checkpoint', async () => {
     const bystanderLead = storyLead.replace('After Niko climbs off the ship in Liberty City, Roman has arrived at the docks to meet him.',
       'A sailor beside Niko climbs off the boat in Liberty City while Roman waits.');
     scenario = storyScenario(openingProgress, { ...storyArticle, body: storyArticle.body.replace(storyLead, bystanderLead) });
-    await expectLeftToReading();
+    expect(await expectLeftToReading()).toContain('GTA IV - Story Mission Guide');
     expect(documents.at(-1)?.metadata.articleScope?.lead).toBe(bystanderLead);
   });
 
@@ -4636,12 +4636,10 @@ describe('GTA IV opening mission controls', () => {
       body: '<h1>Story Mission Guide</h1><p>Drive Roman to his apartment and follow the marked route.</p>' });
     sourceSuffix = '<aside><header><div>GTA IV - Story Mission Guide</div><h1>The Cousins Bellic</h1></header>'
       + '<p>Niko arrives in Liberty City, where Roman is waiting for him at the docks.</p></aside>';
-    const result = await submit();
+    // The title of the page names the game. The sidebar proves nothing and is not shown.
+    await expectLeftToReading('follow the marked route');
     expect(documents.at(-1)?.metadata).not.toHaveProperty('articleScope');
-    expect(evaluations.at(-1)!.decisions[0]).toMatchObject({ decision: 'rejected', reasonCodes: ['GAME_IDENTITY_UNVERIFIED'] });
-    expect(evaluations.at(-1)!.accepted).toHaveLength(0);
-    expect(result.result.answer).toBeUndefined();
-    expect(sdk).not.toHaveBeenCalled();
+    expect(auditData(SEMANTIC_READING_FORMAT)).not.toContain('waiting for him at the docks');
   });
 
   it('does not borrow an article scope from a sibling article', async () => {
@@ -4666,7 +4664,7 @@ describe('GTA IV opening mission controls', () => {
       body: storyArticle.body.replace(storyLead,
         storyLead.replace('After Niko climbs off the ship in Liberty City, Roman has arrived at the docks to meet him.',
           'Niko arrives in Liberty City, where Roman has arrived at the docks to meet him.')) });
-    await expectLeftToReading();
+    expect(await expectLeftToReading()).toContain('GTA IV - Story Mission Guide');
     expect(documents.at(-1)?.metadata.articleScope).toMatchObject({ label: 'GTA IV - Story Mission Guide', heading: 'The Cousins Bellic' });
   });
 
@@ -4967,6 +4965,8 @@ describe.each(lanes)('held-out Gaming generalization through authenticated MCP, 
     'negative-hypothetical-1': noNextStep('he would follow the yellow GPS route'), 'negative-planned-1': noNextStep('follow the yellow GPS route later'),
     'negative-different-actor-1': noNextStep('A sailor steps off the boat'), 'negative-locative-1': noNextStep('Niko steps off a platform'),
     'negative-chronology-1': noNextStep('Niko walks beside Roman at the Liberty City docks after arriving on foot'),
+    'negative-cross-article-1': noNextStep('Follow the yellow GPS route to the destination'),
+    'negative-search-snippet-1': noNextStep('contains no walkthrough or usable instructions'), 'negative-truncated-1': noNextStep('Roman meets him at the docks'),
     'negative-wrong-mechanic-1': {
       statement: { says: 'The Dirtmouth Stag Station uses the bell.', evidence: ['the Dirtmouth Stag Station uses the bell'] },
       request: [{ text: 'How do I unlock the Forgotten Crossroads Stag Station?', status: 'NOT_ANSWERED' }],

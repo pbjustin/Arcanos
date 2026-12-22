@@ -171,7 +171,7 @@ export function extractGamingFreshnessMetadata(document: { publicUrl: string; ca
   recordLabelsStayLocal = false): GamingFreshnessEvidence {
   context = { ...context, edition: resolveGamingRequestEdition(context) };
   const acquiredDocument = document;
-  const gameScoped = selectGamingGameScopedDocument(document, context.game);
+  const gameScoped = selectGamingGameScopedDocument(document, context.game, context.semanticEvidence);
   document = gameScoped.document;
   // Citation redaction may shorten a path; only the acquired identity grants publisher policy.
   const policy = assessGamingSourcePolicy(document.canonicalUrl ?? document.publicUrl, context.game, rules);
