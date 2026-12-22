@@ -1045,7 +1045,7 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ['src/shared/gaming/gamingDocumentIngestionCore.ts', '5e4d1da551179cae0a900781e384b8a7abaa6c8e4b218926d036fca80b05c27f'],
   ['src/shared/gaming/gamingGameDeclaration.ts', '1980841946c28e546a831d1f657a9b7ce57447a54e259b8c2776d989f6b15d6a'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/gaming/gamingEvidenceUnits.ts', '6d1d4e90297a1e454202c175bbc75eea45accd446e5417f4715d7a6adf95f33c'],
-  ['src/shared/gaming/gamingStructuralEvidence.ts', '1f52ce864a5c402318a2b973dbd4e93697888b1db9120b7b8422d321b8083af7'],
+  ['src/shared/gaming/gamingStructuralEvidence.ts', 'e83e5ee491b1ddd0ae65c2dcb53e85a4d7afd6934110d95a034174550b518a65'],
   ['src/shared/gaming/gamingDocumentIngestionPreviewFixture.ts', '23519eaae7d849a2e528d5a3f056940471af122faf314297ffe816554feb13c2'],
   [
     'src/shared/gaming/gamingGuideResponsePreviewFixture.ts',

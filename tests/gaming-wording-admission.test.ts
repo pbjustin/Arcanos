@@ -630,7 +630,8 @@ describe('what the backend leaves out of a page, or leaves open', () => {
     ['a label that leaves the game open', 'Lantern Reach', opening + opens + '<p>Game: Lantern Reach (Mobile)</p>', 'Game: Lantern Reach (Mobile)'],
     ['the platform of the page', 'Lantern Reach', opening + opens + '<p>Platform: PlayStation 5.</p>', 'Platform: PlayStation 5'],
     ['a row of another game', 'Elden Ring', opening + table(['Game', 'Place', 'Type'], ['Minecraft', 'The times below', 'Harbour'], ['Elden Ring', 'Tower', 'Keep']) + opens, 'Game: Minecraft'],
-    ['a reference to another game', 'Elden Ring', '<p>Every player passes the harbour. For comparison, in Minecraft there is a harbour too. There the harbour gate opens at dusk.</p>', 'in Minecraft there is a harbour too']
+    ['a reference to another game', 'Elden Ring', '<p>Every player passes the harbour. For comparison, in Minecraft there is a harbour too. There the harbour gate opens at dusk.</p>', 'in Minecraft there is a harbour too'],
+    ['a reference that leads a list', 'Elden Ring', opens + '<p>For comparison, in Minecraft these times hold.</p><ul><li>Tower: noon</li></ul>', 'in Minecraft these times hold']
   ])('tells every model of %s', async (_label, game, body, line) => {
     const { requests, prompts } = await ask(asked(game), [harbour(game, body)], [{ ...gate[0], evidence: ['the harbour gate opens at dusk'] }]);
     expect(requests).toBeGreaterThan(0);
@@ -880,10 +881,10 @@ describe('a sentence that refers to something else', () => {
     await withholds(asked, [giantPage(guards + '<p>For comparison, in Harbor Keeper the Rust Giant has 7000 health.</p>')],
       [{ text: 'It has 7000 health.', evidence: ['the Rust Giant has 7000 health'], verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT', shownBy: ['in Harbor Keeper'] }]);
     await withholds(asked, [giantPage(guards + '<p>' + hard + '</p>')], [{ text: 'It has 9000 health.', evidence: ['the Rust Giant has 9000 health'], conditions: ['in hard mode'], conditionsPreserved: false, shownBy: ['in hard mode'] }]);
-    // One that names another registered game is shown too, because a sentence behind it can depend on it.
+    // One that names another registered game is not shown as evidence.
     const { shown } = await delivers({ ...giant, question: 'Where is the Rust Giant?' }, [giantPage(guards + '<p>For comparison, in Fallout 4 the Rust Giant has 7000 health.</p>')],
       [{ text: 'It guards the northern bridge.', evidence: ['guards the northern bridge'] }]);
-    expect(shown.lines.join('\n')).toContain('in Fallout 4 the Rust Giant has 7000 health');
+    expect(shown.lines.join('\n')).not.toContain('Fallout');
   });
 
   it('is still no part of what the page says of itself, and stays out of every lane without a reading', () => {

@@ -6,7 +6,7 @@ import { resolveGamingAnswerPolicy } from './gamingAnswerPolicy.js';
 import { buildGamingRetrievalTerms, gamingObjectiveRowProcedure, gamingLexicalTokens, gamingSubjectNamePattern, gamingTermCoverage, isGamingQualifiedRecord } from './gamingRetrievalPolicy.js';
 import { GAMING_HYBRID_V2_LIMITS } from './gamingHybridContract.js';
 import { normalizeGamingEditionIdentity } from './gamingGameIdentity.js';
-import { isGamingAcquiredGameSurface, gamingLabelNamesGameFirst, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
+import { isGamingAcquiredGameSurface, gamingLabelNamesGameFirst, gamingNamePlaces, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
 import { detectGamingRegistryAlias, normalizeGamingRegistryEdition, gamingRegistryEditionKind, gamingRegistryExpansionNames, gamingRegistryLiteralPattern, gamingRegistryRelatedScopeNames,
   gamingRegistrySourceGameMatchesRequest, normalizeGamingComparableIdentity, resolveGamingRegistryGame, gamingRegistryRecognizesEdition } from './gamingGameRegistry.js';
 
@@ -54,6 +54,8 @@ export interface GamingGameScopedDocument<T> {
   document: T;
   status: 'unchanged' | 'projected' | 'unverified' | 'conflict';
   excludedUnitIds: string[];
+  /** References to another registered game that are no evidence for this one. */
+  leftOut: string[];
   excludedReferenceCount: number;
   reasonCodes: string[];
 }
@@ -142,7 +144,7 @@ function withoutBoundedGamingReferences(text: string, units: readonly GamingEvid
  * the acquired document for hashes/attestations; this is an evidence projection.
  * `reading`: the evidence is read. The identity check then still sees none of the
  * sentences that refer to something else, and the evidence keeps them for the
- * reading.
+ * reading, except one that names another registered game. `leftOut` holds those.
  */
 export function selectGamingGameScopedDocument<T extends {
   text: string; publicUrl: string; evidenceUnits?: readonly GamingEvidenceUnit[];
@@ -167,8 +169,17 @@ export function selectGamingGameScopedDocument<T extends {
     index !== otherIndex && reference.start < other.start + other.length && other.start < reference.start + reference.length));
   const localText = [...localReferences].sort((left, right) => right.start - left.start)
     .reduce((value, reference) => `${value.slice(0, reference.start)} ${value.slice(reference.start + reference.length)}`, document.text);
-  // What refers to another game may carry the sentence behind it: "In Minecraft these times hold. The gate opens at dusk." The reading sees both.
-  const references = reading === 'evidence' ? withoutBoundedGamingReferences(document.text, document.evidenceUnits, () => true)
+  const namesOtherGame = (reference: string) => {
+    const named = detectGamingRegistryAlias(gamingNamePlaces(reference, game).reduceRight((rest, { start, name }) =>
+      rest.slice(0, start) + ' '.repeat(name.length) + rest.slice(start + name.length), reference));
+    return named !== undefined && !gamingRegistrySourceGameMatchesRequest(named.name, game);
+  };
+  const leftOut: string[] = [];
+  const references = reading === 'evidence' ? withoutBoundedGamingReferences(document.text, document.evidenceUnits, reference => {
+    if (!namesOtherGame(reference)) return true;
+    leftOut.push(reference.trim());
+    return false;
+  })
     : withoutBoundedGamingReferences(localText, document.evidenceUnits);
   references.excludedReferenceCount += localReferences.length;
   const result = (status: GamingGameScopedDocument<T>['status'], reasonCodes: string[] = [],
@@ -176,7 +187,7 @@ export function selectGamingGameScopedDocument<T extends {
     document: status !== 'conflict' && status !== 'unverified' && (excluded.length || references.excludedReferenceCount) ? { ...document,
       text: excluded.reduce((text, unit) => text.split(unit.text).join(' '), references.text),
       evidenceUnits: document.evidenceUnits?.filter(unit => !excluded.includes(unit)) } : document,
-    status, excludedUnitIds: excluded.map(unit => unit.id),
+    status, excludedUnitIds: excluded.map(unit => unit.id), leftOut,
     excludedReferenceCount: status === 'conflict' || status === 'unverified' ? 0 : references.excludedReferenceCount, reasonCodes
   });
   const referenceReasons = references.excludedReferenceCount ? ['BOUNDED_REFERENCE_CONTENT_EXCLUDED'] : [];

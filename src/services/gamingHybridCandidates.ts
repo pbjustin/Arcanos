@@ -862,12 +862,17 @@ function retainHybridJudgeSpans(chunks: readonly GamingStoredEvidenceChunk[] | u
 
 /** The labels of a page that are no part of its evidence, and the rows that belong to something else, as the page prints them. */
 function scopeLabels({ document, sourceContext, evidenceReading, freshness }: GamingHybridAcceptedCandidate): string[] {
-  if (!evidenceReading || !document.evidenceUnits?.length) return [];
+  if (!evidenceReading) return [];
   const scoped = selectGamingGameScopedDocument(document, sourceContext.game, 'evidence');
   const edition = selectGamingSourceEditionScopedEvidence(scoped.document, { ...sourceContext, semanticEvidence: true }, freshness.edition);
-  const left = document.evidenceUnits.filter(unit => scoped.excludedUnitIds.includes(unit.id)
+  const left = (document.evidenceUnits ?? []).filter(unit => scoped.excludedUnitIds.includes(unit.id)
     || edition.reasonCodes.includes('OTHER_EDITION_RECORDS_EXCLUDED') && !edition.units.some(kept => kept.id === unit.id));
-  return [...document.evidenceUnits.filter(isGamingDocumentMetadataUnit), ...left].map(unit => unit.text.replace(/\s+/gu, ' ').trim())
+  // "In Minecraft these times hold. The gate opens at dusk." The second sentence depends on the first, which is no evidence for this game.
+  const leads = scoped.leftOut.filter(reference => {
+    const behind = document.text.slice(document.text.indexOf(reference) + reference.length);
+    return /^[ \t]+\S/u.test(behind) || /\b(?:these|this|those|following|below|here)\b/iu.test(reference);
+  });
+  return [...document.evidenceUnits?.filter(isGamingDocumentMetadataUnit) ?? [], ...left].map(unit => unit.text).concat(leads).map(line => line.replace(/\s+/gu, ' ').trim())
     .filter(line => line && line.length <= 300).slice(0, 12);
 }
 
