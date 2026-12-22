@@ -1,3 +1,4 @@
+import { GAMING_QUESTION_READ } from './gamingPlayerContext.js';
 import { resolveGamingFreshnessDisposition } from './gamingQuestionFreshnessPolicy.js';
 import { normalizeGamingRegistryIdentity, resolveGamingRegistryGame, gamingRegistryLiteralPattern,
   normalizeGamingRegistryEdition, readGamingRegistryEditionScope } from './gamingGameRegistry.js';
@@ -61,23 +62,36 @@ function withoutOutsideBaseGameClause(question: string): string {
     });
 }
 
-// A necessity question asks for availability evidence without choosing an expansion.
-function withoutDlcNecessityQuestion(question: string): string {
-  return question.replace(/\bis\s+dlc\s+(?:required|needed|necessary)\s+to\s+obtain\b/giu, ' ');
+// A necessity question asks for availability evidence without choosing an expansion. With `read`, in any word order.
+function withoutDlcNecessityQuestion(question: string, read = false): string {
+  const open = question.replace(/\bis\s+dlc\s+(?:required|needed|necessary)\s+to\s+obtain\b/giu, ' ');
+  return !read ? open : open.replace(/\b(?:do|does|did|will|would)\s[^.!?;,\n]{0,60}?\b(?:need|require)\s+(?:(?:the|an?|any)\s+)?(?:dlcs?|expansions?)\b/giu, ' ')
+    .replace(/\b(?:is|are)\s+(?:(?:the|an?|any)\s+)?(?:dlcs?|expansions?)\s+(?:required|needed|necessary)\b/giu, ' ');
 }
 
-function withoutExcludedExpansionScope(question: string, names: readonly string[] = []): string {
+/** With `read`, an expansion that the player does not have, or says not to use, is excluded like one after "without". */
+function withoutExcludedExpansionScope(question: string, names: readonly string[] = [], read = false): string {
   const genericExpansion = String.raw`dlcs?|expansions?(?:\s+content)?`;
   const expansionPattern = [genericExpansion, ...names.map(gamingRegistryLiteralPattern)].join('|');
   const qualifier = String.raw`\s+(?:(?:any|the)\s+)?`;
   const coordinated = String.raw`(?:\s+(?:and|or)${qualifier}(?:${genericExpansion})\b)*`;
-  const negativeScope = new RegExp(String.raw`\b(?:(?:without|no|excluding)${qualifier}(?:${expansionPattern})|${NEGATED_CONTENT_ACTION}${qualifier}(?:${genericExpansion}))\b${coordinated}`, 'giu');
+  const denied = read ? String.raw`(?:${NEGATED_CONTENT_ACTION}|(?:i|we)(?:['’]\p{L}+)?\s+(?:\p{L}+\s+)?(?:\p{L}+n['’]t|not|never)(?:\s+\p{L}+){1,2}?)${qualifier}(?:${expansionPattern})`
+    : String.raw`${NEGATED_CONTENT_ACTION}${qualifier}(?:${genericExpansion})`;
+  const negativeScope = new RegExp(String.raw`\b(?:(?:without|no|excluding)${qualifier}(?:${expansionPattern})|${denied})\b${coordinated}`, 'giu');
   return question.replace(negativeScope, (clause: string, offset: number) =>
     /\b(?:not|without|no)\s*$/iu.test(question.slice(0, offset)) ? clause : ' ');
 }
 
-/** Request interpretation only; never an assertion about acquired source metadata. */
-export function resolveGamingRequestEdition(input: { game?: string; edition?: string; prompt?: string; question?: string }): string | undefined {
+/** The question's own word for extra content that it does not name. */
+const unnamedExpansion = (question: string): string | undefined => /\bdlcs?\b/iu.test(question) ? 'DLC' : /\bexpansions?\b/iu.test(question) ? 'expansion' : undefined;
+export const isUnnamedGamingExpansion = (edition: string | undefined): boolean => edition === 'DLC' || edition === 'expansion';
+
+/**
+ * Request interpretation only; never an assertion about acquired source metadata. Where the evidence is read, a question
+ * about "the DLC" has given its edition in that word: a page must hold it, and the reading must find it on a line it cites.
+ */
+export function resolveGamingRequestEdition(input: { game?: string; edition?: string; prompt?: string; question?: string; [GAMING_QUESTION_READ]?: true }): string | undefined {
+  const read = input[GAMING_QUESTION_READ] === true;
   if (input.edition) return normalizeGamingEditionIdentity(input.edition) === 'base-game' ? 'base-game' : input.edition;
   const scopeText = gamingRequestScopeText(input.prompt ?? input.question ?? '');
   const question = withoutOutsideBaseGameClause(scopeText);
@@ -87,9 +101,12 @@ export function resolveGamingRequestEdition(input: { game?: string; edition?: st
     // A missing catalog entry supplies no edition default. Explicit generic
     // base-only requests still constrain acquired expansion evidence.
     const base = /\bbase[\s-]+game\b/iu.test(question);
-    const remaining = withoutExcludedExpansionScope(question);
-    const without = remaining !== question;
-    return !outsideBaseGame && (base || without) && !/\b(?:dlcs?|expansions?)\b/iu.test(remaining) ? 'base-game' : undefined;
+    const open = read ? withoutDlcNecessityQuestion(question, read) : question;
+    const remaining = withoutExcludedExpansionScope(open, [], read);
+    const without = remaining !== open;
+    const unnamed = unnamedExpansion(remaining);
+    if (outsideBaseGame || unnamed && (base || without)) return undefined;
+    return base || without ? 'base-game' : read ? unnamed : undefined;
   }
   const independentEditions = entry.editions.filter(edition => edition.kind === 'edition');
   if (independentEditions.length) {
@@ -115,8 +132,8 @@ export function resolveGamingRequestEdition(input: { game?: string; edition?: st
     .flatMap(edition => [edition.name, ...edition.aliases]);
   const named = expansionNames.length ? new RegExp(`\\b(?:${[...new Set(expansionNames)].map(gamingRegistryLiteralPattern).join('|')})\\b`, 'iu') : undefined;
   const baseRequested = /\bbase[\s-]+game\b/iu.test(question);
-  const withoutNecessity = withoutDlcNecessityQuestion(question);
-  const remaining = withoutExcludedExpansionScope(withoutNecessity, expansionNames);
+  const withoutNecessity = withoutDlcNecessityQuestion(question, read);
+  const remaining = withoutExcludedExpansionScope(withoutNecessity, expansionNames, read);
   const negativeRequested = remaining !== withoutNecessity;
   const expansionRequested = /\b(?:dlcs?|expansions?)\b/iu.test(remaining) || Boolean(named?.test(remaining));
   if (expansionRequested && (baseRequested || negativeRequested)) return undefined;
@@ -127,7 +144,7 @@ export function resolveGamingRequestEdition(input: { game?: string; edition?: st
   const requested = entry.editions.filter(edition => ['expansion', 'dlc'].includes(edition.kind)
     && [edition.name, ...edition.aliases].some(alias => new RegExp(`\\b${gamingRegistryLiteralPattern(alias)}\\b`, 'iu').test(remaining)));
   if (requested.length === 1) return requested[0].name;
-  if (expansionRequested || outsideBaseGame) return undefined;
+  if (expansionRequested || outsideBaseGame) return read && !requested.length && !outsideBaseGame ? unnamedExpansion(remaining) : undefined;
   // An explicit base-only request is meaningful even when this registered
   // game has no catalog default. Unspecified requests still receive no scope.
   return defaultEdition ?? (baseRequested || negativeRequested ? 'base-game' : undefined);
@@ -143,14 +160,16 @@ export interface GamingEditionRequestContext {
   version?: string;
   /** Set where a reading sees each record with its labels. A column such as "Scope: PvE" is then left to it. */
   semanticEvidence?: boolean;
+  [GAMING_QUESTION_READ]?: true;
 }
 
 /** A request for extra content is distinct from choosing a specific expansion. */
 export function gamingRequestTargetsExtraContent(input: GamingEditionRequestContext): boolean {
   if (input.edition) return false;
+  const read = input[GAMING_QUESTION_READ] === true;
   const question = gamingRequestScopeText(input.prompt ?? input.question ?? '');
   const extraContent = withoutOutsideBaseGameClause(question) !== question
-    || /\b(?:dlcs?|expansions?)\b/iu.test(withoutExcludedExpansionScope(withoutDlcNecessityQuestion(question)));
+    || /\b(?:dlcs?|expansions?)\b/iu.test(withoutExcludedExpansionScope(withoutDlcNecessityQuestion(question, read), [], read));
   return extraContent && resolveGamingRequestEdition(input) === undefined;
 }
 
@@ -158,11 +177,15 @@ export function gamingRequestTargetsExtraContent(input: GamingEditionRequestCont
 export function canQualifyGamingUnrequestedEdition(input: GamingEditionRequestContext): boolean {
   const prompt = input.prompt ?? input.question ?? '';
   const scopePrompt = gamingRequestScopeText(prompt);
-  const namedEdition = resolveGamingRegistryGame(input.game ?? '')?.editions.some(edition => edition.kind !== 'base'
+  const entry = resolveGamingRegistryGame(input.game ?? '');
+  // "The anniversary quest" and "the definitive way" name no edition. Behind the title of the game both words do.
+  const title = [input.game ?? '', ...(entry ? [entry.name, ...entry.aliases] : [])].filter(Boolean).map(gamingRegistryLiteralPattern).join('|');
+  const editionWord = `edition|dlcs?|expansions?|remaster(?:ed)?|remake|${input[GAMING_QUESTION_READ] ? `(?:${title})\\s+(?:anniversary|definitive)` : 'anniversary|definitive'}`;
+  const namedEdition = entry?.editions.some(edition => edition.kind !== 'base'
     && [edition.name, ...edition.aliases].some(alias => new RegExp(`\\b${gamingRegistryLiteralPattern(alias)}\\b`, 'iu').test(scopePrompt)));
   return !resolveGamingRequestEdition(input) && Boolean(input.game)
     && !gamingRequestTargetsExtraContent(input) && !namedEdition
-    && !/\b(?:edition|dlcs?|expansions?|remaster(?:ed)?|remake|anniversary|definitive)\b/iu.test(scopePrompt)
+    && !new RegExp(`\\b(?:${editionWord})\\b`, 'iu').test(scopePrompt)
     && resolveGamingFreshnessDisposition({ prompt, mode: input.mode, requestedVersion: input.requestedVersion ?? input.version }) !== 'REQUIRED';
 }
 

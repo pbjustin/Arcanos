@@ -468,3 +468,71 @@ describe('a version in the question', () => {
       answer: 'The lever is behind the right statue.', evidence: 'the lever is behind the right statue', judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['In puzzle 1.3'] } }
   ])('does not make a page about another one an answer: "$question"', expectWithheld);
 });
+
+describe('an edition or an expansion that stands in the question', () => {
+  const katana = { title: 'Elden Ring Uchigatana guide', page: '<h1>Uchigatana</h1><p>The Uchigatana is a katana in Elden Ring.</p><p>You find the Uchigatana in the Deathtouched Catacombs in Limgrave.</p>',
+    answer: 'It is in the Deathtouched Catacombs in Limgrave.', evidence: 'You find the Uchigatana in the Deathtouched Catacombs in Limgrave' };
+  it.each<Row>([
+    { game: 'Elden Ring', question: 'I do not own Shadow of the Erdtree. Where do I find the Uchigatana?', context: ['I do not own Shadow of the Erdtree.'], ...katana },
+    { game: 'Elden Ring', question: "I haven't bought the DLC yet. Where do I find the Uchigatana?", context: ["I haven't bought the DLC yet."], ...katana },
+    { game: 'World of Warcraft', question: "I don't own the expansion, where do I level?", title: 'World of Warcraft levelling guide',
+      page: '<h1>Levelling</h1><p>Levelling zones are areas in World of Warcraft.</p><p>Level in Westfall first and then in Redridge.</p>', answer: 'Level in Westfall first and then in Redridge.', evidence: 'Level in Westfall first and then in Redridge' }
+  ])('is given by saying that the player does not have it: "$question"', expectDelivered);
+
+  it.each<Row>([
+    { game: 'Elden Ring', question: 'How do I start the DLC?', title: 'Elden Ring Mohgwyn Palace guide', page: '<h1>Mohgwyn Palace</h1><p>Mohgwyn Palace is a location in Elden Ring.</p>'
+      + '<p>To start the DLC, defeat Radahn and Mohg, then touch the withered arm.</p>', answer: 'Defeat Radahn and Mohg, then touch the withered arm.', evidence: 'To start the DLC, defeat Radahn and Mohg, then touch the withered arm' },
+    { question: 'What level should I be for the DLC?', title: 'Lantern Reach level guide', page: '<h1>Player level</h1><p>The player level is a statistic in Lantern Reach.</p><p>For the DLC you should be level 40.</p>',
+      answer: 'You should be level 40.', evidence: 'For the DLC you should be level 40' },
+    { game: 'World of Warcraft', question: 'Do I keep my mount if I buy the expansion later?', title: 'World of Warcraft mounts guide', page: '<h1>Mounts</h1><p>Mounts are companions in World of Warcraft.</p>'
+      + '<p>You keep every mount when you buy the expansion later.</p>', answer: 'You keep every mount when you buy the expansion later.', evidence: 'You keep every mount when you buy the expansion later' }
+  ])('is given in the word that the question uses for it, and the page must hold it: "$question"', async row => {
+    await expectDelivered(row);
+    const silent = await ask({ ...row, page: row.page.replace(/DLC|expansion/gu, 'last chapter') });
+    expect(silent.answer).toBeUndefined();
+    expect(silent.candidates).toEqual([expect.objectContaining({ reasonCodes: expect.arrayContaining(['EDITION_UNVERIFIED']) })]);
+  });
+
+  const barrier = { game: 'Civilization VI', title: 'Flood Barrier', page: '<h1>Flood Barrier</h1><p>The Flood Barrier is a City Center building in Civ 6. It was added by the Gathering Storm expansion and is missing from every game without it.</p>'
+    + '<p>The Flood Barrier protects every coastal lowland tile of its city.</p>', answer: 'You need the Gathering Storm expansion for it.',
+    evidence: 'It was added by the Gathering Storm expansion and is missing from every game without it' };
+  it.each<Row>([
+    { question: 'Do I need an expansion for the Flood Barrier in Civ 6?', ...barrier }, { question: 'Is the expansion required to build the Flood Barrier in Civ 6?', ...barrier }
+  ])('is not chosen by asking whether one is needed: "$question"', expectDelivered);
+
+  it.each<Row>([
+    { question: 'Where is the lever for the anniversary quest?', title: 'Lantern Reach anniversary quest guide', page: '<h1>Anniversary quest</h1><p>The anniversary quest is a side quest in Lantern Reach.</p><p>Edition: base game.</p>'
+      + '<p>The lever for the anniversary quest is behind the clock tower.</p>', answer: 'The lever is behind the clock tower.', evidence: 'The lever for the anniversary quest is behind the clock tower' },
+    { game: 'Minecraft', question: 'What is the definitive way to build an iron farm?', title: 'Minecraft Java Iron Farm Guide', page: '<h1>Iron farm</h1><p>The iron farm is a machine in Minecraft.</p>'
+      + '<p>This guide covers Minecraft Java Edition. To build an iron farm, place three beds and three villagers on a platform above a hopper.</p>', answer: 'Place three beds and three villagers on a platform above a hopper.',
+      evidence: 'place three beds and three villagers on a platform above a hopper' }
+  ])('is not named by an ordinary word, and the notice still tells the edition of the page: "$question"', async row => {
+    await expectDelivered(row);
+    expect((await ask(row)).answer!.response).toMatch(/The cited guide reports edition: (?:base-game|java)\. Your edition was not specified/u);
+  });
+
+  it.each(['Where is the lever in the Anniversary Edition?', 'Where is the lever in Lantern Reach Anniversary?', 'Where is the lever in the remaster?'])('is not that of a page for another one: "%s"', async question => {
+    const body = await ask({ question, title: 'Lantern Reach lever guide', page: '<h1>Lever</h1><p>The lever is a machine in Lantern Reach.</p><p>Edition: base game.</p><p>The lever is behind the clock tower.</p>',
+      answer: 'The lever is behind the clock tower.', evidence: 'The lever is behind the clock tower' });
+    expect(body.answer).toBeUndefined();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it.each(['Recommend a Samurai DLC build.', 'Recommend a base game build with Shadow of the Erdtree content.', 'Where do I find DLC weapons?'])('is still asked for where the choice is open: "%s"', async question => {
+    expect(await first(question, { game: 'Elden Ring' })).toMatchObject({ nextAction: 'clarify', reason: 'EDITION_REQUIRED' });
+  });
+
+  it.each<Row>([
+    { game: 'Elden Ring', question: 'I do not own Shadow of the Erdtree. Where do I find a great katana?', context: ['I do not own Shadow of the Erdtree.'], title: 'Great Katana - Elden Ring Wiki',
+      page: '<h1>Great Katana</h1><p>The Great Katana is a weapon in Elden Ring. It is part of Shadow of the Erdtree.</p><p>You find the Great Katana in the Gravesite Plain.</p>',
+      answer: 'You find it in the Gravesite Plain.', evidence: 'You find the Great Katana in the Gravesite Plain', judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['It is part of Shadow of the Erdtree'] } },
+    { game: 'World of Warcraft', question: "I don't own the expansion, where do I level?", title: 'World of Warcraft levelling guide',
+      page: '<h1>Levelling</h1><p>Levelling zones are areas in World of Warcraft.</p><p>Owners of the expansion level on the Isle of Dorn.</p>', answer: 'Level on the Isle of Dorn.',
+      evidence: 'level on the Isle of Dorn', judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['Owners of the expansion'] } },
+    { ...barrier, question: 'Do I need an expansion for the Flood Barrier in Civ 6?', page: barrier.page.replace('It was added by the Gathering Storm expansion and is missing from every game without it.', 'Rivers need a Dam instead.'),
+      answer: 'You need no expansion for it.', evidence: 'The Flood Barrier is a City Center building in Civ 6', judged: { verdict: 'UNSUPPORTED', reason: 'NOT_STATED' } },
+    { game: 'Elden Ring', question: 'How do I start the DLC?', title: 'Elden Ring endgame guide', page: '<h1>Endgame</h1><p>This Elden Ring guide covers the endgame and names the DLC.</p>'
+      + '<p>To start New Game Plus, defeat the Elden Beast and rest at the Roundtable.</p>', answer: 'Defeat the Elden Beast and rest at the Roundtable.', evidence: 'defeat the Elden Beast and rest at the Roundtable',
+      judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['To start New Game Plus'] } }
+  ])('does not let a page about another one answer: "$question"', expectWithheld);
+});

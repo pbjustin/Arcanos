@@ -1,4 +1,4 @@
-import { resolveGamingRequestEdition, buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
+import { resolveGamingRequestEdition, buildGamingSourceEditionQualification, isUnnamedGamingExpansion } from '@shared/gaming/gamingGameIdentity.js';
 import { normalizeGamingRegistryEdition, gamingRegistryEditionChoices, gamingRegistrySourceGameMatchesRequest,
   resolveGamingRegistryGame, gamingRegistryLiteralPattern, GAMING_GAME_REGISTRY } from '@shared/gaming/gamingGameRegistry.js';
 import { createGamingSourceEvaluation, GAMING_SOURCE_EVALUATION_VERSION, GAMING_SOURCE_EVALUATION_RULE_VERSION } from '@shared/gaming/gamingSourceEvaluation.js';
@@ -763,7 +763,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       // whether DLC is required does not create that same missing decision.
       const expansionEditions = resolveGamingRegistryGame(input.game)?.editions.filter(edition => ['expansion', 'dlc'].includes(edition.kind)) ?? [];
       const expansionPattern = expansionEditions.flatMap(edition => [edition.name, ...edition.aliases]).map(gamingRegistryLiteralPattern).join('|');
-      const unspecifiedExpansionContent = !workflow.pipeline.edition && expansionEditions.length > 0
+      const unspecifiedExpansionContent = (!workflow.pipeline.edition || !input.edition && isUnnamedGamingExpansion(workflow.pipeline.edition)) && expansionEditions.length > 0
         && new RegExp(`\\b(?:(?:dlc|expansion)[\\s-]+(?:builds?|guides?|content|weapons?|equipment|bosses?|quests?)|${expansionPattern})\\b`, 'iu').test(input.question);
       if (unspecifiedExpansionContent)
         return { status: 200, body: { ...body, state: 'clarification_required', nextAction: 'clarify',
@@ -842,7 +842,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     evidence.splice(0, evidence.length, ...combineGamingCurrentnessEvidence(evidence, new Date(deps.now())));
     const freshness = evaluateGamingFreshness({ question: input.question, game: input.game, mode: input.mode,
       requestedVersion: input.requestedVersion, edition: input.edition, platform: input.platform, region: input.region,
-      freshnessRequirement: workflow.pipeline.freshnessRequirement, allowVersionScope: v2, evidence, now: new Date(deps.now()) });
+      freshnessRequirement: workflow.pipeline.freshnessRequirement, allowVersionScope: v2, evidence, now: new Date(deps.now()),
+      ...(workflow.pipeline[GAMING_QUESTION_READ] ? { [GAMING_QUESTION_READ]: true as const } : {}) });
     const disposition = resolveGamingFreshnessDisposition(workflow.pipeline);
     const now = new Date(deps.now());
     const needsScopedEvidence = !freshness.usable
@@ -1604,7 +1605,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           || workflow.input.constraints?.some((constraint, index) => input.constraints?.[index] !== constraint && !(index === slot && suffix)))
           return failure(context, 'QUERY_CONTEXT_CONFLICT', 409, workflow);
         const playerContext = resolveGamingPlayerContext(input, input.question);
-        const pipeline = { ...workflow.pipeline, ...playerContext, semanticTerms, edition: resolveGamingRequestEdition(input),
+        const pipeline = { ...workflow.pipeline, ...playerContext, semanticTerms, edition: resolveGamingRequestEdition({ ...workflow.pipeline, ...input, prompt: input.question }),
           ...(conversation ? { conversation: { ...conversation, clarified: true } } : {}),
           region: input.region, requestedVersion: input.requestedVersion };
         const decision = (request: GamingPipelineInput) => conversation
@@ -1719,16 +1720,16 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const playerContext = resolveGamingPlayerContext(input, input.question);
       if (!parsed.data.platform && questionScope.platform)
         playerContext.contextOrigins = { ...playerContext.contextOrigins, platform: 'question' };
+      const read = input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION && research && readsGamingEvidence({ ...request, guideUrls, auditEnabled: false })
+        ? { [GAMING_QUESTION_READ]: true as const } : {};
       const workflow: Workflow = { id: randomUUID(), actor, budgetKey, createdAt: deps.now(), input, researchInterpretation,
         revision: 0, acquisitionWorkMs: 0, submittedUrls: new Set(), attemptedAcquisitionUrls: new Set(),
         round: 0, currentnessRound: 0, accepted: [], operations: new Map(),
         pipeline: { ...playerContext, game: input.game, prompt: input.question, ...(semanticTerms?.length ? { semanticTerms } : {}),
           ...(procedureFocus ? { procedureFocus } : {}),
           ...(coverageIntent ? { coverageIntent } : {}),
-          mode: input.mode, requestedVersion: input.requestedVersion, region: input.region, edition: resolveGamingRequestEdition(input),
-          ...(input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION && research && readsGamingEvidence({ ...request, guideUrls, auditEnabled: false })
-            ? { [GAMING_QUESTION_READ]: true as const } : {}),
-          guideUrls, auditEnabled: false, ...(freshnessRequirement ? { freshnessRequirement } : {}),
+          mode: input.mode, requestedVersion: input.requestedVersion, region: input.region, edition: resolveGamingRequestEdition({ ...input, ...read }),
+          ...read, guideUrls, auditEnabled: false, ...(freshnessRequirement ? { freshnessRequirement } : {}),
           ...(conversation ? { conversation } : {}) } };
       workflows.set(workflow.id, workflow);
       budgets.set(budgetKey, workflow.id);
