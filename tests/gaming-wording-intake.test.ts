@@ -77,7 +77,7 @@ async function ask(row: Row, careless?: Careless) {
     semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', ...row.semantic } }), actor)).body;
   if (initial.nextAction !== 'search') return initial;
   return (await run.candidates({ contractVersion, workflowId: initial.workflowId, expectedRevision: initial.revision, idempotencyKey: 'wording-page',
-    discoveryType: 'gameplay_evidence', candidates: [{ url: /https:\/\/\S+/u.exec(row.question)?.[0] ?? url }] }, actor)).body;
+    discoveryType: 'gameplay_evidence', candidates: [{ url: /https:\/\/[^\s)]+/u.exec(row.question)?.[0] ?? url }] }, actor)).body;
 }
 
 async function expectDelivered(row: Row) {
@@ -535,4 +535,46 @@ describe('an edition or an expansion that stands in the question', () => {
       + '<p>To start New Game Plus, defeat the Elden Beast and rest at the Roundtable.</p>', answer: 'Defeat the Elden Beast and rest at the Roundtable.', evidence: 'defeat the Elden Beast and rest at the Roundtable',
       judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['To start New Game Plus'] } }
   ])('does not let a page about another one answer: "$question"', expectWithheld);
+});
+
+describe('words that look like a request for a guide or another game', () => {
+  const guide = 'https://guides.example.org/margit';
+  const phases = { game: 'Elden Ring', title: 'Elden Ring Margit guide', page: '<h1>Margit</h1><p>Margit is the first main boss in Elden Ring.</p><p>To beat Margit without summons, roll into his left side and hit him after the hammer slam.</p>',
+    answer: 'Roll into his left side and hit him after the hammer slam.', evidence: 'roll into his left side and hit him after the hammer slam' };
+  it.each<Row>([
+    { question: 'Where do I read that article in the library quest?', title: 'Lantern Reach library quest guide', page: '<h1>Library quest</h1><p>The library quest is a side quest in Lantern Reach.</p>'
+      + '<p>Read the article at the desk beside the globe.</p>', answer: 'Read it at the desk beside the globe.', evidence: 'Read the article at the desk beside the globe' },
+    { question: 'When can I read that article about the tide?', title: 'Lantern Reach library guide', page: '<h1>Library</h1><p>The library is a building in Lantern Reach.</p>'
+      + '<p>You can read the article about the tide after sunset.</p>', answer: 'You can read it after sunset.', evidence: 'You can read the article about the tide after sunset' },
+    { question: 'Based on the heat source in the boiler room, which valve should I open?', title: 'Lantern Reach boiler room guide', page: '<h1>Boiler room</h1><p>The boiler room is a place in Lantern Reach.</p>'
+      + '<p>With the coal stove as the heat source, open the red valve.</p>', answer: 'With the coal stove as the heat source, open the red valve.', evidence: 'With the coal stove as the heat source, open the red valve' }
+  ])('ask for no link where they are about the game: "$question"', expectDelivered);
+
+  it.each<Row>([
+    { question: `[Beating Margit without summons](${guide})`, ...phases }, { question: `[Margit without any summons](${guide})`, ...phases }
+  ])('may stand in the label of a link: "$question"', expectDelivered);
+
+  it.each<Row>([
+    { game: 'Elden Ring Nightreign', question: 'Does the Wylder parry work the same way as in the game Elden Ring?', title: 'Elden Ring Nightreign Wylder guide', page: '<h1>Wylder</h1><p>Wylder is a Nightfarer in Elden Ring Nightreign.</p>'
+      + '<p>The Wylder parry works the same way as in Elden Ring.</p>', answer: 'It works the same way as in Elden Ring.', evidence: 'The Wylder parry works the same way as in Elden Ring' },
+    { game: 'Elden Ring Nightreign', question: 'Is the Wylder parry faster than in the game Elden Ring?', title: 'Elden Ring Nightreign Wylder guide', page: '<h1>Wylder</h1><p>Wylder is a Nightfarer in Elden Ring Nightreign.</p>'
+      + '<p>The Wylder parry is faster than the parry in Elden Ring.</p>', answer: 'It is faster than the parry in Elden Ring.', evidence: 'The Wylder parry is faster than the parry in Elden Ring' }
+  ])('may compare with another game: "$question"', expectDelivered);
+
+  it.each<[string, string, Record<string, unknown>?]>([
+    ['According to that guide, where is the key?', 'SOURCE_LINK_REQUIRED'], ['Based on the linked source, where is the key?', 'SOURCE_LINK_REQUIRED'], ['Read that article. Where is the key?', 'SOURCE_LINK_REQUIRED'], ['Can you use that guide?', 'SOURCE_LINK_REQUIRED'],
+    [`[Lantern Reach Key Guide](${guide})`, 'GUIDE_GAMEPLAY_QUESTION_REQUIRED'], [`[Margit](${guide})`, 'GUIDE_GAMEPLAY_QUESTION_REQUIRED'], [`[click here](${guide})`, 'GUIDE_GAMEPLAY_QUESTION_REQUIRED'], [`[guides.example.org](${guide})`, 'GUIDE_GAMEPLAY_QUESTION_REQUIRED'], [guide, 'GUIDE_GAMEPLAY_QUESTION_REQUIRED'],
+    ['How do talismans work in the game Elden Ring?', 'GAME_CONTEXT_CONFLICT'], ['Where is the key? I only ask for the game Elden Ring.', 'GAME_CONTEXT_CONFLICT']
+  ])('are still asked about where something is missing: "%s"', async (question, reason) => {
+    expect(await first(question)).toMatchObject({ reason });
+  });
+
+  it.each<Row>([
+    { question: 'Based on the heat source in the boiler room, which valve should I open?', title: 'Lantern Reach boiler room guide', page: '<h1>Boiler room</h1><p>The boiler room is a place in Lantern Reach.</p>'
+      + '<p>While the stove is cold, open the blue valve.</p>', answer: 'Open the blue valve.', evidence: 'open the blue valve', judged: { conditions: ['While the stove is cold'], conditionsPreserved: false, shownBy: ['While the stove is cold'] } },
+    { question: `[Beating Margit without summons](${guide})`, ...phases, page: phases.page.replace('without summons', 'with a summon'),
+      judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['To beat Margit with a summon'] } },
+    { game: 'Elden Ring Nightreign', question: 'Is the Wylder parry faster than in the game Elden Ring?', title: 'Elden Ring Nightreign Wylder guide', page: '<h1>Wylder</h1><p>Wylder is a Nightfarer in Elden Ring Nightreign.</p>'
+      + '<p>In Elden Ring the parry takes ten frames.</p>', answer: 'The Wylder parry takes ten frames.', evidence: 'the parry takes ten frames', judged: { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['In Elden Ring'] } }
+  ])('do not make a page about something else an answer: "$question"', expectWithheld);
 });

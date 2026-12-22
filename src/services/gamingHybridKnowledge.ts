@@ -148,7 +148,11 @@ function candidateSubmissionUrl(value: string): string {
 const normalizedBudgetValue = (value: unknown): unknown => typeof value === 'string'
   ? value.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase()
   : Array.isArray(value) ? value.map(normalizedBudgetValue) : value;
-function gamingRequestRefersToSpecificSource(question: string, semantic: boolean): boolean {
+function gamingRequestRefersToSpecificSource(question: string, semantic: boolean, read: boolean): boolean {
+  // "The heat source" is no source of the answer, and what the player reads in the game ("where do I read that article") is
+  // no instruction to read it.
+  if (read) question = question.replace(/\b(?!(?:the|that|this|official|original|\p{L}+ed)\s)[\p{L}\d'-]+\s+sources?\b/giu, ' ')
+    .replace(/\b((?:where|when|how|why|who|what|which)\b[^.!?\n]{0,40}\b(?:i|we)\s+)(?:use|check|read|consult|review|explain)\b/giu, '$1');
   // Without semantic context an attribution may just describe another
   // player's setup. Keep ordinary platform and region clarifications intact.
   return semantic && /\b(?:according\s+to|based\s+on)\s+(?:the|that|this)\s+(?:[\p{L}\d'-]+\s+){0,4}(?:guide|walkthrough|wiki|article|source|documentation)\b/iu.test(question)
@@ -178,14 +182,18 @@ function gamingAskedVersions(request: { game: string; prompt: string }): string[
   return asked.length ? asked : all;
 }
 
-/** A guide handoff does not establish which gameplay question the player wants answered. */
-function gamingGuideHandoffNeedsQuestion(question: string): boolean {
+/** A guide handoff does not establish which gameplay question the player wants answered. Where a reading sees the question, a
+ * label that describes something ("Beating Margit without summons") is the player's own wording. A single name is not, and
+ * neither is one that points to the page ("Ventures Guide", "guides.example.org", "click here"). */
+function gamingGuideHandoffNeedsQuestion(question: string, game: string, read: boolean): boolean {
   const wording = gamingHybridCitationLinks(question).reverse().reduce((text, { start, end }) => {
     const markup = question.slice(start, end);
     const label = /^\[([^\r\n]+?)\]\(/u.exec(markup)?.[1];
     // Keep actual gameplay questions, even when the player places one in a link label.
     const asksQuestion = label && (/\?/u.test(label)
-      || /^\s*(?:(?:please\s+)?(?:how|what|where|which|why|when|who|do|does|did|is|are|can|could|should|would|tell|explain|describe|show|list|find|complete|defeat|start|help)|i\s+(?:want|need)\s+to\s+know)\b/iu.test(label));
+      || /^\s*(?:(?:please\s+)?(?:how|what|where|which|why|when|who|do|does|did|is|are|can|could|should|would|tell|explain|describe|show|list|find|complete|defeat|start|help)|i\s+(?:want|need)\s+to\s+know)\b/iu.test(label)
+      || read && /\S\s+\S/u.test(label) && !/\b(?:guide|walkthrough|wiki|article|source|link|page|site|website|here|this)\b|[\p{L}\d]\.\p{L}/iu.test(label)
+        && !gamingRequestTopicOpen({ prompt: label, game, mode: 'guide' }));
     return text.slice(0, start) + (label ? ` ${asksQuestion ? label : 'this guide'} ` : ' ') + text.slice(end);
   }, question).trim();
   return /^[\s.!?:()]*$/u.test(wording)
@@ -193,7 +201,9 @@ function gamingGuideHandoffNeedsQuestion(question: string): boolean {
     || /^(?:(?:(?:what if i|can i|could i)\s+(?:present|provide|share|send|paste)|(?:please\s+)?(?:use|check|read|consult|review)|here(?:['’]s| is)|what about|how about)\s+(?:(?:a|the|this|that|my|another)\s+)?|(?:the|this|that|my)\s+)(?:guide|walkthrough|article|source|link)[\s.!?:()]*$/iu.test(wording);
 }
 
-function gamingGameDeclarationExcluded(prefix: string): boolean {
+function gamingGameDeclarationExcluded(prefix: string, read: boolean): boolean {
+  // "The same way as in the game Elden Ring" compares with that game and does not ask about it.
+  if (read && /\b(?:as|than|like|unlike)\s*$/iu.test(prefix)) return true;
   // Earlier exclusions cannot reach a new clause.
   const clause = prefix.split(/[!?;\n]|\.(?=\s|$)|\b(?:but|however)\b|\b(?:and|or|because|so)\s+(?=(?:i\s+(?:want|need|mean|am\s+asking)|how|what|where|when|why|which|who)\b)/iu)
     .at(-1)?.trim() ?? '';
@@ -1491,8 +1501,10 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const denied = admit(context, parsed.success ? parsed.data.contractVersion : gamingHybridRequestedContractVersion(payload)); if (denied) return denied;
       if (!parsed.success) return failure(context, 'INVALID_REQUEST', 400, undefined, gamingHybridRequestedContractVersion(payload));
       if (validateGamingPlayerContextInput(parsed.data)) return failure(context, 'INVALID_REQUEST', 400, undefined, parsed.data.contractVersion);
+      // Where a reading of the evidence sees the question word for word, its words decide less before a page is read.
+      const readsQuestion = gamingEvidenceValidationMode() !== 'legacy';
       const questionScope = parsed.data.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION ? resolveGamingQuestionScope(parsed.data.question,
-        gamingEvidenceValidationMode() !== 'legacy' && gamingApplicabilityScopeRequired(parsed.data, 'platform')) : {};
+        readsQuestion && gamingApplicabilityScopeRequired(parsed.data, 'platform')) : {};
       // Canonicalize the effective request before idempotency and budget identity;
       // equivalent explicit fields and unambiguous question scope share the fences.
       const input = parsed.data.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION
@@ -1521,13 +1533,12 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const sourceRequest = input.question.replace(
         /\b(?:do\s+not|don['’]t)\s+(?:(?:want|need)\s+(?:you\s+)?to\s+)?(?:use|check|read|consult|summari[sz]e|review|explain|analy[sz]e|look\s+up|find|locate|link)\s+/giu, ' ');
       if (input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION && !guideUrls.length
-        && (assistance?.evidenceNeed === 'specific_source' || gamingRequestRefersToSpecificSource(sourceRequest, Boolean(assistance)))) {
+        && (assistance?.evidenceNeed === 'specific_source' || gamingRequestRefersToSpecificSource(sourceRequest, Boolean(assistance), readsQuestion))) {
         const missing = failure(context, 'SOURCE_LINK_REQUIRED', 400, undefined, input.contractVersion);
         missing.body.clarification = 'Which guide should I use? Please provide the link.';
         return missing;
       }
       const request = { game: input.game, prompt: input.question, mode: input.mode };
-      const readsQuestion = gamingEvidenceValidationMode() !== 'legacy';
       const versions = !assistance ? [] : readsQuestion ? gamingAskedVersions(request) : extractExplicitGamingVersions(request);
       if (versions.length > 1 && !readsQuestion) return failure(context, 'MULTI_VERSION_SCOPE_UNSUPPORTED', 400, undefined, input.contractVersion);
       if (versions.length && input.requestedVersion && !versions.includes(normalizeGamingVersionContext(input.requestedVersion)))
@@ -1682,12 +1693,12 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         // locations cannot select another game.
         const questionText = authoredText.replace(/https?:\/\/\S+/giu, ' ');
         const scope = /\b(?:in|for)\s+the\s+game\s+([^.!?;,\n]{1,120})[.!?]?\s*$/iu.exec(questionText);
-        const statedGame = scope && !gamingGameDeclarationExcluded(questionText.slice(0, scope.index))
+        const statedGame = scope && !gamingGameDeclarationExcluded(questionText.slice(0, scope.index), readsQuestion)
           ? resolveGamingRegistryGame(scope[1]) : undefined;
         if (statedGame && !gamingRegistrySourceGameMatchesRequest(statedGame.name, input.game))
           return clarifyNewQuery(context, input.contractVersion, 'GAME_CONTEXT_CONFLICT', 'Which game should the gameplay question cover?');
       }
-      if (assistance?.version === 'gaming-semantic-v2' && guideUrls.length && gamingGuideHandoffNeedsQuestion(input.question))
+      if (assistance?.version === 'gaming-semantic-v2' && guideUrls.length && gamingGuideHandoffNeedsQuestion(input.question, input.game, readsQuestion))
         return clarifyNewQuery(context, input.contractVersion, 'GUIDE_GAMEPLAY_QUESTION_REQUIRED',
           'What gameplay question should I answer from the guide? Include the link with your question.');
       const actor = hash(context.actorKey);
