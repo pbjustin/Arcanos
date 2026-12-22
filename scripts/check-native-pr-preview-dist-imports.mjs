@@ -80,7 +80,7 @@ export const ZOD_VALIDATION_PREVIEW_DIST_IMPORT_CONTRACT = Object.freeze([
       zod: Object.freeze(['z:z']),
       '../validation/zodStringChecks.js': Object.freeze(['legacyDatetime:legacyDatetime', 'utf16MaxLength:utf16MaxLength']),
       './gamingFreshnessCore.js': Object.freeze(['classifyGamingQuestionFreshness:classifyGamingQuestionFreshness']),
-      './gamingFreshnessDisposition.js': Object.freeze(['gamingQuestionNamesItsRelease:gamingQuestionNamesItsRelease', 'resolveGamingFreshnessDisposition:resolveGamingFreshnessDisposition']),
+      './gamingFreshnessDisposition.js': Object.freeze(['resolveGamingFreshnessDisposition:resolveGamingFreshnessDisposition']),
       './gamingGameRegistry.js': Object.freeze(['GAMING_GAME_REGISTRY:GAMING_GAME_REGISTRY']),
       './gamingRetrievalPolicy.js': Object.freeze(['asksForGamingReleaseContents:asksForGamingReleaseContents']),
     }),

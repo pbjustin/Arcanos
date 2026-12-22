@@ -5,7 +5,7 @@ import { gamingPlatformEvidenceMatchesRequest } from './gamingPlatformIdentity.j
 import { namedVersions } from '@shared/evidence/semanticFigures.js';
 import { normalizeGamingGameIdentity } from './gamingGameIdentity.js';
 
-export { gamingQuestionNamesItsRelease, resolveGamingFreshnessDisposition, type GamingFreshnessDisposition } from './gamingQuestionFreshnessPolicy.js';
+export { resolveGamingFreshnessDisposition, type GamingFreshnessDisposition } from './gamingQuestionFreshnessPolicy.js';
 
 
 export const GAMING_UNVERIFIED_GUIDE_WARNING = 'Current patch compatibility could not be verified. These recommendations are based on the available grounded guides and may be outdated if recent balance changes affected these items or mechanics.';

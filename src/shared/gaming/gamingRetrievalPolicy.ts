@@ -440,8 +440,9 @@ function gamingVersionScopePattern(input: Pick<GamingRetrievalPolicyInput, 'game
   return new RegExp(String.raw`"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’|(?<contents>${contents})(?=\s*(?:${boundary}))|(?<scope>${versionScope})(?=\s|${boundary})`, 'giu');
 }
 
-/** A question about a numbered release can use its acquired release evidence. */
-export function asksForGamingReleaseContents(input: Pick<GamingRetrievalPolicyInput, 'game' | 'prompt' | 'requestedVersion'>): boolean {
+/** A question about a numbered release can use its acquired release evidence. Where the evidence is read, naming the number is enough. */
+export function asksForGamingReleaseContents(input: Pick<GamingRetrievalPolicyInput, 'game' | 'prompt' | 'requestedVersion' | typeof GAMING_QUESTION_READ>): boolean {
+  if (input[GAMING_QUESTION_READ] && input.requestedVersion && input.prompt.includes(input.requestedVersion)) return true;
   const scope = gamingVersionScopePattern(input);
   if (!scope) return false;
   const prompt = gamingTopicalRequest(input.prompt.slice(0, 8_000)).trim();
