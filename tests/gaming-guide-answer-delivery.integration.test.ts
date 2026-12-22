@@ -4954,7 +4954,16 @@ describe.each(lanes)('held-out Gaming generalization through authenticated MCP, 
     'negative-upgrade-wrong-object-1': {
       statement: { says: 'Upgrade your house by talking to the housekeeper.', evidence: ['upgrade your house by talking to the housekeeper'] },
       request: [{ text: 'How do I upgrade my equipment?', status: 'NOT_ANSWERED' }],
-      missing: ['how do i upgrade my equipment'] }
+      missing: ['how do i upgrade my equipment'] },
+    // Both questions name a point, so it is not asked for. That the page says nothing about it is for the reading to find.
+    'negative-ambiguous-boss-1': {
+      statement: { says: 'Visit the station after the encounter has ended.', evidence: ['visit the station after the encounter has ended'] },
+      request: [{ text: 'Where should I go after the first boss?', status: 'NOT_ANSWERED' }],
+      missing: ['where should i go after the first boss'] },
+    'negative-false-progress-1': {
+      statement: { says: 'Niko and Roman reunite after the voyage.', evidence: ['Niko and Roman reunite after the voyage'] },
+      request: [{ text: 'What should I do next?', status: 'NOT_ANSWERED' }],
+      missing: ['what should i do next'] }
   };
   it.each(gamingGeneralizationCases)('measures $scenario.id', async fixture => {
     scenario = fixture.scenario;

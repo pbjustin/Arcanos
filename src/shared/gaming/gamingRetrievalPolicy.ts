@@ -1,7 +1,7 @@
 import { filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
 import type { GamingEvidenceUnit } from './gamingEvidenceUnits.js';
 import { normalizeGamingVersionContext, type GamingPlayerContext } from './gamingPlayerContext.js';
-import { assessGamingProgressionRequest, filterGamingNonAffirmativeStateClauses, hasUsefulGamingProgressValue, isGamingReportedProgressStatement } from './gamingProgressionPolicy.js';
+import { assessGamingProgressionRequest, filterGamingNonAffirmativeStateClauses, gamingQuestionWords, hasUsefulGamingProgressValue, isGamingReportedProgressStatement } from './gamingProgressionPolicy.js';
 import { gamingPatchChangeRequest, isGamingPatchChangeQuestion } from './gamingQuestionFreshnessPolicy.js';
 import { GAMING_CURRENTNESS_SOURCE_DATA } from './gamingCurrentnessSourceData.js';
 import { gamingApplicabilityAssertionText, gamingRegistryLiteralPattern, resolveGamingRegistryGame } from './gamingGameRegistry.js';
@@ -3044,6 +3044,22 @@ export function gamingRequestScopeUnresolved(input: GamingRetrievalPolicyInput):
   const generic = new Set('list find identify required materials prerequisites requirements mechanics actions needed its them three one two four five six seven eight nine ten'.split(' '));
   const terms = buildGamingClaimCoverageTerms(input);
   return terms.length === 0 || terms.every(term => generic.has(term) || /^\d+$/u.test(term));
+}
+
+/**
+ * Whether the player names no topic at all ("How do I do it?"). Retrieval drops words that say little in a search. That
+ * is no measure of it: "the first boss", "the route" and "the ring" in Elden Ring are topics. So is the game's own name
+ * where the question is about what bears it ("How do I beat Hades?"), and a version where nothing stays unsaid ("it").
+ */
+export function gamingRequestTopicOpen(input: GamingRetrievalPolicyInput): boolean {
+  if (input.constraints?.length || input.role || assessGamingProgressionRequest(input).hasProgressAnchor) return false;
+  if (input.requestedVersion && input.prompt.includes(input.requestedVersion) && !/\b(?:it|this|that|these|those|them|one)\b/iu.test(input.prompt)) return false;
+  const names = gamingGuideScopeGameNames(input.game);
+  const asked = names && new RegExp('\\b(?:who|what|where|when|why|how|which)\\b[^.!?\\n]*?\\b(\\p{L}+)\\s+(?:' + names + ')\\s*(?=[.!?,;\\n]|$)', 'iu').exec(input.prompt)?.[1];
+  if (asked && !/^(?:in|for|of|with|about|on|to|from|at|an?|the|my|this|that|game)$/iu.test(asked)) return false;
+  const prompt = names ? input.prompt.replace(new RegExp('(?<![\\p{L}\\p{N}])(?:' + names + ')(?![\\p{L}\\p{N}])', 'giu'), ' ') : input.prompt;
+  return gamingQuestionWords({ ...input, prompt }, STOP_WORDS)
+    .every(word => !STOP_WORDS.has(word) && !buildGamingClaimCoverageTerms({ prompt: word }).length);
 }
 
 /** Resolve a single player's named conversion and its explicit input. */

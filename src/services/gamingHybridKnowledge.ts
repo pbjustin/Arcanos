@@ -12,10 +12,10 @@ import { GAMING_HYBRID_CONTRACT_VERSION, GAMING_HYBRID_V2_CONTRACT_VERSION, GAMI
   gamingHybridQuerySchema, gamingHybridCandidatesSchema, gamingHybridIngestionSchema, gamingHybridRequestedContractVersion,
   type GamingHybridQuery, type GamingHybridResponse, type GamingSemanticAssistance } from '@shared/gaming/gamingHybridContract.js';
 import { GAMING_CONTEXT_MAX_CHARACTERS, GAMING_CONTEXT_MAX_CONSTRAINTS, GAMING_CONTEXT_MAX_CONSTRAINT_CHARACTERS,
-  GAMING_CONTEXT_PUBLIC_FIELDS, normalizeGamingVersionContext,
+  GAMING_CONTEXT_PUBLIC_FIELDS, GAMING_QUESTION_READ, normalizeGamingVersionContext,
   isGamingScopeName, resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingApplicabilityScopeRequired } from '@shared/gaming/gamingGuideApplicability.js';
-import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingLexicalTokens, gamingRequestFraming, gamingSemanticTerms, gamingSelectedPreference, resolveGamingCoverageIntent, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
+import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingLexicalTokens, gamingRequestFraming, gamingSemanticTerms, gamingRequestTopicOpen, gamingSelectedPreference, resolveGamingCoverageIntent, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { allowsGamingSourceScopedDelivery, GAMING_HISTORICAL_SCOPE, isGamingPatchChangeQuestion, requiresGamingLiveCurrentness } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
 import { assessGamingProgressionRequest } from '@shared/gaming/gamingProgressionPolicy.js';
 import { buildGamingRecoveryResponse, resolveGamingGenerationFailureReason } from '@shared/gaming/gamingRecoveryResponse.js';
@@ -742,7 +742,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           reason: 'EDITION_REQUIRED', clarification: `Should this request use ${expansionEditions.map(edition => edition.aliases[0] ?? edition.name).join(' or ')} content, or stay within the ${input.game} base game?` } };
       // The reply to this question can add a constraint and cannot change the question, so it is asked once.
       const readsEvidence = readsGamingEvidence(workflow.pipeline);
-      if (readsEvidence && !semanticLane && gamingRequestNamesNothing(workflow.pipeline))
+      if (readsEvidence && !semanticLane && gamingRequestNamesNothing(workflow.pipeline) && gamingRequestTopicOpen(workflow.pipeline))
         return clarification(workflow, body, 'Which gameplay topic or item should the guide cover?');
       // The closed renderers come first only for the requests they exist for.
       if (!semanticLane && gamingSemanticLaneEligible(workflow.pipeline)) {
@@ -1697,6 +1697,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           ...(procedureFocus ? { procedureFocus } : {}),
           ...(coverageIntent ? { coverageIntent } : {}),
           mode: input.mode, requestedVersion: input.requestedVersion, region: input.region, edition: resolveGamingRequestEdition(input),
+          ...(input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION && research && readsGamingEvidence({ ...request, guideUrls, auditEnabled: false })
+            ? { [GAMING_QUESTION_READ]: true as const } : {}),
           guideUrls, auditEnabled: false, ...(freshnessRequirement ? { freshnessRequirement } : {}),
           ...(conversation ? { conversation } : {}) } };
       workflows.set(workflow.id, workflow);
