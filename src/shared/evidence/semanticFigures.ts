@@ -380,6 +380,16 @@ type FractionWord = { parts: number; plural: boolean; ordinal: boolean };
 const fractionWord = (token: NumeralToken | undefined): FractionWord | undefined =>
   token && ADJACENT.test(token.gap) ? fractionParts(token) : undefined;
 
+/** The fraction word from an index on, with the number of its tokens. "One twenty-fifth" names 25 parts in two. */
+function fractionAt(tokens: readonly NumeralToken[], index: number): (FractionWord & { length: number }) | undefined {
+  const [tens, unit] = [tokens[index], tokens[index + 1]];
+  const parts = isWord(tens, NUMBER_WORDS) ? NUMBER_WORDS.get(tens.word!)! : 0;
+  const counted = parts >= 20 && unit?.word && ADJACENT.test(unit.gap) ? COUNTING_WORDS.get(unit.word.replace(/s$/u, '')) ?? 0 : 0;
+  if (counted > 0 && counted < 10) return { parts: parts + counted, plural: unit!.word!.endsWith('s'), ordinal: true, length: 2 };
+  const single = fractionWord(tens);
+  return single && { ...single, length: 1 };
+}
+
 /** The parts a fraction word names, whatever stands before it. A word such as "third" may be an ordinal instead. */
 function fractionParts(token: NumeralToken): FractionWord | undefined {
   if (!token.word) return undefined;
@@ -452,14 +462,14 @@ function quantityAt(tokens: readonly NumeralToken[], index: number): Quantity | 
     if (value !== undefined) {
       base = value;
       const unit = isWord(tokens[index + 1], NUMBER_WORDS) ? NUMBER_WORDS.get(tokens[index + 1].word!)! : 0;
-      const after = fractionWord(tokens[index + 1]);
+      const after = fractionAt(tokens, index + 1);
       if (value >= 20 && unit > 0 && unit < 10) {
         // "twenty one" may be one number or two.
         base += unit; to++; also.push(value, unit);
       } else if (after && (!after.ordinal || (value < after.parts || after.plural)) && value > 0 && value < 20) {
-        base = value / after.parts; to++; whole = false;
+        base = value / after.parts; to += after.length; whole = false;
         // "one third" may count a third one, and "three quarters" three of them. "two thirds" is only a fraction.
-        if (after.ordinal ? !after.plural && tokens[index + 1].gap !== '-' && tokens[index + 2]?.word !== 'of' : value > 1 || !after.plural) {
+        if (after.ordinal ? !after.plural && tokens[index + 1].gap !== '-' && tokens[to + 1]?.word !== 'of' : value > 1 || !after.plural) {
           also.push(value, ...(after.ordinal ? [after.parts] : value > 1 && !after.plural ? [1 / after.parts] : []));
         }
       }
@@ -474,11 +484,11 @@ function quantityAt(tokens: readonly NumeralToken[], index: number): Quantity | 
       base = 1 / named.parts; whole = false;
       // "half a million" is one number.
       if (tokens[index + 1]?.word === 'a' && ADJACENT.test(tokens[index + 1].gap) && isWord(tokens[index + 2], SCALES)) to++;
-    } else if (word === 'a' && fractionWord(tokens[index + 1])?.ordinal && !fractionWord(tokens[index + 1])!.plural) {
+    } else if (word === 'a' && fractionAt(tokens, index + 1)?.ordinal && !fractionAt(tokens, index + 1)!.plural) {
       // "a third of it" is a fraction. "a third boss" is an ordinal, and "a third" alone may be either.
-      const { parts } = fractionWord(tokens[index + 1])!;
-      base = 1 / parts; to++; whole = false;
-      if (tokens[index + 2]?.word !== 'of') also.push(parts);
+      const { parts, length } = fractionAt(tokens, index + 1)!;
+      base = 1 / parts; to += length; whole = false;
+      if (tokens[to + 1]?.word !== 'of') also.push(parts);
     } else return undefined;
   }
   // A scale word alone, as in "a hundred", multiplies one.

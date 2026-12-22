@@ -756,7 +756,9 @@ describe('semantic evidence verdict assessment', () => {
       // A part of something is no percentage with the same digits.
       ['It drains 20% of the tank.', 'It drains one twentieth of the tank.'],
       ['It drains 15% of the tank.', 'It drains a fifteenth of the tank.'],
-      ['It drains 12% of the tank.', 'It drains one twelfth of the tank.']
+      ['It drains 12% of the tank.', 'It drains one twelfth of the tank.'],
+      ['It drains 25% of the tank.', 'It drains one twenty-fifth of the tank.'],
+      ['It drains 20% of the tank.', 'It drains a twenty-fifth of the tank.']
     ])('refuses %j against %j', (answer, evidence) => {
       expect(numerals(answer, evidence)).toEqual(mismatch);
     });
@@ -778,6 +780,9 @@ describe('semantic evidence verdict assessment', () => {
       ['Clear floor 20 first.', 'Clear the twentieth floor first.'],
       ['Floor 20 was added.', 'A twentieth floor was added.'],
       ['It drains 5% of the tank.', 'It drains one twentieth of the tank.'],
+      ['It drains 4% of the tank.', 'It drains one twenty-fifth of the tank.'],
+      ['It drains 4% of the tank.', 'It drains a twenty-fifth of the tank.'],
+      ['Floor 25 was added.', 'A twenty-fifth floor was added.'],
       ['Read page 31.', 'Read the thirty-first page.'],
       ['Press the key 1 time.', 'Press the key once.'],
       ['Press the key 2 times.', 'Press the key twice.'],
