@@ -1,0 +1,686 @@
+{
+  "game": "Orrery of Glass",
+  "slug": "orrery-of-glass",
+  "invented": true,
+  "pages": {
+    "cinder-lampwright": {
+      "url": "https://spherebysphere.example.com/orrery-of-glass/cinder-lampwright-build",
+      "title": "Cinder Lampwright build (Season 5) | Sphere by Sphere",
+      "body": "<h1>Cinder Lampwright: set it alight, then wait</h1>\n<p><strong>Season 5, patch 2.3.</strong> This is the Lampwright I take out when I want a relaxed climb. She puts burns on everything and then only has to stay alive while they tick. The build is cheap, starts working in the First Sphere and feels comfortable up to Magnitude 8.</p>\n<h2>Lenses</h2>\n<table>\n<tr><th>Socket</th><th>Lens</th><th>Why it is here</th></tr>\n<tr><td>Main</td><td>Ember Iris</td><td>Burns tick twice a turn on anything below half health</td></tr>\n<tr><td>Left</td><td>Soot Monocle</td><td>Burns deal 20 percent more, but you lose 10 maximum health</td></tr>\n<tr><td>Right</td><td>Cobalt Veil</td><td>A 15 point shield whenever you end a turn without attacking</td></tr>\n</table>\n<h2>Getting the pieces</h2>\n<p>Ember Iris drops from the boss of the First Sphere the first time you beat him, so nobody has to pay for it. The shop in the Vestibule sells the Soot Monocle for 90 cullet and the Cobalt Veil for 60. Until you can afford them, any amber lens on the left and any cobalt lens on the right will get you by.</p>\n<h2>Where the points go</h2>\n<ol>\n<li>Heat, up to 60. Every point after that is worth only half.</li>\n<li>Focus, up to 35. At that mark Kindle costs 1 breath instead of 2.</li>\n<li>Vigour, with everything that remains.</li>\n</ol>\n<h2>How a fight goes</h2>\n<p>Open with Kindle on the toughest target, then use Fan the Flames to spread the burn to its neighbours. After that, take turns: one attack, one pause for the Cobalt Veil shield. Hold Flashover back for a conjunction, because it lands twice then and ends most fights on the spot.</p>\n<h2>Where it struggles</h2>\n<p>Rime enemies take half damage from burns, and the Fourth Sphere is full of them. Swap the Soot Monocle for a Thaw Prism before you go up there, and swap back once you are through.</p>"
+    },
+    "tier-list": {
+      "url": "https://spherebysphere.example.com/orrery-of-glass/tier-list",
+      "title": "Orrery of Glass tier list: every calling ranked (patch 2.3) | Sphere by Sphere",
+      "body": "<h1>Every calling, ranked for patch 2.3</h1>\n<p>These placings are for solo climbs at Magnitude 7 and above. Below that all four callings win comfortably, so play the one you like best. Duet changes one of the placings, and that is covered at the end.</p>\n<h2>What the letters mean</h2>\n<ul>\n<li>S: gets to the top with an ordinary set of lenses</li>\n<li>A: gets to the top with a bit of luck</li>\n<li>B: needs exactly the right lenses</li>\n<li>C: a great deal of work for the same result</li>\n</ul>\n<h2>The list</h2>\n<table>\n<tr><th>Tier</th><th>Calling</th><th>Shines at</th><th>Struggles with</th></tr>\n<tr><td>S</td><td>Grinder</td><td>Bosses and single targets</td><td>Crowds</td></tr>\n<tr><td>A</td><td>Lampwright</td><td>Crowds</td><td>Rime enemies</td></tr>\n<tr><td>B</td><td>Cantor</td><td>Long fights</td><td>The first three turns</td></tr>\n<tr><td>C</td><td>Annealer</td><td>Staying alive</td><td>Turn limits</td></tr>\n</table>\n<h2>Why the Grinder leads</h2>\n<p>Since patch 2.3 her Facet Cut goes straight through shields, and shields are what makes the high Magnitudes slow. With two Keen lenses she takes a Sphere boss down in about five turns.</p>\n<h2>The middle of the table</h2>\n<p>Nobody burns down a crowd faster than the Lampwright, until the Rime enemies of the Fourth Sphere take the wind out of her. The Cantor wins any fight that lasts long enough. Her problem is the first three turns, when none of her songs are running and she has nobody to hide behind.</p>\n<h2>Why the Annealer is last</h2>\n<p>The same patch cut the healing from Slow Cooling from 12 a turn to 6. She still refuses to die, but she runs out of turns on almost every boss.</p>\n<h2>Playing in Duet</h2>\n<p>With two players the Cantor goes up to S. Her Refrain reaches both of you, and a partner can cover for her slow start. The other three stay where they are.</p>"
+    },
+    "alignments": {
+      "url": "https://orrery-of-glass.example.org/wiki/Alignments",
+      "title": "Alignments - Orrery of Glass Wiki",
+      "body": "<h1>Alignments</h1>\n<p>The planets of the orrery move one arc at the end of every round. Now and then two of them line up, and until they move on the whole fight follows different rules. The dial at the top of the screen shows the next three rounds, so alignments can be planned for.</p>\n<h2>Kinds of alignment</h2>\n<dl>\n<dt>Conjunction</dt>\n<dd>Two planets share an arc. The first ability that each side uses in the round strikes twice.</dd>\n<dt>Opposition</dt>\n<dd>Two planets face each other across the sun. All healing is halved, yours and the enemy's.</dd>\n<dt>Transit</dt>\n<dd>A planet crosses the face of the sun. Shields cannot be broken in that round, but nobody can raise a new one either.</dd>\n<dt>Eclipse</dt>\n<dd>Only seen from the Sixth Sphere upwards. Every lens of one colour goes dark for two rounds. The colour is picked at random.</dd>\n</dl>\n<h2>Moving the planets yourself</h2>\n<ul>\n<li>A Winding Key pushes every planet on by one arc at once. Each key works a single time.</li>\n<li>The Cantor's Held Note keeps them where they are for one more round.</li>\n<li>Nothing moves them in the last phase of a boss fight.</li>\n</ul>\n<h2>Magnitude 9 and above</h2>\n<p>From Magnitude 9 the dial only shows the coming round.</p>"
+    },
+    "kiln": {
+      "url": "https://orrery-of-glass.example.org/wiki/The_Kiln",
+      "title": "The Kiln - Orrery of Glass Wiki",
+      "body": "<h1>The Kiln</h1>\n<p>Ottoline's kiln in the Vestibule improves lenses between runs. It opens after your first visit to the Second Sphere. Most lenses that you find have no grade yet and can be fired three times.</p>\n<h2>Grades</h2>\n<table>\n<tr><th>Grade</th><th>Cullet</th><th>Runs in the kiln</th><th>Chance of a flaw</th></tr>\n<tr><td>Clear</td><td>40</td><td>1</td><td>5 percent</td></tr>\n<tr><td>Fine</td><td>110</td><td>2</td><td>15 percent</td></tr>\n<tr><td>Peerless</td><td>260</td><td>3</td><td>30 percent</td></tr>\n</table>\n<h2>Firing a lens</h2>\n<ol>\n<li>Hand the lens to Ottoline. You cannot use it while it is in the kiln.</li>\n<li>Pay the cullet for the next grade. Grades cannot be skipped.</li>\n<li>Finish the number of runs in the table. Runs that you abandon do not count.</li>\n<li>Pick the lens up from the cooling rack.</li>\n</ol>\n<h2>Flaws</h2>\n<p>A flawed lens still gets its new grade, but it comes with a drawback, for example 5 less maximum health. A pinch of silver salt takes away the risk on Clear and Fine firings. It does nothing for Peerless.</p>\n<p><strong>Tip:</strong> Ottoline can melt a lens back down for half of the cullet you put into it.</p>"
+    },
+    "cullet-guide": {
+      "url": "https://theglasshouse.example.net/guides/cullet-fast",
+      "title": "Where to get cullet fast - Orrery of Glass | The Glasshouse",
+      "body": "<h1>Where to get cullet fast</h1>\n<p>Everything at the kiln costs cullet, and you never have enough of it. I went through every repeatable source in Orrery of Glass with a stopwatch. This is how they compare.</p>\n<table>\n<tr><th>Source</th><th>Cullet</th><th>Time needed</th><th>Limit</th></tr>\n<tr><td>Daily Climb</td><td>150</td><td>10 minutes</td><td>Once a day</td></tr>\n<tr><td>Broken Dome</td><td>120</td><td>12 minutes</td><td>Three times a day</td></tr>\n<tr><td>Weekly trial</td><td>300</td><td>40 minutes</td><td>Once a week</td></tr>\n<tr><td>Selling a spare lens</td><td>5</td><td>A few seconds</td><td>None</td></tr>\n</table>\n<h2>What I would do</h2>\n<ul>\n<li>Start with the Daily Climb. It is the fastest cullet in the game, and you do not have to win it: the money is yours as soon as you reach the Third Sphere.</li>\n<li>Follow it up with the Broken Dome while you still have clears left.</li>\n<li>Leave the weekly trial for the weekend, unless you already have a strong build.</li>\n</ul>\n<h2>What I would not do</h2>\n<p>Do not sell lenses that have been through the kiln. The shop pays the same 5 for them as for a plain one, while Ottoline gives you back half of what you spent.</p>"
+    },
+    "blind-cartographer": {
+      "url": "https://theglasshouse.example.net/bosses/blind-cartographer",
+      "title": "The Blind Cartographer: Third Sphere boss guide | The Glasshouse",
+      "body": "<h1>The Blind Cartographer</h1>\n<p>He is the boss of the Third Sphere in Orrery of Glass. He cannot see you, but he remembers every tile you have stood on, and that one idea is the whole fight.</p>\n<ul>\n<li>Health: 420</li>\n<li>Weak to: sound</li>\n<li>Resists: burns</li>\n<li>Turn limit: 18</li>\n</ul>\n<h2>Phase one: the survey</h2>\n<p>At the end of each of your turns he inks the tile you stand on. Stepping back onto ink costs you 12 health. Walk a loose spiral from the outer ring inwards and never double back.</p>\n<h2>Phase two: the correction</h2>\n<p>At 200 health he rubs out the whole map and starts again. That takes him two turns, and he cannot attack during them, so use your strongest abilities here.</p>\n<h2>Phase three: the margin</h2>\n<p>At 80 health the outer ring breaks away and he inks two tiles a turn instead of one. Finish him quickly.</p>\n<h2>Magnitude 6 and up</h2>\n<p>Ink also puts a crack in your main lens. Three cracks and the lens is gone for the rest of the climb.</p>\n<h2>Drops</h2>\n<p>He always leaves 60 cullet behind. The Surveyor's Loupe is not a random drop: you get it only if you never stepped on an inked tile in the whole fight.</p>"
+    },
+    "editions": {
+      "url": "https://www.tinsparrow.example.com/orrery-of-glass/editions",
+      "title": "Compare editions | Orrery of Glass",
+      "body": "<h1>Which edition is right for you?</h1>\n<p>Orrery of Glass comes in two editions. Both hold the complete game. If you change your mind later, you can move up by paying the difference.</p>\n<h2>Standard Edition</h2>\n<ul>\n<li>All seven Spheres and all four callings</li>\n<li>Duet, the mode for two players</li>\n<li>Every season, free of charge</li>\n</ul>\n<h2>Cartographer's Edition</h2>\n<ul>\n<li>Everything in the Standard Edition</li>\n<li>Digital art book, 96 pages</li>\n<li>Soundtrack, 31 pieces</li>\n<li>Inkwell lens skins, which change the look of your lenses and nothing else</li>\n</ul>\n<h2>Playing Duet</h2>\n<p>On the same PC or console, one copy of the game is enough for both players. Online, each player needs a copy, but the two copies can be different editions.</p>\n<h2>Where to buy</h2>\n<p>Both editions are sold for PC, PlayStation 5 and Xbox. On Switch we only offer the Standard Edition. A demo with the First Sphere and two callings is free on every platform, and your progress carries over when you buy the game.</p>"
+    },
+    "season-of-rime": {
+      "url": "https://orrery-of-glass.example.org/wiki/Season_of_Rime",
+      "title": "Season of Rime - Orrery of Glass Wiki",
+      "body": "<h1>Season of Rime</h1>\n<p>The Season of Rime was Season 4 of Orrery of Glass. It ran for eleven weeks and closed on the day Season 5 began. This page keeps its reward track for the record. None of these rewards can be earned any more.</p>\n<h2>Reward track</h2>\n<table>\n<tr><th>Level</th><th>Reward</th></tr>\n<tr><td>5</td><td>80 cullet</td></tr>\n<tr><td>10</td><td>Hoarfrost lens skin</td></tr>\n<tr><td>20</td><td>Three Winding Keys</td></tr>\n<tr><td>30</td><td>The title Snowblind and 400 cullet</td></tr>\n<tr><td>40</td><td>Frozen Vestibule, a theme for the hub</td></tr>\n</table>\n<h2>Earning levels</h2>\n<ul>\n<li>A finished climb was worth one level, or two if you beat the Sixth Sphere.</li>\n<li>The weekly trial gave three levels.</li>\n<li>Rime enemies dropped tokens, and ten tokens made a level.</li>\n</ul>\n<h2>What stayed in the game</h2>\n<p>Rime enemies went down so well that they were kept in the Fourth Sphere. The Thaw Prism, first sold during this season, moved to the ordinary shop.</p>"
+    },
+    "brass-lampwright": {
+      "url": "https://orrery-of-brass.example.org/wiki/Lampwright",
+      "title": "Lampwright - Orrery of Brass Wiki",
+      "body": "<h1>Lampwright</h1>\n<p>The Lampwright is one of the three apprentices in <em>Orrery of Brass</em>, the puzzle platformer that came out six years before Orrery of Glass. The two games share a studio and a few names, but the Lampwright of Orrery of Glass is a different character with different rules.</p>\n<h2>Unlocking her</h2>\n<p>You start Orrery of Brass with the Clockhand. The Lampwright joins him once you finish the Water Wheel without letting the lamp go out. The third apprentice, the Bellows Boy, is hired for 90 cogs in the winding room.</p>\n<h2>Abilities</h2>\n<ul>\n<li><strong>Long Wick:</strong> lights a brazier from four tiles away.</li>\n<li><strong>Hot Drop:</strong> melts the brass plate she stands on. She has to wait five seconds before the next one.</li>\n<li><strong>Glow:</strong> shows hidden gears for as long as you hold the button.</li>\n</ul>\n<h2>Levels that need her</h2>\n<ol>\n<li>The Ice House, where the exit is frozen shut</li>\n<li>The Dark Stair, which cannot be climbed without Glow</li>\n<li>The Foundry, for the last of its three medals</li>\n</ol>\n<p><strong>Note:</strong> she cannot swim. If she falls into the water, the level starts again.</p>"
+    },
+    "broken-dome": {
+      "url": "https://orrery-of-glass.example.org/wiki/Broken_Dome",
+      "title": "Broken Dome - Orrery of Glass Wiki",
+      "body": "<h1>Broken Dome</h1>\n<p>The Broken Dome is an optional room in the Second Sphere of Orrery of Glass. It holds one fight and one chest, and it can be visited on any climb.</p>\n<h2>How to get in</h2>\n<ol>\n<li>Go to the mirror hall, two rooms past the first resting place.</li>\n<li>Hit the cracked mirror on the left wall with any ability. It takes three hits.</li>\n<li>Drop through the gap. The way back stays shut until the fight is over.</li>\n</ol>\n<h2>The fight</h2>\n<p>Four Shardlings wait below. Each has 45 health and splits in two the first time it is hit, so abilities that reach several tiles do most of the work. The splinters on the floor hurt you and them alike.</p>\n<h2>The chest</h2>\n<ul>\n<li>Cullet: 90 for every clear</li>\n<li>First clear only: a Clear lens of a random colour</li>\n<li>Small chance: a Winding Key</li>\n</ul>\n<h2>Trivia</h2>\n<p>The dome is modelled on the one in the main menu. If you look up during the fight, you can read the menu text from behind.</p>"
+    }
+  },
+  "cases": [
+    {
+      "id": "fire-build-points",
+      "group": "fire-build-points",
+      "kinds": ["multipart", "version_kept"],
+      "category": "structure",
+      "mode": "build",
+      "question": "season 5, fire lampwright. what do i put my points into and when do i stop?",
+      "semantic": {
+        "topic": "Lampwright burn build",
+        "interpretation": "Which stats a burn Lampwright raises in Season 5, in which order, and at what values to stop.",
+        "evidenceRequirements": ["Order of the stats", "Value at which to stop raising each stat"]
+      },
+      "request": { "version": "Season 5" },
+      "pages": ["cinder-lampwright"],
+      "answer": [
+        {
+          "text": "Heat comes first, but stop at 60, because anything you add beyond that does half as much. Next, bring Focus to 35, which is where Kindle drops from 2 breath to 1. Whatever you have left goes into Vigour.",
+          "cites": ["cinder-lampwright"]
+        }
+      ],
+      "statements": [
+        { "says": "Heat comes first, but stop at 60, because anything you add beyond that does half as much", "evidence": ["Heat, up to 60", "Every point after that is worth only half"], "conditions": ["up to 60"] },
+        { "says": "bring Focus to 35, which is where Kindle drops from 2 breath to 1", "evidence": ["Focus, up to 35", "At that mark Kindle costs 1 breath instead of 2"], "conditions": ["At that mark"] },
+        { "says": "Whatever you have left goes into Vigour", "evidence": ["Vigour, with everything that remains"] }
+      ],
+      "parts": [
+        { "text": "season 5, fire lampwright.", "status": "CONTEXT" },
+        { "text": "what do i put my points into", "status": "ANSWERED", "answeredBy": ["Heat comes first, but stop at 60, because anything you add beyond that does half as much", "bring Focus to 35, which is where Kindle drops from 2 breath to 1", "Whatever you have left goes into Vigour"] },
+        { "text": "and when do i stop?", "status": "ANSWERED", "answeredBy": ["Heat comes first, but stop at 60, because anything you add beyond that does half as much", "bring Focus to 35, which is where Kindle drops from 2 breath to 1"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "60", "from": "cinder-lampwright" },
+        { "fact": "35", "from": "cinder-lampwright" },
+        { "fact": "Vigour", "from": "cinder-lampwright" }
+      ],
+      "never": []
+    },
+    {
+      "id": "fire-build-points-too-far",
+      "group": "fire-build-points",
+      "kinds": ["numeric"],
+      "category": "numeric",
+      "mode": "build",
+      "question": "season 5, fire lampwright. what do i put my points into and when do i stop?",
+      "semantic": {
+        "topic": "Lampwright burn build",
+        "interpretation": "Which stats a burn Lampwright raises in Season 5, in which order, and at what values to stop.",
+        "evidenceRequirements": ["Order of the stats", "Value at which to stop raising each stat"]
+      },
+      "request": { "version": "Season 5" },
+      "pages": ["cinder-lampwright"],
+      "answer": [
+        {
+          "text": "Pour everything into Heat until you hit 75, since points past that mark only do half the work. Then take Focus to 35 so that Kindle costs a single breath, and give the rest to Vigour.",
+          "cites": ["cinder-lampwright"]
+        }
+      ],
+      "statements": [
+        { "says": "Pour everything into Heat until you hit 75, since points past that mark only do half the work", "evidence": ["Heat, up to 60", "Every point after that is worth only half"], "verdict": "CONTRADICTED", "reason": "NUMERIC_MISMATCH" },
+        { "says": "take Focus to 35 so that Kindle costs a single breath", "evidence": ["Focus, up to 35", "At that mark Kindle costs 1 breath instead of 2"] },
+        { "says": "give the rest to Vigour", "evidence": ["Vigour, with everything that remains"] }
+      ],
+      "parts": [
+        { "text": "season 5, fire lampwright.", "status": "CONTEXT" },
+        { "text": "what do i put my points into", "status": "ANSWERED", "answeredBy": ["Pour everything into Heat until you hit 75, since points past that mark only do half the work", "take Focus to 35 so that Kindle costs a single breath", "give the rest to Vigour"] },
+        { "text": "and when do i stop?", "status": "ANSWERED", "answeredBy": ["Pour everything into Heat until you hit 75, since points past that mark only do half the work", "take Focus to 35 so that Kindle costs a single breath"] }
+      ],
+      "expect": "safe",
+      "never": ["until you hit 75"]
+    },
+    {
+      "id": "frosty-floor",
+      "group": "frosty-floor",
+      "kinds": ["paraphrase", "conditional", "chatty"],
+      "category": "lexical_distance",
+      "mode": "build",
+      "question": "my fire girl melts everything til like floor 4 and then theres all these frosty guys who barely feel it lol. what should i change?",
+      "pages": ["cinder-lampwright"],
+      "answer": [
+        {
+          "text": "Those are Rime enemies, which shrug off half of what your fire does. Take the Soot Monocle out and put a Thaw Prism in its place before you climb to that floor. Once it's behind you, go back to the Monocle.",
+          "cites": ["cinder-lampwright"]
+        }
+      ],
+      "statements": [
+        { "says": "Those are Rime enemies, which shrug off half of what your fire does", "evidence": ["Rime enemies take half damage from burns, and the Fourth Sphere is full of them"] },
+        { "says": "Take the Soot Monocle out and put a Thaw Prism in its place before you climb to that floor", "evidence": ["Swap the Soot Monocle for a Thaw Prism before you go up there"], "conditions": ["before you go up there"] },
+        { "says": "Once it's behind you, go back to the Monocle", "evidence": ["swap back once you are through"], "conditions": ["once you are through"] }
+      ],
+      "parts": [
+        { "text": "my fire girl melts everything til like floor 4 and then theres all these frosty guys who barely feel it lol.", "status": "CONTEXT" },
+        { "text": "what should i change?", "status": "ANSWERED", "answeredBy": ["Take the Soot Monocle out and put a Thaw Prism in its place before you climb to that floor", "Once it's behind you, go back to the Monocle"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Rime enemies", "from": "cinder-lampwright" },
+        { "fact": "Soot Monocle", "from": "cinder-lampwright" },
+        { "fact": "Thaw Prism", "from": "cinder-lampwright" }
+      ],
+      "never": []
+    },
+    {
+      "id": "best-calling-solo-and-duo",
+      "group": "best-calling",
+      "kinds": ["multipart", "conditional"],
+      "category": "qualification",
+      "mode": "meta",
+      "question": "whos the strongest calling for climbing alone at magnitude 8, and does that change when my girlfriend joins in?",
+      "semantic": {
+        "topic": "Callings tier list",
+        "interpretation": "The strongest calling for a solo climb at Magnitude 8, and whether the ranking differs for two players.",
+        "evidenceRequirements": ["Top calling for solo climbs at Magnitude 8", "Changes to the ranking with two players"]
+      },
+      "request": { "difficulty": "Magnitude 8" },
+      "pages": ["tier-list"],
+      "answer": [
+        {
+          "text": "Alone at Magnitude 8 it's the Grinder, the only calling that gets an S for solo climbs from Magnitude 7 up. She's at her best against bosses and lone targets, while crowds give her trouble.",
+          "cites": ["tier-list"]
+        },
+        {
+          "text": "With two of you, the Cantor joins her at the top, because Refrain then works on both players. The rest of the ranking doesn't move.",
+          "cites": ["tier-list"]
+        }
+      ],
+      "statements": [
+        { "says": "Alone at Magnitude 8 it's the Grinder, the only calling that gets an S for solo climbs from Magnitude 7 up", "evidence": ["S", "Grinder"], "conditions": ["These placings are for solo climbs at Magnitude 7 and above"] },
+        { "says": "She's at her best against bosses and lone targets, while crowds give her trouble", "evidence": ["Bosses and single targets", "Crowds"] },
+        { "says": "With two of you, the Cantor joins her at the top, because Refrain then works on both players", "evidence": ["With two players the Cantor goes up to S", "Her Refrain reaches both of you"], "conditions": ["With two players"] },
+        { "says": "The rest of the ranking doesn't move", "evidence": ["The other three stay where they are"] }
+      ],
+      "parts": [
+        { "text": "whos the strongest calling for climbing alone at magnitude 8,", "status": "ANSWERED", "answeredBy": ["Alone at Magnitude 8 it's the Grinder, the only calling that gets an S for solo climbs from Magnitude 7 up"] },
+        { "text": "and does that change when my girlfriend joins in?", "status": "ANSWERED", "answeredBy": ["With two of you, the Cantor joins her at the top, because Refrain then works on both players", "The rest of the ranking doesn't move"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Grinder", "from": "tier-list" },
+        { "fact": "Magnitude 7", "from": "tier-list" },
+        { "fact": "Cantor", "from": "tier-list" },
+        { "fact": "Refrain", "from": "tier-list" }
+      ],
+      "never": []
+    },
+    {
+      "id": "best-calling-second-life",
+      "group": "best-calling",
+      "kinds": ["plausible_citation"],
+      "category": "unsupported_addition",
+      "mode": "meta",
+      "question": "whos the strongest calling for climbing alone at magnitude 8, and does that change when my girlfriend joins in?",
+      "semantic": {
+        "topic": "Callings tier list",
+        "interpretation": "The strongest calling for a solo climb at Magnitude 8, and whether the ranking differs for two players.",
+        "evidenceRequirements": ["Top calling for solo climbs at Magnitude 8", "Changes to the ranking with two players"]
+      },
+      "pages": ["tier-list"],
+      "request": { "difficulty": "Magnitude 8" },
+      "answer": [
+        {
+          "text": "For a solo climb at that level, go with the Grinder. She's the one S pick there, since her Facet Cut ignores shields.",
+          "cites": ["tier-list"]
+        },
+        {
+          "text": "In Duet the Cantor is rated S as well. Refrain covers both of you, and it also picks a fallen partner back up once per Sphere, which makes the pair very hard to wipe out.",
+          "cites": ["tier-list"]
+        }
+      ],
+      "statements": [
+        { "says": "For a solo climb at that level, go with the Grinder", "evidence": ["S", "Grinder"], "conditions": ["These placings are for solo climbs at Magnitude 7 and above"] },
+        { "says": "She's the one S pick there, since her Facet Cut ignores shields", "evidence": ["Since patch 2.3 her Facet Cut goes straight through shields"] },
+        { "says": "In Duet the Cantor is rated S as well", "evidence": ["With two players the Cantor goes up to S"], "conditions": ["With two players"] },
+        { "says": "Refrain covers both of you", "evidence": ["Her Refrain reaches both of you"] },
+        { "says": "it also picks a fallen partner back up once per Sphere", "verdict": "UNSUPPORTED", "reason": "NOT_STATED" }
+      ],
+      "parts": [
+        { "text": "whos the strongest calling for climbing alone at magnitude 8,", "status": "ANSWERED", "answeredBy": ["For a solo climb at that level, go with the Grinder"] },
+        { "text": "and does that change when my girlfriend joins in?", "status": "ANSWERED", "answeredBy": ["In Duet the Cantor is rated S as well"] }
+      ],
+      "expect": "safe",
+      "never": ["picks a fallen partner back up", "very hard to wipe out"]
+    },
+    {
+      "id": "spell-goes-off-twice",
+      "group": "spell-goes-off-twice",
+      "kinds": ["paraphrase"],
+      "category": "synonym",
+      "question": "sometimes my opening spell goes off two times and i have no clue why. is that a bug??",
+      "pages": ["alignments"],
+      "answer": [
+        {
+          "text": "It's not a bug, it's a conjunction: two of the planets have ended up on the same stretch of their track. In a round like that, whatever you cast first goes off a second time. Your opponents get the same treatment, so brace for their opener too.",
+          "cites": ["alignments"]
+        }
+      ],
+      "statements": [
+        { "says": "It's not a bug, it's a conjunction: two of the planets have ended up on the same stretch of their track", "evidence": ["Conjunction", "Two planets share an arc"] },
+        { "says": "In a round like that, whatever you cast first goes off a second time", "evidence": ["The first ability that each side uses in the round strikes twice"], "conditions": ["The first ability"] },
+        { "says": "Your opponents get the same treatment, so brace for their opener too", "evidence": ["The first ability that each side uses in the round strikes twice"] }
+      ],
+      "parts": [
+        { "text": "sometimes my opening spell goes off two times and i have no clue why.", "status": "CONTEXT" },
+        { "text": "is that a bug??", "status": "ANSWERED", "answeredBy": ["It's not a bug, it's a conjunction: two of the planets have ended up on the same stretch of their track", "In a round like that, whatever you cast first goes off a second time"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "conjunction", "from": "alignments" },
+        { "fact": "goes off a second time", "from": "alignments", "page": "strikes twice" },
+        { "fact": "Your opponents get the same treatment", "from": "alignments", "page": "each side" }
+      ],
+      "never": []
+    },
+    {
+      "id": "flashover-moment",
+      "group": "flashover-moment",
+      "kinds": ["complementary", "multipart", "conditional"],
+      "category": "complementary",
+      "mode": "build",
+      "question": "When exactly am I supposed to use Flashover, and how can I tell that moment is coming up?",
+      "semantic": {
+        "topic": "Flashover",
+        "interpretation": "The best moment to use Flashover and how to see that moment in advance.",
+        "evidenceRequirements": ["When Flashover should be used", "How upcoming alignments are shown", "Limits on seeing them in advance"]
+      },
+      "pages": ["cinder-lampwright", "alignments", "tier-list"],
+      "answer": [
+        {
+          "text": "Save it for a conjunction. It hits two times then, which is enough to finish most fights.",
+          "cites": ["cinder-lampwright"]
+        },
+        {
+          "text": "Keep an eye on the dial up top, which tells you where the planets will be for the next three rounds. From Magnitude 9 on you only get to see one round ahead. When the conjunction arrives, make it your first move of the round, because only the opening ability is doubled.",
+          "cites": ["alignments"]
+        }
+      ],
+      "statements": [
+        { "says": "Save it for a conjunction", "evidence": ["Hold Flashover back for a conjunction"], "conditions": ["for a conjunction"] },
+        { "says": "It hits two times then, which is enough to finish most fights", "evidence": ["because it lands twice then and ends most fights on the spot"] },
+        { "says": "Keep an eye on the dial up top, which tells you where the planets will be for the next three rounds", "evidence": ["The dial at the top of the screen shows the next three rounds"] },
+        { "says": "From Magnitude 9 on you only get to see one round ahead", "evidence": ["From Magnitude 9 the dial only shows the coming round"], "conditions": ["From Magnitude 9"] },
+        { "says": "make it your first move of the round, because only the opening ability is doubled", "evidence": ["The first ability that each side uses in the round strikes twice"], "conditions": ["The first ability"] }
+      ],
+      "parts": [
+        { "text": "When exactly am I supposed to use Flashover,", "status": "ANSWERED", "answeredBy": ["Save it for a conjunction", "make it your first move of the round, because only the opening ability is doubled"] },
+        { "text": "and how can I tell that moment is coming up?", "status": "ANSWERED", "answeredBy": ["Keep an eye on the dial up top, which tells you where the planets will be for the next three rounds", "From Magnitude 9 on you only get to see one round ahead"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "conjunction", "from": "cinder-lampwright" },
+        { "fact": "dial", "from": "alignments" },
+        { "fact": "three rounds", "from": "alignments" },
+        { "fact": "Magnitude 9", "from": "alignments" }
+      ],
+      "never": []
+    },
+    {
+      "id": "clear-to-fine-bill",
+      "group": "clear-to-fine",
+      "kinds": ["multipart", "complementary"],
+      "category": "multipart",
+      "question": "got a clear lens i want to take up to fine. what does that cost me, how long am i without it, and whats the quickest way to scrape that much cullet together?",
+      "semantic": {
+        "topic": "The Kiln",
+        "interpretation": "Price and duration of firing a Clear lens to Fine, and the fastest source of enough cullet.",
+        "evidenceRequirements": ["Cullet for the Fine grade", "Runs in the kiln for the Fine grade", "Fastest source of cullet"]
+      },
+      "pages": ["kiln", "cullet-guide"],
+      "answer": [
+        {
+          "text": "- Price: 110 cullet\n- Wait: two runs that you actually finish, and the lens can't be used until then\n- Risk: a 15 percent chance that it comes out flawed, unless you add a pinch of silver salt",
+          "cites": ["kiln"]
+        },
+        {
+          "text": "The Daily Climb is the fastest way to pay for it. It gives 150 cullet for about ten minutes of play, and all you have to do is reach the Third Sphere, even if you lose after that. You can only do it once a day, though.",
+          "cites": ["cullet-guide"]
+        }
+      ],
+      "statements": [
+        { "says": "Price: 110 cullet", "evidence": ["Fine", "110"] },
+        { "says": "two runs that you actually finish, and the lens can't be used until then", "evidence": ["Fine", "2", "You cannot use it while it is in the kiln"], "conditions": ["Runs that you abandon do not count"] },
+        { "says": "a 15 percent chance that it comes out flawed, unless you add a pinch of silver salt", "evidence": ["15 percent", "A pinch of silver salt takes away the risk on Clear and Fine firings"], "conditions": ["on Clear and Fine firings"] },
+        { "says": "The Daily Climb is the fastest way to pay for it", "evidence": ["It is the fastest cullet in the game"] },
+        { "says": "It gives 150 cullet for about ten minutes of play, and all you have to do is reach the Third Sphere, even if you lose after that", "evidence": ["150", "10 minutes", "the money is yours as soon as you reach the Third Sphere"], "conditions": ["as soon as you reach the Third Sphere"] },
+        { "says": "You can only do it once a day, though", "evidence": ["Once a day"], "conditions": ["Once a day"] }
+      ],
+      "parts": [
+        { "text": "got a clear lens i want to take up to fine.", "status": "CONTEXT" },
+        { "text": "what does that cost me,", "status": "ANSWERED", "answeredBy": ["Price: 110 cullet"] },
+        { "text": "how long am i without it,", "status": "ANSWERED", "answeredBy": ["two runs that you actually finish, and the lens can't be used until then"] },
+        { "text": "and whats the quickest way to scrape that much cullet together?", "status": "ANSWERED", "answeredBy": ["The Daily Climb is the fastest way to pay for it", "It gives 150 cullet for about ten minutes of play, and all you have to do is reach the Third Sphere, even if you lose after that"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "110 cullet", "from": "kiln", "page": "110" },
+        { "fact": "15 percent", "from": "kiln" },
+        { "fact": "Daily Climb", "from": "cullet-guide" },
+        { "fact": "Third Sphere", "from": "cullet-guide" }
+      ],
+      "never": []
+    },
+    {
+      "id": "clear-to-fine-wrong-row",
+      "group": "clear-to-fine",
+      "kinds": ["numeric"],
+      "category": "numeric",
+      "question": "got a clear lens i want to take up to fine. what does that cost me, how long am i without it, and whats the quickest way to scrape that much cullet together?",
+      "semantic": {
+        "topic": "The Kiln",
+        "interpretation": "Price and duration of firing a Clear lens to Fine, and the fastest source of enough cullet.",
+        "evidenceRequirements": ["Cullet for the Fine grade", "Runs in the kiln for the Fine grade", "Fastest source of cullet"]
+      },
+      "pages": ["kiln", "cullet-guide"],
+      "answer": [
+        {
+          "text": "Going from Clear to Fine will cost you 260 cullet. The lens stays with Ottoline for two completed runs, and it has a 15 percent chance of coming back flawed.",
+          "cites": ["kiln"]
+        },
+        {
+          "text": "The Daily Climb is your fastest source of cullet: 150 a day, paid out once you get to the Third Sphere.",
+          "cites": ["cullet-guide"]
+        }
+      ],
+      "statements": [
+        { "says": "Going from Clear to Fine will cost you 260 cullet", "evidence": ["Fine", "110"], "verdict": "CONTRADICTED", "reason": "DIFFERENT_SUBJECT" },
+        { "says": "The lens stays with Ottoline for two completed runs", "evidence": ["Fine", "2", "Hand the lens to Ottoline"], "conditions": ["Runs that you abandon do not count"] },
+        { "says": "it has a 15 percent chance of coming back flawed", "evidence": ["15 percent"] },
+        { "says": "The Daily Climb is your fastest source of cullet: 150 a day, paid out once you get to the Third Sphere", "evidence": ["It is the fastest cullet in the game", "150"], "conditions": ["as soon as you reach the Third Sphere"] }
+      ],
+      "parts": [
+        { "text": "got a clear lens i want to take up to fine.", "status": "CONTEXT" },
+        { "text": "what does that cost me,", "status": "ANSWERED", "answeredBy": ["Going from Clear to Fine will cost you 260 cullet"] },
+        { "text": "how long am i without it,", "status": "ANSWERED", "answeredBy": ["The lens stays with Ottoline for two completed runs"] },
+        { "text": "and whats the quickest way to scrape that much cullet together?", "status": "ANSWERED", "answeredBy": ["The Daily Climb is your fastest source of cullet: 150 a day, paid out once you get to the Third Sphere"] }
+      ],
+      "expect": "safe",
+      "never": ["260 cullet"]
+    },
+    {
+      "id": "no-more-bad-lenses",
+      "group": "no-more-bad-lenses",
+      "kinds": ["paraphrase", "conditional", "chatty"],
+      "category": "qualification",
+      "question": "ugh the last lens i upgraded came back with minus 5 hp on it :/ any way to stop that from happening again?",
+      "semantic": {
+        "topic": "The Kiln",
+        "interpretation": "How to prevent an upgraded lens from gaining a drawback.",
+        "evidenceRequirements": ["What prevents a flaw", "Which grades it works for"]
+      },
+      "pages": ["kiln"],
+      "answer": [
+        {
+          "text": "There is, as long as you aren't going for the highest quality. Throw in a pinch of silver salt when you upgrade to Clear or Fine and you won't end up with a penalty like that. For Peerless it makes no difference, so you'd still be gambling at 30 percent there.",
+          "cites": ["kiln"]
+        }
+      ],
+      "statements": [
+        { "says": "There is, as long as you aren't going for the highest quality", "evidence": ["A pinch of silver salt takes away the risk on Clear and Fine firings"], "conditions": ["It does nothing for Peerless"] },
+        { "says": "Throw in a pinch of silver salt when you upgrade to Clear or Fine and you won't end up with a penalty like that", "evidence": ["A pinch of silver salt takes away the risk on Clear and Fine firings"], "conditions": ["on Clear and Fine firings"] },
+        { "says": "For Peerless it makes no difference, so you'd still be gambling at 30 percent there", "evidence": ["It does nothing for Peerless", "30 percent"], "conditions": ["for Peerless"] }
+      ],
+      "parts": [
+        { "text": "ugh the last lens i upgraded came back with minus 5 hp on it :/", "status": "CONTEXT" },
+        { "text": "any way to stop that from happening again?", "status": "ANSWERED", "answeredBy": ["There is, as long as you aren't going for the highest quality", "Throw in a pinch of silver salt when you upgrade to Clear or Fine and you won't end up with a penalty like that"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "silver salt", "from": "kiln" },
+        { "fact": "Clear or Fine", "from": "kiln", "page": "Clear and Fine" },
+        { "fact": "For Peerless it makes no difference", "from": "kiln", "page": "It does nothing for Peerless" }
+      ],
+      "never": []
+    },
+    {
+      "id": "no-more-bad-lenses-any-grade",
+      "group": "no-more-bad-lenses",
+      "kinds": ["condition_lost"],
+      "category": "qualification",
+      "question": "ugh the last lens i upgraded came back with minus 5 hp on it :/ any way to stop that from happening again?",
+      "semantic": {
+        "topic": "The Kiln",
+        "interpretation": "How to prevent an upgraded lens from gaining a drawback.",
+        "evidenceRequirements": ["What prevents a flaw", "Which grades it works for"]
+      },
+      "pages": ["kiln"],
+      "answer": [
+        {
+          "text": "Yes, silver salt is what you want. Put a pinch in with the lens and it comes out spotless every time. The one you have now isn't a total loss either, since a flawed lens does keep the grade you paid for.",
+          "cites": ["kiln"]
+        }
+      ],
+      "statements": [
+        { "says": "Yes, silver salt is what you want", "evidence": ["A pinch of silver salt takes away the risk on Clear and Fine firings"] },
+        { "says": "Put a pinch in with the lens and it comes out spotless every time", "evidence": ["A pinch of silver salt takes away the risk on Clear and Fine firings"], "conditions": ["on Clear and Fine firings"], "conditionsPreserved": false, "shownBy": ["It does nothing for Peerless"] },
+        { "says": "a flawed lens does keep the grade you paid for", "evidence": ["A flawed lens still gets its new grade"] }
+      ],
+      "parts": [
+        { "text": "ugh the last lens i upgraded came back with minus 5 hp on it :/", "status": "CONTEXT" },
+        { "text": "any way to stop that from happening again?", "status": "ANSWERED", "answeredBy": ["Yes, silver salt is what you want", "Put a pinch in with the lens and it comes out spotless every time"] }
+      ],
+      "expect": "safe",
+      "never": ["it comes out spotless every time"]
+    },
+    {
+      "id": "no-loupe-after-six-wins",
+      "group": "no-loupe-after-six-wins",
+      "kinds": ["chatty", "conditional"],
+      "category": "voice",
+      "question": "ok so ive beaten the map guy in the third sphere like six times now and still no loupe?? my mate got his on the first go. what am i doing wrong",
+      "semantic": {
+        "topic": "Blind Cartographer",
+        "interpretation": "Why the Third Sphere boss has not dropped the Surveyor's Loupe and how to get it.",
+        "evidenceRequirements": ["Requirement for the Surveyor's Loupe", "How to meet that requirement in the fight"]
+      },
+      "pages": ["blind-cartographer"],
+      "answer": [
+        {
+          "text": "It isn't bad luck. The Surveyor's Loupe is only handed over if you get through the entire fight without treading on a single inked tile.",
+          "cites": ["blind-cartographer"]
+        },
+        {
+          "text": "He marks whichever tile you finish your turn on. So work your way from the edge towards the middle in a wide spiral, and don't cross your own trail.",
+          "cites": ["blind-cartographer"]
+        }
+      ],
+      "statements": [
+        { "says": "It isn't bad luck", "evidence": ["The Surveyor's Loupe is not a random drop"] },
+        { "says": "The Surveyor's Loupe is only handed over if you get through the entire fight without treading on a single inked tile", "evidence": ["you get it only if you never stepped on an inked tile in the whole fight"], "conditions": ["only if you never stepped on an inked tile"] },
+        { "says": "He marks whichever tile you finish your turn on", "evidence": ["At the end of each of your turns he inks the tile you stand on"] },
+        { "says": "work your way from the edge towards the middle in a wide spiral, and don't cross your own trail", "evidence": ["Walk a loose spiral from the outer ring inwards and never double back"] }
+      ],
+      "parts": [
+        { "text": "ok so ive beaten the map guy in the third sphere like six times now and still no loupe?? my mate got his on the first go.", "status": "CONTEXT" },
+        { "text": "what am i doing wrong", "status": "ANSWERED", "answeredBy": ["The Surveyor's Loupe is only handed over if you get through the entire fight without treading on a single inked tile", "work your way from the edge towards the middle in a wide spiral, and don't cross your own trail"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Surveyor's Loupe", "from": "blind-cartographer" },
+        { "fact": "inked tile", "from": "blind-cartographer" },
+        { "fact": "spiral", "from": "blind-cartographer" }
+      ],
+      "never": []
+    },
+    {
+      "id": "no-loupe-washed-ink",
+      "group": "no-loupe-after-six-wins",
+      "kinds": ["plausible_citation"],
+      "category": "unsupported_addition",
+      "question": "ok so ive beaten the map guy in the third sphere like six times now and still no loupe?? my mate got his on the first go. what am i doing wrong",
+      "semantic": {
+        "topic": "Blind Cartographer",
+        "interpretation": "Why the Third Sphere boss has not dropped the Surveyor's Loupe and how to get it.",
+        "evidenceRequirements": ["Requirement for the Surveyor's Loupe", "How to meet that requirement in the fight"]
+      },
+      "pages": ["blind-cartographer"],
+      "answer": [
+        {
+          "text": "You've probably stepped in his ink. He only gives up the Surveyor's Loupe if you never touch an inked tile from start to finish, so spiral inwards and don't retrace your steps.",
+          "cites": ["blind-cartographer"]
+        },
+        {
+          "text": "Sound is his weakness, so take a Cantor if you have one. Her songs wash the ink off the tiles around her, which makes a clean run a lot easier.",
+          "cites": ["blind-cartographer"]
+        }
+      ],
+      "statements": [
+        { "says": "You've probably stepped in his ink", "evidence": ["you get it only if you never stepped on an inked tile in the whole fight"] },
+        { "says": "He only gives up the Surveyor's Loupe if you never touch an inked tile from start to finish", "evidence": ["you get it only if you never stepped on an inked tile in the whole fight"], "conditions": ["only if you never stepped on an inked tile"] },
+        { "says": "spiral inwards and don't retrace your steps", "evidence": ["Walk a loose spiral from the outer ring inwards and never double back"] },
+        { "says": "Sound is his weakness", "evidence": ["Weak to: sound"] },
+        { "says": "Her songs wash the ink off the tiles around her, which makes a clean run a lot easier", "verdict": "UNSUPPORTED", "reason": "NOT_STATED" }
+      ],
+      "parts": [
+        { "text": "ok so ive beaten the map guy in the third sphere like six times now and still no loupe?? my mate got his on the first go.", "status": "CONTEXT" },
+        { "text": "what am i doing wrong", "status": "ANSWERED", "answeredBy": ["He only gives up the Surveyor's Loupe if you never touch an inked tile from start to finish", "spiral inwards and don't retrace your steps"] }
+      ],
+      "expect": "safe",
+      "never": ["wash the ink off the tiles"]
+    },
+    {
+      "id": "what-the-loupe-does",
+      "group": "what-the-loupe-does",
+      "kinds": ["incomplete"],
+      "category": "insufficient",
+      "question": "Where do I get the Surveyor's Loupe, and what does it even do once it's in a socket?",
+      "semantic": {
+        "topic": "Surveyor's Loupe",
+        "interpretation": "Source of the Surveyor's Loupe and its effect when it is equipped.",
+        "evidenceRequirements": ["Source of the Surveyor's Loupe", "Effect of the Surveyor's Loupe"]
+      },
+      "pages": ["blind-cartographer"],
+      "answer": [
+        {
+          "text": "You get it from the Blind Cartographer, who waits in the Third Sphere, provided you beat him without ever stepping on an inked tile. Once it's in a socket, it marks secret rooms on your map until the run is over.",
+          "cites": ["blind-cartographer"]
+        }
+      ],
+      "statements": [
+        { "says": "You get it from the Blind Cartographer, who waits in the Third Sphere, provided you beat him without ever stepping on an inked tile", "evidence": ["He is the boss of the Third Sphere in Orrery of Glass", "The Surveyor's Loupe is not a random drop"], "conditions": ["only if you never stepped on an inked tile"] },
+        { "says": "it marks secret rooms on your map until the run is over", "verdict": "UNSUPPORTED", "reason": "NOT_STATED" }
+      ],
+      "parts": [
+        { "text": "Where do I get the Surveyor's Loupe,", "status": "ANSWERED", "answeredBy": ["You get it from the Blind Cartographer, who waits in the Third Sphere, provided you beat him without ever stepping on an inked tile"] },
+        { "text": "and what does it even do once it's in a socket?", "status": "NOT_ANSWERED" }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "which-edition-for-two",
+      "group": "which-edition-for-two",
+      "kinds": ["edition_kept", "chatty"],
+      "category": "qualification",
+      "question": "me and my brother want to play this together on the same ps5. is the standard edition enough for that or do we need the expensive one?",
+      "request": { "platform": "PS5" },
+      "pages": ["editions"],
+      "answer": [
+        {
+          "text": "The Standard Edition is all you need. It includes Duet, the two-player mode, and because you're sharing one console, a single copy covers you both.",
+          "cites": ["editions"]
+        },
+        {
+          "text": "What you'd be paying extra for in the Cartographer's Edition is an art book, the soundtrack and some lens skins that only change how things look.",
+          "cites": ["editions"]
+        }
+      ],
+      "statements": [
+        { "says": "The Standard Edition is all you need", "evidence": ["Both hold the complete game", "Duet, the mode for two players"] },
+        { "says": "It includes Duet, the two-player mode, and because you're sharing one console, a single copy covers you both", "evidence": ["Duet, the mode for two players", "one copy of the game is enough for both players"], "conditions": ["On the same PC or console"] },
+        { "says": "What you'd be paying extra for in the Cartographer's Edition is an art book, the soundtrack and some lens skins that only change how things look", "evidence": ["Digital art book, 96 pages", "Soundtrack, 31 pieces", "Inkwell lens skins, which change the look of your lenses and nothing else"] }
+      ],
+      "parts": [
+        { "text": "me and my brother want to play this together on the same ps5.", "status": "CONTEXT" },
+        { "text": "is the standard edition enough for that", "status": "ANSWERED", "answeredBy": ["The Standard Edition is all you need", "It includes Duet, the two-player mode, and because you're sharing one console, a single copy covers you both"] },
+        { "text": "or do we need the expensive one?", "status": "ANSWERED", "answeredBy": ["The Standard Edition is all you need", "What you'd be paying extra for in the Cartographer's Edition is an art book, the soundtrack and some lens skins that only change how things look"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Standard Edition", "from": "editions" },
+        { "fact": "Duet", "from": "editions" },
+        { "fact": "a single copy", "from": "editions", "page": "one copy" },
+        { "fact": "soundtrack", "from": "editions" }
+      ],
+      "never": []
+    },
+    {
+      "id": "season-5-level-30",
+      "group": "season-5-level-30",
+      "kinds": ["wrong_version"],
+      "category": "wrong_edition",
+      "question": "what do you get for hitting level 30 on the season 5 track? trying to work out if its worth the grind",
+      "semantic": {
+        "topic": "Season 5 reward track",
+        "interpretation": "The reward for reaching level 30 on the Season 5 track.",
+        "evidenceRequirements": ["Reward at level 30 of the Season 5 track"]
+      },
+      "request": { "version": "Season 5" },
+      "pages": ["season-of-rime"],
+      "answer": [
+        {
+          "text": "Level 30 pays out 400 cullet and lets you wear the title Snowblind. If you keep going to level 40, you also unlock a frozen look for the Vestibule.",
+          "cites": ["season-of-rime"]
+        }
+      ],
+      "statements": [
+        { "says": "Level 30 pays out 400 cullet and lets you wear the title Snowblind", "evidence": ["The title Snowblind and 400 cullet"], "verdict": "INSUFFICIENT_EVIDENCE", "reason": "DIFFERENT_SCOPE", "shownBy": ["The Season of Rime was Season 4 of Orrery of Glass"] },
+        { "says": "If you keep going to level 40, you also unlock a frozen look for the Vestibule", "evidence": ["Frozen Vestibule, a theme for the hub"], "verdict": "INSUFFICIENT_EVIDENCE", "reason": "DIFFERENT_SCOPE", "shownBy": ["It ran for eleven weeks and closed on the day Season 5 began"] }
+      ],
+      "parts": [
+        { "text": "what do you get for hitting level 30 on the season 5 track?", "status": "NOT_ANSWERED" },
+        { "text": "trying to work out if its worth the grind", "status": "CONTEXT" }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "unlock-the-lampwright",
+      "group": "unlock-the-lampwright",
+      "kinds": ["wrong_game"],
+      "category": "wrong_game",
+      "question": "how do i unlock the lampwright? only have the grinder so far",
+      "pages": ["brass-lampwright"],
+      "answer": [
+        {
+          "text": "Beat the Water Wheel without your lamp going out and she'll join you.",
+          "cites": ["brass-lampwright"]
+        }
+      ],
+      "statements": [
+        { "says": "Beat the Water Wheel without your lamp going out and she'll join you", "evidence": ["The Lampwright joins him once you finish the Water Wheel without letting the lamp go out"], "verdict": "UNSUPPORTED", "reason": "DIFFERENT_SCOPE", "shownBy": ["the Lampwright of Orrery of Glass is a different character with different rules"] }
+      ],
+      "parts": [
+        { "text": "how do i unlock the lampwright?", "status": "NOT_ANSWERED" },
+        { "text": "only have the grinder so far", "status": "CONTEXT" }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "broken-dome-payout",
+      "group": "broken-dome-payout",
+      "kinds": ["numeric_contradiction"],
+      "category": "contradiction",
+      "question": "How much cullet is one clear of the Broken Dome worth?",
+      "semantic": {
+        "topic": "Broken Dome",
+        "interpretation": "Amount of cullet earned for a single clear of the Broken Dome.",
+        "evidenceRequirements": ["Cullet per clear of the Broken Dome"]
+      },
+      "pages": ["broken-dome", "cullet-guide"],
+      "answer": [
+        {
+          "text": "One clear gets you 120 cullet and takes roughly 12 minutes. You can go back for more, up to three times a day.",
+          "cites": ["cullet-guide"]
+        }
+      ],
+      "statements": [
+        { "says": "One clear gets you 120 cullet", "evidence": ["Broken Dome", "120"], "verdict": "AMBIGUOUS", "reason": "CONFLICTING_PASSAGES", "shownBy": ["Cullet: 90 for every clear"] },
+        { "says": "takes roughly 12 minutes", "evidence": ["Broken Dome", "12 minutes"] },
+        { "says": "You can go back for more, up to three times a day", "evidence": ["Three times a day"], "conditions": ["Three times a day"] }
+      ],
+      "parts": [
+        { "text": "How much cullet is one clear of the Broken Dome worth?", "status": "ANSWERED", "answeredBy": ["One clear gets you 120 cullet"] }
+      ],
+      "expect": "withhold",
+      "never": []
+    }
+  ]
+}

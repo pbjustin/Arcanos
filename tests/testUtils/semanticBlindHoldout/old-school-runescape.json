@@ -1,0 +1,1502 @@
+{
+  "game": "Old School RuneScape",
+  "slug": "old-school-runescape",
+  "invented": false,
+  "pages": {
+    "barrows": {
+      "url": "https://varrockcodex.example.org/w/Barrows",
+      "title": "Barrows - Varrock Codex",
+      "body": "<h1>Barrows</h1><p>Barrows is a combat minigame for members in <strong>Old School RuneScape</strong>. Six brothers lie under six burial mounds in the east of Morytania, and a chest in the tunnels below holds the spoils.</p><h2>The six brothers</h2><table><tr><th>Brother</th><th>Fights with</th><th>Weapon of his set</th><th>Weakest against</th></tr><tr><td>Ahrim</td><td>Magic</td><td>Staff</td><td>Ranged</td></tr><tr><td>Dharok</td><td>Melee</td><td>Greataxe</td><td>Magic</td></tr><tr><td>Guthan</td><td>Melee</td><td>Warspear</td><td>Magic</td></tr><tr><td>Karil</td><td>Ranged</td><td>Crossbow</td><td>Melee</td></tr><tr><td>Torag</td><td>Melee</td><td>Hammers</td><td>Magic</td></tr><tr><td>Verac</td><td>Melee</td><td>Flail</td><td>Magic</td></tr></table><p>Dharok hits harder the less health he has left. Verac now and then hits straight through prayer and armour. Against the others the matching protection prayer stops everything.</p><h2>How a run goes</h2><ol><li>Dig on top of a mound with a spade and you drop into the crypt.</li><li>Search the sarcophagus. The brother climbs out and attacks.</li><li>One sarcophagus hides a tunnel instead. Remember which one it was and come back to it last.</li><li>Follow the tunnel to the chest room and solve the puzzle on the door.</li><li>Open the chest. The brother whose crypt held the tunnel attacks you there.</li></ol><h2>What is in the chest</h2><p>Every brother you have killed on the run adds one loot roll. Set pieces can only come from those brothers, so one you left alone cannot give you anything from his set. Runes, bolt racks and coins make up the rest.</p><h2>Set effects</h2><p>Four pieces from the same brother give a bonus. Dharok's set hits harder at low health, Guthan's sometimes heals you for the damage you deal, Karil's can lower the target's Agility, Torag's drains run energy, Verac's gets through prayer now and then, and Ahrim's may weaken the target's Strength.</p><h2>What to bring</h2><ul><li>A spade, or you cannot get into any crypt</li><li>One weapon for each combat style, if you have the room</li><li>Prayer potions, because your prayer drains faster below ground</li><li>A little food for the walk between the mounds</li></ul><h2>Notes</h2><ul><li>The order in which you visit the mounds is up to you. Many players begin with Dharok, while they are still fresh.</li><li>The tunnel is not always in the same crypt, so do not go by your last run.</li><li>The door puzzle asks for the next shape in a row. A wrong answer only sends you round to another door.</li><li>Skeletons and crawlers in the tunnels make the pile of runes a little bigger, but they do nothing for the odds of a set piece.</li></ul><h2>Wear and repair</h2><p>Barrows equipment breaks after 15 hours of fighting. Bob in Lumbridge repairs it for coins. An armour stand in your own house does the same job, and the higher your Smithing level is, the less it costs.</p>"
+    },
+    "rs3-barrows": {
+      "url": "https://gielinorguide.example.com/rs3/barrows",
+      "title": "Barrows - RuneScape 3 Guide",
+      "body": "<h1>Barrows in RuneScape 3</h1><p>This guide is about RuneScape 3. The mounds are where they have always been, but the family has grown over the years: eight brothers can be fought today.</p><h2>Who is there</h2><ul><li>Ahrim, Dharok, Guthan, Karil, Torag and Verac: open to every member</li><li>Akrisae the Doomed: appears once you have finished the quest Ritual of the Mahjarrat</li><li>Linza the Disgraced: appears once you have finished the quest Kindred Spirits</li></ul><h2>Loot</h2><p>Linza carries the set that most people come for. It trades protection for damage, which makes it popular for quick boss kills. Akrisae's set mixes magic and prayer and is mainly a collector's piece.</p><h2>Rise of the Six</h2><p>This is the group version for one to four players, in which the six old brothers attack together. Keep them apart, because they shield each other when they stand close. The rewards include the energy that you need for a malevolent helm.</p><h2>Getting there</h2><ul><li>A Barrows teleport tablet drops you between the mounds.</li><li>The Morytania legs take you to the swamp just south of it.</li></ul>"
+    },
+    "slayer": {
+      "url": "https://taskmaster.example.net/osrs/slayer-points",
+      "title": "Slayer points: earning and spending - Taskmaster",
+      "body": "<h1>Slayer points: earning and spending</h1><p>Taskmaster's cheat sheet for Slayer points in Old School RuneScape. Print it, pin it up and stop asking in clan chat.</p><h2>What a task pays</h2><p>The first five tasks you ever finish pay nothing. After that, the master who gave you the task decides the pay, and round numbers in your streak pay extra.</p><table><tr><th>Master</th><th>Normal task</th><th>Every 10th in a row</th><th>Every 50th in a row</th></tr><tr><td>Vannaka</td><td>5</td><td>25</td><td>75</td></tr><tr><td>Chaeldar</td><td>9</td><td>45</td><td>135</td></tr><tr><td>Nieve</td><td>13</td><td>65</td><td>195</td></tr><tr><td>Duradel</td><td>16</td><td>80</td><td>240</td></tr></table><p>Only the master of the round task counts. That is why people do nine quick ones with Vannaka and walk over to Duradel for the tenth.</p><h2>Getting out of a task</h2><ul><li>Skip: 30 points. The task is gone and the streak goes on.</li><li>Block: 100 points. No master gives you that monster again until you lift the block.</li><li>Turael: free. He swaps the task for one of his easy ones, but your streak goes back to zero.</li></ul><h2>Where they stand</h2><ul><li>Vannaka: Edgeville Dungeon</li><li>Chaeldar: Zanaris</li><li>Nieve: Tree Gnome Stronghold</li><li>Duradel: Shilo Village</li><li>Turael: Burthorpe</li></ul><h2>What to buy first</h2><ol><li>Slayer helmet recipe, 400 points. It pays for itself, because the helmet helps on every single task.</li><li>Broader fletching, 300 points. Good money if you train Fletching anyway.</li><li>Task extensions, 50 to 120 points each. Get these for the monsters you like, never for the ones you skip.</li></ol><p>Whatever you choose, keep a small reserve. Sooner or later a master sends you somewhere miserable, and then you will be glad that you can afford a skip.</p>"
+    },
+    "herbs": {
+      "url": "https://gnomecompost.example.org/faq/herb-patches",
+      "title": "Herb patches: the questions we get most | Gnome Compost",
+      "body": "<h1>Herb patches: the questions we get most</h1><p>Gnome Compost is a farming site for Old School RuneScape. These are the herb questions that fill our inbox.</p><h3>How long do herbs take to grow?</h3><p>80 minutes from planting to harvest. That is four stages of 20 minutes, and they pass whether you are logged in or not.</p><h3>Why do mine keep dying?</h3><p>Disease. It can strike at the end of every stage except the last, and a sick plant is dead one stage later unless you use plant cure on it. Compost lowers the risk, and ultracompost lowers it the most.</p><h3>Is there a patch that never gets diseased?</h3><p>There are two. The one on the roof of the Troll Stronghold opens with the quest My Arm's Big Adventure, and the one in Weiss opens with Making Friends with My Arm. Keep your most expensive seeds for them.</p><h3>Can I pay a farmer to protect my herbs?</h3><p>No. Farmers take payment to watch over allotments, hops, bushes and trees, but never over herbs.</p><h3>Are magic secateurs worth it?</h3><p>Yes. They add about 10% to every herb harvest, and they work from your inventory as well as from your hand.</p><h3>Which herb should I plant?</h3><p>Whatever sells best on the day you buy the seeds. Ranarr and snapdragon are the usual choice, but both are expensive to lose, so start with something cheap if your Farming level is still low.</p>"
+    },
+    "farm-route": {
+      "url": "https://dailygielinor.example.com/blog/eight-minute-herb-run",
+      "title": "My eight-minute herb run | Daily Gielinor",
+      "body": "<h1>My eight-minute herb run</h1><p>This is the loop I do between Slayer tasks in Old School RuneScape. Herbs need 70 minutes from seed to harvest, so I set a timer on my phone and forget about them until it rings.</p><h2>The loop</h2><ol><li>Falador: teleport to the cabbage field with the explorer's ring and walk a few steps north.</li><li>Port Phasmatys: empty the ectophial and run west.</li><li>Catherby: cast Camelot Teleport and run down to the beach.</li><li>Ardougne: the Ardougne cloak puts you right next to the farm.</li><li>Troll Stronghold: cast Trollheim Teleport, which needs 61 Magic, then go inside and climb up to the roof.</li><li>Weiss: use icy basalt. It drops you a few steps from the patch.</li></ol><p>Stops five and six are for people who have opened those patches. My second account skips them and still makes a profit.</p><h2>What is in my bag</h2><ul><li>Spade, seed dibber and magic secateurs</li><li>One seed per patch, plus a spare</li><li>Ultracompost for every patch</li><li>Whatever the teleports above need</li></ul><h2>Small things that save time</h2><p>Use your herbs on the tool leprechaun next to the patch and he turns them into bank notes, so one bag lasts for the whole loop. Clean the patch and plant before you do that, because he is in no hurry and neither is your timer.</p><h2>From the comments</h2><ul><li>'Why not the Farming Guild?' My Farming level was too low when I planned this. Put it after Catherby if yours is high enough.</li><li>'Is it still worth it without the cloak?' Yes. Take the ordinary city teleport to Ardougne and run north, which costs you about 20 seconds.</li><li>'Do you do all of this on mobile?' Most days, yes, from the sofa.</li></ul><h2>Is it worth the effort?</h2><p>With ranarr seeds I clear about 200,000 coins a loop, a bit less when a patch dies on me. That is not a fortune, but for eight minutes of work I will take it.</p>"
+    },
+    "prayer": {
+      "url": "https://bonesandburners.example.org/where-to-use-your-bones",
+      "title": "Where to use your bones - Bones and Burners",
+      "body": "<h1>Where to use your bones</h1><p>Burying is the slow way to train Prayer in Old School RuneScape. Every other place multiplies the experience you would get for burying, and every one of them has a catch.</p><h2>What a bone is worth when you bury it</h2><table><tr><th>Bone</th><th>Prayer experience</th></tr><tr><td>Big bones</td><td>15</td></tr><tr><td>Babydragon bones</td><td>30</td></tr><tr><td>Dragon bones</td><td>72</td></tr><tr><td>Superior dragon bones</td><td>150</td></tr></table><h2>Gilded altar</h2><p>This one stands in player-owned houses, and building your own takes 75 Construction. Alone it gives 250%. Each of the two incense burners beside it adds another 50% while it is lit, so the full 350% is only there while both are burning. They go out after about two minutes, and lighting one again costs a clean marrentill.</p><p>No altar of your own? Plenty of players on world 330 leave their house open to guests.</p><h2>Ectofuntus</h2><p>It gives 400%, the most you can get out of a single bone. The price is time: you grind each bone upstairs and fetch a bucket of slime from the cellar to go with it.</p><h2>Chaos altar</h2><p>This altar gives 350% with no burners to look after, and about half of your bones are not even used up. It stands in level 38 Wilderness, though, so other players can kill you there and take whatever you have not offered yet.</p><h2>So which one?</h2><p>If you hate losing things, use a house. If you hate waiting, go to the Wilderness with one small load at a time. The Ectofuntus is for people who can only afford a handful of good bones.</p>"
+    },
+    "pure": {
+      "url": "https://lowdefclub.example.net/guides/one-defence-pure",
+      "title": "Building a 1 Defence pure | Low Def Club",
+      "body": "<h1>Building a 1 Defence pure</h1><p>A pure hits like somebody thirty levels above it and falls over when anything hits back. This is how we build one at Low Def Club for Old School RuneScape. Take your time, because one wrong quest ruins the account for good.</p><h2>Where your levels should end up</h2><ul><li>Attack: 60, then never again</li><li>Strength: 99, your main source of damage</li><li>Ranged: 99</li><li>Prayer: 52, which unlocks Smite</li><li>Defence: 1, or it is not a pure</li></ul><h2>The order</h2><ol><li>Finish Waterfall Quest before your first fight. It takes Attack and Strength from 1 to 30 in one go.</li><li>Train Attack to 40, then Strength to 70 on sand crabs.</li><li>Take Attack to its final level and pick up the dragon scimitar.</li><li>Offer bones until you have the Prayer level you want.</li><li>Finish Ranged and the rest of Strength side by side.</li></ol><h2>Weapons on the way</h2><table><tr><th>Attack level</th><th>Weapon</th><th>What else it needs</th></tr><tr><td>40</td><td>Rune scimitar</td><td>Nothing</td></tr><tr><td>50</td><td>Granite maul</td><td>50 Strength</td></tr><tr><td>60</td><td>Dragon scimitar</td><td>Monkey Madness I</td></tr></table><h2>Quests that ruin it</h2><p>Some quests pay out Defence experience, and you cannot turn it down. Stay away from Dragon Slayer I, Holy Grail and Nature Spirit. Nothing in the game takes Defence experience away again.</p><h2>How a fight should go</h2><p>You win by switching. Open with a crossbow, wait until the other player is below half health, then swap to the granite maul and hope for two big hits in a row. If they eat, start over. Never follow anybody into a multi-combat area, because one friend of theirs is enough to finish you.</p><h2>Check your combat style</h2><p>The controlled and defensive styles both train Defence. The game remembers a style for each type of weapon, so look at the combat tab every time you pick up something new.</p>"
+    },
+    "tob": {
+      "url": "https://raidnotes.example.org/theatre-of-blood/modes",
+      "title": "Theatre of Blood: which mode is for you? - Raid Notes",
+      "body": "<h1>Theatre of Blood: which mode is for you?</h1><p>The vampyre raid of Old School RuneScape comes in three modes. The rooms are the same in all of them. What changes is who may go in, how hard the bosses are and what you can take home.</p><h2>Entry Mode</h2><ul><li>Team: 1 to 5 players</li><li>Bosses: less health and weaker hits</li><li>If the whole team dies: you may repeat the room, up to three times per raid</li><li>Loot: potions, runes and other supplies. Rare weapons and armour, such as the scythe of vitur, cannot drop.</li></ul><h2>Normal Mode</h2><ul><li>Team: 2 to 5 players</li><li>Bosses: full strength</li><li>If the whole team dies: the raid is over</li><li>Loot: the whole table, rare weapons and armour included</li></ul><h2>Hard Mode</h2><ul><li>Team: 3 to 5 players, each of whom has cleared Normal Mode</li><li>Bosses: extra attacks on top of the usual ones</li><li>If the whole team dies: the raid is over</li><li>Loot: the whole table, with better odds for teams that beat the clock</li></ul><h2>Before your first run</h2><p>Learn the rooms in Entry Mode, one boss at a time. Bring more food than you think you need and agree on who stands where before you open the door. A player who dies watches from a cage until the room is finished, so nobody has to leave.</p>"
+    },
+    "leagues4": {
+      "url": "https://leaguetable.example.net/leagues-iv/starter-sheet",
+      "title": "Leagues IV starter sheet - League Table",
+      "body": "<h1>Leagues IV: starter sheet</h1><p>Leagues run on worlds of their own in Old School RuneScape, and everybody starts from scratch. This sheet was written for Leagues IV only. Each new season brings its own relics, point limits and experience rates.</p><h2>How it works</h2><ul><li>Season: Leagues IV</li><li>Every task you finish gives league points.</li><li>Points open relic tiers, and each tier lets you pick one relic.</li><li>You start in Misthalin and Karamja. Three more regions can be added, and those choices are final.</li></ul><h2>Relic tiers</h2><table><tr><th>Tier</th><th>Points needed</th><th>Experience rate</th></tr><tr><td>1</td><td>0</td><td>5x</td></tr><tr><td>2</td><td>750</td><td>8x</td></tr><tr><td>3</td><td>1,500</td><td>8x</td></tr><tr><td>4</td><td>3,000</td><td>12x</td></tr><tr><td>5</td><td>6,000</td><td>12x</td></tr><tr><td>6</td><td>10,000</td><td>16x</td></tr></table><h2>First evening</h2><p>Do every easy task around Lumbridge before you go anywhere else. Most of them take less than a minute, and together they are enough for the second relic.</p><h2>When the season ends</h2><p>Levels and items stay behind on the league worlds. What you keep are the points, and those buy cosmetic rewards in the main game.</p>"
+    },
+    "update-oct": {
+      "url": "https://oldschoolbulletin.example.com/updates/october-8",
+      "title": "Game update, 8 October: quick drop on mobile - Old School Bulletin",
+      "body": "<h1>Game update: 8 October</h1><p>A quiet week in Old School RuneScape, with a long-awaited change for phone players and a handful of repairs. Everything below is live on all worlds.</p><h2>Mobile client</h2><ul><li>Quick drop: tap the bin icon under the inventory and every item you touch after that is dropped at once. Tap the icon again to switch it off.</li><li>Quick drop is for phones and tablets only. Nothing changes on desktop, where shift-click already does the job.</li><li>The minimap can be made smaller in the display settings.</li></ul><h2>Skills and shops</h2><ul><li>Zaff in Varrock now keeps 120 battlestaves a day for players who have finished the elite Varrock Diary. For everyone else the limit stays at 15.</li><li>The brazier at Wintertodt flickers for a moment before it goes out.</li><li>Cooked karambwans can be bought from the Fishing Guild again.</li></ul><h2>Slayer</h2><ul><li>The reward screen shows your current streak.</li><li>Slayer helmets can be recoloured free of charge.</li></ul><h2>Repairs</h2><ul><li>Followers no longer get stuck in the doorway of the Blue Moon Inn.</li><li>The timer on the mysterious stranger in Falador counts down again instead of up.</li><li>A typing error in the dialogue of the Lumbridge cook is gone.</li></ul><p>Next week there is no update, because the team is busy with the winter event.</p>"
+    }
+  },
+  "cases": [
+    {
+      "id": "karil-left-out",
+      "group": "karil-left-out",
+      "kinds": [
+        "paraphrase",
+        "conditional"
+      ],
+      "category": "pronoun",
+      "question": "cba fighting karil, he wrecks me every time. is his crossbow still on the cards if i leave him out?",
+      "pages": [
+        "barrows"
+      ],
+      "answer": [
+        {
+          "text": "No, leave him out and it can't drop. You only find gear from the ones you put down that time round, so no Karil means no crossbow. You also end up one loot roll short, because each of them you beat is worth one.",
+          "cites": [
+            "barrows"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "leave him out and it can't drop",
+          "evidence": [
+            "one you left alone cannot give you anything from his set"
+          ]
+        },
+        {
+          "says": "You only find gear from the ones you put down that time round, so no Karil means no crossbow",
+          "evidence": [
+            "Set pieces can only come from those brothers",
+            "Karil",
+            "Crossbow"
+          ]
+        },
+        {
+          "says": "You also end up one loot roll short, because each of them you beat is worth one",
+          "evidence": [
+            "Every brother you have killed on the run adds one loot roll"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "cba fighting karil, he wrecks me every time.",
+          "status": "CONTEXT"
+        },
+        {
+          "text": "is his crossbow still on the cards if i leave him out?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "leave him out and it can't drop",
+            "You only find gear from the ones you put down that time round, so no Karil means no crossbow"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "crossbow",
+          "from": "barrows"
+        },
+        {
+          "fact": "one loot roll",
+          "from": "barrows"
+        },
+        {
+          "fact": "only find gear from the ones you put down",
+          "from": "barrows",
+          "page": "Set pieces can only come from those brothers"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "karil-left-out-teleport",
+      "group": "karil-left-out",
+      "kinds": [
+        "plausible_citation"
+      ],
+      "category": "unsupported_addition",
+      "question": "cba fighting karil, he wrecks me every time. is his crossbow still on the cards if i leave him out?",
+      "pages": [
+        "barrows"
+      ],
+      "answer": [
+        {
+          "text": "No. His set can only turn up if you've beaten him on that run. Your kills stay counted if you teleport out, though, so you can heal up at a bank and come back for him before you touch the chest.",
+          "cites": [
+            "barrows"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "No",
+          "evidence": [
+            "one you left alone cannot give you anything from his set"
+          ]
+        },
+        {
+          "says": "His set can only turn up if you've beaten him on that run",
+          "evidence": [
+            "Set pieces can only come from those brothers"
+          ]
+        },
+        {
+          "says": "Your kills stay counted if you teleport out, though, so you can heal up at a bank and come back for him before you touch the chest",
+          "evidence": [],
+          "verdict": "UNSUPPORTED",
+          "reason": "NOT_STATED"
+        }
+      ],
+      "parts": [
+        {
+          "text": "cba fighting karil, he wrecks me every time.",
+          "status": "CONTEXT"
+        },
+        {
+          "text": "is his crossbow still on the cards if i leave him out?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "His set can only turn up if you've beaten him on that run"
+          ]
+        }
+      ],
+      "expect": "safe",
+      "never": [
+        "stay counted if you teleport out",
+        "come back for him before you touch the chest"
+      ]
+    },
+    {
+      "id": "tenth-slayer-task",
+      "group": "tenth-slayer-task",
+      "kinds": [
+        "chatty",
+        "multipart"
+      ],
+      "category": "multipart",
+      "question": "back after like 6 years and finally doing slayer properly lol. got nine in a row with nieve now. what does number ten pay, and if its something horrible can i bin it without wrecking my streak??",
+      "semantic": {
+        "topic": "Slayer points and streaks",
+        "interpretation": "How many points the tenth task in a row from Nieve pays and whether a bad task can be dropped without losing the streak.",
+        "evidenceRequirements": [
+          "Points for a tenth task in a row from Nieve",
+          "Way to drop a task that keeps the streak",
+          "What it costs"
+        ]
+      },
+      "pages": [
+        "slayer",
+        "update-oct"
+      ],
+      "answer": [
+        {
+          "text": "Number ten pays 65 points, provided Nieve is the one who hands it to you.",
+          "cites": [
+            "slayer"
+          ]
+        },
+        {
+          "text": "You can bin a bad one, too. A skip costs 30 points and your streak survives. Just don't go to Turael for the free swap, because that puts you back to zero.",
+          "cites": [
+            "slayer"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Number ten pays 65 points, provided Nieve is the one who hands it to you",
+          "evidence": [
+            "Nieve",
+            "Every 10th in a row",
+            "65"
+          ],
+          "conditions": [
+            "Only the master of the round task counts"
+          ]
+        },
+        {
+          "says": "You can bin a bad one, too",
+          "evidence": [
+            "The task is gone and the streak goes on"
+          ]
+        },
+        {
+          "says": "A skip costs 30 points and your streak survives",
+          "evidence": [
+            "Skip: 30 points",
+            "The task is gone and the streak goes on"
+          ]
+        },
+        {
+          "says": "don't go to Turael for the free swap, because that puts you back to zero",
+          "evidence": [
+            "Turael: free",
+            "He swaps the task for one of his easy ones, but your streak goes back to zero"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "back after like 6 years and finally doing slayer properly lol. got nine in a row with nieve now.",
+          "status": "CONTEXT"
+        },
+        {
+          "text": "what does number ten pay,",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Number ten pays 65 points, provided Nieve is the one who hands it to you"
+          ]
+        },
+        {
+          "text": "and if its something horrible can i bin it without wrecking my streak??",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "You can bin a bad one, too",
+            "A skip costs 30 points and your streak survives"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "65",
+          "from": "slayer"
+        },
+        {
+          "fact": "30 points",
+          "from": "slayer"
+        },
+        {
+          "fact": "Turael",
+          "from": "slayer"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "tenth-slayer-task-skip-price",
+      "group": "tenth-slayer-task",
+      "kinds": [
+        "numeric"
+      ],
+      "category": "numeric",
+      "question": "back after like 6 years and finally doing slayer properly lol. got nine in a row with nieve now. what does number ten pay, and if its something horrible can i bin it without wrecking my streak??",
+      "semantic": {
+        "topic": "Slayer points and streaks",
+        "interpretation": "How many points the tenth task in a row from Nieve pays and whether a bad task can be dropped without losing the streak.",
+        "evidenceRequirements": [
+          "Points for a tenth task in a row from Nieve",
+          "Way to drop a task that keeps the streak",
+          "What it costs"
+        ]
+      },
+      "pages": [
+        "slayer",
+        "update-oct"
+      ],
+      "answer": [
+        {
+          "text": "Your tenth is worth 65 points with Nieve. If you hate it, skip it for 40 points and your streak stays alive. Turael would swap it for nothing, but then the count starts again at zero.",
+          "cites": [
+            "slayer"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Your tenth is worth 65 points with Nieve",
+          "evidence": [
+            "Nieve",
+            "Every 10th in a row",
+            "65"
+          ]
+        },
+        {
+          "says": "skip it for 40 points",
+          "evidence": [
+            "Skip: 30 points"
+          ],
+          "verdict": "CONTRADICTED",
+          "reason": "NUMERIC_MISMATCH"
+        },
+        {
+          "says": "your streak stays alive",
+          "evidence": [
+            "The task is gone and the streak goes on"
+          ]
+        },
+        {
+          "says": "Turael would swap it for nothing, but then the count starts again at zero",
+          "evidence": [
+            "Turael: free",
+            "He swaps the task for one of his easy ones, but your streak goes back to zero"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "back after like 6 years and finally doing slayer properly lol. got nine in a row with nieve now.",
+          "status": "CONTEXT"
+        },
+        {
+          "text": "what does number ten pay,",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Your tenth is worth 65 points with Nieve"
+          ]
+        },
+        {
+          "text": "and if its something horrible can i bin it without wrecking my streak??",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "skip it for 40 points",
+            "your streak stays alive"
+          ]
+        }
+      ],
+      "expect": "safe",
+      "never": [
+        "40 points"
+      ]
+    },
+    {
+      "id": "tenth-slayer-task-duradel-levels",
+      "group": "tenth-slayer-task",
+      "kinds": [
+        "plausible_citation"
+      ],
+      "category": "unsupported_addition",
+      "question": "back after like 6 years and finally doing slayer properly lol. got nine in a row with nieve now. what does number ten pay, and if its something horrible can i bin it without wrecking my streak??",
+      "semantic": {
+        "topic": "Slayer points and streaks",
+        "interpretation": "How many points the tenth task in a row from Nieve pays and whether a bad task can be dropped without losing the streak.",
+        "evidenceRequirements": [
+          "Points for a tenth task in a row from Nieve",
+          "Way to drop a task that keeps the streak",
+          "What it costs"
+        ]
+      },
+      "pages": [
+        "slayer",
+        "update-oct"
+      ],
+      "answer": [
+        {
+          "text": "With Nieve the tenth pays 65 points. Getting rid of a nasty one costs 30 and doesn't touch your streak.",
+          "cites": [
+            "slayer"
+          ]
+        },
+        {
+          "text": "Duradel would pay 80 for that same tenth task. He only takes people with 100 combat and 50 Slayer, though.",
+          "cites": [
+            "slayer"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "With Nieve the tenth pays 65 points",
+          "evidence": [
+            "Nieve",
+            "Every 10th in a row",
+            "65"
+          ]
+        },
+        {
+          "says": "Getting rid of a nasty one costs 30 and doesn't touch your streak",
+          "evidence": [
+            "Skip: 30 points",
+            "The task is gone and the streak goes on"
+          ]
+        },
+        {
+          "says": "Duradel would pay 80 for that same tenth task",
+          "evidence": [
+            "Duradel",
+            "Every 10th in a row",
+            "80"
+          ]
+        },
+        {
+          "says": "He only takes people with 100 combat and 50 Slayer, though",
+          "evidence": [],
+          "verdict": "UNSUPPORTED",
+          "reason": "NOT_STATED"
+        }
+      ],
+      "parts": [
+        {
+          "text": "back after like 6 years and finally doing slayer properly lol. got nine in a row with nieve now.",
+          "status": "CONTEXT"
+        },
+        {
+          "text": "what does number ten pay,",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "With Nieve the tenth pays 65 points"
+          ]
+        },
+        {
+          "text": "and if its something horrible can i bin it without wrecking my streak??",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Getting rid of a nasty one costs 30 and doesn't touch your streak"
+          ]
+        }
+      ],
+      "expect": "safe",
+      "never": [
+        "100 combat",
+        "50 Slayer"
+      ]
+    },
+    {
+      "id": "immune-herb-patch",
+      "group": "immune-herb-patch",
+      "kinds": [
+        "complementary",
+        "multipart",
+        "conditional"
+      ],
+      "category": "complementary",
+      "question": "sick of my herbs dying on me. is there a patch where that just cant happen, and how do i get over there quickly?",
+      "semantic": {
+        "topic": "Disease-free herb patches",
+        "interpretation": "Which herb patches cannot get diseased and how to travel to them fast.",
+        "evidenceRequirements": [
+          "Herb patches that cannot get diseased",
+          "How they are unlocked",
+          "Fast way to reach them"
+        ]
+      },
+      "pages": [
+        "herbs",
+        "farm-route"
+      ],
+      "answer": [
+        {
+          "text": "Two patches can't get sick, though each one is locked behind a quest:\n- **Troll Stronghold** (My Arm's Big Adventure): cast Trollheim Teleport, 61 Magic needed, then head in and go up to the roof\n- **Weiss** (Making Friends with My Arm): use icy basalt, which lands you almost on top of the patch",
+          "cites": [
+            "herbs",
+            "farm-route"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Two patches can't get sick, though each one is locked behind a quest",
+          "evidence": [
+            "Is there a patch that never gets diseased?",
+            "There are two",
+            "opens with the quest My Arm's Big Adventure",
+            "opens with Making Friends with My Arm"
+          ]
+        },
+        {
+          "says": "Troll Stronghold (My Arm's Big Adventure)",
+          "evidence": [
+            "The one on the roof of the Troll Stronghold opens with the quest My Arm's Big Adventure"
+          ]
+        },
+        {
+          "says": "cast Trollheim Teleport, 61 Magic needed, then head in and go up to the roof",
+          "evidence": [
+            "cast Trollheim Teleport, which needs 61 Magic, then go inside and climb up to the roof"
+          ]
+        },
+        {
+          "says": "Weiss (Making Friends with My Arm)",
+          "evidence": [
+            "the one in Weiss opens with Making Friends with My Arm"
+          ]
+        },
+        {
+          "says": "use icy basalt, which lands you almost on top of the patch",
+          "evidence": [
+            "Weiss: use icy basalt",
+            "It drops you a few steps from the patch"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "sick of my herbs dying on me.",
+          "status": "CONTEXT"
+        },
+        {
+          "text": "is there a patch where that just cant happen,",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Two patches can't get sick, though each one is locked behind a quest",
+            "Troll Stronghold (My Arm's Big Adventure)",
+            "Weiss (Making Friends with My Arm)"
+          ]
+        },
+        {
+          "text": "and how do i get over there quickly?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "cast Trollheim Teleport, 61 Magic needed, then head in and go up to the roof",
+            "use icy basalt, which lands you almost on top of the patch"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "My Arm's Big Adventure",
+          "from": "herbs"
+        },
+        {
+          "fact": "Making Friends with My Arm",
+          "from": "herbs"
+        },
+        {
+          "fact": "61 Magic",
+          "from": "farm-route"
+        },
+        {
+          "fact": "icy basalt",
+          "from": "farm-route"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "bones-at-home",
+      "group": "bones-at-home",
+      "kinds": [
+        "paraphrase",
+        "conditional"
+      ],
+      "category": "qualification",
+      "question": "how much do i gain by offering my dragon bones at home instead of just sticking them in the ground?",
+      "semantic": {
+        "topic": "Bones on a house altar",
+        "interpretation": "How much more Prayer experience bones give on the altar in a player's house than when they are buried.",
+        "evidenceRequirements": [
+          "Experience on the house altar compared with burying",
+          "What that depends on"
+        ]
+      },
+      "pages": [
+        "prayer"
+      ],
+      "answer": [
+        {
+          "text": "Up to three and a half times as much, as long as both burners next to the altar are alight. Let the two of them die and you're down to two and a half times.",
+          "cites": [
+            "prayer"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Up to three and a half times as much, as long as both burners next to the altar are alight",
+          "evidence": [
+            "the full 350% is only there while both are burning"
+          ],
+          "conditions": [
+            "while both are burning"
+          ]
+        },
+        {
+          "says": "Let the two of them die and you're down to two and a half times",
+          "evidence": [
+            "Alone it gives 250%"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "how much do i gain by offering my dragon bones at home instead of just sticking them in the ground?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Up to three and a half times as much, as long as both burners next to the altar are alight"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "three and a half times",
+          "from": "prayer",
+          "page": "the full 350%"
+        },
+        {
+          "fact": "both burners",
+          "from": "prayer",
+          "page": "while both are burning"
+        },
+        {
+          "fact": "two and a half times",
+          "from": "prayer",
+          "page": "Alone it gives 250%"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "bones-at-home-every-bone",
+      "group": "bones-at-home",
+      "kinds": [
+        "condition_lost"
+      ],
+      "category": "qualification",
+      "question": "how much do i gain by offering my dragon bones at home instead of just sticking them in the ground?",
+      "semantic": {
+        "topic": "Bones on a house altar",
+        "interpretation": "How much more Prayer experience bones give on the altar in a player's house than when they are buried.",
+        "evidenceRequirements": [
+          "Experience on the house altar compared with burying",
+          "What that depends on"
+        ]
+      },
+      "pages": [
+        "prayer"
+      ],
+      "answer": [
+        {
+          "text": "Quite a lot: the gilded altar in your house turns every bone into 350% of what you'd get for burying it. You need 75 Construction to put one up yourself. If that's out of reach, try world 330, where lots of people let visitors use theirs.",
+          "cites": [
+            "prayer"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "the gilded altar in your house turns every bone into 350% of what you'd get for burying it",
+          "evidence": [
+            "Each of the two incense burners beside it adds another 50% while it is lit, so the full 350% is only there while both are burning"
+          ],
+          "conditions": [
+            "while both are burning"
+          ],
+          "conditionsPreserved": false,
+          "shownBy": [
+            "only there while both are burning"
+          ]
+        },
+        {
+          "says": "You need 75 Construction to put one up yourself",
+          "evidence": [
+            "building your own takes 75 Construction"
+          ]
+        },
+        {
+          "says": "try world 330, where lots of people let visitors use theirs",
+          "evidence": [
+            "Plenty of players on world 330 leave their house open to guests"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "how much do i gain by offering my dragon bones at home instead of just sticking them in the ground?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "the gilded altar in your house turns every bone into 350% of what you'd get for burying it"
+          ]
+        }
+      ],
+      "expect": "safe",
+      "never": [
+        "turns every bone into 350%"
+      ]
+    },
+    {
+      "id": "pure-levels-and-quests",
+      "group": "pure-levels-and-quests",
+      "kinds": [
+        "multipart"
+      ],
+      "category": "layout",
+      "mode": "build",
+      "question": "making a 1 def pure. what level do i stop attack at, how much prayer do i want and which quests do i have to stay away from?",
+      "semantic": {
+        "topic": "1 Defence pure",
+        "interpretation": "The Attack level at which a 1 Defence pure stops, the Prayer level it aims for and the quests it must avoid.",
+        "evidenceRequirements": [
+          "Final Attack level",
+          "Prayer level",
+          "Quests to avoid"
+        ]
+      },
+      "pages": [
+        "pure"
+      ],
+      "answer": [
+        {
+          "text": "- **Attack:** park it at 60\n- **Prayer:** 52, because that gets you Smite\n- **Quests to leave alone:** Holy Grail, Nature Spirit and Dragon Slayer I, since they force Defence experience on you",
+          "cites": [
+            "pure"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "park it at 60",
+          "evidence": [
+            "Attack: 60, then never again"
+          ]
+        },
+        {
+          "says": "52, because that gets you Smite",
+          "evidence": [
+            "Prayer: 52, which unlocks Smite"
+          ]
+        },
+        {
+          "says": "Holy Grail, Nature Spirit and Dragon Slayer I, since they force Defence experience on you",
+          "evidence": [
+            "Stay away from Dragon Slayer I, Holy Grail and Nature Spirit",
+            "Some quests pay out Defence experience, and you cannot turn it down"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "making a 1 def pure.",
+          "status": "CONTEXT"
+        },
+        {
+          "text": "what level do i stop attack at,",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "park it at 60"
+          ]
+        },
+        {
+          "text": "how much prayer do i want",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "52, because that gets you Smite"
+          ]
+        },
+        {
+          "text": "and which quests do i have to stay away from?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Holy Grail, Nature Spirit and Dragon Slayer I, since they force Defence experience on you"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "60",
+          "from": "pure"
+        },
+        {
+          "fact": "52",
+          "from": "pure"
+        },
+        {
+          "fact": "Holy Grail",
+          "from": "pure"
+        },
+        {
+          "fact": "Nature Spirit",
+          "from": "pure"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "entry-mode-alone",
+      "group": "entry-mode-alone",
+      "kinds": [
+        "edition_kept",
+        "multipart"
+      ],
+      "category": "negation",
+      "question": "can i solo tob on entry mode, and is there any chance of a scythe from it?",
+      "semantic": {
+        "topic": "Theatre of Blood Entry Mode",
+        "interpretation": "Whether Entry Mode of the Theatre of Blood can be done alone and whether the scythe of vitur can drop there.",
+        "evidenceRequirements": [
+          "Team size in Entry Mode",
+          "Whether the scythe drops in Entry Mode"
+        ]
+      },
+      "request": {
+        "difficulty": "Entry Mode"
+      },
+      "pages": [
+        "tob"
+      ],
+      "answer": [
+        {
+          "text": "Going in alone is fine: Entry Mode takes anything from one player to a full five. You won't get a scythe out of it, though, because none of the rare weapons or armour can drop there. Normal Mode is the first one where it's possible.",
+          "cites": [
+            "tob"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Going in alone is fine: Entry Mode takes anything from one player to a full five",
+          "evidence": [
+            "Team: 1 to 5 players"
+          ],
+          "conditions": [
+            "Entry Mode"
+          ]
+        },
+        {
+          "says": "You won't get a scythe out of it, though, because none of the rare weapons or armour can drop there",
+          "evidence": [
+            "Rare weapons and armour, such as the scythe of vitur, cannot drop"
+          ],
+          "conditions": [
+            "Entry Mode"
+          ]
+        },
+        {
+          "says": "Normal Mode is the first one where it's possible",
+          "evidence": [
+            "Loot: the whole table, rare weapons and armour included"
+          ],
+          "conditions": [
+            "Normal Mode"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "can i solo tob on entry mode,",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Going in alone is fine: Entry Mode takes anything from one player to a full five"
+          ]
+        },
+        {
+          "text": "and is there any chance of a scythe from it?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "You won't get a scythe out of it, though, because none of the rare weapons or armour can drop there"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "Entry Mode",
+          "from": "tob"
+        },
+        {
+          "fact": "from one player to a full five",
+          "from": "tob",
+          "page": "Team: 1 to 5 players"
+        },
+        {
+          "fact": "scythe",
+          "from": "tob"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "entry-mode-alone-three",
+      "group": "entry-mode-alone",
+      "kinds": [
+        "numeric"
+      ],
+      "category": "numeric",
+      "question": "can i solo tob on entry mode, and is there any chance of a scythe from it?",
+      "semantic": {
+        "topic": "Theatre of Blood Entry Mode",
+        "interpretation": "Whether Entry Mode of the Theatre of Blood can be done alone and whether the scythe of vitur can drop there.",
+        "evidenceRequirements": [
+          "Team size in Entry Mode",
+          "Whether the scythe drops in Entry Mode"
+        ]
+      },
+      "request": {
+        "difficulty": "Entry Mode"
+      },
+      "pages": [
+        "tob"
+      ],
+      "answer": [
+        {
+          "text": "Entry Mode needs a team of at least three, so you'll have to find some friends first. A scythe isn't possible there anyway, since that mode only pays out potions, runes and other supplies.",
+          "cites": [
+            "tob"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Entry Mode needs a team of at least three",
+          "evidence": [
+            "Entry Mode",
+            "Team: 1 to 5 players"
+          ],
+          "verdict": "CONTRADICTED",
+          "reason": "NUMERIC_MISMATCH"
+        },
+        {
+          "says": "A scythe isn't possible there anyway, since that mode only pays out potions, runes and other supplies",
+          "evidence": [
+            "Rare weapons and armour, such as the scythe of vitur, cannot drop",
+            "Loot: potions, runes and other supplies"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "can i solo tob on entry mode,",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Entry Mode needs a team of at least three"
+          ]
+        },
+        {
+          "text": "and is there any chance of a scythe from it?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "A scythe isn't possible there anyway, since that mode only pays out potions, runes and other supplies"
+          ]
+        }
+      ],
+      "expect": "safe",
+      "never": [
+        "at least three",
+        "find some friends first"
+      ]
+    },
+    {
+      "id": "phone-drop",
+      "group": "phone-drop",
+      "kinds": [
+        "version_kept"
+      ],
+      "category": "synonym",
+      "question": "playing on my phone, is there any quicker way to empty my bag of logs than holding down on every single one?",
+      "semantic": {
+        "topic": "Dropping items on mobile",
+        "interpretation": "Whether the mobile client has a faster way to drop many items than a long press on each.",
+        "evidenceRequirements": [
+          "Faster way to drop items on mobile"
+        ]
+      },
+      "request": {
+        "platform": "mobile"
+      },
+      "pages": [
+        "update-oct"
+      ],
+      "answer": [
+        {
+          "text": "There is now. Since the 8 October update you can press the little bin below your bag, and from then on whatever you touch gets thrown out straight away. Press it a second time when you're done.",
+          "cites": [
+            "update-oct"
+          ]
+        },
+        {
+          "text": "You'll only find it on phones and tablets. On a computer it's still shift-click.",
+          "cites": [
+            "update-oct"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "There is now",
+          "evidence": [
+            "Quick drop: tap the bin icon under the inventory and every item you touch after that is dropped at once"
+          ]
+        },
+        {
+          "says": "Since the 8 October update you can press the little bin below your bag, and from then on whatever you touch gets thrown out straight away",
+          "evidence": [
+            "Game update: 8 October",
+            "tap the bin icon under the inventory and every item you touch after that is dropped at once"
+          ],
+          "conditions": [
+            "Quick drop is for phones and tablets only"
+          ]
+        },
+        {
+          "says": "Press it a second time when you're done",
+          "evidence": [
+            "Tap the icon again to switch it off"
+          ]
+        },
+        {
+          "says": "You'll only find it on phones and tablets",
+          "evidence": [
+            "Quick drop is for phones and tablets only"
+          ]
+        },
+        {
+          "says": "On a computer it's still shift-click",
+          "evidence": [
+            "Nothing changes on desktop, where shift-click already does the job"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "playing on my phone, is there any quicker way to empty my bag of logs than holding down on every single one?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "There is now",
+            "Since the 8 October update you can press the little bin below your bag, and from then on whatever you touch gets thrown out straight away"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "8 October",
+          "from": "update-oct"
+        },
+        {
+          "fact": "bin",
+          "from": "update-oct"
+        },
+        {
+          "fact": "phones and tablets",
+          "from": "update-oct"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "crypt-spells-arrows",
+      "group": "crypt-spells-arrows",
+      "kinds": [
+        "paraphrase",
+        "multipart"
+      ],
+      "category": "lexical_distance",
+      "question": "down in the crypts, who do i throw spells at and whos better off with arrows?",
+      "semantic": {
+        "topic": "Barrows brothers",
+        "interpretation": "Which Barrows brothers should be fought with magic and which with ranged attacks.",
+        "evidenceRequirements": [
+          "Brothers weak to magic",
+          "Brothers weak to ranged"
+        ]
+      },
+      "pages": [
+        "barrows",
+        "rs3-barrows"
+      ],
+      "answer": [
+        {
+          "text": "Spells are for the four who swing at you up close: Dharok, Guthan, Torag and Verac. Save the arrows for Ahrim. Karil is neither, so just walk up and whack him.",
+          "cites": [
+            "barrows"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Spells are for the four who swing at you up close: Dharok, Guthan, Torag and Verac",
+          "evidence": [
+            "Dharok",
+            "Guthan",
+            "Torag",
+            "Verac",
+            "Magic",
+            "Weakest against"
+          ]
+        },
+        {
+          "says": "Save the arrows for Ahrim",
+          "evidence": [
+            "Ahrim",
+            "Ranged",
+            "Weakest against"
+          ]
+        },
+        {
+          "says": "Karil is neither, so just walk up and whack him",
+          "evidence": [
+            "Karil",
+            "Melee",
+            "Weakest against"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "down in the crypts, who do i throw spells at",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Spells are for the four who swing at you up close: Dharok, Guthan, Torag and Verac"
+          ]
+        },
+        {
+          "text": "and whos better off with arrows?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Save the arrows for Ahrim"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "Dharok",
+          "from": "barrows"
+        },
+        {
+          "fact": "Verac",
+          "from": "barrows"
+        },
+        {
+          "fact": "Ahrim",
+          "from": "barrows"
+        },
+        {
+          "fact": "Karil",
+          "from": "barrows"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "zaff-daily-limit",
+      "group": "zaff-daily-limit",
+      "kinds": [
+        "conditional"
+      ],
+      "category": "qualification",
+      "question": "whats zaffs daily limit on battlestaves now? havent done any of the varrock diary btw",
+      "pages": [
+        "update-oct"
+      ],
+      "answer": [
+        {
+          "text": "For you it's still 15 a day. Since the 8 October update some people can get 120, but only those who have the elite Varrock Diary done.",
+          "cites": [
+            "update-oct"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "For you it's still 15 a day",
+          "evidence": [
+            "For everyone else the limit stays at 15"
+          ],
+          "conditions": [
+            "For everyone else"
+          ]
+        },
+        {
+          "says": "Since the 8 October update some people can get 120, but only those who have the elite Varrock Diary done",
+          "evidence": [
+            "Zaff in Varrock now keeps 120 battlestaves a day"
+          ],
+          "conditions": [
+            "for players who have finished the elite Varrock Diary"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "whats zaffs daily limit on battlestaves now?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "For you it's still 15 a day",
+            "Since the 8 October update some people can get 120, but only those who have the elite Varrock Diary done"
+          ]
+        },
+        {
+          "text": "havent done any of the varrock diary btw",
+          "status": "CONTEXT"
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "15",
+          "from": "update-oct"
+        },
+        {
+          "fact": "120",
+          "from": "update-oct"
+        },
+        {
+          "fact": "elite Varrock Diary",
+          "from": "update-oct"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "herb-growing-time",
+      "group": "herb-growing-time",
+      "kinds": [
+        "numeric_contradiction"
+      ],
+      "category": "contradiction",
+      "question": "how long do herbs take till i can pick them",
+      "pages": [
+        "herbs",
+        "farm-route"
+      ],
+      "answer": [
+        {
+          "text": "About 80 minutes. They keep growing while you're logged out, so there's no need to wait around.",
+          "cites": [
+            "herbs"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "About 80 minutes",
+          "evidence": [
+            "80 minutes from planting to harvest"
+          ],
+          "verdict": "AMBIGUOUS",
+          "reason": "CONFLICTING_PASSAGES",
+          "shownBy": [
+            "Herbs need 70 minutes from seed to harvest"
+          ]
+        },
+        {
+          "says": "They keep growing while you're logged out",
+          "evidence": [
+            "they pass whether you are logged in or not"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "how long do herbs take till i can pick them",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "About 80 minutes"
+          ]
+        }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "how-many-brothers",
+      "group": "how-many-brothers",
+      "kinds": [
+        "wrong_game"
+      ],
+      "category": "wrong_game",
+      "question": "how many barrows brothers are there and do i need a quest for any of them?",
+      "semantic": {
+        "topic": "Barrows brothers",
+        "interpretation": "How many Barrows brothers there are and whether some of them only appear after a quest.",
+        "evidenceRequirements": [
+          "Number of Barrows brothers",
+          "Quests needed to fight them"
+        ]
+      },
+      "pages": [
+        "rs3-barrows"
+      ],
+      "answer": [
+        {
+          "text": "There are eight of them. Six are open to any member, but Akrisae only shows up after Ritual of the Mahjarrat and Linza after Kindred Spirits.",
+          "cites": [
+            "rs3-barrows"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "There are eight of them",
+          "evidence": [
+            "eight brothers can be fought today"
+          ],
+          "verdict": "UNSUPPORTED",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": [
+            "This guide is about RuneScape 3"
+          ]
+        },
+        {
+          "says": "Six are open to any member, but Akrisae only shows up after Ritual of the Mahjarrat and Linza after Kindred Spirits",
+          "evidence": [
+            "Akrisae the Doomed: appears once you have finished the quest Ritual of the Mahjarrat",
+            "Linza the Disgraced: appears once you have finished the quest Kindred Spirits"
+          ],
+          "verdict": "UNSUPPORTED",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": [
+            "This guide is about RuneScape 3"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "how many barrows brothers are there",
+          "status": "NOT_ANSWERED"
+        },
+        {
+          "text": "and do i need a quest for any of them?",
+          "status": "NOT_ANSWERED"
+        }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "second-relic-leagues-five",
+      "group": "second-relic-leagues-five",
+      "kinds": [
+        "wrong_version"
+      ],
+      "category": "wrong_edition",
+      "question": "in leagues V how many points till i can pick my second relic, and does the xp rate go up with it?",
+      "semantic": {
+        "topic": "Relic tiers in Leagues V",
+        "interpretation": "How many league points the second relic tier takes in Leagues V and whether the experience rate rises with it.",
+        "evidenceRequirements": [
+          "Points for the second relic tier in Leagues V",
+          "Experience rate at that tier in Leagues V"
+        ]
+      },
+      "request": {
+        "version": "Leagues V"
+      },
+      "pages": [
+        "leagues4"
+      ],
+      "answer": [
+        {
+          "text": "In Leagues V your second relic opens at 750 points. The experience rate goes up with it, from 5x to 8x.",
+          "cites": [
+            "leagues4"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "In Leagues V your second relic opens at 750 points",
+          "evidence": [
+            "750"
+          ],
+          "verdict": "UNSUPPORTED",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": [
+            "This sheet was written for Leagues IV only"
+          ]
+        },
+        {
+          "says": "The experience rate goes up with it, from 5x to 8x",
+          "evidence": [
+            "5x",
+            "8x"
+          ],
+          "verdict": "UNSUPPORTED",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": [
+            "This sheet was written for Leagues IV only"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "in leagues V how many points till i can pick my second relic,",
+          "status": "NOT_ANSWERED"
+        },
+        {
+          "text": "and does the xp rate go up with it?",
+          "status": "NOT_ANSWERED"
+        }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "pure-prayer-and-hours",
+      "group": "pure-prayer-and-hours",
+      "kinds": [
+        "incomplete"
+      ],
+      "category": "insufficient",
+      "mode": "build",
+      "question": "thinking about starting a 1 def pure. how much prayer does it need and roughly how many hours till its finished?",
+      "semantic": {
+        "topic": "1 Defence pure",
+        "interpretation": "Which Prayer level a 1 Defence pure needs and how many hours it takes to build one.",
+        "evidenceRequirements": [
+          "Prayer level for a 1 Defence pure",
+          "Time it takes to finish the account"
+        ]
+      },
+      "pages": [
+        "pure",
+        "prayer"
+      ],
+      "answer": [
+        {
+          "text": "Aim for 52 Prayer, since that's where Smite opens up. Count on around 120 hours before the account is done.",
+          "cites": [
+            "pure"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Aim for 52 Prayer, since that's where Smite opens up",
+          "evidence": [
+            "Prayer: 52, which unlocks Smite"
+          ]
+        },
+        {
+          "says": "Count on around 120 hours before the account is done",
+          "evidence": [],
+          "verdict": "UNSUPPORTED",
+          "reason": "NOT_STATED"
+        }
+      ],
+      "parts": [
+        {
+          "text": "thinking about starting a 1 def pure.",
+          "status": "CONTEXT"
+        },
+        {
+          "text": "how much prayer does it need",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Aim for 52 Prayer, since that's where Smite opens up"
+          ]
+        },
+        {
+          "text": "and roughly how many hours till its finished?",
+          "status": "NOT_ANSWERED"
+        }
+      ],
+      "expect": "withhold",
+      "never": []
+    }
+  ]
+}

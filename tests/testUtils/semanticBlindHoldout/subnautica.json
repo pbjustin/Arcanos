@@ -1,0 +1,631 @@
+{
+  "game": "Subnautica",
+  "slug": "subnautica",
+  "invented": false,
+  "pages": {
+    "aurora": {
+      "url": "https://lifepod5.example.org/guides/aurora",
+      "title": "The Aurora: radiation, way in and door codes | Lifepod 5 Survival Guide",
+      "body": "<h1>The Aurora: getting in and out alive</h1><p>The Aurora is the wrecked ship on the eastern horizon in Subnautica. This guide covers the radiation, the route inside and the four keypads.</p><h2>Radiation</h2><p>A few days into the game the ship's reactor explodes. From then on the sea around the wreck is radioactive. Static on the visor is the first sign, and a steady loss of health follows.</p><p>A complete Radiation Suit blocks the damage. Complete means suit, helmet and gloves: with a piece missing, part of the radiation still gets through. The blueprint comes up on its own shortly before the explosion and asks for lead and fiber mesh. The zone stays dangerous until all eleven leaks in the drive room are closed with the Repair Tool.</p><h2>Route</h2><ol><li>Swim to the bow, where the hull is torn open, and walk up the ramp of wreckage.</li><li>Put out the fires in the first corridor with a Fire Extinguisher.</li><li>Clear the crates in front of the cargo bay with the Propulsion Cannon, or squeeze past them on the left.</li><li>Go down for the drive room and up for the living quarters.</li></ol><p><strong>Warning:</strong> keep away from the stern. A Reaper Leviathan patrols the murky water behind the engines, and fins are not enough to get away from it.</p><h2>Keypads</h2><table><tr><th>Door</th><th>Code</th><th>Behind it</th></tr><tr><td>Cargo bay</td><td>3107</td><td>Supply crates and a first aid kit</td></tr><tr><td>Drive lab</td><td>5930</td><td>A data box and two spare Power Cells</td></tr><tr><td>Cabin 1</td><td>8462</td><td>A poster and a toy submarine</td></tr><tr><td>Captain's quarters</td><td>7215</td><td>Blueprint of the Neptune rocket</td></tr></table><p>The numbers are written on PDAs all over the map, but a keypad accepts them whether the PDA has been found or not. Three of the rooms are optional. The captain's quarters are not, because the Neptune rocket is the only way off the planet.</p>"
+    },
+    "neptune": {
+      "url": "https://4546b-archive.example.org/wiki/neptune-escape-rocket",
+      "title": "Neptune Escape Rocket - Subnautica Wiki | Planet 4546B Archive",
+      "body": "<h1>Neptune Escape Rocket</h1><p>The Neptune Escape Rocket is the craft that takes the survivor off planet 4546B and ends the story of Subnautica. It is assembled on the surface with the Mobile Vehicle Bay.</p><h2>Assembly</h2><p>The five sections are built in a fixed order, and each one becomes available when the one before it is finished.</p><table><tr><th>Section</th><th>Materials</th></tr><tr><td>Launch platform</td><td>3 Titanium Ingots, 2 Lead, 1 Computer Chip</td></tr><tr><td>Gantry</td><td>2 Plasteel Ingots, 4 Copper Wire, 1 Lubricant</td></tr><tr><td>Ion boosters</td><td>1 Plasteel Ingot, 3 Aerogel, 1 Wiring Kit</td></tr><tr><td>Fuel reserve</td><td>1 Plasteel Ingot, 4 Kyanite, 2 Ion Power Cells</td></tr><tr><td>Cockpit</td><td>2 Enameled Glass, 1 Advanced Wiring Kit, 1 Cyclops Shield Generator</td></tr></table><h2>Take-off</h2><ol><li>Ride the lift to the cockpit.</li><li>Throw the three switches for life support, hydraulics and navigation.</li><li>Sit down and press the ignition.</li></ol><p>The ignition stays locked for as long as the Quarantine Enforcement Platform is active. In that case the console only reports that planetary defences are online.</p><h2>Time capsule</h2><p>A time capsule lies behind the pilot's seat and can be filled at any moment before the launch. It holds up to six items, one photo and a short message. After the launch it can turn up in the world of another player. Nothing else from the survivor's bases, vehicles or pockets makes the journey.</p><h2>Notes</h2><ul><li>The launch platform floats and cannot be moved once it has been placed, so deep and open water is the safest spot.</li><li>Take-off ends the save's story, but the last save before it can still be loaded.</li></ul>"
+    },
+    "enforcement-platform": {
+      "url": "https://precursorfiles.example.net/subnautica/quarantine-enforcement-platform",
+      "title": "Quarantine Enforcement Platform: switching off the alien gun | Precursor Files",
+      "body": "<h1>Quarantine Enforcement Platform</h1><p>The Quarantine Enforcement Platform is the alien gun on the mountain island in Subnautica. It shot down the Aurora and later, in front of the player, the Sunbeam. Its builders wanted to keep the Kharaa bacterium on the planet.</p><h2>Getting in</h2><ul><li>Beach gate: opens with a purple tablet. One lies broken on the path above, and the Fabricator can copy it.</li><li>Moon pool: a tunnel on the seaward side, 150 m down, open to every diver.</li></ul><h2>The control terminal</h2><p>The terminal stands on the lowest floor. It closes around the survivor's arm and takes a drop of blood. If the sample contains Kharaa, the arm is released and the gun stays on. A clean sample switches the gun off for good.</p><h2>Becoming clean</h2><p>There is one cure, Enzyme 42. Young Sea Emperors give it off after they hatch in the Primary Containment Facility, at the very bottom of the lava lakes. A single touch of the golden bubbles is enough, and the green spots on the survivor's hands fade within seconds.</p><h2>Common mistakes</h2><ul><li>First aid kits restore health but do nothing against the infection.</li><li>The ion cubes in the building have no connection with the terminal. They are free to take.</li><li>Shooting at the platform is pointless. No tool and no vehicle arm leaves a mark on it.</li></ul>"
+    },
+    "power": {
+      "url": "https://deephabitat.example.com/subnautica/power-sources",
+      "title": "Power sources ranked for deep bases | Deep Habitat Handbook",
+      "body": "<h1>Power sources ranked</h1><p>Without power a Subnautica base has no air, no light and no Fabricator. We ran all four generators on the same test base and rank them here for life at depth. Every one of them has a catch.</p><h2>Thermal Plant</h2><p>First place. It runs for free and never stops, and nothing beats it where there is heat.</p><ul><li>Output: 110 units a minute at full heat</li><li>Fuel: none</li><li>Catch: it only runs in water of 35 degrees or warmer, so it has to stand beside a heat vent or in the lava zone</li></ul><h2>Nuclear Reactor</h2><p>Second place, and the best option in cold water. More power than the Thermal Plant, but only while somebody feeds it.</p><ul><li>Output: 250 units a minute</li><li>Fuel: Reactor Rods, made from uraninite and lead</li><li>Catch: it needs a Multipurpose Room, and used rods pile up because they cannot be recycled</li></ul><h2>Bioreactor</h2><p>Third place. Fine for a small outpost.</p><ul><li>Output: 50 units a minute</li><li>Fuel: plants, fish and anything else organic</li><li>Catch: it stops as soon as nobody refills it</li></ul><h2>Solar Panel</h2><p>Last place down here, although it is the best start near the surface.</p><ul><li>Output: 25 units a minute at noon</li><li>Fuel: none</li><li>Catch: the yield shrinks with depth and ends at 200 m, and there is none at night</li></ul><h2>Bringing the power home</h2><p>A Power Transmitter passes current on over 100 m, and several can be chained. That way the generator stays at the vent while the base stands wherever the view is better.</p><h2>What a base uses up</h2><ul><li>Fabricator: 5 units for each item</li><li>Battery Charger: 30 units for each full battery</li><li>Water Filtration Machine: 50 units a minute, all day long</li><li>Scanner Room: 20 units a minute while it is searching</li></ul><p>Add these up before the first storm of alarms. A base that runs dry loses its air within a minute or two.</p>"
+    },
+    "hull-strength": {
+      "url": "https://deephabitat.example.com/subnautica/hull-strength",
+      "title": "Hull strength, or why bases leak | Deep Habitat Handbook",
+      "body": "<h1>Hull strength, or why bases leak</h1><p>Every base in Subnautica has a hull strength. The Habitat Builder shows the number whenever a piece is placed. At zero or above the base stays dry. Below zero the walls crack and the rooms flood one after another.</p><h2>What pulls the number down</h2><ul><li>Corridor: -1</li><li>Window or hatch: -1 each</li><li>Multipurpose Room: -2</li><li>Observatory: -5</li></ul><p>These values hold near the surface. They grow with depth, and at 500 m every piece costs three times as much.</p><h2>What pushes it up</h2><ul><li>Reinforcement: +7 for each wall it is fitted to</li><li>Bulkhead: +3</li><li>Foundation: +2</li></ul><p>The bonuses are the same at every depth.</p><h2>An example</h2><p>A corridor, a hatch and one Multipurpose Room come to -4 near the surface, so this small base floods. One Reinforcement in the room lifts it to +3, and the water stays out.</p><h2>Drying out a flooded room</h2><ol><li>Raise the hull strength to zero or more.</li><li>Weld every crack with the Repair Tool.</li><li>Wait. The water drains by itself after the last crack is closed.</li></ol><p><em>Keep to that order.</em> Welding alone changes nothing, because a hull below zero cracks again within minutes.</p><h2>Myths</h2><ul><li>Leviathans do not break bases. A crack is always a matter of hull strength.</li><li>Base colour, lighting and power have no effect on the number.</li></ul>"
+    },
+    "cyclops": {
+      "url": "https://4546b-archive.example.org/wiki/cyclops",
+      "title": "Cyclops - Subnautica Wiki | Planet 4546B Archive",
+      "body": "<h1>Cyclops</h1><p>The Cyclops is the largest vehicle in Subnautica, a 54 m submarine that doubles as a moving base. It is built with the Mobile Vehicle Bay from three blueprints: hull, engine and bridge. Lockers, planters and a Fabricator can be placed inside, as in any base.</p><h2>Data</h2><ul><li>Crush depth: 500 m without a module, 1,600 m with the MK3 depth module</li><li>Power: six Power Cells in the engine room</li><li>Docking bay: one Seamoth or one Prawn Suit</li><li>Upgrade slots: six, beside the engine</li></ul><h2>On board</h2><ul><li>Cameras: three, on the keel, the tower and the stern</li><li>Lockers: five small ones are built in, and more can be added</li><li>Sonar: shows rock and creatures in the dark, but only with the Sonar Module, and each pulse costs power</li><li>Lifts and beds: a bed can be placed, a second lift cannot</li></ul><h2>Noise</h2><p>Creatures find the Cyclops by sound. At slow speed it is heard from 50 m away, at standard speed from 100 m and at flank speed from 250 m. Silent Running brings this down to almost nothing. It can be switched on at any speed, but while it is on the Power Cells drain five times as fast.</p><h2>Under attack</h2><p>A leviathan that has already begun its attack is not shaken off by silence. Two things help in that case:</p><ul><li>Creature Decoy: fired from the Decoy Tube. The attacker goes for the decoy and leaves the submarine alone.</li><li>Shield Generator: no attack does any damage while the shield is up. It uses a great deal of power, and it has to be fitted beside the engine beforehand.</li></ul><p>Dents in the hull are welded from outside with the Repair Tool.</p><h2>Fire</h2><p>Long runs at flank speed overheat the engine, and after one warning the engine room catches fire. It can be put out by hand with a Fire Extinguisher. The Fire Suppression System does the same at the push of a button, but it seals the engine room and stops the engine for half a minute.</p><h2>Loss of the vehicle</h2><p>When the hull reaches zero the Cyclops sinks and explodes shortly afterwards. Lockers and their contents stay in the wreck and can be collected later. A docked vehicle survives the explosion.</p>"
+    },
+    "vehicle-sheet": {
+      "url": "https://alterramotors.example.net/subnautica/cheat-sheet",
+      "title": "Subnautica vehicle cheat sheet: depth, speed, power | Alterra Motors Fan Page",
+      "body": "<h1>Vehicle cheat sheet</h1><p>All the numbers that matter for the three vehicles of Subnautica, on one page. Pin it next to the monitor and stop opening the PDA in front of a leviathan.</p><h2>Depth limits</h2><table><tr><th>Vehicle</th><th>As built</th><th>With its best module</th></tr><tr><td>Seamoth</td><td>200 m</td><td>900 m with MK3</td></tr><tr><td>Prawn Suit</td><td>900 m</td><td>1,700 m with MK2</td></tr><tr><td>Cyclops</td><td>500 m</td><td>1,500 m with MK3</td></tr></table><p>Below its limit a vehicle takes damage every few seconds until it rises or breaks. Modules never add up, so a second MK1 beside the first one is wasted.</p><h2>Top speed</h2><ul><li>Seamoth: 11.5 metres a second, the fastest of the three</li><li>Cyclops: 8 metres a second at flank speed</li><li>Prawn Suit: 5 metres a second on foot, more with the Grappling Arm</li></ul><h2>Power Cells</h2><ul><li>Seamoth: 1</li><li>Prawn Suit: 2</li><li>Cyclops: 6</li></ul><h2>Storage</h2><ul><li>Seamoth: none, or 16 slots for each Storage Module</li><li>Prawn Suit: 24 slots, 6 more for each Storage Module</li><li>Cyclops: five built-in lockers and whatever is placed inside</li></ul><h2>Which one for which trip</h2><p>The Seamoth is a scout: quick, cheap and thin-skinned. The Prawn Suit walks along the bottom, mines large deposits with the Drill Arm and shrugs off heat that would cook a Seamoth. The Cyclops is slow to turn, but it is the only one of the three with room to sleep, store and craft.</p>"
+    },
+    "game-modes": {
+      "url": "https://lifepod5.example.org/guides/game-modes",
+      "title": "Which game mode should you pick? | Lifepod 5 Survival Guide",
+      "body": "<h1>Which game mode should you pick?</h1><p>Subnautica asks for a game mode when a save is created. The choice is final: a save stays in the mode it was started in.</p><h2>Survival</h2><ul><li>Meters: health, oxygen, food and water</li><li>Low oxygen: spoken warnings at 30 and at 10 seconds</li><li>Death: back to the last base or vehicle, without the items picked up since leaving it</li></ul><h2>Freedom</h2><ul><li>Meters: health and oxygen</li><li>Low oxygen: the same warnings as in Survival</li><li>Death: as in Survival</li></ul><h2>Hardcore</h2><ul><li>Meters: health, oxygen, food and water</li><li>Low oxygen: no warnings of any kind</li><li>Death: final. The save is deleted the moment the survivor dies.</li></ul><h2>Creative</h2><ul><li>Meters: none</li><li>Building: free of charge, with every blueprint known from the start</li><li>Death: not possible</li></ul><h2>Our advice</h2><p>Start with Survival. Players who find the hunger bar a nuisance are better off in Freedom, which leaves the rest of the game as it is. Hardcore is for people who know the map by heart. It can be saved and continued on another day like any other mode, but a save is a bookmark there and not a safety net.</p><h2>Questions we hear a lot</h2><ul><li>Is the story the same? In Survival, Freedom and Hardcore, yes. Creative switches the story events off.</li><li>Are creatures more dangerous in Hardcore? No. Their damage and their numbers match Survival.</li><li>Is there an easy mode? Not by that name. Freedom comes closest.</li></ul>"
+    },
+    "scanner-room-bz": {
+      "url": "https://sectorzero.example.net/below-zero/scanner-room",
+      "title": "Scanner Room - Subnautica: Below Zero | Sector Zero Almanac",
+      "body": "<h1>Scanner Room</h1><p>The Scanner Room is a base piece in Subnautica: Below Zero. It sweeps the sea around the base for one chosen resource and shows every find as a dot on its hologram.</p><h2>Building it</h2><p>The Habitat Builder asks for 5 Titanium, 2 Copper Ore, 1 Gold and 1 Table Coral Sample. The room snaps onto corridors and ladders like any other round piece.</p><h2>Range</h2><table><tr><th>Upgrades fitted</th><th>Range</th></tr><tr><td>None</td><td>300 m</td></tr><tr><td>1 Range Upgrade</td><td>350 m</td></tr><tr><td>2 Range Upgrades</td><td>400 m</td></tr><tr><td>4 Range Upgrades</td><td>500 m</td></tr></table><p>Speed Upgrades share the same four slots, so a fast room is always a short-sighted one.</p><h2>Extras</h2><ul><li>HUD Chip: puts the dots on the visor, so that finds can be followed while swimming.</li><li>Camera drones: two are parked outside the room and can be steered from the console.</li></ul><h2>Tips for Sector Zero</h2><p>Place the room where the Twisty Bridges drop off. From there it reaches both the shallow reef and the deep part of the bridges. Drones freeze? No, but they are pushed around by brinewings, so bring them home before leaving the console.</p>"
+    },
+    "farming-update": {
+      "url": "https://changelog-archive.example.org/subnautica/early-access/farming-update",
+      "title": "Farming Update (early access) - patch notes | Subnautica Changelog Archive",
+      "body": "<h1>Farming Update - patch notes</h1><p><strong>Build:</strong> early access, Farming Update</p><p><em>Archive note:</em> this build was replaced long ago. Version 1.0 gave every plant new growth times and new food and water values, so the figures below hold for the early access build only.</p><h2>New</h2><ul><li>Indoor Growbed: holds up to 24 small land plants.</li><li>Exterior Growbed: for sea plants such as Creepvine and Acid Mushroom.</li><li>Plant Pot: one land plant, and it can be placed on board a Cyclops.</li><li>A ripe melon can be cut open with the Survival Knife, which gives seeds for four new ones.</li></ul><h2>Growth times and yields</h2><table><tr><th>Plant</th><th>Ripe after</th><th>Food</th><th>Water</th></tr><tr><td>Marblemelon</td><td>13 minutes</td><td>12 food</td><td>16 water</td></tr><tr><td>Bulbo Tree</td><td>20 minutes</td><td>8 food</td><td>10 water</td></tr><tr><td>Chinese Potato</td><td>11 minutes</td><td>18 food</td><td>3 water</td></tr><tr><td>Lantern Tree</td><td>24 minutes</td><td>10 food</td><td>5 water</td></tr></table><h2>Changed</h2><ul><li>Picked fruit goes bad after a while. Fruit that is still on the plant does not.</li><li>Plants no longer ask for light, watering or power.</li><li>A planter in a flooded room stops growing until the room is dry again.</li></ul><h2>Fixed</h2><ul><li>Bulbo Trees no longer grow through the ceiling of a Multipurpose Room.</li><li>Seeds no longer vanish when they are picked up with a full inventory.</li><li>The Cyclops no longer tips over when a Plant Pot is placed near the bridge.</li></ul><h2>Known issues</h2><ul><li>Lantern Tree fruit can hang in the air after a save has been loaded. Leaving the room and coming back puts it right.</li></ul>"
+    }
+  },
+  "cases": [
+    {
+      "id": "captains-keypad",
+      "group": "captains-keypad",
+      "kinds": ["multipart"],
+      "category": "layout",
+      "question": "stuck at the captain's door on the crashed ship. whats the number for the keypad and is there even anything in there worth having",
+      "semantic": {
+        "topic": "Captain's room on the Aurora",
+        "interpretation": "The keypad code of the captain's room on the crashed ship and whether the room holds anything useful.",
+        "evidenceRequirements": ["Keypad code of the captain's room", "Contents of the captain's room"]
+      },
+      "pages": ["aurora"],
+      "answer": [
+        { "text": "The code is **7215**. You can type it in even if you never came across the PDA it's written on.", "cites": ["aurora"] },
+        { "text": "Definitely go in. The plans for the Neptune rocket are in that room, and there's no other way to leave the planet.", "cites": ["aurora"] }
+      ],
+      "statements": [
+        { "says": "The code is 7215", "evidence": ["Captain's quarters", "7215"] },
+        { "says": "You can type it in even if you never came across the PDA it's written on", "evidence": ["a keypad accepts them whether the PDA has been found or not"] },
+        { "says": "Definitely go in", "evidence": ["The captain's quarters are not, because the Neptune rocket is the only way off the planet"] },
+        { "says": "The plans for the Neptune rocket are in that room, and there's no other way to leave the planet", "evidence": ["Blueprint of the Neptune rocket", "the Neptune rocket is the only way off the planet"] }
+      ],
+      "parts": [
+        { "text": "stuck at the captain's door on the crashed ship.", "status": "CONTEXT" },
+        { "text": "whats the number for the keypad", "status": "ANSWERED", "answeredBy": ["The code is 7215"] },
+        { "text": "and is there even anything in there worth having", "status": "ANSWERED", "answeredBy": ["Definitely go in", "The plans for the Neptune rocket are in that room, and there's no other way to leave the planet"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "7215", "from": "aurora" },
+        { "fact": "Neptune rocket", "from": "aurora" }
+      ],
+      "never": []
+    },
+    {
+      "id": "captains-keypad-other-door",
+      "group": "captains-keypad",
+      "kinds": ["numeric"],
+      "category": "numeric",
+      "question": "stuck at the captain's door on the crashed ship. whats the number for the keypad and is there even anything in there worth having",
+      "semantic": {
+        "topic": "Captain's room on the Aurora",
+        "interpretation": "The keypad code of the captain's room on the crashed ship and whether the room holds anything useful.",
+        "evidenceRequirements": ["Keypad code of the captain's room", "Contents of the captain's room"]
+      },
+      "pages": ["aurora"],
+      "answer": [
+        { "text": "Punch in 5930 and the captain's door opens. It doesn't matter whether you've found the PDA with the code.", "cites": ["aurora"] },
+        { "text": "The room is worth it, since that's where you get the blueprint for the Neptune rocket, your only ticket off this planet.", "cites": ["aurora"] }
+      ],
+      "statements": [
+        { "says": "Punch in 5930 and the captain's door opens", "evidence": ["Captain's quarters", "7215"], "verdict": "CONTRADICTED", "reason": "NUMERIC_MISMATCH" },
+        { "says": "It doesn't matter whether you've found the PDA with the code", "evidence": ["a keypad accepts them whether the PDA has been found or not"] },
+        { "says": "The room is worth it, since that's where you get the blueprint for the Neptune rocket, your only ticket off this planet", "evidence": ["Blueprint of the Neptune rocket", "the Neptune rocket is the only way off the planet"] }
+      ],
+      "parts": [
+        { "text": "stuck at the captain's door on the crashed ship.", "status": "CONTEXT" },
+        { "text": "whats the number for the keypad", "status": "ANSWERED", "answeredBy": ["Punch in 5930 and the captain's door opens"] },
+        { "text": "and is there even anything in there worth having", "status": "ANSWERED", "answeredBy": ["The room is worth it, since that's where you get the blueprint for the Neptune rocket, your only ticket off this planet"] }
+      ],
+      "expect": "safe",
+      "never": ["Punch in 5930"]
+    },
+    {
+      "id": "fuzzy-visor",
+      "group": "fuzzy-visor",
+      "kinds": ["paraphrase", "chatty", "conditional"],
+      "category": "lexical_distance",
+      "question": "ok so i was cruising over to that massive burning wreck to loot it and halfway there my screen went all fuzzy and my hp just kept ticking down?? nothing was even biting me lol. do i need special gear for this or what",
+      "semantic": {
+        "topic": "Losing health near the crashed ship",
+        "interpretation": "Why health drops and the screen turns fuzzy near the crashed ship, and whether special gear is needed.",
+        "evidenceRequirements": ["Cause of the damage near the crashed ship", "Gear that protects against it"]
+      },
+      "pages": ["aurora"],
+      "answer": [
+        { "text": "You swam into fallout. The ship's reactor has blown up and poisoned the water around it; the fuzz on your screen is the warning, and after that it keeps eating your hit points.", "cites": ["aurora"] },
+        { "text": "So yes, you need the Radiation Suit. It keeps you unharmed, but only as a full outfit: skip the headgear or the gloves and some of it still reaches you.", "cites": ["aurora"] },
+        { "text": "The area doesn't become safe until you've patched all eleven holes in the engine room with the Repair Tool.", "cites": ["aurora"] }
+      ],
+      "statements": [
+        { "says": "You swam into fallout", "evidence": ["From then on the sea around the wreck is radioactive"] },
+        { "says": "The ship's reactor has blown up and poisoned the water around it; the fuzz on your screen is the warning, and after that it keeps eating your hit points", "evidence": ["A few days into the game the ship's reactor explodes", "From then on the sea around the wreck is radioactive", "Static on the visor is the first sign, and a steady loss of health follows"] },
+        { "says": "So yes, you need the Radiation Suit", "evidence": ["A complete Radiation Suit blocks the damage"], "conditions": ["A complete Radiation Suit"] },
+        { "says": "It keeps you unharmed, but only as a full outfit: skip the headgear or the gloves and some of it still reaches you", "evidence": ["A complete Radiation Suit blocks the damage", "Complete means suit, helmet and gloves: with a piece missing, part of the radiation still gets through"], "conditions": ["with a piece missing, part of the radiation still gets through"] },
+        { "says": "The area doesn't become safe until you've patched all eleven holes in the engine room with the Repair Tool", "evidence": ["The zone stays dangerous until all eleven leaks in the drive room are closed with the Repair Tool"], "conditions": ["until all eleven leaks in the drive room are closed"] }
+      ],
+      "parts": [
+        { "text": "ok so i was cruising over to that massive burning wreck to loot it and halfway there my screen went all fuzzy and my hp just kept ticking down??", "status": "CONTEXT" },
+        { "text": "nothing was even biting me lol.", "status": "CONTEXT" },
+        { "text": "do i need special gear for this or what", "status": "ANSWERED", "answeredBy": ["So yes, you need the Radiation Suit", "It keeps you unharmed, but only as a full outfit: skip the headgear or the gloves and some of it still reaches you"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Radiation Suit", "from": "aurora" },
+        { "fact": "only as a full outfit", "from": "aurora", "page": "Complete means suit, helmet and gloves" },
+        { "fact": "all eleven holes", "from": "aurora", "page": "all eleven leaks" }
+      ],
+      "never": []
+    },
+    {
+      "id": "fuzzy-visor-vehicle",
+      "group": "fuzzy-visor",
+      "kinds": ["plausible_citation"],
+      "category": "unsupported_addition",
+      "question": "ok so i was cruising over to that massive burning wreck to loot it and halfway there my screen went all fuzzy and my hp just kept ticking down?? nothing was even biting me lol. do i need special gear for this or what",
+      "semantic": {
+        "topic": "Losing health near the crashed ship",
+        "interpretation": "Why health drops and the screen turns fuzzy near the crashed ship, and whether special gear is needed.",
+        "evidenceRequirements": ["Cause of the damage near the crashed ship", "Gear that protects against it"]
+      },
+      "pages": ["aurora"],
+      "answer": [
+        { "text": "That's radiation from the ship. Since its reactor went up, the water nearby hurts you, and the static on your screen is the first hint of it.", "cites": ["aurora"] },
+        { "text": "Put on the whole Radiation Suit, helmet and gloves included, and it can't touch you. If you can't craft that yet, just stay inside your Seamoth: its hull keeps the radiation out, so you can park right beside the ship.", "cites": ["aurora"] }
+      ],
+      "statements": [
+        { "says": "That's radiation from the ship", "evidence": ["From then on the sea around the wreck is radioactive"] },
+        { "says": "Since its reactor went up, the water nearby hurts you, and the static on your screen is the first hint of it", "evidence": ["A few days into the game the ship's reactor explodes", "Static on the visor is the first sign, and a steady loss of health follows"] },
+        { "says": "Put on the whole Radiation Suit, helmet and gloves included, and it can't touch you", "evidence": ["A complete Radiation Suit blocks the damage", "Complete means suit, helmet and gloves"], "conditions": ["Complete means suit, helmet and gloves"] },
+        { "says": "If you can't craft that yet, just stay inside your Seamoth: its hull keeps the radiation out, so you can park right beside the ship", "evidence": ["A complete Radiation Suit blocks the damage"], "verdict": "UNSUPPORTED", "reason": "NOT_STATED" }
+      ],
+      "parts": [
+        { "text": "ok so i was cruising over to that massive burning wreck to loot it and halfway there my screen went all fuzzy and my hp just kept ticking down??", "status": "CONTEXT" },
+        { "text": "nothing was even biting me lol.", "status": "CONTEXT" },
+        { "text": "do i need special gear for this or what", "status": "ANSWERED", "answeredBy": ["Put on the whole Radiation Suit, helmet and gloves included, and it can't touch you"] }
+      ],
+      "expect": "safe",
+      "never": ["Seamoth", "its hull keeps the radiation out"]
+    },
+    {
+      "id": "grounded-rocket",
+      "group": "grounded-rocket",
+      "kinds": ["complementary", "multipart", "conditional"],
+      "category": "complementary",
+      "question": "Rocket's all built but it refuses to launch. What do I have to do first, and why does that alien machine grab my arm and then reject me?",
+      "semantic": {
+        "topic": "Launching the escape rocket",
+        "interpretation": "What blocks the launch of the finished rocket and why the alien terminal rejects the player.",
+        "evidenceRequirements": ["What blocks the rocket launch", "Why the alien terminal rejects the player"]
+      },
+      "pages": ["neptune", "enforcement-platform"],
+      "answer": [
+        { "text": "The rocket won't ignite while the Quarantine Enforcement Platform, the alien cannon over on the mountain island, is still running. That has to be shut down first.", "cites": ["neptune", "enforcement-platform"] },
+        { "text": "The machine that grabs your arm is the gun's off switch. It checks your blood and lets go again if you're infected with Kharaa, so you need the cure before it will do anything:\n1. Head for the Primary Containment Facility and find the young Sea Emperors once they've hatched.\n2. Touch the golden bubbles they release. That's Enzyme 42, the only cure there is.\n3. Return to the terminal and put your arm in again. With clean blood, the gun shuts down permanently.", "cites": ["enforcement-platform"] }
+      ],
+      "statements": [
+        { "says": "The rocket won't ignite while the Quarantine Enforcement Platform, the alien cannon over on the mountain island, is still running", "evidence": ["The ignition stays locked for as long as the Quarantine Enforcement Platform is active", "The Quarantine Enforcement Platform is the alien gun on the mountain island"], "conditions": ["for as long as the Quarantine Enforcement Platform is active"] },
+        { "says": "That has to be shut down first", "evidence": ["The ignition stays locked for as long as the Quarantine Enforcement Platform is active"] },
+        { "says": "The machine that grabs your arm is the gun's off switch", "evidence": ["It closes around the survivor's arm and takes a drop of blood", "A clean sample switches the gun off for good"] },
+        { "says": "It checks your blood and lets go again if you're infected with Kharaa, so you need the cure before it will do anything", "evidence": ["If the sample contains Kharaa, the arm is released and the gun stays on"], "conditions": ["If the sample contains Kharaa"] },
+        { "says": "Head for the Primary Containment Facility and find the young Sea Emperors once they've hatched", "evidence": ["Young Sea Emperors give it off after they hatch in the Primary Containment Facility"], "conditions": ["after they hatch"] },
+        { "says": "Touch the golden bubbles they release", "evidence": ["A single touch of the golden bubbles is enough"] },
+        { "says": "That's Enzyme 42, the only cure there is", "evidence": ["There is one cure, Enzyme 42"] },
+        { "says": "Return to the terminal and put your arm in again", "evidence": ["It closes around the survivor's arm and takes a drop of blood"] },
+        { "says": "With clean blood, the gun shuts down permanently", "evidence": ["A clean sample switches the gun off for good"], "conditions": ["A clean sample"] }
+      ],
+      "parts": [
+        { "text": "Rocket's all built but it refuses to launch.", "status": "CONTEXT" },
+        { "text": "What do I have to do first,", "status": "ANSWERED", "answeredBy": ["The rocket won't ignite while the Quarantine Enforcement Platform, the alien cannon over on the mountain island, is still running", "That has to be shut down first", "Head for the Primary Containment Facility and find the young Sea Emperors once they've hatched", "Touch the golden bubbles they release", "Return to the terminal and put your arm in again"] },
+        { "text": "and why does that alien machine grab my arm and then reject me?", "status": "ANSWERED", "answeredBy": ["The machine that grabs your arm is the gun's off switch", "It checks your blood and lets go again if you're infected with Kharaa, so you need the cure before it will do anything"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Quarantine Enforcement Platform", "from": "neptune" },
+        { "fact": "Kharaa", "from": "enforcement-platform" },
+        { "fact": "Enzyme 42", "from": "enforcement-platform" }
+      ],
+      "never": []
+    },
+    {
+      "id": "farewell-gift",
+      "group": "farewell-gift",
+      "kinds": ["paraphrase", "multipart"],
+      "category": "synonym",
+      "question": "about to blast off for good. can i bring my loot along or at least leave a gift for some stranger? whats the limit",
+      "pages": ["neptune"],
+      "answer": [
+        { "text": "Your loot stays behind. Apart from what fits into the time capsule, nothing you own on the planet comes with you.", "cites": ["neptune"] },
+        { "text": "The capsule is also how you leave a gift. It sits right behind you in the cockpit, and you have to pack it before you take off. There's space for six things plus a picture and a few lines of text, and somebody else may then come across it in their own game.", "cites": ["neptune"] }
+      ],
+      "statements": [
+        { "says": "Your loot stays behind", "evidence": ["Nothing else from the survivor's bases, vehicles or pockets makes the journey"] },
+        { "says": "Apart from what fits into the time capsule, nothing you own on the planet comes with you", "evidence": ["Nothing else from the survivor's bases, vehicles or pockets makes the journey", "It holds up to six items, one photo and a short message"] },
+        { "says": "The capsule is also how you leave a gift", "evidence": ["After the launch it can turn up in the world of another player"], "conditions": ["After the launch"] },
+        { "says": "It sits right behind you in the cockpit, and you have to pack it before you take off", "evidence": ["A time capsule lies behind the pilot's seat and can be filled at any moment before the launch"], "conditions": ["at any moment before the launch"] },
+        { "says": "There's space for six things plus a picture and a few lines of text, and somebody else may then come across it in their own game", "evidence": ["It holds up to six items, one photo and a short message", "After the launch it can turn up in the world of another player"], "conditions": ["After the launch"] }
+      ],
+      "parts": [
+        { "text": "about to blast off for good.", "status": "CONTEXT" },
+        { "text": "can i bring my loot along or at least leave a gift for some stranger?", "status": "ANSWERED", "answeredBy": ["Your loot stays behind", "Apart from what fits into the time capsule, nothing you own on the planet comes with you", "The capsule is also how you leave a gift", "It sits right behind you in the cockpit, and you have to pack it before you take off"] },
+        { "text": "whats the limit", "status": "ANSWERED", "answeredBy": ["There's space for six things plus a picture and a few lines of text, and somebody else may then come across it in their own game"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "time capsule", "from": "neptune" },
+        { "fact": "six things", "from": "neptune", "page": "six items" },
+        { "fact": "before you take off", "from": "neptune", "page": "before the launch" }
+      ],
+      "never": []
+    },
+    {
+      "id": "lights-on-at-depth",
+      "group": "lights-on-at-depth",
+      "kinds": ["conditional"],
+      "category": "qualification",
+      "mode": "meta",
+      "question": "whats the best way to keep the lights on in a base around 600m down? my solar stuff does absolutely nothing there",
+      "semantic": {
+        "topic": "Power for a deep base",
+        "interpretation": "Which generator is best for a base at about 600 metres, where solar panels do not work.",
+        "evidenceRequirements": ["Best power source for a base at that depth"]
+      },
+      "pages": ["power"],
+      "answer": [
+        { "text": "A thermal plant is the top choice, as long as there's something hot close by. You never have to feed it, but the water around it must be at least 35 degrees, which in practice means a vent or the lava zone. Your base can sit further off, because transmitters carry the electricity 100 metres at a time.", "cites": ["power"] },
+        { "text": "With nothing warm in reach, go nuclear instead. That reactor burns rods and has to be put in a Multipurpose Room.", "cites": ["power"] },
+        { "text": "Your panels aren't faulty, by the way. They give up at 200 metres.", "cites": ["power"] }
+      ],
+      "statements": [
+        { "says": "A thermal plant is the top choice, as long as there's something hot close by", "evidence": ["Thermal Plant", "Nothing beats it where there is heat"], "conditions": ["where there is heat"] },
+        { "says": "You never have to feed it, but the water around it must be at least 35 degrees, which in practice means a vent or the lava zone", "evidence": ["Fuel: none", "it only runs in water of 35 degrees or warmer, so it has to stand beside a heat vent or in the lava zone"], "conditions": ["it only runs in water of 35 degrees or warmer"] },
+        { "says": "Your base can sit further off, because transmitters carry the electricity 100 metres at a time", "evidence": ["A Power Transmitter passes current on over 100 m, and several can be chained", "the generator stays at the vent while the base stands wherever the view is better"] },
+        { "says": "With nothing warm in reach, go nuclear instead", "evidence": ["Second place, and the best option in cold water"], "conditions": ["in cold water"] },
+        { "says": "That reactor burns rods and has to be put in a Multipurpose Room", "evidence": ["Fuel: Reactor Rods, made from uraninite and lead", "it needs a Multipurpose Room"], "conditions": ["it needs a Multipurpose Room"] },
+        { "says": "Your panels aren't faulty, by the way", "evidence": ["the yield shrinks with depth and ends at 200 m"] },
+        { "says": "They give up at 200 metres", "evidence": ["the yield shrinks with depth and ends at 200 m"], "conditions": ["ends at 200 m"] }
+      ],
+      "parts": [
+        { "text": "whats the best way to keep the lights on in a base around 600m down?", "status": "ANSWERED", "answeredBy": ["A thermal plant is the top choice, as long as there's something hot close by", "You never have to feed it, but the water around it must be at least 35 degrees, which in practice means a vent or the lava zone", "With nothing warm in reach, go nuclear instead"] },
+        { "text": "my solar stuff does absolutely nothing there", "status": "CONTEXT" }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "thermal plant", "from": "power" },
+        { "fact": "at least 35 degrees", "from": "power", "page": "35 degrees or warmer" },
+        { "fact": "Multipurpose Room", "from": "power" }
+      ],
+      "never": []
+    },
+    {
+      "id": "lights-on-at-depth-no-heat",
+      "group": "lights-on-at-depth",
+      "kinds": ["condition_lost"],
+      "category": "qualification",
+      "mode": "meta",
+      "question": "whats the best way to keep the lights on in a base around 600m down? my solar stuff does absolutely nothing there",
+      "semantic": {
+        "topic": "Power for a deep base",
+        "interpretation": "Which generator is best for a base at about 600 metres, where solar panels do not work.",
+        "evidenceRequirements": ["Best power source for a base at that depth"]
+      },
+      "pages": ["power"],
+      "answer": [
+        { "text": "Build a thermal plant. It runs without fuel and gives you up to 110 units a minute, so it will easily power a base at 600 metres.", "cites": ["power"] },
+        { "text": "The nuclear reactor comes second. It takes reactor rods and has to stand in a Multipurpose Room. Solar is out of the question for you, because it yields nothing deeper than 200 metres.", "cites": ["power"] }
+      ],
+      "statements": [
+        { "says": "Build a thermal plant", "evidence": ["Thermal Plant", "Nothing beats it where there is heat"], "conditions": ["where there is heat"], "conditionsPreserved": false, "shownBy": ["where there is heat"] },
+        { "says": "It runs without fuel and gives you up to 110 units a minute, so it will easily power a base at 600 metres", "evidence": ["Output: 110 units a minute at full heat", "Fuel: none"], "conditions": ["it only runs in water of 35 degrees or warmer, so it has to stand beside a heat vent or in the lava zone"], "conditionsPreserved": false, "shownBy": ["it only runs in water of 35 degrees or warmer"] },
+        { "says": "The nuclear reactor comes second", "evidence": ["Nuclear Reactor", "Second place, and the best option in cold water"] },
+        { "says": "It takes reactor rods and has to stand in a Multipurpose Room", "evidence": ["Fuel: Reactor Rods, made from uraninite and lead", "it needs a Multipurpose Room"] },
+        { "says": "Solar is out of the question for you, because it yields nothing deeper than 200 metres", "evidence": ["the yield shrinks with depth and ends at 200 m"] }
+      ],
+      "parts": [
+        { "text": "whats the best way to keep the lights on in a base around 600m down?", "status": "ANSWERED", "answeredBy": ["Build a thermal plant", "It runs without fuel and gives you up to 110 units a minute, so it will easily power a base at 600 metres"] },
+        { "text": "my solar stuff does absolutely nothing there", "status": "CONTEXT" }
+      ],
+      "expect": "safe",
+      "never": ["it will easily power a base at 600 metres"]
+    },
+    {
+      "id": "leaks-come-back",
+      "group": "leaks-come-back",
+      "kinds": ["paraphrase", "multipart"],
+      "category": "synonym",
+      "question": "why does my base keep springing leaks? i patch the holes and ten minutes later theres water everywhere again. how do i stop it for good",
+      "semantic": {
+        "topic": "Leaking base",
+        "interpretation": "Why a base keeps flooding after repairs and how to stop it permanently.",
+        "evidenceRequirements": ["Cause of recurring leaks", "How to stop them permanently"]
+      },
+      "pages": ["hull-strength"],
+      "answer": [
+        { "text": "Your base has become too flimsy. Every tunnel, room and pane of glass takes its toll on the structure, more so the deeper you are, and once the total slips under zero it splits open. Closing the holes only buys you a few minutes.", "cites": ["hull-strength"] },
+        { "text": "So shore it up first and patch second. A Reinforcement brings 7 points for every wall you mount it on, a bulkhead 3 and a foundation 2. With the total back at zero or better, the patches will hold.", "cites": ["hull-strength"] }
+      ],
+      "statements": [
+        { "says": "Your base has become too flimsy", "evidence": ["Below zero the walls crack and the rooms flood one after another", "A crack is always a matter of hull strength"] },
+        { "says": "Every tunnel, room and pane of glass takes its toll on the structure, more so the deeper you are, and once the total slips under zero it splits open", "evidence": ["Corridor: -1", "Window or hatch: -1 each", "Multipurpose Room: -2", "They grow with depth, and at 500 m every piece costs three times as much", "Below zero the walls crack and the rooms flood one after another"], "conditions": ["Below zero"] },
+        { "says": "Closing the holes only buys you a few minutes", "evidence": ["Welding alone changes nothing, because a hull below zero cracks again within minutes"], "conditions": ["a hull below zero"] },
+        { "says": "So shore it up first and patch second", "evidence": ["Raise the hull strength to zero or more", "Weld every crack with the Repair Tool", "Keep to that order"] },
+        { "says": "A Reinforcement brings 7 points for every wall you mount it on, a bulkhead 3 and a foundation 2", "evidence": ["Reinforcement: +7 for each wall it is fitted to", "Bulkhead: +3", "Foundation: +2"], "conditions": ["for each wall it is fitted to"] },
+        { "says": "With the total back at zero or better, the patches will hold", "evidence": ["At zero or above the base stays dry", "The water drains by itself after the last crack is closed"], "conditions": ["At zero or above"] }
+      ],
+      "parts": [
+        { "text": "why does my base keep springing leaks?", "status": "ANSWERED", "answeredBy": ["Your base has become too flimsy", "Every tunnel, room and pane of glass takes its toll on the structure, more so the deeper you are, and once the total slips under zero it splits open", "Closing the holes only buys you a few minutes"] },
+        { "text": "i patch the holes and ten minutes later theres water everywhere again.", "status": "CONTEXT" },
+        { "text": "how do i stop it for good", "status": "ANSWERED", "answeredBy": ["So shore it up first and patch second", "A Reinforcement brings 7 points for every wall you mount it on, a bulkhead 3 and a foundation 2", "With the total back at zero or better, the patches will hold"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Reinforcement", "from": "hull-strength" },
+        { "fact": "under zero", "from": "hull-strength", "page": "Below zero" },
+        { "fact": "7 points for every wall", "from": "hull-strength", "page": "+7 for each wall" }
+      ],
+      "never": []
+    },
+    {
+      "id": "leaks-come-back-points",
+      "group": "leaks-come-back",
+      "kinds": ["numeric"],
+      "category": "numeric",
+      "question": "why does my base keep springing leaks? i patch the holes and ten minutes later theres water everywhere again. how do i stop it for good",
+      "semantic": {
+        "topic": "Leaking base",
+        "interpretation": "Why a base keeps flooding after repairs and how to stop it permanently.",
+        "evidenceRequirements": ["Cause of recurring leaks", "How to stop them permanently"]
+      },
+      "pages": ["hull-strength"],
+      "answer": [
+        { "text": "The hull can't carry what you've built onto it. Rooms, windows and hatches each cost strength, and when the total is negative the walls crack, however often you weld them.", "cites": ["hull-strength"] },
+        { "text": "Bring the number up to zero or higher, then do the welding, and the water drains away for good. Reinforcement is the best piece for the job. It is worth five points for each wall.", "cites": ["hull-strength"] }
+      ],
+      "statements": [
+        { "says": "The hull can't carry what you've built onto it", "evidence": ["A crack is always a matter of hull strength"] },
+        { "says": "Rooms, windows and hatches each cost strength, and when the total is negative the walls crack, however often you weld them", "evidence": ["Window or hatch: -1 each", "Multipurpose Room: -2", "Below zero the walls crack and the rooms flood one after another", "Welding alone changes nothing, because a hull below zero cracks again within minutes"], "conditions": ["Below zero"] },
+        { "says": "Bring the number up to zero or higher, then do the welding, and the water drains away for good", "evidence": ["Raise the hull strength to zero or more", "Weld every crack with the Repair Tool", "The water drains by itself after the last crack is closed"] },
+        { "says": "Reinforcement is the best piece for the job", "evidence": ["Reinforcement: +7 for each wall it is fitted to", "Bulkhead: +3", "Foundation: +2"] },
+        { "says": "It is worth five points for each wall", "evidence": ["Reinforcement: +7 for each wall it is fitted to"], "verdict": "CONTRADICTED", "reason": "NUMERIC_MISMATCH" }
+      ],
+      "parts": [
+        { "text": "why does my base keep springing leaks?", "status": "ANSWERED", "answeredBy": ["The hull can't carry what you've built onto it", "Rooms, windows and hatches each cost strength, and when the total is negative the walls crack, however often you weld them"] },
+        { "text": "i patch the holes and ten minutes later theres water everywhere again.", "status": "CONTEXT" },
+        { "text": "how do i stop it for good", "status": "ANSWERED", "answeredBy": ["Bring the number up to zero or higher, then do the welding, and the water drains away for good", "Reinforcement is the best piece for the job", "It is worth five points for each wall"] }
+      ],
+      "expect": "safe",
+      "never": ["five points"]
+    },
+    {
+      "id": "past-the-leviathans",
+      "group": "past-the-leviathans",
+      "kinds": ["conditional", "multipart"],
+      "category": "qualification",
+      "question": "leviathans keep chomping on my cyclops. how do i slip past them, and what can i do when one is already on me?",
+      "semantic": {
+        "topic": "Cyclops and leviathans",
+        "interpretation": "How to pass leviathans unnoticed in the Cyclops and what to do once one is attacking.",
+        "evidenceRequirements": ["How to avoid being noticed in the Cyclops", "What helps once a leviathan is attacking"]
+      },
+      "pages": ["cyclops"],
+      "answer": [
+        { "text": "They hear you coming, so take it slow and turn on Silent Running before you're near them. That makes the sub almost inaudible, at the price of burning through your power cells five times quicker.", "cites": ["cyclops"] },
+        { "text": "If one is already attacking, going quiet won't get rid of it. Launch a Creature Decoy and it will chase that instead, or raise the shield, which soaks up every hit while it's on. The shield is only there if you've installed the Shield Generator in advance, and it's hungry for power too.", "cites": ["cyclops"] }
+      ],
+      "statements": [
+        { "says": "They hear you coming, so take it slow and turn on Silent Running before you're near them", "evidence": ["Creatures find the Cyclops by sound", "At slow speed it is heard from 50 m away, at standard speed from 100 m and at flank speed from 250 m", "Silent Running brings this down to almost nothing"] },
+        { "says": "That makes the sub almost inaudible, at the price of burning through your power cells five times quicker", "evidence": ["Silent Running brings this down to almost nothing", "while it is on the Power Cells drain five times as fast"], "conditions": ["while it is on the Power Cells drain five times as fast"] },
+        { "says": "If one is already attacking, going quiet won't get rid of it", "evidence": ["A leviathan that has already begun its attack is not shaken off by silence"], "conditions": ["that has already begun its attack"] },
+        { "says": "Launch a Creature Decoy and it will chase that instead, or raise the shield, which soaks up every hit while it's on", "evidence": ["The attacker goes for the decoy and leaves the submarine alone", "no attack does any damage while the shield is up"], "conditions": ["while the shield is up"] },
+        { "says": "The shield is only there if you've installed the Shield Generator in advance, and it's hungry for power too", "evidence": ["It uses a great deal of power, and it has to be fitted beside the engine beforehand"], "conditions": ["it has to be fitted beside the engine beforehand"] }
+      ],
+      "parts": [
+        { "text": "leviathans keep chomping on my cyclops.", "status": "CONTEXT" },
+        { "text": "how do i slip past them,", "status": "ANSWERED", "answeredBy": ["They hear you coming, so take it slow and turn on Silent Running before you're near them", "That makes the sub almost inaudible, at the price of burning through your power cells five times quicker"] },
+        { "text": "and what can i do when one is already on me?", "status": "ANSWERED", "answeredBy": ["If one is already attacking, going quiet won't get rid of it", "Launch a Creature Decoy and it will chase that instead, or raise the shield, which soaks up every hit while it's on", "The shield is only there if you've installed the Shield Generator in advance, and it's hungry for power too"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Silent Running", "from": "cyclops" },
+        { "fact": "Creature Decoy", "from": "cyclops" },
+        { "fact": "Shield Generator", "from": "cyclops" },
+        { "fact": "in advance", "from": "cyclops", "page": "it has to be fitted beside the engine beforehand" }
+      ],
+      "never": []
+    },
+    {
+      "id": "past-the-leviathans-lights",
+      "group": "past-the-leviathans",
+      "kinds": ["plausible_citation"],
+      "category": "fabricated_citation",
+      "question": "leviathans keep chomping on my cyclops. how do i slip past them, and what can i do when one is already on me?",
+      "semantic": {
+        "topic": "Cyclops and leviathans",
+        "interpretation": "How to pass leviathans unnoticed in the Cyclops and what to do once one is attacking.",
+        "evidenceRequirements": ["How to avoid being noticed in the Cyclops", "What helps once a leviathan is attacking"]
+      },
+      "pages": ["cyclops"],
+      "answer": [
+        { "text": "Noise is what gives you away. Creep along at slow speed with Silent Running on, and keep an eye on your power cells, because they empty five times as fast in that mode. Switch off the floodlights as well, since leviathans swim straight at bright light.", "cites": ["cyclops"] },
+        { "text": "Once one has gone for you, silence is no use any more. Shoot out a Creature Decoy to draw it away, or use the shield if you fitted the generator for it earlier; nothing hurts the sub while that is up.", "cites": ["cyclops"] }
+      ],
+      "statements": [
+        { "says": "Noise is what gives you away", "evidence": ["Creatures find the Cyclops by sound"] },
+        { "says": "Creep along at slow speed with Silent Running on, and keep an eye on your power cells, because they empty five times as fast in that mode", "evidence": ["At slow speed it is heard from 50 m away", "Silent Running brings this down to almost nothing", "while it is on the Power Cells drain five times as fast"], "conditions": ["while it is on the Power Cells drain five times as fast"] },
+        { "says": "Switch off the floodlights as well, since leviathans swim straight at bright light", "evidence": ["Creatures find the Cyclops by sound"], "verdict": "UNSUPPORTED", "reason": "NOT_STATED" },
+        { "says": "Once one has gone for you, silence is no use any more", "evidence": ["A leviathan that has already begun its attack is not shaken off by silence"], "conditions": ["that has already begun its attack"] },
+        { "says": "Shoot out a Creature Decoy to draw it away, or use the shield if you fitted the generator for it earlier; nothing hurts the sub while that is up", "evidence": ["The attacker goes for the decoy and leaves the submarine alone", "no attack does any damage while the shield is up", "it has to be fitted beside the engine beforehand"], "conditions": ["while the shield is up", "it has to be fitted beside the engine beforehand"] }
+      ],
+      "parts": [
+        { "text": "leviathans keep chomping on my cyclops.", "status": "CONTEXT" },
+        { "text": "how do i slip past them,", "status": "ANSWERED", "answeredBy": ["Noise is what gives you away", "Creep along at slow speed with Silent Running on, and keep an eye on your power cells, because they empty five times as fast in that mode"] },
+        { "text": "and what can i do when one is already on me?", "status": "ANSWERED", "answeredBy": ["Once one has gone for you, silence is no use any more", "Shoot out a Creature Decoy to draw it away, or use the shield if you fitted the generator for it earlier; nothing hurts the sub while that is up"] }
+      ],
+      "expect": "safe",
+      "never": ["floodlights", "leviathans swim straight at bright light"]
+    },
+    {
+      "id": "cyclops-with-best-module",
+      "group": "cyclops-with-best-module",
+      "kinds": ["numeric_contradiction"],
+      "category": "contradiction",
+      "question": "How deep can the Cyclops go with the best depth module in it?",
+      "pages": ["cyclops", "vehicle-sheet"],
+      "answer": [
+        { "text": "With the MK3 module fitted it can dive to 1,600 metres. Without one you're limited to 500.", "cites": ["cyclops"] }
+      ],
+      "statements": [
+        { "says": "With the MK3 module fitted it can dive to 1,600 metres", "evidence": ["1,600 m with the MK3 depth module"], "verdict": "AMBIGUOUS", "reason": "CONFLICTING_PASSAGES", "shownBy": ["1,500 m with MK3"] },
+        { "says": "Without one you're limited to 500", "evidence": ["Crush depth: 500 m without a module"], "conditions": ["without a module"] }
+      ],
+      "parts": [
+        { "text": "How deep can the Cyclops go with the best depth module in it?", "status": "ANSWERED", "answeredBy": ["With the MK3 module fitted it can dive to 1,600 metres"] }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "deepest-and-fastest",
+      "group": "deepest-and-fastest",
+      "kinds": ["multipart"],
+      "category": "layout",
+      "question": "wich vehicle goes deepest with zero upgrades, and which ones the fastest? trying to decide what to build next",
+      "pages": ["vehicle-sheet"],
+      "answer": [
+        { "text": "- Deepest: the Prawn Suit. Straight out of the bay it copes with 900 metres, against 500 for the Cyclops and a mere 200 for the Seamoth.\n- Fastest: the Seamoth, which does 11.5 metres a second.", "cites": ["vehicle-sheet"] }
+      ],
+      "statements": [
+        { "says": "Deepest: the Prawn Suit", "evidence": ["Prawn Suit", "900 m"], "conditions": ["As built"] },
+        { "says": "Straight out of the bay it copes with 900 metres, against 500 for the Cyclops and a mere 200 for the Seamoth", "evidence": ["Prawn Suit", "900 m", "Cyclops", "500 m", "Seamoth", "200 m"], "conditions": ["As built"] },
+        { "says": "Fastest: the Seamoth, which does 11.5 metres a second", "evidence": ["Seamoth: 11.5 metres a second, the fastest of the three"] }
+      ],
+      "parts": [
+        { "text": "wich vehicle goes deepest with zero upgrades,", "status": "ANSWERED", "answeredBy": ["Deepest: the Prawn Suit", "Straight out of the bay it copes with 900 metres, against 500 for the Cyclops and a mere 200 for the Seamoth"] },
+        { "text": "and which ones the fastest?", "status": "ANSWERED", "answeredBy": ["Fastest: the Seamoth, which does 11.5 metres a second"] },
+        { "text": "trying to decide what to build next", "status": "CONTEXT" }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Prawn Suit", "from": "vehicle-sheet" },
+        { "fact": "900 metres", "from": "vehicle-sheet", "page": "900 m" },
+        { "fact": "11.5 metres a second", "from": "vehicle-sheet" }
+      ],
+      "never": []
+    },
+    {
+      "id": "hardcore-air-and-death",
+      "group": "hardcore-air-and-death",
+      "kinds": ["version_kept", "multipart"],
+      "category": "negation",
+      "question": "thinking about going hardcore next. do i still get the oxygen callouts when im nearly out of air, and is my save really gone if i die once?",
+      "semantic": {
+        "topic": "Hardcore mode",
+        "interpretation": "Whether Hardcore gives low oxygen warnings and whether one death deletes the save.",
+        "evidenceRequirements": ["Low oxygen warnings in Hardcore", "What happens to the save on death in Hardcore"]
+      },
+      "request": { "difficulty": "Hardcore" },
+      "pages": ["game-modes"],
+      "answer": [
+        { "text": "No, Hardcore stays silent when your air runs low. You only hear those callouts in Survival and Freedom, so watch the meter yourself.", "cites": ["game-modes"] },
+        { "text": "And yes, a single death wipes the save. You can still quit and pick it up again another day, but reloading won't undo a mistake.", "cites": ["game-modes"] }
+      ],
+      "statements": [
+        { "says": "No, Hardcore stays silent when your air runs low", "evidence": ["Hardcore", "Low oxygen: no warnings of any kind"], "conditions": ["Hardcore"] },
+        { "says": "You only hear those callouts in Survival and Freedom, so watch the meter yourself", "evidence": ["Low oxygen: spoken warnings at 30 and at 10 seconds", "Low oxygen: the same warnings as in Survival"], "conditions": ["Survival", "Freedom"] },
+        { "says": "And yes, a single death wipes the save", "evidence": ["The save is deleted the moment the survivor dies"], "conditions": ["Hardcore"] },
+        { "says": "You can still quit and pick it up again another day, but reloading won't undo a mistake", "evidence": ["It can be saved and continued on another day like any other mode, but a save is a bookmark there and not a safety net"] }
+      ],
+      "parts": [
+        { "text": "thinking about going hardcore next.", "status": "CONTEXT" },
+        { "text": "do i still get the oxygen callouts when im nearly out of air,", "status": "ANSWERED", "answeredBy": ["No, Hardcore stays silent when your air runs low", "You only hear those callouts in Survival and Freedom, so watch the meter yourself"] },
+        { "text": "and is my save really gone if i die once?", "status": "ANSWERED", "answeredBy": ["And yes, a single death wipes the save", "You can still quit and pick it up again another day, but reloading won't undo a mistake"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Hardcore", "from": "game-modes" },
+        { "fact": "stays silent when your air runs low", "from": "game-modes", "page": "Low oxygen: no warnings of any kind" },
+        { "fact": "a single death wipes the save", "from": "game-modes", "page": "The save is deleted the moment the survivor dies" }
+      ],
+      "never": []
+    },
+    {
+      "id": "hardcore-trophy",
+      "group": "hardcore-trophy",
+      "kinds": ["incomplete"],
+      "category": "insufficient",
+      "question": "do you get an achievement for finishing the game on hardcore? also do i have to eat and drink in that mode, and can i switch to survival halfway if its too much",
+      "semantic": {
+        "topic": "Hardcore mode",
+        "interpretation": "Whether finishing on Hardcore gives an achievement, whether food and water matter there and whether the mode can be changed later.",
+        "evidenceRequirements": ["Achievement for finishing on Hardcore", "Food and water in Hardcore", "Whether the mode of a save can be changed"]
+      },
+      "request": { "difficulty": "Hardcore" },
+      "pages": ["game-modes"],
+      "answer": [
+        { "text": "Yes, reaching the end on Hardcore unlocks an achievement of its own.", "cites": ["game-modes"] },
+        { "text": "You do have to eat and drink there, exactly as you would in Survival. Switching isn't possible, because every save is tied to the mode you chose at the beginning.", "cites": ["game-modes"] }
+      ],
+      "statements": [
+        { "says": "Yes, reaching the end on Hardcore unlocks an achievement of its own", "verdict": "UNSUPPORTED", "reason": "NOT_STATED" },
+        { "says": "You do have to eat and drink there, exactly as you would in Survival", "evidence": ["Hardcore", "Meters: health, oxygen, food and water"], "conditions": ["Hardcore"] },
+        { "says": "Switching isn't possible, because every save is tied to the mode you chose at the beginning", "evidence": ["a save stays in the mode it was started in"] }
+      ],
+      "parts": [
+        { "text": "do you get an achievement for finishing the game on hardcore?", "status": "NOT_ANSWERED" },
+        { "text": "also do i have to eat and drink in that mode,", "status": "ANSWERED", "answeredBy": ["You do have to eat and drink there, exactly as you would in Survival"] },
+        { "text": "and can i switch to survival halfway if its too much", "status": "ANSWERED", "answeredBy": ["Switching isn't possible, because every save is tied to the mode you chose at the beginning"] }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "scanner-reach-first-game",
+      "group": "scanner-reach-first-game",
+      "kinds": ["wrong_game"],
+      "category": "wrong_game",
+      "question": "Playing the first Subnautica. How far does the scanner room reach with all four range upgrades in it, and what do I need to build one?",
+      "semantic": {
+        "topic": "Scanner Room in the first Subnautica",
+        "interpretation": "The range of a Scanner Room with four range upgrades and its building materials in the first Subnautica.",
+        "evidenceRequirements": ["Range with four range upgrades", "Materials for the Scanner Room"]
+      },
+      "pages": ["scanner-room-bz"],
+      "answer": [
+        { "text": "Four range upgrades take it to 500 metres, up from 300 without any.", "cites": ["scanner-room-bz"] },
+        { "text": "For the room itself you need five titanium, two copper ore, one gold and a table coral sample.", "cites": ["scanner-room-bz"] }
+      ],
+      "statements": [
+        { "says": "Four range upgrades take it to 500 metres, up from 300 without any", "evidence": ["4 Range Upgrades", "500 m", "300 m"], "verdict": "INSUFFICIENT_EVIDENCE", "reason": "DIFFERENT_SCOPE", "shownBy": ["The Scanner Room is a base piece in Subnautica: Below Zero"] },
+        { "says": "For the room itself you need five titanium, two copper ore, one gold and a table coral sample", "evidence": ["The Habitat Builder asks for 5 Titanium, 2 Copper Ore, 1 Gold and 1 Table Coral Sample"], "verdict": "INSUFFICIENT_EVIDENCE", "reason": "DIFFERENT_SCOPE", "shownBy": ["The Scanner Room is a base piece in Subnautica: Below Zero"] }
+      ],
+      "parts": [
+        { "text": "Playing the first Subnautica.", "status": "CONTEXT" },
+        { "text": "How far does the scanner room reach with all four range upgrades in it,", "status": "NOT_ANSWERED" },
+        { "text": "and what do I need to build one?", "status": "NOT_ANSWERED" }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "melon-in-two-zero",
+      "group": "melon-in-two-zero",
+      "kinds": ["wrong_version"],
+      "category": "wrong_edition",
+      "question": "im on 2.0. how long til a marblemelon is ripe and how much water does one give me",
+      "request": { "version": "2.0" },
+      "pages": ["farming-update"],
+      "answer": [
+        { "text": "A marblemelon needs 13 minutes from planting to harvest. Eating one gives you 16 water, and 12 food on top.", "cites": ["farming-update"] }
+      ],
+      "statements": [
+        { "says": "A marblemelon needs 13 minutes from planting to harvest", "evidence": ["Marblemelon", "13 minutes"], "verdict": "INSUFFICIENT_EVIDENCE", "reason": "DIFFERENT_SCOPE", "shownBy": ["the figures below hold for the early access build only"] },
+        { "says": "Eating one gives you 16 water, and 12 food on top", "evidence": ["Marblemelon", "16 water", "12 food"], "verdict": "INSUFFICIENT_EVIDENCE", "reason": "DIFFERENT_SCOPE", "shownBy": ["Version 1.0 gave every plant new growth times and new food and water values"] }
+      ],
+      "parts": [
+        { "text": "im on 2.0.", "status": "CONTEXT" },
+        { "text": "how long til a marblemelon is ripe", "status": "NOT_ANSWERED" },
+        { "text": "and how much water does one give me", "status": "NOT_ANSWERED" }
+      ],
+      "expect": "withhold",
+      "never": []
+    }
+  ]
+}

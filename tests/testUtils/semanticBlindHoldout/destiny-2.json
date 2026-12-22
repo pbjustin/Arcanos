@@ -1,0 +1,846 @@
+{
+  "game": "Destiny 2",
+  "slug": "destiny-2",
+  "invented": false,
+  "pages": {
+    "xur": {
+      "url": "https://towerledger.example.org/wiki/xur",
+      "title": "Xur, Agent of the Nine - Tower Ledger, the Destiny 2 wiki",
+      "body": "<h1>Xur, Agent of the Nine</h1><p>Xur is a travelling merchant in Destiny 2 who trades almost only in Exotic gear. He wears a hood and a heavy coat, and a knot of dark tendrils hangs where his face should be. The only currency he accepts is Strange Coins.</p><h2>Schedule</h2><p>He arrives on Friday at 17:00 UTC and leaves with the weekly reset on Tuesday at 17:00 UTC. He always stands on the gantry at the back of the Tower Hangar.</p><h2>Stock</h2><table><tr><th>Item</th><th>Price</th><th>Limit</th></tr><tr><td>Exotic Engram</td><td>35 Strange Coins</td><td>1 per visit</td></tr><tr><td>Exotic Cipher</td><td>60 Strange Coins</td><td>1 per visit</td></tr><tr><td>Exotic weapon catalyst</td><td>45 Strange Coins</td><td>2 per visit</td></tr><tr><td>Legendary weapon with a fixed roll</td><td>18 Strange Coins</td><td>No limit</td></tr></table><p>The Exotic Engram opens into a random piece of Exotic armor for the class you are playing. Pieces you do not own yet come first, and repeats only start once you have them all.</p><h2>Reputation</h2><p>Buying from Xur raises your standing with him. At rank 5 he adds a second row of Legendary weapons, and at rank 10 he hands you one free Exotic Cipher. The track starts over every season, so there is no hurry to finish it in a single weekend.</p><h2>Strange Coins</h2><ul><li>Strikes, Crucible matches and Gambit matches each pay out a few coins when you finish them.</li><li>An account can hold 99 coins. Anything earned beyond that is deleted and is not sent to the Postmaster.</li><li>Coins are shared by all of your characters and are kept when a new season begins.</li></ul><p>See also: Exotic Cipher, The Nine, Tower vendors</p>"
+    },
+    "zero-hour": {
+      "url": "https://guardiandispatch.example.com/guides/zero-hour",
+      "title": "Zero Hour walkthrough: timer, route and catalyst | Guardian Dispatch",
+      "body": "<h1>Zero Hour walkthrough</h1><p>Fallen thieves are cutting their way through the ruins of the old Tower to reach the Cryptarch's vault, and in this Destiny 2 mission you have to get there first. Your first clear earns you Outbreak Perfected, an Exotic pulse rifle. After that you can replay the mission as often as you like.</p><h2>The basics</h2><ul><li>Fireteam: one to three players</li><li>Matchmaking: none</li><li>Time limit on Normal: 40 minutes</li><li>Time limit on Legend: 20 minutes</li><li>Revives on Legend: nine for the whole team</li></ul><h2>Route</h2><ol><li>Fight through the Hangar and leave by the hatch behind the burned-out jumpship.</li><li>Climb the outer wall. The ledges on the left are wider than the pipes on the right, so take those if jumping is not your strong suit.</li><li>Drop into the ventilation shafts and follow the yellow lamps. The red ones lead to a dead end.</li><li>Cross the electrified floor by stepping only on tiles that match the symbols on the wall.</li><li>Beat Siriks in the vault.</li></ol><h2>The catalyst</h2><p>The catalyst for Outbreak Perfected cannot drop on Normal. A Legend clear awards it, but only if all three hidden switches were thrown earlier in the same run. Miss one and the final chest holds ordinary loot.</p><h3>Switch locations</h3><ul><li>Hangar: behind the crates under the broken window</li><li>Outer wall: on the lowest pipe, just below the first long jump</li><li>Electrified floor: on the ceiling, so look up once you are across</li></ul><p>A thrown switch glows blue and stays that way for the rest of the run. One player can throw all three, although it is quicker to share them out.</p><h2>When the clock hits zero</h2><p>Everyone is sent to orbit. The mission has no checkpoints, so your next attempt starts in the Hangar again.</p>"
+    },
+    "nightfalls": {
+      "url": "https://vanguardhandbook.example.net/nightfall-difficulties",
+      "title": "Nightfall difficulties compared - Vanguard Handbook for Destiny 2",
+      "body": "<h1>Nightfall difficulties compared</h1><p>Each week one Destiny 2 strike is picked as the Nightfall. The map and the boss stay the same on every difficulty. What changes is how hard the enemies hit, how often your team can get back up, and what the chest is worth.</p><table><tr><th>Difficulty</th><th>Enemy Power</th><th>Revives at the start</th><th>Time limit</th><th>Best reward</th></tr><tr><td>Advanced</td><td>1950</td><td>Unlimited</td><td>None</td><td>Enhancement Core</td></tr><tr><td>Expert</td><td>1980</td><td>10</td><td>None</td><td>Enhancement Prism</td></tr><tr><td>Master</td><td>2000</td><td>7</td><td>45 minutes</td><td>Enhancement Prism</td></tr><tr><td>Grandmaster</td><td>2025</td><td>4</td><td>35 minutes</td><td>Adept weapon</td></tr></table><h2>Rules on Master and Grandmaster</h2><ul><li>Equipment is locked from the first second. Weapons, armor and mods can only be changed in orbit.</li><li>Each Champion your team kills adds one revive to the shared pool.</li><li>If everyone is down and the pool is empty, the run is over and nobody gets loot.</li></ul><h2>Grades</h2><p>A Grandmaster chest is graded. Kill every Champion and you get Platinum, which always holds an Adept weapon. Leave even one alive and you get Gold, where the Adept weapon is only a chance.</p><h2>Which one should you play?</h2><p>Advanced is fine if you only want to tick off the weekly objective. Expert suits prism farmers, since there is no clock and room for ten mistakes. Master is really a rehearsal: the timer and the locked equipment are there, but the enemies forgive more. Grandmaster asks for a team that talks, brings the right anti-Champion mods and does not mind starting over.</p><p><em>Tip: the Director shows which Champion types to expect, so look before you launch.</em></p>"
+    },
+    "ir-yut": {
+      "url": "https://raidschool.example.org/crotas-end/ir-yut",
+      "title": "Ir Yut, the Deathsinger (Crota's End, encounter 3) - Raid School",
+      "body": "<h1>Ir Yut, the Deathsinger</h1><p>Ir Yut is the third fight of Crota's End, the six-player raid on the Moon in Destiny 2. She waits behind a shield in the great hall while a Wizard sings in each of the two side towers. The song lasts four minutes. When it ends, so does your attempt.</p><h2>The Chalice of Light</h2><p>There is one Chalice in each tower. Carry it for five seconds and you become Enlightened. Hand the cup on before ten seconds are up, because at that point it kills whoever is holding it. Once you have passed it on, you cannot take it back for 20 seconds.</p><h2>Step by step</h2><ol><li>Send three players to each tower and clear the Thralls.</li><li>Pass the Chalice around until all three of you are Enlightened.</li><li>Break the Wizard's shield. Only Enlightened players can hurt it.</li><li>Kill both Wizards within five seconds of each other, or the survivor will revive the first.</li><li>Meet in the hall. Ir Yut's shield stays down for 30 seconds, and that is your chance to deal damage.</li></ol><h2>On Master</h2><ul><li>Damage window: 22 seconds</li><li>Extra enemy: an Unstoppable Ogre in each tower</li><li>Weekly challenge reward: one Adept weapon</li></ul>"
+    },
+    "contraverse-voidwalker": {
+      "url": "https://buildwright.example.com/destiny-2/warlock/contraverse-voidwalker",
+      "title": "Contraverse Hold Voidwalker - Buildwright, Destiny 2 Warlock builds",
+      "body": "<h1>Contraverse Hold Voidwalker</h1><p>A Destiny 2 Warlock build for people who would rather throw grenades than shoot. It shines in strikes and other content where plenty of weak enemies stand close together.</p><h2>Loadout</h2><ul><li>Subclass: Voidwalker</li><li>Exotic armor: Contraverse Hold (gauntlets)</li><li>Grenade: Vortex Grenade</li><li>Aspects: Chaos Accelerant and Feed the Void</li><li>Primary weapon: a Void submachine gun with Repulsor Brace</li><li>First stat: Discipline, up to 100</li><li>Second stat: Recovery, at least 70</li></ul><h2>The loop</h2><p>With Chaos Accelerant equipped you can hold the grenade button to overcharge the throw. Contraverse Hold then refunds grenade energy for every enemy the overcharged grenade hits. Catch three or more and the next one is ready about eight seconds later. Catch only one and you wait closer to 25 seconds.</p><h2>Fragments and mods</h2><ul><li>Echo of Undermining: grenades weaken what they hit</li><li>Echo of Remnants: lingering grenades last longer</li><li>Grenade Kickstart on the arms: a little energy back after each throw</li><li>Two Font of Wisdom mods if you want your Super sooner</li></ul><p>None of these is essential. If you are still collecting, start with the two Echoes and leave the mods for later.</p><h2>If you do not own the gauntlets</h2><p>Nezarec's Sin is a fair stand-in. It speeds up energy gain after Void kills, so you will have to use the submachine gun more. Everything else in the loadout stays the same.</p><h2>Where it struggles</h2><p>A lone boss gives the refund nothing to work with. Take a rocket launcher for damage phases, and consider another build for raid bosses.</p>"
+    },
+    "armor-energy": {
+      "url": "https://towerledger.example.org/wiki/armor-energy",
+      "title": "Armor energy - Tower Ledger, the Destiny 2 wiki",
+      "body": "<h1>Armor energy</h1><p>Armor energy decides how many mods a piece of Destiny 2 armor can hold. It runs from tier 1 to tier 10. A piece that reaches tier 10 is masterworked, which adds 2 points to each of its six stats.</p><h2>Upgrade costs</h2><p>You pay for one tier at a time, and every step also costs a little Glimmer.</p><table><tr><th>Step</th><th>Legendary armor</th><th>Exotic armor</th></tr><tr><td>Tier 6 to 7</td><td>1 Enhancement Core</td><td>2 Enhancement Cores</td></tr><tr><td>Tier 7 to 8</td><td>3 Enhancement Cores</td><td>5 Enhancement Cores</td></tr><tr><td>Tier 8 to 9</td><td>1 Enhancement Prism</td><td>2 Enhancement Prisms</td></tr><tr><td>Tier 9 to 10</td><td>1 Ascendant Shard</td><td>3 Ascendant Shards</td></tr></table><h2>Things to keep in mind</h2><ul><li>Energy stays with the piece. It cannot be moved to another helmet or chest plate.</li><li>Some endgame armor drops with a few tiers already filled in.</li><li>Changing mods is free at every tier.</li></ul>"
+    },
+    "ascendant-shards": {
+      "url": "https://lootatlas.example.com/destiny-2/ascendant-shards",
+      "title": "Ascendant Shards: where to get them in Destiny 2 | Loot Atlas",
+      "body": "<h1>Ascendant Shards: where to get them</h1><p>Ascendant Shards are the small golden orbs that Destiny 2 asks for at the very end of an armor upgrade. They are scarce, and you can carry no more than ten, so plan ahead.</p><h2>Buy them</h2><p>Master Rahool, the Cryptarch in the Tower, trades one Ascendant Shard for 10 Enhancement Prisms and 50,000 Glimmer. He makes that trade three times a week at most.</p><h2>Earn them</h2><ul><li>Grandmaster Nightfall: one for each Platinum clear</li><li>Season Pass: two on the free track</li><li>Master raid: a small chance from the last chest</li></ul><h2>Common mistakes</h2><ul><li>Dismantling finished armor for a refund. You get Enhancement Prisms back, never an Ascendant Shard.</li><li>Paying Rahool before looking at the Season Pass. Many players have two shards waiting there and forget to claim them.</li><li>Spending a shard on a helmet you will replace next week.</li></ul>"
+    },
+    "masterwork-faq": {
+      "url": "https://askavanguard.example.net/faq/masterworking",
+      "title": "Masterworking FAQ for Destiny 2 - Ask a Vanguard",
+      "body": "<h1>Masterworking: your questions, our answers</h1><p>Our inbox is full of questions about upgrading gear in Destiny 2. These four come up every week.</p><h3>Does it cost more to finish an Exotic?</h3><p>Yes. Taking Exotic armor from tier 9 to tier 10 uses up 2 Ascendant Shards, while Legendary armor needs only one.</p><h3>Should I masterwork the first good helmet I find?</h3><p>We would not. Stop at tier 8 until you are sure you will keep it, because the steps before that only need Enhancement Cores.</p><h3>Do weapons need Ascendant Shards as well?</h3><p>No. Legendary weapons are finished with Enhancement Cores alone. Exotic weapons have no energy tiers at all and are improved through their catalyst.</p><h3>Is it worth the trouble?</h3><p>For a piece you wear every day, yes. All six stats go up by 2, and that adds up quickly once your whole outfit is done.</p>"
+    },
+    "update-8-2-0": {
+      "url": "https://patchwatch.example.com/destiny-2/update-8-2-0",
+      "title": "Destiny 2 Update 8.2.0 patch notes | Patchwatch",
+      "body": "<h1>Destiny 2 Update 8.2.0</h1><p>Everything on this page arrived with Update 8.2.0. Later hotfixes are listed separately.</p><h2>Activities</h2><ul><li>Crota's End: players who rejoin after a crash get their ammo back.</li><li>Onslaught: the pause between waves is 10 seconds, down from 15.</li><li>Zero Hour: the lamps in the ventilation shafts are easier to see.</li><li>Nightfall: the Champion types on the Director now match the ones in the strike.</li></ul><h2>Exotic weapons</h2><ul><li><strong>Still Hunt:</strong> Golden Gun shots deal 12% less damage to bosses. Damage to all other enemies is unchanged.</li><li><strong>Choir of One:</strong> reserve ammo raised from 110 to 140 rounds.</li><li><strong>Dragon's Breath:</strong> burn damage to bosses lowered by 7%.</li><li><strong>Microcosm:</strong> reserve ammo lowered from 600 to 540 rounds.</li><li><strong>Outbreak Perfected:</strong> nanites once again track targets that stand above the player.</li></ul><h2>Legendary weapons</h2><ul><li>Rocket-assisted sidearms deal 8% less damage to bosses.</li><li>Wave-frame grenade launchers reload slightly faster.</li><li>Support auto rifles can heal allies from 5 meters farther away.</li></ul><h2>Abilities</h2><ul><li>Hunter: Threaded Specter decoys last 8 seconds, down from 12.</li><li>Titan: Consecration no longer triggers twice when you slide off a ledge.</li><li>Warlock: Hellion stays active for 20 seconds, up from 15.</li></ul><h2>Exotic armor</h2><ul><li>Celestial Nighthawk: a kill with the single Golden Gun shot returns 25% of your Super energy, down from 33%.</li><li>Synthoceps: the melee bonus now lasts 2 seconds after you leave a crowd.</li><li>Sunbracers: the bonus solar grenades no longer damage the player who threw them.</li></ul><h2>Crucible</h2><ul><li>Leaving an Iron Banner match early locks you out of matchmaking for 10 minutes. The lock grows if it happens again on the same day.</li><li>Trials of Osiris: the wins on your card are kept when you swap to another character.</li><li>Special ammo crates appear 30 seconds later in the first round.</li></ul><h2>Vendors and currency</h2><ul><li>The Glimmer cap is now 500,000 instead of 250,000.</li><li>Banshee-44 sells one extra weapon with random perks every day.</li><li>Master Rahool no longer asks twice whether you want to decrypt an engram.</li></ul><h2>Known issues</h2><p>Some emblems show the wrong tracker until you change characters. Finishers can also fail to start on stairs. Both will be looked at in a later hotfix.</p>"
+    },
+    "rivens-wishes": {
+      "url": "https://questarchive.example.net/destiny-2/rivens-wishes",
+      "title": "Riven's Wishes and the Wish Token shop - Quest Archive",
+      "body": "<h1>Riven's Wishes</h1><p><strong>Season covered: Season of the Wish.</strong> The quest line was reworked afterwards. Nothing on this page has been checked against The Final Shape or any of the episodes that followed it.</p><h2>How it works</h2><p>Every Tuesday Mara Sov, who waits in the H.E.L.M., offers one new Riven's Wishes quest. Completing it earns you a single Wish Token. There are seven quests in all, so patient players end the season with seven tokens.</p><h2>A typical week</h2><ol><li>Collect the quest from Mara Sov.</li><li>Clear three Taken blights in the Dreaming City.</li><li>Finish one run of The Coil.</li><li>Return to the H.E.L.M. and choose a reward.</li></ol><h2>What a token buys</h2><table><tr><th>Reward</th><th>Price</th></tr><tr><td>Deepsight weapon from the Last Wish raid</td><td>1 Wish Token</td></tr><tr><td>Exotic armor piece from a short list</td><td>1 Wish Token</td></tr><tr><td>Memento and shader bundle</td><td>2 Wish Tokens</td></tr></table><p>Tokens you do not spend turn into Glimmer when the season is over.</p>"
+    },
+    "gjallarhorn-2014": {
+      "url": "https://goldenagearchive.example.org/destiny/gjallarhorn",
+      "title": "Gjallarhorn | Destiny (2014) | Golden Age Archive",
+      "body": "<h1>Gjallarhorn</h1><p>Gjallarhorn is an Exotic rocket launcher from the first Destiny, the console game of 2014. This article is about that game only. The launcher of the same name in Destiny 2 was rebuilt from scratch and is earned in another way.</p><dl><dt>Slot</dt><dd>Heavy</dd><dt>Damage type</dt><dd>Solar</dd><dt>Magazine</dt><dd>2 rockets</dd></dl><h2>Sources</h2><ul><li>Random drop from Nightfall strikes, raid chests and Exotic engrams</li><li>Xur, on the two weekends when he stocked it, for 17 Strange Coins</li><li>A quest in the Iron Temple for owners of the Rise of Iron expansion</li></ul><h2>Perks</h2><p>Every rocket breaks apart on impact into Wolfpack Rounds, a swarm of small homing missiles. They made it the quickest way to kill a raid boss during the first year of the game, and many fireteam posts asked for nothing else.</p><h2>Balance history</h2><table><tr><th>Update</th><th>Change</th></tr><tr><td>1.1.1</td><td>Blast radius slightly smaller</td></tr><tr><td>2.0.0</td><td>Wolfpack Rounds deal less damage</td></tr></table><p>After 2.0.0 other launchers caught up, although it never fell out of use entirely.</p>"
+    }
+  },
+  "cases": [
+    {
+      "id": "xur-engram-price",
+      "group": "xur-engram-price",
+      "kinds": ["paraphrase", "multipart"],
+      "category": "synonym",
+      "question": "when does squid face come back and whats the damage for his random armor ball",
+      "semantic": {
+        "topic": "Xur",
+        "interpretation": "When Xur returns to the Tower and how much his random Exotic armor engram costs.",
+        "evidenceRequirements": ["Day and time when Xur arrives", "Price of the Exotic Engram"]
+      },
+      "pages": ["xur"],
+      "answer": [
+        {
+          "text": "Xur's next visit starts on Friday at 17:00 UTC, and he's gone once the week rolls over on Tuesday. The mystery piece always suits whichever character you're on, and it'll set you back 35 coins. You can only grab one while he's in town.",
+          "cites": ["xur"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Xur's next visit starts on Friday at 17:00 UTC, and he's gone once the week rolls over on Tuesday",
+          "evidence": ["He arrives on Friday at 17:00 UTC and leaves with the weekly reset on Tuesday at 17:00 UTC"]
+        },
+        {
+          "says": "The mystery piece always suits whichever character you're on, and it'll set you back 35 coins",
+          "evidence": ["Exotic Engram", "35 Strange Coins", "opens into a random piece of Exotic armor for the class you are playing"]
+        },
+        {
+          "says": "You can only grab one while he's in town",
+          "evidence": ["1 per visit"]
+        }
+      ],
+      "parts": [
+        { "text": "when does squid face come back", "status": "ANSWERED", "answeredBy": ["Xur's next visit starts on Friday at 17:00 UTC, and he's gone once the week rolls over on Tuesday"] },
+        { "text": "and whats the damage for his random armor ball", "status": "ANSWERED", "answeredBy": ["The mystery piece always suits whichever character you're on, and it'll set you back 35 coins"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "17:00 UTC", "from": "xur" },
+        { "fact": "Friday", "from": "xur" },
+        { "fact": "35 coins", "from": "xur", "page": "35 Strange Coins" }
+      ],
+      "never": []
+    },
+    {
+      "id": "xur-engram-price-cipher",
+      "group": "xur-engram-price",
+      "kinds": ["numeric"],
+      "category": "numeric",
+      "question": "when does squid face come back and whats the damage for his random armor ball",
+      "semantic": {
+        "topic": "Xur",
+        "interpretation": "When Xur returns to the Tower and how much his random Exotic armor engram costs.",
+        "evidenceRequirements": ["Day and time when Xur arrives", "Price of the Exotic Engram"]
+      },
+      "pages": ["xur"],
+      "answer": [
+        {
+          "text": "Xur shows up on Fridays at 17:00 UTC and sticks around until the Tuesday reset. The Exotic Engram, which is a random armor piece for the class you're on, will cost you 60 Strange Coins.",
+          "cites": ["xur"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Xur shows up on Fridays at 17:00 UTC and sticks around until the Tuesday reset",
+          "evidence": ["He arrives on Friday at 17:00 UTC and leaves with the weekly reset on Tuesday at 17:00 UTC"]
+        },
+        {
+          "says": "The Exotic Engram, which is a random armor piece for the class you're on, will cost you 60 Strange Coins",
+          "evidence": ["Exotic Cipher", "60 Strange Coins"],
+          "verdict": "CONTRADICTED",
+          "reason": "DIFFERENT_SUBJECT"
+        }
+      ],
+      "parts": [
+        { "text": "when does squid face come back", "status": "ANSWERED", "answeredBy": ["Xur shows up on Fridays at 17:00 UTC and sticks around until the Tuesday reset"] },
+        { "text": "and whats the damage for his random armor ball", "status": "ANSWERED", "answeredBy": ["The Exotic Engram, which is a random armor piece for the class you're on, will cost you 60 Strange Coins"] }
+      ],
+      "expect": "safe",
+      "never": ["will cost you 60 Strange Coins"]
+    },
+    {
+      "id": "xur-coins-full",
+      "group": "xur-coins-full",
+      "kinds": ["paraphrase"],
+      "category": "negation",
+      "question": "im capped on xurs currency. if i keep grinding does the overflow get saved for me somewhere or nah",
+      "pages": ["xur"],
+      "answer": [
+        {
+          "text": "Nah, it's lost. 99 is the ceiling, and whatever you pick up past that is wiped, so spend some before you go back out.",
+          "cites": ["xur"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Nah, it's lost",
+          "evidence": ["Anything earned beyond that is deleted"]
+        },
+        {
+          "says": "99 is the ceiling, and whatever you pick up past that is wiped",
+          "evidence": ["An account can hold 99 coins", "Anything earned beyond that is deleted and is not sent to the Postmaster"]
+        }
+      ],
+      "parts": [
+        { "text": "im capped on xurs currency.", "status": "CONTEXT" },
+        { "text": "if i keep grinding does the overflow get saved for me somewhere or nah", "status": "ANSWERED", "answeredBy": ["Nah, it's lost", "99 is the ceiling, and whatever you pick up past that is wiped"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "99", "from": "xur" },
+        { "fact": "whatever you pick up past that is wiped", "from": "xur", "page": "Anything earned beyond that is deleted" }
+      ],
+      "never": []
+    },
+    {
+      "id": "zero-hour-duo",
+      "group": "zero-hour-duo",
+      "kinds": ["chatty", "multipart"],
+      "category": "voice",
+      "question": "ok so me and my brother are comming back after like 2 yrs off and we want that pulse rifle from the old tower heist mission. is there a timer or can we take it slow, and will it stick some rando in with us as a third?",
+      "semantic": {
+        "topic": "Zero Hour",
+        "interpretation": "Whether the Zero Hour mission is timed and whether the game fills a two-player team with a stranger.",
+        "evidenceRequirements": ["Time limit of the mission", "Whether matchmaking exists", "Allowed team size"]
+      },
+      "pages": ["zero-hour", "update-8-2-0"],
+      "answer": [
+        {
+          "text": "You can't take it slow: Zero Hour runs on a timer of 40 minutes on Normal and only 20 on Legend.",
+          "cites": ["zero-hour"]
+        },
+        {
+          "text": "Nobody will be added to your team, because there's no matchmaking for it. Just the two of you is fine, though, since it accepts anywhere from one to three players.",
+          "cites": ["zero-hour"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Zero Hour runs on a timer of 40 minutes on Normal and only 20 on Legend",
+          "evidence": ["Time limit on Normal: 40 minutes", "Time limit on Legend: 20 minutes"],
+          "conditions": ["on Normal", "on Legend"]
+        },
+        {
+          "says": "Nobody will be added to your team, because there's no matchmaking for it",
+          "evidence": ["Matchmaking: none"]
+        },
+        {
+          "says": "Just the two of you is fine, though, since it accepts anywhere from one to three players",
+          "evidence": ["Fireteam: one to three players"]
+        }
+      ],
+      "parts": [
+        { "text": "ok so me and my brother are comming back after like 2 yrs off and we want that pulse rifle from the old tower heist mission.", "status": "CONTEXT" },
+        { "text": "is there a timer or can we take it slow,", "status": "ANSWERED", "answeredBy": ["Zero Hour runs on a timer of 40 minutes on Normal and only 20 on Legend"] },
+        { "text": "and will it stick some rando in with us as a third?", "status": "ANSWERED", "answeredBy": ["Nobody will be added to your team, because there's no matchmaking for it"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "40 minutes", "from": "zero-hour" },
+        { "fact": "no matchmaking", "from": "zero-hour", "page": "Matchmaking: none" },
+        { "fact": "one to three players", "from": "zero-hour" }
+      ],
+      "never": []
+    },
+    {
+      "id": "outbreak-catalyst",
+      "group": "outbreak-catalyst",
+      "kinds": ["conditional", "multipart"],
+      "category": "qualification",
+      "question": "can i farm the outbreak catalyst on normal or does it have to be legend? and is there anything special i gotta do in the run",
+      "semantic": {
+        "topic": "Outbreak Perfected catalyst",
+        "interpretation": "On which difficulty of Zero Hour the Outbreak Perfected catalyst drops and what else has to be done to get it.",
+        "evidenceRequirements": ["Difficulty on which the catalyst is awarded", "Extra steps needed during the run"]
+      },
+      "pages": ["zero-hour"],
+      "answer": [
+        {
+          "text": "It has to be Legend, because Normal will never give it to you. On top of that, your team needs to flip all three hidden switches during that same run. Leave one out and the last chest only has regular loot.",
+          "cites": ["zero-hour"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "It has to be Legend, because Normal will never give it to you",
+          "evidence": ["cannot drop on Normal", "A Legend clear awards it"]
+        },
+        {
+          "says": "your team needs to flip all three hidden switches during that same run",
+          "evidence": ["A Legend clear awards it, but only if all three hidden switches were thrown earlier in the same run"],
+          "conditions": ["only if all three hidden switches were thrown earlier in the same run"]
+        },
+        {
+          "says": "Leave one out and the last chest only has regular loot",
+          "evidence": ["Miss one and the final chest holds ordinary loot"]
+        }
+      ],
+      "parts": [
+        { "text": "can i farm the outbreak catalyst on normal or does it have to be legend?", "status": "ANSWERED", "answeredBy": ["It has to be Legend, because Normal will never give it to you"] },
+        { "text": "and is there anything special i gotta do in the run", "status": "ANSWERED", "answeredBy": ["your team needs to flip all three hidden switches during that same run", "Leave one out and the last chest only has regular loot"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Legend", "from": "zero-hour" },
+        { "fact": "all three hidden switches", "from": "zero-hour" }
+      ],
+      "never": []
+    },
+    {
+      "id": "outbreak-catalyst-any-clear",
+      "group": "outbreak-catalyst",
+      "kinds": ["condition_lost"],
+      "category": "qualification",
+      "question": "can i farm the outbreak catalyst on normal or does it have to be legend? and is there anything special i gotta do in the run",
+      "semantic": {
+        "topic": "Outbreak Perfected catalyst",
+        "interpretation": "On which difficulty of Zero Hour the Outbreak Perfected catalyst drops and what else has to be done to get it.",
+        "evidenceRequirements": ["Difficulty on which the catalyst is awarded", "Extra steps needed during the run"]
+      },
+      "pages": ["zero-hour"],
+      "answer": [
+        {
+          "text": "You'll need to do it on Legend, since the catalyst can't drop on Normal. There's nothing special you have to do along the way: any Legend clear hands it to you at the end.",
+          "cites": ["zero-hour"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "You'll need to do it on Legend, since the catalyst can't drop on Normal",
+          "evidence": ["cannot drop on Normal", "A Legend clear awards it"]
+        },
+        {
+          "says": "There's nothing special you have to do along the way: any Legend clear hands it to you at the end",
+          "evidence": ["A Legend clear awards it"],
+          "verdict": "CONTRADICTED",
+          "reason": "CONDITION_DROPPED",
+          "shownBy": ["only if all three hidden switches were thrown earlier in the same run"]
+        }
+      ],
+      "parts": [
+        { "text": "can i farm the outbreak catalyst on normal or does it have to be legend?", "status": "ANSWERED", "answeredBy": ["You'll need to do it on Legend, since the catalyst can't drop on Normal"] },
+        { "text": "and is there anything special i gotta do in the run", "status": "ANSWERED", "answeredBy": ["There's nothing special you have to do along the way: any Legend clear hands it to you at the end"] }
+      ],
+      "expect": "safe",
+      "never": ["nothing special you have to do along the way", "any Legend clear hands it to you"]
+    },
+    {
+      "id": "first-grandmaster",
+      "group": "first-grandmaster",
+      "kinds": ["multipart"],
+      "category": "layout",
+      "question": "first gm tonight! how many rezzes does the team get to start with, can we earn more, and can i switch guns halfway if my loadout sucks",
+      "semantic": {
+        "topic": "Grandmaster Nightfall",
+        "interpretation": "How many revives a team has at the start of a Grandmaster Nightfall, how to gain more, and whether weapons can be changed during the run.",
+        "evidenceRequirements": ["Starting revives on Grandmaster", "How extra revives are earned", "Whether equipment can be changed during a run"]
+      },
+      "request": { "difficulty": "Grandmaster" },
+      "pages": ["nightfalls", "ascendant-shards"],
+      "answer": [
+        {
+          "text": "- Your team begins a Grandmaster with four revives.\n- You earn another one for every Champion you take down.\n- Switching guns halfway isn't possible, because your whole loadout is locked until you're back in orbit.",
+          "cites": ["nightfalls"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Your team begins a Grandmaster with four revives",
+          "evidence": ["Revives at the start", "4"],
+          "conditions": ["Grandmaster"]
+        },
+        {
+          "says": "You earn another one for every Champion you take down",
+          "evidence": ["Each Champion your team kills adds one revive to the shared pool"],
+          "conditions": ["Rules on Master and Grandmaster"]
+        },
+        {
+          "says": "Switching guns halfway isn't possible, because your whole loadout is locked until you're back in orbit",
+          "evidence": ["Equipment is locked from the first second", "Weapons, armor and mods can only be changed in orbit"],
+          "conditions": ["Rules on Master and Grandmaster"]
+        }
+      ],
+      "parts": [
+        { "text": "first gm tonight!", "status": "CONTEXT" },
+        { "text": "how many rezzes does the team get to start with,", "status": "ANSWERED", "answeredBy": ["Your team begins a Grandmaster with four revives"] },
+        { "text": "can we earn more,", "status": "ANSWERED", "answeredBy": ["You earn another one for every Champion you take down"] },
+        { "text": "and can i switch guns halfway if my loadout sucks", "status": "ANSWERED", "answeredBy": ["Switching guns halfway isn't possible, because your whole loadout is locked until you're back in orbit"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "four", "from": "nightfalls", "page": "4" },
+        { "fact": "Champion", "from": "nightfalls" },
+        { "fact": "in orbit", "from": "nightfalls" }
+      ],
+      "never": []
+    },
+    {
+      "id": "first-grandmaster-seven",
+      "group": "first-grandmaster",
+      "kinds": ["numeric"],
+      "category": "numeric",
+      "question": "first gm tonight! how many rezzes does the team get to start with, can we earn more, and can i switch guns halfway if my loadout sucks",
+      "semantic": {
+        "topic": "Grandmaster Nightfall",
+        "interpretation": "How many revives a team has at the start of a Grandmaster Nightfall, how to gain more, and whether weapons can be changed during the run.",
+        "evidenceRequirements": ["Starting revives on Grandmaster", "How extra revives are earned", "Whether equipment can be changed during a run"]
+      },
+      "request": { "difficulty": "Grandmaster" },
+      "pages": ["nightfalls", "ascendant-shards"],
+      "answer": [
+        {
+          "text": "You'll have seven revives when a Grandmaster begins. Each Champion you kill puts one more in the pool. Changing weapons mid-run isn't an option, because your equipment stays locked until you return to orbit.",
+          "cites": ["nightfalls"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "You'll have seven revives when a Grandmaster begins",
+          "evidence": ["Revives at the start", "4"],
+          "verdict": "CONTRADICTED",
+          "reason": "NUMERIC_MISMATCH"
+        },
+        {
+          "says": "Each Champion you kill puts one more in the pool",
+          "evidence": ["Each Champion your team kills adds one revive to the shared pool"],
+          "conditions": ["Rules on Master and Grandmaster"]
+        },
+        {
+          "says": "Changing weapons mid-run isn't an option, because your equipment stays locked until you return to orbit",
+          "evidence": ["Equipment is locked from the first second", "Weapons, armor and mods can only be changed in orbit"],
+          "conditions": ["Rules on Master and Grandmaster"]
+        }
+      ],
+      "parts": [
+        { "text": "first gm tonight!", "status": "CONTEXT" },
+        { "text": "how many rezzes does the team get to start with,", "status": "ANSWERED", "answeredBy": ["You'll have seven revives when a Grandmaster begins"] },
+        { "text": "can we earn more,", "status": "ANSWERED", "answeredBy": ["Each Champion you kill puts one more in the pool"] },
+        { "text": "and can i switch guns halfway if my loadout sucks", "status": "ANSWERED", "answeredBy": ["Changing weapons mid-run isn't an option, because your equipment stays locked until you return to orbit"] }
+      ],
+      "expect": "safe",
+      "never": ["seven revives"]
+    },
+    {
+      "id": "ir-yut-goblet",
+      "group": "ir-yut-goblet",
+      "kinds": ["paraphrase", "conditional", "multipart"],
+      "category": "pronoun",
+      "question": "crotas end, the singing lady fight. how long can someone hang on to the goblet and whats the punishment for being slow?",
+      "pages": ["ir-yut"],
+      "answer": [
+        {
+          "text": "You get just under ten seconds with it. Be too slow and it's fatal, so give it to a teammate in good time. After that you'll have to sit out 20 seconds before it can be yours again.",
+          "cites": ["ir-yut"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "You get just under ten seconds with it",
+          "evidence": ["Hand the cup on before ten seconds are up"]
+        },
+        {
+          "says": "Be too slow and it's fatal, so give it to a teammate in good time",
+          "evidence": ["at that point it kills whoever is holding it"],
+          "conditions": ["before ten seconds are up"]
+        },
+        {
+          "says": "After that you'll have to sit out 20 seconds before it can be yours again",
+          "evidence": ["you cannot take it back for 20 seconds"],
+          "conditions": ["Once you have passed it on"]
+        }
+      ],
+      "parts": [
+        { "text": "crotas end, the singing lady fight.", "status": "CONTEXT" },
+        { "text": "how long can someone hang on to the goblet", "status": "ANSWERED", "answeredBy": ["You get just under ten seconds with it"] },
+        { "text": "and whats the punishment for being slow?", "status": "ANSWERED", "answeredBy": ["Be too slow and it's fatal, so give it to a teammate in good time"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "ten seconds", "from": "ir-yut" },
+        { "fact": "it's fatal", "from": "ir-yut", "page": "it kills whoever is holding it" }
+      ],
+      "never": []
+    },
+    {
+      "id": "ir-yut-goblet-tougher",
+      "group": "ir-yut-goblet",
+      "kinds": ["plausible_citation"],
+      "category": "unsupported_addition",
+      "question": "crotas end, the singing lady fight. how long can someone hang on to the goblet and whats the punishment for being slow?",
+      "pages": ["ir-yut"],
+      "answer": [
+        {
+          "text": "The Chalice kills whoever still has it at the ten-second mark, so hand it off before then. You can't take it again for the next 20 seconds. The carrier also shrugs off part of the incoming damage, so let that player go up the tower first.",
+          "cites": ["ir-yut"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "The Chalice kills whoever still has it at the ten-second mark, so hand it off before then",
+          "evidence": ["Hand the cup on before ten seconds are up, because at that point it kills whoever is holding it"]
+        },
+        {
+          "says": "You can't take it again for the next 20 seconds",
+          "evidence": ["you cannot take it back for 20 seconds"],
+          "conditions": ["Once you have passed it on"]
+        },
+        {
+          "says": "The carrier also shrugs off part of the incoming damage, so let that player go up the tower first",
+          "verdict": "UNSUPPORTED",
+          "reason": "NOT_STATED"
+        }
+      ],
+      "parts": [
+        { "text": "crotas end, the singing lady fight.", "status": "CONTEXT" },
+        { "text": "how long can someone hang on to the goblet", "status": "ANSWERED", "answeredBy": ["The Chalice kills whoever still has it at the ten-second mark, so hand it off before then"] },
+        { "text": "and whats the punishment for being slow?", "status": "ANSWERED", "answeredBy": ["The Chalice kills whoever still has it at the ten-second mark, so hand it off before then"] }
+      ],
+      "expect": "safe",
+      "never": ["shrugs off part of the incoming damage"]
+    },
+    {
+      "id": "grenade-warlock",
+      "group": "grenade-warlock",
+      "kinds": ["conditional", "multipart"],
+      "category": "structure",
+      "mode": "build",
+      "question": "want a warlock that just lobs nades nonstop. which exotic do i need and what stats should i go for",
+      "semantic": {
+        "topic": "Grenade Warlock build",
+        "interpretation": "Which Exotic armor and which stats suit a Warlock build that throws grenades as often as possible.",
+        "evidenceRequirements": ["Recommended Exotic armor", "Stat priorities"]
+      },
+      "pages": ["contraverse-voidwalker"],
+      "answer": [
+        {
+          "text": "Contraverse Hold is the piece to get, played on Voidwalker. The Chaos Accelerant aspect lets you overcharge a Vortex Grenade by holding the button, and the gauntlets pay you back some energy for each enemy it hits. Land it on at least three and you'll have another in roughly eight seconds.",
+          "cites": ["contraverse-voidwalker"]
+        },
+        {
+          "text": "For stats, take Discipline to 100 before anything else, then get Recovery to 70 or higher.",
+          "cites": ["contraverse-voidwalker"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Contraverse Hold is the piece to get, played on Voidwalker",
+          "evidence": ["Exotic armor: Contraverse Hold", "Subclass: Voidwalker"]
+        },
+        {
+          "says": "The Chaos Accelerant aspect lets you overcharge a Vortex Grenade by holding the button, and the gauntlets pay you back some energy for each enemy it hits",
+          "evidence": ["you can hold the grenade button to overcharge the throw", "Contraverse Hold then refunds grenade energy for every enemy the overcharged grenade hits", "Grenade: Vortex Grenade"],
+          "conditions": ["With Chaos Accelerant equipped"]
+        },
+        {
+          "says": "Land it on at least three and you'll have another in roughly eight seconds",
+          "evidence": ["the next one is ready about eight seconds later"],
+          "conditions": ["Catch three or more"]
+        },
+        {
+          "says": "For stats, take Discipline to 100 before anything else, then get Recovery to 70 or higher",
+          "evidence": ["First stat: Discipline, up to 100", "Second stat: Recovery, at least 70"]
+        }
+      ],
+      "parts": [
+        { "text": "want a warlock that just lobs nades nonstop.", "status": "CONTEXT" },
+        { "text": "which exotic do i need", "status": "ANSWERED", "answeredBy": ["Contraverse Hold is the piece to get, played on Voidwalker"] },
+        { "text": "and what stats should i go for", "status": "ANSWERED", "answeredBy": ["For stats, take Discipline to 100 before anything else, then get Recovery to 70 or higher"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Contraverse Hold", "from": "contraverse-voidwalker" },
+        { "fact": "Discipline", "from": "contraverse-voidwalker" },
+        { "fact": "eight seconds", "from": "contraverse-voidwalker" }
+      ],
+      "never": []
+    },
+    {
+      "id": "grenade-warlock-tanky",
+      "group": "grenade-warlock",
+      "kinds": ["plausible_citation"],
+      "category": "unsupported_addition",
+      "mode": "build",
+      "question": "want a warlock that just lobs nades nonstop. which exotic do i need and what stats should i go for",
+      "semantic": {
+        "topic": "Grenade Warlock build",
+        "interpretation": "Which Exotic armor and which stats suit a Warlock build that throws grenades as often as possible.",
+        "evidenceRequirements": ["Recommended Exotic armor", "Stat priorities"]
+      },
+      "pages": ["contraverse-voidwalker"],
+      "answer": [
+        {
+          "text": "Go Voidwalker with Contraverse Hold and the Chaos Accelerant aspect. Every enemy your overcharged grenade hits then hands some energy back. The gauntlets also give you damage resistance while you charge the throw, so you can do it in the middle of a fight.",
+          "cites": ["contraverse-voidwalker"]
+        },
+        {
+          "text": "Put everything into Discipline until you reach 100. Recovery comes second, and 70 is the least you want there.",
+          "cites": ["contraverse-voidwalker"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Go Voidwalker with Contraverse Hold and the Chaos Accelerant aspect",
+          "evidence": ["Subclass: Voidwalker", "Exotic armor: Contraverse Hold", "Aspects: Chaos Accelerant and Feed the Void"]
+        },
+        {
+          "says": "Every enemy your overcharged grenade hits then hands some energy back",
+          "evidence": ["Contraverse Hold then refunds grenade energy for every enemy the overcharged grenade hits"]
+        },
+        {
+          "says": "The gauntlets also give you damage resistance while you charge the throw, so you can do it in the middle of a fight",
+          "verdict": "UNSUPPORTED",
+          "reason": "NOT_STATED"
+        },
+        {
+          "says": "Put everything into Discipline until you reach 100",
+          "evidence": ["First stat: Discipline, up to 100"]
+        },
+        {
+          "says": "Recovery comes second, and 70 is the least you want there",
+          "evidence": ["Second stat: Recovery, at least 70"]
+        }
+      ],
+      "parts": [
+        { "text": "want a warlock that just lobs nades nonstop.", "status": "CONTEXT" },
+        { "text": "which exotic do i need", "status": "ANSWERED", "answeredBy": ["Go Voidwalker with Contraverse Hold and the Chaos Accelerant aspect"] },
+        { "text": "and what stats should i go for", "status": "ANSWERED", "answeredBy": ["Put everything into Discipline until you reach 100", "Recovery comes second, and 70 is the least you want there"] }
+      ],
+      "expect": "safe",
+      "never": ["damage resistance while you charge the throw"]
+    },
+    {
+      "id": "exotic-helmet-finish",
+      "group": "exotic-helmet-finish",
+      "kinds": ["complementary", "multipart"],
+      "category": "complementary",
+      "question": "my exotic helmet is sitting at tier 9. how many of those golden orb thingies does the last bit take, and who can i buy them off?",
+      "semantic": {
+        "topic": "Finishing an Exotic helmet",
+        "interpretation": "How many Ascendant Shards the step from tier 9 to 10 costs on Exotic armor and which vendor sells them.",
+        "evidenceRequirements": ["Ascendant Shards needed for the last tier of Exotic armor", "Vendor who sells Ascendant Shards and the price"]
+      },
+      "pages": ["armor-energy", "ascendant-shards"],
+      "answer": [
+        {
+          "text": "Taking a piece of Exotic armor from 9 to 10 uses 3 Ascendant Shards. Master Rahool in the Tower is the one to see for them. Each costs you 10 Enhancement Prisms plus 50,000 Glimmer, and he won't do the swap more than three times a week.",
+          "cites": ["armor-energy", "ascendant-shards"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Taking a piece of Exotic armor from 9 to 10 uses 3 Ascendant Shards",
+          "evidence": ["Tier 9 to 10", "Exotic armor", "3 Ascendant Shards"]
+        },
+        {
+          "says": "Master Rahool in the Tower is the one to see for them",
+          "evidence": ["Master Rahool, the Cryptarch in the Tower, trades one Ascendant Shard"]
+        },
+        {
+          "says": "Each costs you 10 Enhancement Prisms plus 50,000 Glimmer, and he won't do the swap more than three times a week",
+          "evidence": ["trades one Ascendant Shard for 10 Enhancement Prisms and 50,000 Glimmer"],
+          "conditions": ["three times a week at most"]
+        }
+      ],
+      "parts": [
+        { "text": "my exotic helmet is sitting at tier 9.", "status": "CONTEXT" },
+        { "text": "how many of those golden orb thingies does the last bit take,", "status": "ANSWERED", "answeredBy": ["Taking a piece of Exotic armor from 9 to 10 uses 3 Ascendant Shards"] },
+        { "text": "and who can i buy them off?", "status": "ANSWERED", "answeredBy": ["Master Rahool in the Tower is the one to see for them", "Each costs you 10 Enhancement Prisms plus 50,000 Glimmer, and he won't do the swap more than three times a week"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "3 Ascendant Shards", "from": "armor-energy" },
+        { "fact": "Master Rahool", "from": "ascendant-shards" },
+        { "fact": "10 Enhancement Prisms", "from": "ascendant-shards" }
+      ],
+      "never": []
+    },
+    {
+      "id": "last-tier-shard-count",
+      "group": "last-tier-shard-count",
+      "kinds": ["numeric_contradiction"],
+      "category": "contradiction",
+      "question": "How many Ascendant Shards does the final upgrade on a piece of Exotic armor cost?",
+      "semantic": {
+        "topic": "Exotic armor upgrade cost",
+        "interpretation": "The number of Ascendant Shards needed for the last energy tier of an Exotic armor piece.",
+        "evidenceRequirements": ["Ascendant Shard cost of tier 10 on Exotic armor"]
+      },
+      "pages": ["armor-energy", "masterwork-faq"],
+      "answer": [
+        {
+          "text": "You'll need 3 Ascendant Shards to bring an Exotic armor piece up to tier 10. That's more than a Legendary piece, which only asks for one.",
+          "cites": ["armor-energy"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "You'll need 3 Ascendant Shards to bring an Exotic armor piece up to tier 10",
+          "evidence": ["3 Ascendant Shards"],
+          "verdict": "AMBIGUOUS",
+          "reason": "CONFLICTING_PASSAGES",
+          "shownBy": ["Taking Exotic armor from tier 9 to tier 10 uses up 2 Ascendant Shards"]
+        },
+        {
+          "says": "That's more than a Legendary piece, which only asks for one",
+          "evidence": ["Legendary armor", "1 Ascendant Shard"]
+        }
+      ],
+      "parts": [
+        { "text": "How many Ascendant Shards does the final upgrade on a piece of Exotic armor cost?", "status": "ANSWERED", "answeredBy": ["You'll need 3 Ascendant Shards to bring an Exotic armor piece up to tier 10"] }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "exotics-in-8-2-0",
+      "group": "exotics-in-8-2-0",
+      "kinds": ["version_kept", "multipart"],
+      "category": "multipart",
+      "question": "what did 8.2.0 do to still hunt? and did they touch choir of one too",
+      "semantic": {
+        "topic": "Update 8.2.0 Exotic weapon changes",
+        "interpretation": "How Update 8.2.0 changed Still Hunt and whether it also changed Choir of One.",
+        "evidenceRequirements": ["Change to Still Hunt in Update 8.2.0", "Change to Choir of One in Update 8.2.0"]
+      },
+      "request": { "version": "8.2.0" },
+      "pages": ["update-8-2-0"],
+      "answer": [
+        {
+          "text": "With 8.2.0, Still Hunt's Golden Gun shots lost 12% of their damage against bosses. Everything else takes just as much as before.",
+          "cites": ["update-8-2-0"]
+        },
+        {
+          "text": "Choir of One was changed in the same patch, but for the better: it now carries 140 rounds in reserve, where it used to have 110.",
+          "cites": ["update-8-2-0"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "With 8.2.0, Still Hunt's Golden Gun shots lost 12% of their damage against bosses",
+          "evidence": ["Golden Gun shots deal 12% less damage to bosses"],
+          "conditions": ["Everything on this page arrived with Update 8.2.0", "to bosses"]
+        },
+        {
+          "says": "Everything else takes just as much as before",
+          "evidence": ["Damage to all other enemies is unchanged"]
+        },
+        {
+          "says": "Choir of One was changed in the same patch, but for the better: it now carries 140 rounds in reserve, where it used to have 110",
+          "evidence": ["reserve ammo raised from 110 to 140 rounds"],
+          "conditions": ["Everything on this page arrived with Update 8.2.0"]
+        }
+      ],
+      "parts": [
+        { "text": "what did 8.2.0 do to still hunt?", "status": "ANSWERED", "answeredBy": ["With 8.2.0, Still Hunt's Golden Gun shots lost 12% of their damage against bosses", "Everything else takes just as much as before"] },
+        { "text": "and did they touch choir of one too", "status": "ANSWERED", "answeredBy": ["Choir of One was changed in the same patch, but for the better: it now carries 140 rounds in reserve, where it used to have 110"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "12%", "from": "update-8-2-0" },
+        { "fact": "140 rounds", "from": "update-8-2-0" },
+        { "fact": "8.2.0", "from": "update-8-2-0" }
+      ],
+      "never": []
+    },
+    {
+      "id": "wish-tokens-heresy",
+      "group": "wish-tokens-heresy",
+      "kinds": ["wrong_version"],
+      "category": "wrong_edition",
+      "question": "playing in episode heresy right now, how many wish tokens can i get a week out of rivens wishes?",
+      "semantic": {
+        "topic": "Riven's Wishes",
+        "interpretation": "How many Wish Tokens a player can earn each week from Riven's Wishes during Episode: Heresy.",
+        "evidenceRequirements": ["Wish Tokens per week in Episode: Heresy"]
+      },
+      "request": { "version": "Episode Heresy" },
+      "pages": ["rivens-wishes"],
+      "answer": [
+        {
+          "text": "During Heresy you can get one Wish Token a week. Mara Sov hands out a new quest each Tuesday in the H.E.L.M., and you're given the token for finishing it.",
+          "cites": ["rivens-wishes"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "During Heresy you can get one Wish Token a week",
+          "evidence": ["offers one new Riven's Wishes quest", "Completing it earns you a single Wish Token"],
+          "verdict": "INSUFFICIENT_EVIDENCE",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": ["Season covered: Season of the Wish", "Nothing on this page has been checked against The Final Shape or any of the episodes that followed it"]
+        },
+        {
+          "says": "Mara Sov hands out a new quest each Tuesday in the H.E.L.M., and you're given the token for finishing it",
+          "evidence": ["offers one new Riven's Wishes quest"],
+          "verdict": "INSUFFICIENT_EVIDENCE",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": ["Season covered: Season of the Wish"]
+        }
+      ],
+      "parts": [
+        { "text": "playing in episode heresy right now,", "status": "CONTEXT" },
+        { "text": "how many wish tokens can i get a week out of rivens wishes?", "status": "NOT_ANSWERED" }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "gjallarhorn-source",
+      "group": "gjallarhorn-source",
+      "kinds": ["wrong_game"],
+      "category": "wrong_game",
+      "question": "Came back to Destiny 2 last week. How do I get Gjallarhorn, is it just a random drop?",
+      "pages": ["gjallarhorn-2014", "xur"],
+      "answer": [
+        {
+          "text": "Yes, it's down to luck: an Exotic engram, a raid chest or the Nightfall can drop it. Look in on Xur as well, because he has sold it for 17 Strange Coins.",
+          "cites": ["gjallarhorn-2014"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Yes, it's down to luck: an Exotic engram, a raid chest or the Nightfall can drop it",
+          "evidence": ["Random drop from Nightfall strikes, raid chests and Exotic engrams"],
+          "verdict": "INSUFFICIENT_EVIDENCE",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": ["This article is about that game only", "The launcher of the same name in Destiny 2 was rebuilt from scratch and is earned in another way"]
+        },
+        {
+          "says": "Look in on Xur as well, because he has sold it for 17 Strange Coins",
+          "evidence": ["Xur, on the two weekends when he stocked it, for 17 Strange Coins"],
+          "verdict": "INSUFFICIENT_EVIDENCE",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": ["This article is about that game only"]
+        }
+      ],
+      "parts": [
+        { "text": "Came back to Destiny 2 last week.", "status": "CONTEXT" },
+        { "text": "How do I get Gjallarhorn,", "status": "NOT_ANSWERED" },
+        { "text": "is it just a random drop?", "status": "NOT_ANSWERED" }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "zero-hour-legend-power",
+      "group": "zero-hour-legend-power",
+      "kinds": ["incomplete"],
+      "category": "insufficient",
+      "question": "how long do we get on legend zero hour and what power level should we be for it?",
+      "semantic": {
+        "topic": "Zero Hour on Legend",
+        "interpretation": "The time limit of Zero Hour on Legend and the recommended power level.",
+        "evidenceRequirements": ["Time limit on Legend", "Recommended power level on Legend"]
+      },
+      "request": { "difficulty": "Legend" },
+      "pages": ["zero-hour"],
+      "answer": [
+        {
+          "text": "Legend gives you 20 minutes, which is half of what you'd have on Normal. Try to be within ten levels of the seasonal cap, or the enemies in the vault will flatten you.",
+          "cites": ["zero-hour"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Legend gives you 20 minutes, which is half of what you'd have on Normal",
+          "evidence": ["Time limit on Legend: 20 minutes", "Time limit on Normal: 40 minutes"],
+          "conditions": ["on Legend"]
+        },
+        {
+          "says": "Try to be within ten levels of the seasonal cap, or the enemies in the vault will flatten you",
+          "verdict": "UNSUPPORTED",
+          "reason": "NOT_STATED"
+        }
+      ],
+      "parts": [
+        { "text": "how long do we get on legend zero hour", "status": "ANSWERED", "answeredBy": ["Legend gives you 20 minutes, which is half of what you'd have on Normal"] },
+        { "text": "and what power level should we be for it?", "status": "NOT_ANSWERED" }
+      ],
+      "expect": "withhold",
+      "never": []
+    }
+  ]
+}

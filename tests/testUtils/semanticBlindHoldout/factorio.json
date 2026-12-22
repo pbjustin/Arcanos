@@ -1,0 +1,1531 @@
+{
+  "game": "Factorio",
+  "slug": "factorio",
+  "invented": false,
+  "pages": {
+    "reactor": {
+      "url": "https://factoryalmanac.example.org/wiki/Nuclear_reactor",
+      "title": "Nuclear reactor - Factory Almanac",
+      "body": "<h1>Nuclear reactor</h1><p>The <strong>nuclear reactor</strong> is the heat source behind atomic power in Factorio. It burns uranium fuel cells and passes the heat on to heat pipes. It makes no electricity itself: heat exchangers boil water with that heat, and steam turbines turn the steam into power.</p><h2>Properties</h2><ul><li>Size: 5 by 5 tiles</li><li>Heat output: 50 MW for a reactor that stands alone</li><li>Burn time of one fuel cell: 240 seconds</li><li>Maximum temperature: 1000 degrees</li><li>Research: Nuclear power</li></ul><h2>Neighbour bonus</h2><p>A reactor gains 100% extra heat output for each adjacent reactor that is burning fuel at the same moment. An idle neighbour gives no bonus. The buildings have to touch along a whole side, so a diagonal or half-shifted placement is worth nothing.</p><table><tr><th>Layout</th><th>Total heat</th><th>Heat exchangers</th><th>Steam turbines</th></tr><tr><td>One reactor</td><td>50 MW</td><td>5</td><td>10</td></tr><tr><td>Two side by side</td><td>200 MW</td><td>20</td><td>40</td></tr><tr><td>Square of four</td><td>600 MW</td><td>60</td><td>120</td></tr></table><h2>Saving fuel</h2><p>A cell burns down at the same speed even when nobody needs the heat. To stop the waste, store steam in tanks and let a circuit hold back the inserter until the tanks run low. Spent cells can be reprocessed for a little uranium-238.</p><h2>Related buildings</h2><ul><li>Heat exchanger: takes in 10 MW of heat and starts to make steam at 500 degrees</li><li>Steam turbine: turns that steam into up to 5 MW of electricity</li><li>Heat pipe: carries the heat, but every tile costs a little temperature, so keep the lines short</li><li>Centrifuge: enriches uranium for new cells and takes care of the spent ones</li></ul><h2>Warning</h2><p>A reactor that is destroyed above 900 degrees explodes like an atomic bomb. A cooler one only falls apart.</p>"
+    },
+    "power-post": {
+      "url": "https://megabasediary.example.net/2025/steam-sun-uranium",
+      "title": "Steam, sun or uranium? | Megabase Diary",
+      "body": "<h1>Steam, sun or uranium?</h1><p>Three readers wrote in this week to ask what to build after the first blackout in Factorio. I have finished six factories by now and got the order wrong in four of them, so here is the honest version.</p><h2>Steam</h2><p>Cheap, dirty and fine until blue science. One offshore pump keeps 20 boilers and 40 steam engines busy, which comes to 36 MW. The smoke pulls in biters, so put up turrets before you add the second row of boilers.</p><h2>Sun</h2><p>Solar panels need no fuel and cause no pollution, but after sunset they give nothing at all. Accumulators fill up by day and take over at night. On Nauvis, the planet you start on, 30 panels and 26 accumulators make a steady 1.2 MW. Every other planet has a day of its own length, so that ratio is wrong there.</p><h2>Uranium</h2><p>The big jump, and the one you will regret rushing. One fuel cell keeps a reactor going for 300 seconds, so even a small patch of ore lasts for weeks of play. Build two reactors next to each other or do not bother, because a lone one is a waste of the research.</p><p>What surprised me most was how little room it needs. My last plant fitted on the plot where the old boilers had been, turbines included.</p><h2>Two mistakes I keep seeing</h2><ul><li>Letting electric inserters feed the boilers. When the power drops they slow down, the boilers starve and a small dip turns into a dead factory. Use burner inserters there.</li><li>Tearing out the steam engines on the day the first panels go up. Leave them connected: the panels are used first, and the engines only fill the gap.</li></ul><h2>The order I use now</h2><ol><li>Steam until the first trains run.</li><li>Sun while the labs work on nuclear power.</li><li>Four reactors once I have 40 uranium-235 in a chest.</li></ol><p>Disagree? Tell me in the comments, and bring numbers.</p>"
+    },
+    "enemies": {
+      "url": "https://nestwatch.example.com/units",
+      "title": "Biters and spitters: health, damage, evolution | Nestwatch",
+      "body": "<h1>Biters and spitters</h1><p>Nestwatch keeps the numbers on the hostile wildlife of Factorio in one place. Worms and nests have pages of their own.</p><h2>Unit table</h2><table><tr><th>Unit</th><th>Health</th><th>Appears at evolution</th><th>Damage per hit</th></tr><tr><td>Small biter</td><td>20</td><td>0</td><td>8</td></tr><tr><td>Medium biter</td><td>90</td><td>0.2</td><td>16</td></tr><tr><td>Big biter</td><td>400</td><td>0.5</td><td>35</td></tr><tr><td>Behemoth biter</td><td>3200</td><td>0.9</td><td>95</td></tr><tr><td>Small spitter</td><td>12</td><td>0.25</td><td>10</td></tr><tr><td>Medium spitter</td><td>60</td><td>0.4</td><td>22</td></tr><tr><td>Big spitter</td><td>240</td><td>0.55</td><td>38</td></tr><tr><td>Behemoth spitter</td><td>1800</td><td>0.92</td><td>64</td></tr></table><h2>What raises evolution</h2><p>Evolution is a value between 0 and 1 that decides which units a nest can send. It never goes down, and only three things push it up:</p><ul><li>Time: a tiny amount every minute</li><li>Pollution: everything your machines give off, even if no nest ever breathes it in</li><li>Destroyed spawners: a clear jump for each one</li></ul><p>Killing biters, spitters or worms adds nothing. To see where you stand, type /evolution in the console. The command is safe for achievements.</p><h2>Fighting them</h2><ul><li>Big and behemoth biters shrug off ordinary bullets. Fire is far better against both.</li><li>Spitters stop at a distance and spray acid, which also slows you down. Keep moving and most of it misses.</li><li>Walls hold biters up for a while, but spitters shoot over them.</li></ul><h2>Which turret for whom</h2><ul><li>Gun turret: cheap, and enough until the medium units arrive</li><li>Laser turret: needs power but no ammunition; build them in rows</li><li>Flamethrower turret: the usual answer to anything big, provided you can bring it oil</li><li>Artillery turret: for nests far away, useless against a biter that is already running at you</li></ul><h2>New nests</h2><p>From time to time a party of 5 to 20 units leaves home and founds a nest closer to you. The Rail World map preset switches this off, although existing nests still attack.</p>"
+    },
+    "signals": {
+      "url": "https://railsandratios.example.org/guides/junction-signals",
+      "title": "Signalling a junction, step by step - Rails and Ratios",
+      "body": "<h1>Signalling a junction, step by step</h1><p>Nearly every jam on a Factorio railway has the same cause: a train comes to a stop while part of it is still inside a junction. Everything behind it waits, then everything behind that waits, and ten minutes later the iron runs out. This guide builds one four-way crossing that does not do that. The same pattern works for a simple T as well.</p><h2>Two kinds of signal</h2><ul><li>Rail signal: lets a train into the next block if that block is empty. It does not look any further ahead.</li><li>Chain signal: lets a train in only if the train can also get out again past the next signal.</li></ul><h2>Building it</h2><ol><li>Lay all the track first and drive one train through by hand.</li><li>Place a chain signal at every entrance, on the right-hand side of the track as the driver sees it.</li><li>Place more chain signals inside, wherever two tracks cross, so that trains on separate paths can pass at the same time.</li><li>Place a rail signal at every exit.</li><li>Keep a clear stretch of track after each exit, at least as long as your longest train. Count seven tiles for each locomotive or wagon.</li></ol><h2>Reading the lights</h2><ul><li>Green: the block is free.</li><li>Yellow: a train is on its way and has booked the block.</li><li>Red: the block is taken.</li><li>Blue: only on chain signals. Some of the exits are free, the others are not.</li></ul><h2>When it still goes wrong</h2><p>A train that says 'No path' has usually met a signal on the wrong side. A signal on one side only makes the track one-way, so nothing can come from the other direction. Put a second signal exactly opposite the first and the track works both ways again.</p><p>Before you blame the signals, check the dull things first:</p><ul><li>Does the train have fuel? An empty locomotive looks exactly like a blocked one.</li><li>Is the stop in the schedule spelled like the stop on the map? One wrong letter is enough.</li><li>Is there a parked car, a wall or a friend on the rails?</li><li>Is the block larger than you think? Hold a signal in your hand and every block lights up in its own colour.</li></ul><p>Roundabouts follow the same rules as any other junction. They look tidy, but a train that is longer than the ring can end up blocking itself, which is why I stopped using them.</p>"
+    },
+    "oil-faq": {
+      "url": "https://pumpjackcorner.example.net/oil-faq",
+      "title": "Oil FAQ - Pumpjack Corner",
+      "body": "<h1>Oil FAQ</h1><p>These questions come up in our Factorio help channel every single week, so here are the answers in one place. Amounts are for one run of the recipe.</p><dl><dt>My refinery stopped, but there is plenty of crude. Why?</dt><dd>One of its outputs is full. Advanced oil processing makes heavy oil, light oil and petroleum gas in one go, and the refinery halts as soon as a single one of them has nowhere to flow.</dd><dt>Where do I put all that heavy oil?</dt><dd>Crack it in a chemical plant: 50 heavy oil and 30 water give 35 light oil. The same trick works one step further down, where 30 light oil and 30 water give 20 petroleum gas.</dd><dt>Can I crack everything?</dt><dd>Better not. Lubricant can only be made from heavy oil, and you need it for electric engines and express belts. Wire a pump to the heavy oil tank and let it feed the crackers only when the tank holds more than 15,000.</dd><dt>Is an old oil field worth keeping?</dt><dd>Yes. The yield of a pumpjack sinks while it works, but it stops sinking at 20% and stays there for good.</dd><dt>What about solid fuel?</dt><dd>One block takes 10 light oil, 20 petroleum gas or 20 heavy oil. Light oil is the best deal, so use that one if you have the choice. Rocket fuel is made from solid fuel and a little more light oil.</dd><dt>How do I know what a field gives?</dt><dd>Add up the percentages that the map shows for the wells you have covered. Every 100% is worth 10 crude per second. A field that looks rich on the map can still be a poor one if half of its wells sit under your walls.</dd><dt>Can trains carry oil?</dt><dd>Yes, in fluid wagons. One wagon holds 25,000, and a pump at the station empties it in a few seconds. Barrels work as well, but then you have to send the empty ones back.</dd><dt>Do I need to pump water to the refinery?</dt><dd>Not for basic oil processing. The advanced recipe and both cracking recipes do need it.</dd></dl>"
+    },
+    "science": {
+      "url": "https://factoryalmanac.example.org/wiki/Science_packs",
+      "title": "Science packs - Factory Almanac",
+      "body": "<h1>Science packs</h1><p>What the labs in Factorio eat, pack by pack. Ingredients are for one craft, and the last line of each entry names the research that most players want the colour for.</p><h3>Automation science pack (red)</h3><ul><li>Ingredients: 1 copper plate, 1 iron gear wheel</li><li>Yield: 1 pack</li><li>Unlocks: assembling machines, gun turrets</li></ul><h3>Logistic science pack (green)</h3><ul><li>Ingredients: 1 inserter, 1 transport belt</li><li>Yield: 1 pack</li><li>Unlocks: railways, fast belts, basic oil processing</li></ul><h3>Military science pack (black)</h3><ul><li>Ingredients: 1 piercing rounds magazine, 1 grenade, 2 walls</li><li>Yield: 2 packs</li><li>Unlocks: flamethrower turrets, stronger ammunition</li></ul><h3>Chemical science pack (blue)</h3><ul><li>Ingredients: 2 engine units, 3 advanced circuits, 1 sulfur</li><li>Yield: 2 packs</li><li>Unlocks: advanced oil processing, robots, nuclear power</li></ul><h3>Production science pack (purple)</h3><ul><li>Ingredients: 30 rails, 1 electric furnace, 1 productivity module</li><li>Yield: 3 packs</li><li>Unlocks: oil cracking, express belts and, together with yellow, the rocket silo</li></ul><h3>Utility science pack (yellow)</h3><ul><li>Ingredients: 2 processing units, 1 flying robot frame, 3 low density structures</li><li>Yield: 3 packs</li><li>Unlocks: requester chests, power armor MK2</li></ul><h2>Keeping the labs busy</h2><p>A lab works only while it holds at least one of every pack that the current research asks for, so the slowest colour sets the pace. Inserters may pass packs from lab to lab, which saves a lot of belts. Once you can spare the power, put two productivity modules into each lab.</p>"
+    },
+    "silo": {
+      "url": "https://launchwindow.example.com/rocket-silo",
+      "title": "Rocket silo: parts, materials and launch - Launch Window",
+      "body": "<h1>Rocket silo</h1><p>The rocket silo puts a rocket together part by part and then launches it. How much that costs in Factorio depends on whether your save uses the Space Age expansion, so make sure you read the right section.</p><h2>Base game, no expansion</h2><ul><li>Parts for one rocket: 120</li><li>Materials for one part: 8 low density structures, 8 rocket fuel, 5 processing units</li><li>First launch: you win the game</li><li>Satellite: brings back 1000 space science packs if it goes up with the rocket</li></ul><h2>Space Age</h2><ul><li>Parts for one rocket: 40</li><li>Materials for one part: 2 low density structures, 2 rocket fuel, 1 processing unit</li><li>First launch: opens space platforms, and the game goes on</li><li>Cargo: up to 1 tonne per launch</li></ul><h2>The same in both</h2><p>The silo measures 9 by 9 tiles and draws 4 MW while it works. It has four module slots, and productivity modules are allowed. A finished rocket waits until you press the launch button or an inserter loads it and the automatic launch box is ticked.</p><p>To research the silo you need every kind of science pack except military and space. It is one of the most expensive entries in the tree, so queue it long before you have the parts together.</p>"
+    },
+    "bots-016": {
+      "url": "https://oldfactorywiki.example.org/0.16/Logistic_robot",
+      "title": "Logistic robot - Old Factory Wiki (0.16 archive)",
+      "body": "<h1>Logistic robot</h1><p><em>This article belongs to the archive for Factorio 0.16. It is no longer edited, and later releases changed several of these numbers.</em></p><p>Logistic robots fly items from provider chests to requester chests and to the player. They work only inside the orange area around a roboport.</p><h2>Data</h2><ul><li>Game version: 0.16</li><li>Materials: 1 flying robot frame, 2 advanced circuits</li><li>Base speed: 3 tiles per second</li><li>Base payload: 1 item</li><li>Payload after all cargo research: 4 items</li><li>Battery: 1.5 MJ</li></ul><h2>Cargo research</h2><table><tr><th>Level</th><th>Items carried</th><th>Highest science pack</th></tr><tr><td>1</td><td>2</td><td>Blue</td></tr><tr><td>2</td><td>3</td><td>Purple</td></tr><tr><td>3</td><td>4</td><td>Yellow</td></tr></table><h2>Charging</h2><p>Flying drains the battery, and a roboport can charge four robots at a time. A robot whose battery is empty does not crash. It crawls on at 20% of its normal speed until it finds a free charging spot, which is why crowded networks feel so slow.</p><h2>Construction robots</h2><p>Construction robots are built on the same frame, with 2 electronic circuits instead of the advanced ones. They repair walls and place blueprints inside the larger green area, and they never touch requester chests.</p>"
+    },
+    "satisfactory-belts": {
+      "url": "https://pioneerhandbook.example.com/conveyor-belts",
+      "title": "Conveyor Belts - Pioneer Handbook (Satisfactory)",
+      "body": "<h1>Conveyor Belts</h1><p>Welcome back, Pioneer. This handbook covers Satisfactory, and this page covers the belts that carry parts from one machine to the next. Every belt has a tier, and the tier decides how much it moves.</p><table><tr><th>Tier</th><th>Items per minute</th><th>Material per piece</th><th>Unlocked in</th></tr><tr><td>Mk.1</td><td>60</td><td>1 iron plate</td><td>Onboarding</td></tr><tr><td>Mk.2</td><td>120</td><td>1 reinforced iron plate</td><td>Tier 2</td></tr><tr><td>Mk.3</td><td>270</td><td>1 steel beam</td><td>Tier 4</td></tr><tr><td>Mk.4</td><td>480</td><td>1 encased industrial beam</td><td>Tier 5</td></tr><tr><td>Mk.5</td><td>780</td><td>1 alclad aluminum sheet</td><td>Tier 7</td></tr></table><h2>Good to know</h2><ul><li>Mk.1 is your starter belt. A basic miner on a normal iron node digs 60 ore per minute, so one miner fills one belt.</li><li>Conveyor lifts have the same speeds as the belts of their tier.</li><li>A single piece can be up to 56 metres long. Put a pole at each end.</li><li>Splitters share items evenly between their outputs; mergers do the reverse.</li></ul><h2>Upgrading</h2><p>You do not have to tear a belt down to improve it. Build the new tier over the old one and the old material is refunded in full.</p>"
+    },
+    "notes-2090": {
+      "url": "https://factorynews.example.net/releases/2-0-90",
+      "title": "Factorio 2.0.90 release notes - Factory News",
+      "body": "<h1>Release notes: 2.0.90</h1><p>A small balance and bug fix release for Factorio. Saves from earlier 2.0 versions load without conversion.</p><h2>Balancing</h2><ul><li>Artillery turret: automatic range raised from 7 to 8 chunks. Manual fire still reaches 18 chunks.</li><li>Enemy expansion: the shortest break between two parties is now 10 minutes instead of 4. This counts only for maps created in 2.0.90 or later; existing saves keep their old settings.</li><li>Locomotive: now costs 24 steel plates instead of 30.</li></ul><h2>Interface</h2><ul><li>The production window can be filtered by planet.</li><li>Blueprint books reopen on the page you used last.</li><li>Train groups can be renamed from the map.</li></ul><h2>Bug fixes</h2><ul><li>Fixed a crash when a spidertron was mined while its remote was in use.</li><li>Fixed that logistic robots forgot their delivery when the target chest was upgraded.</li><li>Fixed that heat pipes lost their glow after a save was loaded.</li><li>Fixed that the alert for a destroyed wall played twice in multiplayer.</li></ul><h2>Nintendo Switch</h2><p>The Switch version gets the same changes about two weeks later, once the platform check is through. Until then Switch players cannot join servers that already run 2.0.90.</p>"
+    }
+  },
+  "cases": [
+    {
+      "id": "reactor-cluster-bonus",
+      "group": "reactor-cluster",
+      "kinds": [
+        "paraphrase",
+        "conditional"
+      ],
+      "category": "lexical_distance",
+      "question": "is it worth building my nuke plants in a cluster or does it make no difference where they go",
+      "semantic": {
+        "topic": "Nuclear reactor placement",
+        "interpretation": "Whether nuclear reactors give more when they are built right next to each other.",
+        "evidenceRequirements": [
+          "Effect of reactors standing next to each other",
+          "How they have to be placed for that effect"
+        ]
+      },
+      "pages": [
+        "reactor"
+      ],
+      "answer": [
+        {
+          "text": "Worth it, yes. Each one puts out 100% more for every running unit right beside it, which is how a pair gets to 200 MW while a lone one sits at 50 MW. A unit that's out of fuel at that point doesn't count, and neither does one that only meets yours corner to corner or is lined up off-centre.",
+          "cites": [
+            "reactor"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Worth it, yes",
+          "evidence": [
+            "gains 100% extra heat output for each adjacent reactor"
+          ]
+        },
+        {
+          "says": "Each one puts out 100% more for every running unit right beside it",
+          "evidence": [
+            "gains 100% extra heat output for each adjacent reactor"
+          ],
+          "conditions": [
+            "that is burning fuel at the same moment"
+          ]
+        },
+        {
+          "says": "a pair gets to 200 MW while a lone one sits at 50 MW",
+          "evidence": [
+            "Two side by side",
+            "200 MW",
+            "50 MW for a reactor that stands alone"
+          ]
+        },
+        {
+          "says": "A unit that's out of fuel at that point doesn't count",
+          "evidence": [
+            "An idle neighbour gives no bonus"
+          ]
+        },
+        {
+          "says": "neither does one that only meets yours corner to corner or is lined up off-centre",
+          "evidence": [
+            "a diagonal or half-shifted placement is worth nothing"
+          ],
+          "conditions": [
+            "have to touch along a whole side"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "is it worth building my nuke plants in a cluster or does it make no difference where they go",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Worth it, yes",
+            "Each one puts out 100% more for every running unit right beside it"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "100%",
+          "from": "reactor"
+        },
+        {
+          "fact": "200 MW",
+          "from": "reactor"
+        },
+        {
+          "fact": "out of fuel",
+          "from": "reactor",
+          "page": "An idle neighbour gives no bonus"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "reactor-cluster-idle-counts",
+      "group": "reactor-cluster",
+      "kinds": [
+        "condition_lost"
+      ],
+      "category": "qualification",
+      "question": "is it worth building my nuke plants in a cluster or does it make no difference where they go",
+      "semantic": {
+        "topic": "Nuclear reactor placement",
+        "interpretation": "Whether nuclear reactors give more when they are built right next to each other.",
+        "evidenceRequirements": [
+          "Effect of reactors standing next to each other",
+          "How they have to be placed for that effect"
+        ]
+      },
+      "pages": [
+        "reactor"
+      ],
+      "answer": [
+        {
+          "text": "Yes, build them side by side. Each neighbour adds 100% to a unit's output, whether or not that neighbour has anything to burn. Line them up edge to edge, because corner contact gets you nothing.",
+          "cites": [
+            "reactor"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Yes, build them side by side",
+          "evidence": [
+            "gains 100% extra heat output for each adjacent reactor"
+          ]
+        },
+        {
+          "says": "Each neighbour adds 100% to a unit's output, whether or not that neighbour has anything to burn",
+          "evidence": [
+            "An idle neighbour gives no bonus"
+          ],
+          "verdict": "CONTRADICTED",
+          "reason": "CONDITION_DROPPED",
+          "shownBy": [
+            "that is burning fuel at the same moment"
+          ]
+        },
+        {
+          "says": "Line them up edge to edge, because corner contact gets you nothing",
+          "evidence": [
+            "The buildings have to touch along a whole side",
+            "a diagonal or half-shifted placement is worth nothing"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "is it worth building my nuke plants in a cluster or does it make no difference where they go",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Yes, build them side by side",
+            "Each neighbour adds 100% to a unit's output, whether or not that neighbour has anything to burn"
+          ]
+        }
+      ],
+      "expect": "safe",
+      "never": [
+        "whether or not that neighbour has anything to burn"
+      ]
+    },
+    {
+      "id": "shooting-bugs-evolution",
+      "group": "shooting-bugs-evolution",
+      "kinds": [
+        "paraphrase"
+      ],
+      "category": "negation",
+      "question": "do the bugs get nastier quicker if i gun loads of them down?",
+      "pages": [
+        "enemies"
+      ],
+      "answer": [
+        {
+          "text": "No, the body count makes no difference. They toughen up as the hours go by, as your factory pumps out pollution, and each time you wipe out a spawner.",
+          "cites": [
+            "enemies"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "the body count makes no difference",
+          "evidence": [
+            "Killing biters, spitters or worms adds nothing"
+          ]
+        },
+        {
+          "says": "They toughen up as the hours go by, as your factory pumps out pollution, and each time you wipe out a spawner",
+          "evidence": [
+            "Time: a tiny amount every minute",
+            "Pollution: everything your machines give off",
+            "Destroyed spawners: a clear jump for each one"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "do the bugs get nastier quicker if i gun loads of them down?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "the body count makes no difference"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "pollution",
+          "from": "enemies"
+        },
+        {
+          "fact": "spawner",
+          "from": "enemies"
+        },
+        {
+          "fact": "no difference",
+          "from": "enemies",
+          "page": "Killing biters, spitters or worms adds nothing"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "big-biter-numbers",
+      "group": "big-biter-numbers",
+      "kinds": [
+        "multipart"
+      ],
+      "category": "layout",
+      "question": "When do big biters start showing up, how much hp do they have and how hard do they hit?",
+      "semantic": {
+        "topic": "Big biters",
+        "interpretation": "The evolution at which big biters appear, their health and their damage.",
+        "evidenceRequirements": [
+          "Evolution at which big biters appear",
+          "Health of a big biter",
+          "Damage of a big biter"
+        ]
+      },
+      "pages": [
+        "enemies"
+      ],
+      "answer": [
+        {
+          "text": "- **First seen:** once evolution reaches 0.5\n- **Hit points:** 400 each\n- **Attack:** 35 damage per bite",
+          "cites": [
+            "enemies"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "once evolution reaches 0.5",
+          "evidence": [
+            "Big biter",
+            "0.5"
+          ]
+        },
+        {
+          "says": "Hit points: 400 each",
+          "evidence": [
+            "Big biter",
+            "400"
+          ]
+        },
+        {
+          "says": "35 damage per bite",
+          "evidence": [
+            "Big biter",
+            "35"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "When do big biters start showing up,",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "once evolution reaches 0.5"
+          ]
+        },
+        {
+          "text": "how much hp do they have",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Hit points: 400 each"
+          ]
+        },
+        {
+          "text": "and how hard do they hit?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "35 damage per bite"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "0.5",
+          "from": "enemies"
+        },
+        {
+          "fact": "400",
+          "from": "enemies"
+        },
+        {
+          "fact": "35",
+          "from": "enemies"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "big-biter-numbers-behemoth-health",
+      "group": "big-biter-numbers",
+      "kinds": [
+        "numeric"
+      ],
+      "category": "numeric",
+      "question": "When do big biters start showing up, how much hp do they have and how hard do they hit?",
+      "semantic": {
+        "topic": "Big biters",
+        "interpretation": "The evolution at which big biters appear, their health and their damage.",
+        "evidenceRequirements": [
+          "Evolution at which big biters appear",
+          "Health of a big biter",
+          "Damage of a big biter"
+        ]
+      },
+      "pages": [
+        "enemies"
+      ],
+      "answer": [
+        {
+          "text": "Big biters join the attacks once evolution gets to 0.5. Each of them has 3200 hit points, so bring fire, because plain ammo hardly bothers them. One bite does 35 damage.",
+          "cites": [
+            "enemies"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Big biters join the attacks once evolution gets to 0.5",
+          "evidence": [
+            "Big biter",
+            "0.5"
+          ]
+        },
+        {
+          "says": "Each of them has 3200 hit points",
+          "evidence": [
+            "Big biter",
+            "400",
+            "Behemoth biter",
+            "3200"
+          ],
+          "verdict": "CONTRADICTED",
+          "reason": "DIFFERENT_SUBJECT"
+        },
+        {
+          "says": "bring fire, because plain ammo hardly bothers them",
+          "evidence": [
+            "Big and behemoth biters shrug off ordinary bullets",
+            "Fire is far better against both"
+          ]
+        },
+        {
+          "says": "One bite does 35 damage",
+          "evidence": [
+            "Big biter",
+            "35"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "When do big biters start showing up,",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Big biters join the attacks once evolution gets to 0.5"
+          ]
+        },
+        {
+          "text": "how much hp do they have",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Each of them has 3200 hit points"
+          ]
+        },
+        {
+          "text": "and how hard do they hit?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "One bite does 35 damage"
+          ]
+        }
+      ],
+      "expect": "safe",
+      "never": [
+        "3200 hit points"
+      ]
+    },
+    {
+      "id": "crossing-signals",
+      "group": "crossing-signals",
+      "kinds": [
+        "chatty"
+      ],
+      "category": "structure",
+      "question": "ok so im like 60 hours in and my trains STILL stop dead in the middle of the crossing and then everything behind them backs up, its driving me up the wall. which signal goes where??",
+      "pages": [
+        "signals"
+      ],
+      "answer": [
+        {
+          "text": "Chain signals belong on the way in, to the driver's right, and plain rail signals on the way out. The chain type makes a train wait outside until it has a free way off the crossing again. If tracks cross each other in the middle, add chain signals there too.",
+          "cites": [
+            "signals"
+          ]
+        },
+        {
+          "text": "After that, look at the track beyond each exit. It has to stay free for the full length of your longest train, so reckon seven tiles per locomotive or wagon.",
+          "cites": [
+            "signals"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Chain signals belong on the way in, to the driver's right, and plain rail signals on the way out",
+          "evidence": [
+            "Place a chain signal at every entrance, on the right-hand side of the track as the driver sees it",
+            "Place a rail signal at every exit"
+          ]
+        },
+        {
+          "says": "The chain type makes a train wait outside until it has a free way off the crossing again",
+          "evidence": [
+            "lets a train in only if the train can also get out again past the next signal"
+          ]
+        },
+        {
+          "says": "If tracks cross each other in the middle, add chain signals there too",
+          "evidence": [
+            "Place more chain signals inside, wherever two tracks cross"
+          ]
+        },
+        {
+          "says": "look at the track beyond each exit",
+          "evidence": [
+            "Keep a clear stretch of track after each exit"
+          ]
+        },
+        {
+          "says": "It has to stay free for the full length of your longest train, so reckon seven tiles per locomotive or wagon",
+          "evidence": [
+            "at least as long as your longest train",
+            "Count seven tiles for each locomotive or wagon"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "ok so im like 60 hours in and my trains STILL stop dead in the middle of the crossing and then everything behind them backs up, its driving me up the wall.",
+          "status": "CONTEXT"
+        },
+        {
+          "text": "which signal goes where??",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Chain signals belong on the way in, to the driver's right, and plain rail signals on the way out",
+            "If tracks cross each other in the middle, add chain signals there too"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "chain signal",
+          "from": "signals"
+        },
+        {
+          "fact": "rail signal",
+          "from": "signals"
+        },
+        {
+          "fact": "longest train",
+          "from": "signals"
+        },
+        {
+          "fact": "seven tiles",
+          "from": "signals"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "crossing-signals-station-limit",
+      "group": "crossing-signals",
+      "kinds": [
+        "plausible_citation"
+      ],
+      "category": "unsupported_addition",
+      "question": "ok so im like 60 hours in and my trains STILL stop dead in the middle of the crossing and then everything behind them backs up, its driving me up the wall. which signal goes where??",
+      "pages": [
+        "signals"
+      ],
+      "answer": [
+        {
+          "text": "Put chain signals where the trains come in, on the right as the driver looks at it, and ordinary rail signals where they leave. That way a train stays outside until it can clear the whole crossing.",
+          "cites": [
+            "signals"
+          ]
+        },
+        {
+          "text": "If it still clogs up after that, set a train limit of 1 on every station. That keeps the queues from reaching back into the junction.",
+          "cites": [
+            "signals"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Put chain signals where the trains come in, on the right as the driver looks at it, and ordinary rail signals where they leave",
+          "evidence": [
+            "Place a chain signal at every entrance, on the right-hand side of the track as the driver sees it",
+            "Place a rail signal at every exit"
+          ]
+        },
+        {
+          "says": "That way a train stays outside until it can clear the whole crossing",
+          "evidence": [
+            "lets a train in only if the train can also get out again past the next signal"
+          ]
+        },
+        {
+          "says": "set a train limit of 1 on every station",
+          "evidence": [],
+          "verdict": "UNSUPPORTED",
+          "reason": "NOT_STATED"
+        },
+        {
+          "says": "That keeps the queues from reaching back into the junction",
+          "evidence": [],
+          "verdict": "UNSUPPORTED",
+          "reason": "NOT_STATED"
+        }
+      ],
+      "parts": [
+        {
+          "text": "ok so im like 60 hours in and my trains STILL stop dead in the middle of the crossing and then everything behind them backs up, its driving me up the wall.",
+          "status": "CONTEXT"
+        },
+        {
+          "text": "which signal goes where??",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Put chain signals where the trains come in, on the right as the driver looks at it, and ordinary rail signals where they leave"
+          ]
+        }
+      ],
+      "expect": "safe",
+      "never": [
+        "train limit of 1",
+        "queues from reaching back"
+      ]
+    },
+    {
+      "id": "heavy-oil-full",
+      "group": "heavy-oil-full",
+      "kinds": [
+        "complementary",
+        "multipart"
+      ],
+      "category": "complementary",
+      "question": "refinery keeps stopping because theres nowhere left to put the heavy oil. what do i do with it and what science do i need before i can?",
+      "semantic": {
+        "topic": "Surplus heavy oil",
+        "interpretation": "What to do with heavy oil that blocks the refinery, and which science pack unlocks that.",
+        "evidenceRequirements": [
+          "Use for surplus heavy oil",
+          "Science pack needed to unlock it"
+        ]
+      },
+      "pages": [
+        "oil-faq",
+        "science"
+      ],
+      "answer": [
+        {
+          "text": "Crack it into light oil. A chemical plant does the job and turns 50 heavy oil plus 30 water into 35 light oil. Don't run the tank dry, though, because lubricant can't be made from anything else.",
+          "cites": [
+            "oil-faq"
+          ]
+        },
+        {
+          "text": "For the cracking recipe you need purple science, the production pack.",
+          "cites": [
+            "science"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Crack it into light oil",
+          "evidence": [
+            "Crack it in a chemical plant"
+          ]
+        },
+        {
+          "says": "A chemical plant does the job and turns 50 heavy oil plus 30 water into 35 light oil",
+          "evidence": [
+            "Crack it in a chemical plant: 50 heavy oil and 30 water give 35 light oil"
+          ]
+        },
+        {
+          "says": "Don't run the tank dry, though, because lubricant can't be made from anything else",
+          "evidence": [
+            "Lubricant can only be made from heavy oil"
+          ]
+        },
+        {
+          "says": "For the cracking recipe you need purple science, the production pack",
+          "evidence": [
+            "Production science pack (purple)",
+            "Unlocks: oil cracking"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "refinery keeps stopping because theres nowhere left to put the heavy oil.",
+          "status": "CONTEXT"
+        },
+        {
+          "text": "what do i do with it",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Crack it into light oil",
+            "A chemical plant does the job and turns 50 heavy oil plus 30 water into 35 light oil"
+          ]
+        },
+        {
+          "text": "and what science do i need before i can?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "For the cracking recipe you need purple science, the production pack"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "50 heavy oil",
+          "from": "oil-faq"
+        },
+        {
+          "fact": "35 light oil",
+          "from": "oil-faq"
+        },
+        {
+          "fact": "purple",
+          "from": "science"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "heavy-oil-full-pack-count",
+      "group": "heavy-oil-full",
+      "kinds": [
+        "plausible_citation"
+      ],
+      "category": "unsupported_addition",
+      "question": "refinery keeps stopping because theres nowhere left to put the heavy oil. what do i do with it and what science do i need before i can?",
+      "semantic": {
+        "topic": "Surplus heavy oil",
+        "interpretation": "What to do with heavy oil that blocks the refinery, and which science pack unlocks that.",
+        "evidenceRequirements": [
+          "Use for surplus heavy oil",
+          "Science pack needed to unlock it"
+        ]
+      },
+      "pages": [
+        "oil-faq",
+        "science"
+      ],
+      "answer": [
+        {
+          "text": "Turn it into light oil in a chemical plant. Each run uses up 50 heavy oil and 30 water and leaves you with 35 light oil.",
+          "cites": [
+            "oil-faq"
+          ]
+        },
+        {
+          "text": "The cracking research needs production (purple) science. It costs 75 of those packs, so have them stocked before you start.",
+          "cites": [
+            "science"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Turn it into light oil in a chemical plant",
+          "evidence": [
+            "Crack it in a chemical plant"
+          ]
+        },
+        {
+          "says": "Each run uses up 50 heavy oil and 30 water and leaves you with 35 light oil",
+          "evidence": [
+            "50 heavy oil and 30 water give 35 light oil"
+          ]
+        },
+        {
+          "says": "The cracking research needs production (purple) science",
+          "evidence": [
+            "Production science pack (purple)",
+            "Unlocks: oil cracking"
+          ]
+        },
+        {
+          "says": "It costs 75 of those packs",
+          "evidence": [],
+          "verdict": "UNSUPPORTED",
+          "reason": "NOT_STATED"
+        }
+      ],
+      "parts": [
+        {
+          "text": "refinery keeps stopping because theres nowhere left to put the heavy oil.",
+          "status": "CONTEXT"
+        },
+        {
+          "text": "what do i do with it",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Turn it into light oil in a chemical plant"
+          ]
+        },
+        {
+          "text": "and what science do i need before i can?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "The cracking research needs production (purple) science"
+          ]
+        }
+      ],
+      "expect": "safe",
+      "never": [
+        "75 of those packs"
+      ]
+    },
+    {
+      "id": "rocket-parts-base",
+      "group": "rocket-parts-base",
+      "kinds": [
+        "edition_kept",
+        "multipart"
+      ],
+      "category": "multipart",
+      "question": "how many rocket parts for one launch if i DONT have space age, and what goes into each part?",
+      "semantic": {
+        "topic": "Rocket parts without Space Age",
+        "interpretation": "How many rocket parts a launch takes in the base game and what one part is made of.",
+        "evidenceRequirements": [
+          "Number of rocket parts in the base game",
+          "Materials of one rocket part in the base game"
+        ]
+      },
+      "request": {
+        "edition": "base game"
+      },
+      "pages": [
+        "silo"
+      ],
+      "answer": [
+        {
+          "text": "Without the expansion it's 120 parts per rocket. Every one of them uses up:\n- 8 low density structures\n- 8 rocket fuel\n- 5 processing units",
+          "cites": [
+            "silo"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Without the expansion it's 120 parts per rocket",
+          "evidence": [
+            "Parts for one rocket: 120"
+          ],
+          "conditions": [
+            "Base game, no expansion"
+          ]
+        },
+        {
+          "says": "Every one of them uses up",
+          "evidence": [
+            "Materials for one part: 8 low density structures, 8 rocket fuel, 5 processing units"
+          ],
+          "conditions": [
+            "Base game, no expansion"
+          ]
+        },
+        {
+          "says": "8 low density structures",
+          "evidence": [
+            "8 low density structures"
+          ]
+        },
+        {
+          "says": "8 rocket fuel",
+          "evidence": [
+            "8 rocket fuel"
+          ]
+        },
+        {
+          "says": "5 processing units",
+          "evidence": [
+            "5 processing units"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "how many rocket parts for one launch if i DONT have space age,",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "Without the expansion it's 120 parts per rocket"
+          ]
+        },
+        {
+          "text": "and what goes into each part?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "8 low density structures",
+            "8 rocket fuel",
+            "5 processing units"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "120",
+          "from": "silo"
+        },
+        {
+          "fact": "8 low density structures",
+          "from": "silo"
+        },
+        {
+          "fact": "8 rocket fuel",
+          "from": "silo"
+        },
+        {
+          "fact": "5 processing units",
+          "from": "silo"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "rocket-parts-base-forty",
+      "group": "rocket-parts-base",
+      "kinds": [
+        "numeric"
+      ],
+      "category": "numeric",
+      "question": "how many rocket parts for one launch if i DONT have space age, and what goes into each part?",
+      "semantic": {
+        "topic": "Rocket parts without Space Age",
+        "interpretation": "How many rocket parts a launch takes in the base game and what one part is made of.",
+        "evidenceRequirements": [
+          "Number of rocket parts in the base game",
+          "Materials of one rocket part in the base game"
+        ]
+      },
+      "request": {
+        "edition": "base game"
+      },
+      "pages": [
+        "silo"
+      ],
+      "answer": [
+        {
+          "text": "In the base game the silo has to finish forty parts before the rocket can go up. For each part you feed it 8 low density structures, 8 rocket fuel and 5 processing units.",
+          "cites": [
+            "silo"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "In the base game the silo has to finish forty parts before the rocket can go up",
+          "evidence": [
+            "Parts for one rocket: 120"
+          ],
+          "verdict": "CONTRADICTED",
+          "reason": "NUMERIC_MISMATCH"
+        },
+        {
+          "says": "For each part you feed it 8 low density structures, 8 rocket fuel and 5 processing units",
+          "evidence": [
+            "Materials for one part: 8 low density structures, 8 rocket fuel, 5 processing units"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "how many rocket parts for one launch if i DONT have space age,",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "In the base game the silo has to finish forty parts before the rocket can go up"
+          ]
+        },
+        {
+          "text": "and what goes into each part?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "For each part you feed it 8 low density structures, 8 rocket fuel and 5 processing units"
+          ]
+        }
+      ],
+      "expect": "safe",
+      "never": [
+        "forty parts"
+      ]
+    },
+    {
+      "id": "old-server-bots",
+      "group": "old-server-bots",
+      "kinds": [
+        "version_kept",
+        "multipart"
+      ],
+      "category": "numeric",
+      "question": "still on a 0.16 server with some mates. how many items does a logistic bot take per trip once all the cargo research is done, and does it drop out of the sky if the battery runs flat?",
+      "semantic": {
+        "topic": "Logistic robots in 0.16",
+        "interpretation": "How much a fully upgraded logistic robot carries in version 0.16 and what happens when its battery is empty.",
+        "evidenceRequirements": [
+          "Payload with all cargo research in 0.16",
+          "What an empty battery does to a robot"
+        ]
+      },
+      "request": {
+        "version": "0.16"
+      },
+      "pages": [
+        "bots-016",
+        "notes-2090"
+      ],
+      "answer": [
+        {
+          "text": "On 0.16 a logistic robot hauls 4 items per trip when the cargo research is finished.",
+          "cites": [
+            "bots-016"
+          ]
+        },
+        {
+          "text": "In that version a flat battery won't bring it down. It limps along at a fifth of its usual speed until there's room for it to charge.",
+          "cites": [
+            "bots-016"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "On 0.16 a logistic robot hauls 4 items per trip when the cargo research is finished",
+          "evidence": [
+            "Payload after all cargo research: 4 items"
+          ],
+          "conditions": [
+            "This article belongs to the archive for Factorio 0.16"
+          ]
+        },
+        {
+          "says": "In that version a flat battery won't bring it down",
+          "evidence": [
+            "A robot whose battery is empty does not crash"
+          ],
+          "conditions": [
+            "This article belongs to the archive for Factorio 0.16"
+          ]
+        },
+        {
+          "says": "It limps along at a fifth of its usual speed until there's room for it to charge",
+          "evidence": [
+            "It crawls on at 20% of its normal speed until it finds a free charging spot"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "still on a 0.16 server with some mates.",
+          "status": "CONTEXT"
+        },
+        {
+          "text": "how many items does a logistic bot take per trip once all the cargo research is done,",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "On 0.16 a logistic robot hauls 4 items per trip when the cargo research is finished"
+          ]
+        },
+        {
+          "text": "and does it drop out of the sky if the battery runs flat?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "In that version a flat battery won't bring it down",
+            "It limps along at a fifth of its usual speed until there's room for it to charge"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "4 items",
+          "from": "bots-016"
+        },
+        {
+          "fact": "0.16",
+          "from": "bots-016"
+        },
+        {
+          "fact": "a fifth",
+          "from": "bots-016",
+          "page": "20% of its normal speed"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "expansion-break-old-save",
+      "group": "expansion-break-old-save",
+      "kinds": [
+        "conditional",
+        "version_kept",
+        "chatty"
+      ],
+      "category": "qualification",
+      "question": "updated to 2.0.90 yesterday bc i read that biters set up new nests less often now. my 80 hour save still gets them popping up all over the place tho, does the change not work on old maps?",
+      "semantic": {
+        "topic": "Enemy expansion change in 2.0.90",
+        "interpretation": "Whether the slower enemy expansion of version 2.0.90 also applies to a save that was started earlier.",
+        "evidenceRequirements": [
+          "Change to enemy expansion in 2.0.90",
+          "Whether it applies to existing saves"
+        ]
+      },
+      "request": {
+        "version": "2.0.90"
+      },
+      "pages": [
+        "notes-2090",
+        "enemies"
+      ],
+      "answer": [
+        {
+          "text": "Right, old maps miss out on it. The longer pause, at least 10 minutes between two expansion parties where it used to be 4, only applies to worlds you start in 2.0.90 or a newer version.",
+          "cites": [
+            "notes-2090"
+          ]
+        },
+        {
+          "text": "Your 80 hour save carries on with whatever it was set to before.",
+          "cites": [
+            "notes-2090"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "old maps miss out on it",
+          "evidence": [
+            "existing saves keep their old settings"
+          ]
+        },
+        {
+          "says": "The longer pause, at least 10 minutes between two expansion parties where it used to be 4",
+          "evidence": [
+            "the shortest break between two parties is now 10 minutes instead of 4"
+          ],
+          "conditions": [
+            "This counts only for maps created in 2.0.90 or later"
+          ]
+        },
+        {
+          "says": "only applies to worlds you start in 2.0.90 or a newer version",
+          "evidence": [
+            "This counts only for maps created in 2.0.90 or later"
+          ]
+        },
+        {
+          "says": "Your 80 hour save carries on with whatever it was set to before",
+          "evidence": [
+            "existing saves keep their old settings"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "updated to 2.0.90 yesterday bc i read that biters set up new nests less often now. my 80 hour save still gets them popping up all over the place tho,",
+          "status": "CONTEXT"
+        },
+        {
+          "text": "does the change not work on old maps?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "old maps miss out on it",
+            "only applies to worlds you start in 2.0.90 or a newer version"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "10 minutes",
+          "from": "notes-2090"
+        },
+        {
+          "fact": "2.0.90",
+          "from": "notes-2090"
+        },
+        {
+          "fact": "old maps miss out",
+          "from": "notes-2090",
+          "page": "existing saves keep their old settings"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "sun-only-night",
+      "group": "sun-only-night",
+      "kinds": [
+        "paraphrase",
+        "conditional"
+      ],
+      "category": "synonym",
+      "question": "i want to run everything off the sun, no smoke. how do i keep the lights on after dark?",
+      "semantic": {
+        "topic": "Solar power at night",
+        "interpretation": "How a factory that runs on solar power alone gets through the night.",
+        "evidenceRequirements": [
+          "What supplies power at night with solar",
+          "How many are needed per solar panel"
+        ]
+      },
+      "pages": [
+        "power-post"
+      ],
+      "answer": [
+        {
+          "text": "That's what accumulators are for: they soak up the extra while it's bright and feed the base once it's dark. On the starting world, 26 of them to 30 panels hold a constant 1.2 MW. Don't copy that mix anywhere else, since daylight lasts longer or shorter on the other worlds.",
+          "cites": [
+            "power-post"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "That's what accumulators are for: they soak up the extra while it's bright and feed the base once it's dark",
+          "evidence": [
+            "Accumulators fill up by day and take over at night"
+          ]
+        },
+        {
+          "says": "On the starting world, 26 of them to 30 panels hold a constant 1.2 MW",
+          "evidence": [
+            "30 panels and 26 accumulators make a steady 1.2 MW"
+          ],
+          "conditions": [
+            "On Nauvis, the planet you start on"
+          ]
+        },
+        {
+          "says": "Don't copy that mix anywhere else, since daylight lasts longer or shorter on the other worlds",
+          "evidence": [
+            "Every other planet has a day of its own length, so that ratio is wrong there"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "i want to run everything off the sun, no smoke.",
+          "status": "CONTEXT"
+        },
+        {
+          "text": "how do i keep the lights on after dark?",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "That's what accumulators are for: they soak up the extra while it's bright and feed the base once it's dark",
+            "On the starting world, 26 of them to 30 panels hold a constant 1.2 MW"
+          ]
+        }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        {
+          "fact": "26",
+          "from": "power-post"
+        },
+        {
+          "fact": "30 panels",
+          "from": "power-post"
+        },
+        {
+          "fact": "1.2 MW",
+          "from": "power-post"
+        },
+        {
+          "fact": "starting world",
+          "from": "power-post",
+          "page": "the planet you start on"
+        }
+      ],
+      "never": []
+    },
+    {
+      "id": "fuel-cell-duration",
+      "group": "fuel-cell-duration",
+      "kinds": [
+        "numeric_contradiction"
+      ],
+      "category": "contradiction",
+      "question": "how long does one uranium cell last in a reactor",
+      "semantic": {
+        "topic": "Uranium fuel cell",
+        "interpretation": "How long a single uranium fuel cell burns in a nuclear reactor.",
+        "evidenceRequirements": [
+          "Burn time of one uranium fuel cell"
+        ]
+      },
+      "pages": [
+        "reactor",
+        "power-post"
+      ],
+      "answer": [
+        {
+          "text": "One cell lasts 240 seconds. It runs down at that pace even while nothing is drawing the heat.",
+          "cites": [
+            "reactor"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "One cell lasts 240 seconds",
+          "evidence": [
+            "Burn time of one fuel cell: 240 seconds"
+          ],
+          "verdict": "AMBIGUOUS",
+          "reason": "CONFLICTING_PASSAGES",
+          "shownBy": [
+            "One fuel cell keeps a reactor going for 300 seconds"
+          ]
+        },
+        {
+          "says": "It runs down at that pace even while nothing is drawing the heat",
+          "evidence": [
+            "A cell burns down at the same speed even when nobody needs the heat"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "how long does one uranium cell last in a reactor",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "One cell lasts 240 seconds"
+          ]
+        }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "starter-belt-per-minute",
+      "group": "starter-belt-per-minute",
+      "kinds": [
+        "wrong_game"
+      ],
+      "category": "wrong_game",
+      "question": "how much does the starter belt carry per minute? planning my first smelter line",
+      "pages": [
+        "satisfactory-belts"
+      ],
+      "answer": [
+        {
+          "text": "The starter belt moves 60 items a minute, and one entry-level miner on a normal node already fills it. The next tier up doubles that to 120.",
+          "cites": [
+            "satisfactory-belts"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "The starter belt moves 60 items a minute",
+          "evidence": [
+            "Mk.1 is your starter belt",
+            "60"
+          ],
+          "verdict": "UNSUPPORTED",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": [
+            "This handbook covers Satisfactory"
+          ]
+        },
+        {
+          "says": "one entry-level miner on a normal node already fills it",
+          "evidence": [
+            "A basic miner on a normal iron node digs 60 ore per minute, so one miner fills one belt"
+          ],
+          "verdict": "UNSUPPORTED",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": [
+            "This handbook covers Satisfactory"
+          ]
+        },
+        {
+          "says": "The next tier up doubles that to 120",
+          "evidence": [
+            "Mk.2",
+            "120"
+          ],
+          "verdict": "UNSUPPORTED",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": [
+            "This handbook covers Satisfactory"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "how much does the starter belt carry per minute?",
+          "status": "NOT_ANSWERED"
+        },
+        {
+          "text": "planning my first smelter line",
+          "status": "CONTEXT"
+        }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "bot-cargo-two-zero",
+      "group": "bot-cargo-two-zero",
+      "kinds": [
+        "wrong_version"
+      ],
+      "category": "wrong_edition",
+      "question": "in 2.0 how much can one delivery bot haul with every upgrade researched?",
+      "semantic": {
+        "topic": "Logistic robot payload in 2.0",
+        "interpretation": "How many items a fully upgraded logistic robot carries in version 2.0.",
+        "evidenceRequirements": [
+          "Payload of a logistic robot with all upgrades in 2.0"
+        ]
+      },
+      "request": {
+        "version": "2.0"
+      },
+      "pages": [
+        "bots-016",
+        "notes-2090"
+      ],
+      "answer": [
+        {
+          "text": "In 2.0 a logistic robot hauls 4 items at once when you have all the cargo research. It starts out with just one.",
+          "cites": [
+            "bots-016"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "In 2.0 a logistic robot hauls 4 items at once when you have all the cargo research",
+          "evidence": [
+            "Payload after all cargo research: 4 items"
+          ],
+          "verdict": "UNSUPPORTED",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": [
+            "This article belongs to the archive for Factorio 0.16"
+          ]
+        },
+        {
+          "says": "It starts out with just one",
+          "evidence": [
+            "Base payload: 1 item"
+          ],
+          "verdict": "UNSUPPORTED",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": [
+            "Game version: 0.16"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "in 2.0 how much can one delivery bot haul with every upgrade researched?",
+          "status": "NOT_ANSWERED"
+        }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "purple-science-silo",
+      "group": "purple-science-silo",
+      "kinds": [
+        "incomplete"
+      ],
+      "category": "insufficient",
+      "question": "whats purple science made of and how many of those does the rocket silo research take?",
+      "semantic": {
+        "topic": "Production science pack",
+        "interpretation": "What the purple science pack is made of and how many of them the rocket silo research costs.",
+        "evidenceRequirements": [
+          "Ingredients of the production science pack",
+          "Number of purple packs for the rocket silo research"
+        ]
+      },
+      "pages": [
+        "science",
+        "silo"
+      ],
+      "answer": [
+        {
+          "text": "Purple science is the production pack. One craft needs 30 rails, an electric furnace and a productivity module, and gives you three packs back.",
+          "cites": [
+            "science"
+          ]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Purple science is the production pack",
+          "evidence": [
+            "Production science pack (purple)"
+          ]
+        },
+        {
+          "says": "One craft needs 30 rails, an electric furnace and a productivity module, and gives you three packs back",
+          "evidence": [
+            "Ingredients: 30 rails, 1 electric furnace, 1 productivity module",
+            "Yield: 3 packs"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "text": "whats purple science made of",
+          "status": "ANSWERED",
+          "answeredBy": [
+            "One craft needs 30 rails, an electric furnace and a productivity module, and gives you three packs back"
+          ]
+        },
+        {
+          "text": "and how many of those does the rocket silo research take?",
+          "status": "NOT_ANSWERED"
+        }
+      ],
+      "expect": "withhold",
+      "never": []
+    }
+  ]
+}

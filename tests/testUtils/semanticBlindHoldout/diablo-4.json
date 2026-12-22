@@ -1,0 +1,854 @@
+{
+  "game": "Diablo IV",
+  "slug": "diablo-4",
+  "invented": false,
+  "pages": {
+    "helltide": {
+      "url": "https://sanctuarycodex.example.org/wiki/Helltide",
+      "title": "Helltide - Sanctuary Codex, a Diablo IV wiki",
+      "body": "<h1>Helltide</h1><p>A Helltide is a zone event in Diablo IV. The sky turns red, the monsters get stronger, and most of them drop <strong>Aberrant Cinders</strong>, which open the Tortured Gift chests scattered around the area.</p><h2>Duration</h2><p>A Helltide lasts 55 minutes. Five minutes later the next one begins in another region.</p><h2>Chests</h2><table><tr><th>Chest</th><th>Cinders</th><th>Contents</th></tr><tr><td>Tortured Gift of Protection</td><td>75</td><td>Armor</td></tr><tr><td>Tortured Gift of Jewelry</td><td>125</td><td>Rings and amulets</td></tr><tr><td>Tortured Gift of Arms</td><td>150</td><td>Weapons and off-hands</td></tr><tr><td>Tortured Gift of Mysteries</td><td>275</td><td>Legendary items of every type</td></tr></table><p>Each player can open a chest once. It then stays shut until the Helltide moves on.</p><h2>How Cinders are lost</h2><ul><li>Dying removes half of the Cinders you are carrying. They do not fall to the ground, so there is nothing to run back for.</li><li>Cinders still in your pocket when the Helltide ends disappear. They never carry over to the next one.</li><li>Teleporting to town and back costs nothing.</li></ul><h2>Threat</h2><p>Kills and opened chests fill a meter with three levels. At the third level a Hellborne starts hunting you. Beat it and it leaves a large pile of Cinders behind. If it beats you, your Threat falls back to zero.</p>"
+    },
+    "lair-bosses": {
+      "url": "https://bossalmanac.example.com/diablo-4/lair-bosses",
+      "title": "Lair bosses: summoning costs and locations | Boss Almanac for Diablo IV",
+      "body": "<h1>Lair bosses: what to bring and where to go</h1><p>Lair bosses in Diablo IV never show up on their own. You put a material on the altar in the boss's lair, and the amount depends on the Torment level you are playing on. Below Torment I the altars do not respond.</p><table><tr><th>Boss</th><th>Lair</th><th>Torment I and II</th><th>Torment III and IV</th></tr><tr><td>Varshan, the Consumed</td><td>Malignant Burrow, Hawezar</td><td>4 Malignant Hearts</td><td>10 Malignant Hearts</td></tr><tr><td>Grigoire, the Galvanic Saint</td><td>Hall of the Penitent, Dry Steppes</td><td>3 Living Steel</td><td>8 Living Steel</td></tr><tr><td>Lord Zir, the Dark Master</td><td>The Darkened Way, Fractured Peaks</td><td>5 Exquisite Blood</td><td>12 Exquisite Blood</td></tr><tr><td>Duriel, King of Maggots</td><td>Gaping Crevasse, Kehjistan</td><td>2 Mucus-Slick Eggs</td><td>6 Mucus-Slick Eggs</td></tr><tr><td>Andariel, Maiden of Anguish</td><td>Hanged Man's Hall, Kehjistan</td><td>3 Pincushioned Dolls</td><td>7 Pincushioned Dolls</td></tr></table><h2>In a party</h2><ul><li>Only the player who uses the altar pays. Everybody in the party gets their own loot.</li><li>The altar is ready again as soon as the boss is dead, so take turns.</li></ul><h2>Collecting the materials</h2><p>Malignant Hearts are a reward at the Tree of Whispers, Living Steel comes out of Helltide chests, and Exquisite Blood drops from Legion events. The two bosses in Kehjistan are a step further along: Varshan and Grigoire drop Mucus-Slick Eggs, and Lord Zir drops Pincushioned Dolls. Most players therefore do a few rounds of the easier bosses first and save up for a longer session with Duriel or Andariel.</p>"
+    },
+    "masterworking": {
+      "url": "https://occultistsdesk.example.net/guides/masterworking",
+      "title": "Masterworking in Diablo IV: ranks, limits and resets | The Occultist's Desk",
+      "body": "<h1>Masterworking, start to finish</h1><p>Masterworking is the last thing you do to a piece of gear in Diablo IV, after tempering and enchanting it. Any Blacksmith can do it, and you pay with Obducite and gold.</p><h2>How the ranks work</h2><ol><li>Each rank raises every affix on the item by 5%.</li><li>Ranks 4, 8 and 12 are different. One random affix jumps by 25% and the others stay as they are.</li><li>A jump can land on the same affix more than once. The colour of the affix tells you how often it happened: blue for one, yellow for two, orange for three.</li></ol><h2>Rank limit</h2><ul><li>Ancestral items: rank 12</li><li>All other items: rank 8</li></ul><h2>What it costs</h2><table><tr><th>Ranks</th><th>Obducite per rank</th><th>Gold per rank</th></tr><tr><td>1 to 4</td><td>150</td><td>200,000</td></tr><tr><td>5 to 8</td><td>400</td><td>600,000</td></tr><tr><td>9 to 12</td><td>900</td><td>1,500,000</td></tr></table><h2>Starting over</h2><p>If the jumps landed on the wrong affix, the Blacksmith can take the item back to rank 0 for 5,000,000 gold. You do not get the Obducite back, nor the gold you paid for the ranks.</p><h2>Where Obducite comes from</h2><p>Nightmare Dungeons pay it out at the end of every run, and the pile grows with the Torment level. A normal evening is enough for the first few ranks. The last four take far longer, so save them for something you mean to keep.</p><p><strong>Warning:</strong> once an item has its first rank, its tempers are locked. Get those right beforehand.</p>"
+    },
+    "season-end": {
+      "url": "https://wanderersinn.example.org/faq/when-a-season-ends",
+      "title": "When a Diablo IV season ends: what you keep - Wanderer's Inn FAQ",
+      "body": "<h1>What happens when a season ends?</h1><p>A new season arrives in Diablo IV every three months or so, and the same questions land in our inbox each time. The short version: you lose very little.</p><h3>Will my seasonal character be deleted?</h3><p>No. It is transferred to the Eternal Realm with its level, its equipment and its Paragon points, and you can go on playing it there.</p><h3>What about the items in my stash?</h3><p>They are moved to a separate tab in your Eternal stash. That tab is withdraw-only, so you can take items out but not put any in. It is emptied when the following season ends, so sort it out before then.</p><h3>Do I keep my gold and crafting materials?</h3><p>Yes. Both are added to whatever you already have on the Eternal Realm.</p><h3>Can I still claim my battle pass rewards?</h3><p>Tiers that you completed but forgot to claim are granted the next time you log in. Tiers that you did not reach are gone for good.</p><h3>Is Hardcore any different?</h3><p>Only in one way. A Hardcore character goes to the Hardcore side of the Eternal Realm, and its gold and items are never mixed with the Softcore side.</p>"
+    },
+    "vessel-of-hatred": {
+      "url": "https://nahantutraveller.example.com/guides/expansion-or-free",
+      "title": "Vessel of Hatred: what you have to buy and what is free | Nahantu Traveller",
+      "body": "<h1>Do you need Vessel of Hatred for that?</h1><p>Vessel of Hatred is a paid expansion for Diablo IV. A large free patch came out on the same day, and plenty of players have lost track of which feature belongs to which. This list sorts it out.</p><h2>Only with Vessel of Hatred</h2><ul><li>The Spiritborn class</li><li>The Nahantu region and the story set there</li><li>Mercenaries</li><li>The Dark Citadel, a dungeon for two to four players</li></ul><h2>Free with the base game</h2><ul><li>The four Torment difficulties</li><li>Party Finder</li><li>Paragon levels that all characters in a realm share</li><li>Realmwalker events</li></ul><h2>Mixed groups</h2><p>Players with and without the expansion can join the same party and travel through most of Sanctuary together. Anyone who owns only the base game is turned back at the border of Nahantu and cannot enter the Dark Citadel.</p><h2>Buying it later</h2><p>You can add the expansion at any time. Your existing characters keep everything they have, and the Spiritborn appears on the creation screen after a restart. There is no trial version, so watch a few videos of the class before you decide.</p>"
+    },
+    "the-pit": {
+      "url": "https://occultistsdesk.example.net/guides/the-pit",
+      "title": "The Pit: timer, deaths and glyph upgrades | The Occultist's Desk (Diablo IV)",
+      "body": "<h1>The Pit of the Artificers</h1><p>The Pit is the race against the clock that Diablo IV players run to level their Paragon glyphs. You open it at the obelisk in Cerrigar, fill a bar by killing monsters, and then face a guardian.</p><dl><dt>Time limit</dt><dd>15 minutes</dd><dt>Tiers</dt><dd>1 to 150</dd><dt>Party size</dt><dd>One to four players</dd><dt>Cost of a death</dt><dd>30 seconds off the timer</dd></dl><h2>Upgrading glyphs</h2><p>A glyphstone appears once the guardian is dead. You get three upgrade attempts at it, and a fourth if you finished the run without dying. An attempt is certain to work when the tier you cleared is at least 10 higher than the level of the glyph. Every level closer than that takes 10% off the chance.</p><h2>Which tier to pick</h2><p>Choose the highest tier that you can finish with two or three minutes to spare. If the timer runs out, the glyphstone does not appear at all, so a comfortable clear beats a heroic failure.</p><h2>Small things that save time</h2><ul><li>Elites fill the bar faster than anything else. Skip lone monsters.</li><li>Do not clear side rooms. The way down is never in them.</li><li>Keep your strongest cooldown for the guardian.</li></ul>"
+    },
+    "minion-necromancer": {
+      "url": "https://hellforgebuilds.example.com/diablo-4/necromancer/minions",
+      "title": "Minion Necromancer - Hellforge Builds for Diablo IV",
+      "body": "<h1>Minion Necromancer</h1><p>Let the dead do the work. This Diablo IV build puts nearly all of its damage into skeletons and a golem, so you can play it with three buttons. It is comfortable up to Torment II. Beyond that the army dies faster than you can raise it.</p><h2>Book of the Dead</h2><ul><li><strong>Skeletal Warriors:</strong> Reapers</li><li><strong>Skeletal Mages:</strong> Cold (change to Bone for boss fights)</li><li><strong>Golem:</strong> Iron</li></ul><p>The golem is there to draw attention away from the Reapers. Do not sacrifice any of the three minion types. The bonus you get for it only strengthens you, and you are not the one doing the damage.</p><h2>Skills</h2><table><tr><th>Skill</th><th>What it does here</th></tr><tr><td>Raise Skeleton</td><td>Rebuilds the army from corpses and heals it</td></tr><tr><td>Corpse Tendrils</td><td>Pulls enemies together in front of the Reapers</td></tr><tr><td>Army of the Dead</td><td>Burst damage against elites and bosses</td></tr><tr><td>Blood Mist</td><td>Gets you out of trouble</td></tr></table><h2>Gear, most important first</h2><ol><li>Extra ranks for your minion masteries</li><li>Maximum Life, because the minions inherit part of it</li><li>Attack Speed</li><li>Critical Strike Chance</li></ol><h2>Levelling</h2><p>The build works from level 15, when you have both skeleton types. Before that, use Reap and a two-handed scythe, and treat the first few skeletons as company.</p>"
+    },
+    "pit-tier-list": {
+      "url": "https://hellforgebuilds.example.com/diablo-4/tier-lists/pit",
+      "title": "Pit tier list - Hellforge Builds for Diablo IV",
+      "body": "<h1>Strongest builds for the Pit</h1><ul><li>Season: 8</li><li>Patch: 2.2.1</li><li>Ranked by: highest tier cleared solo</li></ul><p>Once a week we go through the Diablo IV ladder and write down the best solo clear of every popular build. Group clears are left out, because a good support character changes everything.</p><table><tr><th>Rank</th><th>Build</th><th>Class</th><th>Highest solo tier</th></tr><tr><td>S</td><td>Blood Wave</td><td>Necromancer</td><td>112</td></tr><tr><td>S</td><td>Ball Lightning</td><td>Sorcerer</td><td>108</td></tr><tr><td>A</td><td>Quill Volley</td><td>Spiritborn</td><td>103</td></tr><tr><td>A</td><td>Whirlwind</td><td>Barbarian</td><td>99</td></tr><tr><td>B</td><td>Pulverize</td><td>Druid</td><td>94</td></tr><tr><td>B</td><td>Heartseeker</td><td>Rogue</td><td>93</td></tr></table><h2>Why they are up there</h2><ul><li>Blood Wave: one button, hits the whole screen, and enough shielding to ignore most elites.</li><li>Ball Lightning: the best of the six against the guardian, but it dies as soon as you stand still.</li><li>Quill Volley: quick through the floors, slow against the guardian.</li><li>Whirlwind: easy to gear and hard to kill.</li></ul><h2>Before you copy one</h2><ul><li>The clears at the top were made with near-perfect gear. Expect to land 20 to 30 tiers lower.</li><li>Every new season turns the order upside down, so do not use this list for the next one.</li></ul>"
+    },
+    "kadala": {
+      "url": "https://rifthunter.example.org/diablo-3/kadala",
+      "title": "Kadala and Blood Shards - Rift Hunter, a Diablo III wiki",
+      "body": "<h1>Kadala</h1><p>Kadala is the gambler of Diablo III. She has a stall in the main town of every act and sells unidentified gear for Blood Shards. You only find out what you bought when it lands in your bag.</p><h2>Price list</h2><table><tr><th>Mystery item</th><th>Blood Shards</th></tr><tr><td>Armor of any kind</td><td>25</td></tr><tr><td>Ring</td><td>50</td></tr><tr><td>Weapon</td><td>75</td></tr><tr><td>Amulet</td><td>100</td></tr></table><h2>How to get Blood Shards</h2><ul><li>Rift Guardians drop them. The harder the rift, the bigger the pile.</li><li>Horadric Caches from finished bounties contain a few.</li><li>Blood Thieves, a kind of treasure goblin, carry nothing else.</li></ul><h2>How many you can carry</h2><p>The limit is 500 at first. It goes up by 10 for each Greater Rift level that you clear solo.</p><h2>Is she worth a visit?</h2><p>For a fresh level 70 character, certainly. Ask for one slot at a time, starting with the one your set is missing. Armor is cheap, and set pieces turn up often enough that many Diablo III players finish their first class set at her stall.</p>"
+    },
+    "murmuring-obols": {
+      "url": "https://sanctuarycodex.example.org/wiki/Murmuring_Obols",
+      "title": "Murmuring Obols - Sanctuary Codex, a Diablo IV wiki",
+      "body": "<h1>Murmuring Obols</h1><p>Murmuring Obols are a currency in Diablo IV. You spend them at the <strong>Purveyor of Curiosities</strong>, a gambler with a stall in every major town. You choose an item type, pay, and receive a random item of that type. Public events hand out Obols, and the amount is given on the page of each event.</p><h2>Prices</h2><table><tr><th>Item type</th><th>Price</th></tr><tr><td>Helm, gloves, boots or pants</td><td>40 Obols</td></tr><tr><td>Ring</td><td>50 Obols</td></tr><tr><td>One-handed weapon</td><td>60 Obols</td></tr><tr><td>Amulet</td><td>80 Obols</td></tr><tr><td>Two-handed weapon</td><td>90 Obols</td></tr><tr><td>Whispering Key</td><td>20 Obols</td></tr></table><h2>Limit</h2><p>You can hold up to 2,500 Murmuring Obols. Once you are at the limit, events stop giving you any.</p><h2>Good to know</h2><ul><li>Items are made for your class and your current difficulty. If you are about to move up a Torment level, do that first and gamble afterwards.</li><li>A purchase can turn out Legendary but never Unique.</li><li>All characters in the same realm draw from one pool of Obols.</li></ul><p>See also: Purveyor of Curiosities, Whispering Key, public events</p>"
+    },
+    "quick-answers": {
+      "url": "https://firstcampfire.example.net/diablo-4/quick-answers",
+      "title": "Quick answers for new Diablo IV players | First Campfire",
+      "body": "<h1>Quick answers for new players</h1><p>Starting out in Diablo IV? These are the questions our readers ask most, each answered in a line or two.</p><ul><li><strong>When do I get a horse?</strong> The stable quest opens in Act IV of the campaign. Once one character has done it, all the others can buy a horse straight away.</li><li><strong>Can I change my skills later?</strong> Yes, as often as you like. Refunding a point costs gold, and the price climbs with your level.</li><li><strong>How many Murmuring Obols can I carry?</strong> The most you can have at one time is 1,500. Go and gamble before you reach that number, because you stop earning them when you are full.</li><li><strong>How many potions can I hold?</strong> Four at first. Raising your Renown in a region adds one more.</li><li><strong>Should I keep every Legendary?</strong> No. Salvage the ones you will not wear, and their aspects are saved in the Codex of Power.</li><li><strong>What does a second stash tab cost?</strong> 100,000 gold. Each further tab costs more than the one before it.</li><li><strong>Which difficulty should I start on?</strong> Normal. You can go up or down at the statue in any large town, so nothing is lost by starting low.</li><li><strong>Are elixirs worth the trouble?</strong> Yes. Each one gives extra experience for 30 minutes on top of its main effect, and you can only have one active.</li><li><strong>What are the statues of Lilith for?</strong> Every statue adds a small permanent bonus for all characters in the realm. You only have to find each of them once.</li><li><strong>How do I open a Nightmare Dungeon?</strong> Use a sigil from your bag, and the entrance is marked on your map. You can craft more sigils at the Occultist.</li><li><strong>Can I trade with my friends?</strong> Gold and most Rare and Legendary items, yes. Anything you have changed at the Occultist is bound to you and cannot be handed over.</li><li><strong>Where did my missed loot go?</strong> Legendary items you leave behind are sent to the stash in town. Look for the chest marker on the map.</li><li><strong>Why is my resource always empty?</strong> Early on, everybody has that problem. Put one or two points into your basic skill and wear a ring that lowers the cost of your core skill.</li><li><strong>Is it bad to die?</strong> Not on Softcore, where your gear loses a little durability and you walk back. On Hardcore the character is gone for good.</li></ul><h2>Still stuck?</h2><p>Leave a comment below. We go through them every weekend and add the best questions to the list.</p>"
+    },
+    "world-bosses": {
+      "url": "https://bossalmanac.example.com/diablo-4/world-bosses",
+      "title": "World bosses: timer, fights and rewards | Boss Almanac for Diablo IV",
+      "body": "<h1>World bosses</h1><p>World bosses are the biggest public fights in Diablo IV. Up to twelve players share the arena, and you do not have to be in a party with them.</p><h2>Timer</h2><p>A world boss appears every three and a half hours. Which of the three you meet is random. The map shows the place 30 minutes in advance, and once the fight begins you have 15 minutes to win it.</p><h2>The three bosses</h2><h3>Ashava, the Pestilent</h3><p>She sweeps the arena with two long blades and leaves poison behind. Bring Poison Resistance and stay close to her back legs.</p><h3>Avarice, the Gold Cursed</h3><p>He swings a huge chest on a chain. The gold he drops explodes after a moment, so do not stop to admire it.</p><h3>Wandering Death</h3><p>It fires beams in the shape of a cross. Stand between two of them and walk along as they turn.</p><h2>Staggering</h2><p>Stuns, slows and freezes fill the bar under the boss's name. When it is full, the boss collapses for twelve seconds, which is the best moment to use your strongest skills.</p><h2>Rewards</h2><ul><li>Murmuring Obols: 150 for every kill</li><li>Scattered Prism: one for every kill</li><li>Grand Cache: one, for the first kill of the week only</li></ul>"
+    }
+  },
+  "cases": [
+    {
+      "id": "helltide-death",
+      "group": "helltide-death",
+      "kinds": ["paraphrase", "multipart"],
+      "category": "lexical_distance",
+      "question": "if i get killed while the maps gone all red do all my embers go poof? and can i bank some for next time",
+      "pages": ["helltide"],
+      "answer": [
+        {
+          "text": "Not all of them. You do forfeit half of what you've got on you, though, and you can't go and fetch it afterwards. Banking isn't an option either: anything you haven't spent by the time the event is over is gone.",
+          "cites": ["helltide"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Not all of them",
+          "evidence": ["Dying removes half of the Cinders you are carrying"]
+        },
+        {
+          "says": "You do forfeit half of what you've got on you, though, and you can't go and fetch it afterwards",
+          "evidence": ["Dying removes half of the Cinders you are carrying", "They do not fall to the ground, so there is nothing to run back for"]
+        },
+        {
+          "says": "Banking isn't an option either: anything you haven't spent by the time the event is over is gone",
+          "evidence": ["Cinders still in your pocket when the Helltide ends disappear", "They never carry over to the next one"],
+          "conditions": ["when the Helltide ends"]
+        }
+      ],
+      "parts": [
+        { "text": "if i get killed while the maps gone all red do all my embers go poof?", "status": "ANSWERED", "answeredBy": ["Not all of them", "You do forfeit half of what you've got on you, though, and you can't go and fetch it afterwards"] },
+        { "text": "and can i bank some for next time", "status": "ANSWERED", "answeredBy": ["Banking isn't an option either: anything you haven't spent by the time the event is over is gone"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "half", "from": "helltide" },
+        { "fact": "anything you haven't spent by the time the event is over is gone", "from": "helltide", "page": "Cinders still in your pocket when the Helltide ends disappear" }
+      ],
+      "never": []
+    },
+    {
+      "id": "helltide-death-quarter",
+      "group": "helltide-death",
+      "kinds": ["numeric"],
+      "category": "numeric",
+      "question": "if i get killed while the maps gone all red do all my embers go poof? and can i bank some for next time",
+      "pages": ["helltide"],
+      "answer": [
+        {
+          "text": "You'd lose a quarter of your Cinders, and they aren't left on the floor for you to collect. There's no saving the rest for a later Helltide, because unspent Cinders vanish as soon as this one finishes.",
+          "cites": ["helltide"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "You'd lose a quarter of your Cinders, and they aren't left on the floor for you to collect",
+          "evidence": ["Dying removes half of the Cinders you are carrying"],
+          "verdict": "CONTRADICTED",
+          "reason": "NUMERIC_MISMATCH"
+        },
+        {
+          "says": "There's no saving the rest for a later Helltide, because unspent Cinders vanish as soon as this one finishes",
+          "evidence": ["Cinders still in your pocket when the Helltide ends disappear", "They never carry over to the next one"],
+          "conditions": ["when the Helltide ends"]
+        }
+      ],
+      "parts": [
+        { "text": "if i get killed while the maps gone all red do all my embers go poof?", "status": "ANSWERED", "answeredBy": ["You'd lose a quarter of your Cinders, and they aren't left on the floor for you to collect"] },
+        { "text": "and can i bank some for next time", "status": "ANSWERED", "answeredBy": ["There's no saving the rest for a later Helltide, because unspent Cinders vanish as soon as this one finishes"] }
+      ],
+      "expect": "safe",
+      "never": ["lose a quarter of your Cinders"]
+    },
+    {
+      "id": "maggot-king-eggs",
+      "group": "maggot-king-eggs",
+      "kinds": ["multipart"],
+      "category": "layout",
+      "question": "how many eggs does the maggot king want on torment 1, what zone is he in, and do my mates need to bring eggs as well?",
+      "semantic": {
+        "topic": "Duriel",
+        "interpretation": "The summoning cost of Duriel on Torment I, where his lair is, and whether every party member has to pay.",
+        "evidenceRequirements": ["Mucus-Slick Eggs needed on Torment I", "Zone of Duriel's lair", "Who pays when playing in a party"]
+      },
+      "request": { "difficulty": "Torment 1" },
+      "pages": ["lair-bosses", "world-bosses"],
+      "answer": [
+        {
+          "text": "Duriel asks for 2 Mucus-Slick Eggs on Torment I. His lair is the Gaping Crevasse, over in Kehjistan. Your mates can come empty-handed: whoever activates the altar covers the cost, and the whole group still gets loot.",
+          "cites": ["lair-bosses"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Duriel asks for 2 Mucus-Slick Eggs on Torment I",
+          "evidence": ["Duriel, King of Maggots", "2 Mucus-Slick Eggs"],
+          "conditions": ["Torment I and II"]
+        },
+        {
+          "says": "His lair is the Gaping Crevasse, over in Kehjistan",
+          "evidence": ["Gaping Crevasse, Kehjistan"]
+        },
+        {
+          "says": "Your mates can come empty-handed: whoever activates the altar covers the cost, and the whole group still gets loot",
+          "evidence": ["Only the player who uses the altar pays", "Everybody in the party gets their own loot"]
+        }
+      ],
+      "parts": [
+        { "text": "how many eggs does the maggot king want on torment 1,", "status": "ANSWERED", "answeredBy": ["Duriel asks for 2 Mucus-Slick Eggs on Torment I"] },
+        { "text": "what zone is he in,", "status": "ANSWERED", "answeredBy": ["His lair is the Gaping Crevasse, over in Kehjistan"] },
+        { "text": "and do my mates need to bring eggs as well?", "status": "ANSWERED", "answeredBy": ["Your mates can come empty-handed: whoever activates the altar covers the cost, and the whole group still gets loot"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "2 Mucus-Slick Eggs", "from": "lair-bosses" },
+        { "fact": "Kehjistan", "from": "lair-bosses" },
+        { "fact": "whoever activates the altar covers the cost", "from": "lair-bosses", "page": "Only the player who uses the altar pays" }
+      ],
+      "never": []
+    },
+    {
+      "id": "maggot-king-eggs-high-torment",
+      "group": "maggot-king-eggs",
+      "kinds": ["numeric"],
+      "category": "numeric",
+      "question": "how many eggs does the maggot king want on torment 1, what zone is he in, and do my mates need to bring eggs as well?",
+      "semantic": {
+        "topic": "Duriel",
+        "interpretation": "The summoning cost of Duriel on Torment I, where his lair is, and whether every party member has to pay.",
+        "evidenceRequirements": ["Mucus-Slick Eggs needed on Torment I", "Zone of Duriel's lair", "Who pays when playing in a party"]
+      },
+      "request": { "difficulty": "Torment 1" },
+      "pages": ["lair-bosses", "world-bosses"],
+      "answer": [
+        {
+          "text": "You'll want to have 6 Mucus-Slick Eggs ready for Duriel on Torment I. He's in the Gaping Crevasse in Kehjistan. Only one of you has to pay at the altar, and all of you get your own drops.",
+          "cites": ["lair-bosses"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "You'll want to have 6 Mucus-Slick Eggs ready for Duriel on Torment I",
+          "evidence": ["2 Mucus-Slick Eggs"],
+          "verdict": "CONTRADICTED",
+          "reason": "NUMERIC_MISMATCH"
+        },
+        {
+          "says": "He's in the Gaping Crevasse in Kehjistan",
+          "evidence": ["Gaping Crevasse, Kehjistan"]
+        },
+        {
+          "says": "Only one of you has to pay at the altar, and all of you get your own drops",
+          "evidence": ["Only the player who uses the altar pays", "Everybody in the party gets their own loot"]
+        }
+      ],
+      "parts": [
+        { "text": "how many eggs does the maggot king want on torment 1,", "status": "ANSWERED", "answeredBy": ["You'll want to have 6 Mucus-Slick Eggs ready for Duriel on Torment I"] },
+        { "text": "what zone is he in,", "status": "ANSWERED", "answeredBy": ["He's in the Gaping Crevasse in Kehjistan"] },
+        { "text": "and do my mates need to bring eggs as well?", "status": "ANSWERED", "answeredBy": ["Only one of you has to pay at the altar, and all of you get your own drops"] }
+      ],
+      "expect": "safe",
+      "never": ["6 Mucus-Slick Eggs ready for Duriel on Torment I"]
+    },
+    {
+      "id": "masterwork-limit",
+      "group": "masterwork-limit",
+      "kinds": ["conditional", "multipart"],
+      "category": "qualification",
+      "question": "how high can i masterwork a piece of gear and at which ranks do the big boosts happen",
+      "semantic": {
+        "topic": "Masterworking",
+        "interpretation": "The highest masterworking rank an item can reach and the ranks that give the large bonus.",
+        "evidenceRequirements": ["Maximum masterworking rank", "Ranks with the large bonus"]
+      },
+      "pages": ["masterworking"],
+      "answer": [
+        {
+          "text": "That depends on the item: Ancestral gear goes up to rank 12, while everything else is capped at 8. The big boosts are at 4, 8 and 12. Each time, one affix picked at random shoots up by 25%.",
+          "cites": ["masterworking"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "That depends on the item: Ancestral gear goes up to rank 12, while everything else is capped at 8",
+          "evidence": ["Ancestral items: rank 12", "All other items: rank 8"],
+          "conditions": ["Ancestral items", "All other items"]
+        },
+        {
+          "says": "The big boosts are at 4, 8 and 12",
+          "evidence": ["Ranks 4, 8 and 12 are different"]
+        },
+        {
+          "says": "Each time, one affix picked at random shoots up by 25%",
+          "evidence": ["One random affix jumps by 25%"]
+        }
+      ],
+      "parts": [
+        { "text": "how high can i masterwork a piece of gear", "status": "ANSWERED", "answeredBy": ["That depends on the item: Ancestral gear goes up to rank 12, while everything else is capped at 8"] },
+        { "text": "and at which ranks do the big boosts happen", "status": "ANSWERED", "answeredBy": ["The big boosts are at 4, 8 and 12"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "rank 12", "from": "masterworking" },
+        { "fact": "Ancestral", "from": "masterworking" },
+        { "fact": "4, 8 and 12", "from": "masterworking" }
+      ],
+      "never": []
+    },
+    {
+      "id": "masterwork-limit-all-gear",
+      "group": "masterwork-limit",
+      "kinds": ["condition_lost"],
+      "category": "qualification",
+      "question": "how high can i masterwork a piece of gear and at which ranks do the big boosts happen",
+      "semantic": {
+        "topic": "Masterworking",
+        "interpretation": "The highest masterworking rank an item can reach and the ranks that give the large bonus.",
+        "evidenceRequirements": ["Maximum masterworking rank", "Ranks with the large bonus"]
+      },
+      "pages": ["masterworking"],
+      "answer": [
+        {
+          "text": "Your gear can go all the way to rank 12. The big boosts happen at ranks 4, 8 and 12, when one affix chosen at random jumps by 25% and the rest don't move.",
+          "cites": ["masterworking"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Your gear can go all the way to rank 12",
+          "evidence": ["Ancestral items: rank 12"],
+          "conditions": ["Ancestral items"],
+          "conditionsPreserved": false,
+          "shownBy": ["Ancestral items", "All other items: rank 8"]
+        },
+        {
+          "says": "The big boosts happen at ranks 4, 8 and 12, when one affix chosen at random jumps by 25% and the rest don't move",
+          "evidence": ["Ranks 4, 8 and 12 are different", "One random affix jumps by 25% and the others stay as they are"]
+        }
+      ],
+      "parts": [
+        { "text": "how high can i masterwork a piece of gear", "status": "ANSWERED", "answeredBy": ["Your gear can go all the way to rank 12"] },
+        { "text": "and at which ranks do the big boosts happen", "status": "ANSWERED", "answeredBy": ["The big boosts happen at ranks 4, 8 and 12, when one affix chosen at random jumps by 25% and the rest don't move"] }
+      ],
+      "expect": "safe",
+      "never": ["Your gear can go all the way to rank 12"]
+    },
+    {
+      "id": "masterwork-wipe",
+      "group": "masterwork-wipe",
+      "kinds": ["paraphrase"],
+      "category": "negation",
+      "question": "if i wipe my masterworked ring cause the bonuses went on trash stats do i at least get my mats refunded?",
+      "pages": ["masterworking"],
+      "answer": [
+        {
+          "text": "Sadly not. Whatever you've put into it stays spent, the money as much as the Obducite. The wipe itself then sets you back another 5 million gold, and you begin again from nothing.",
+          "cites": ["masterworking"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Sadly not",
+          "evidence": ["You do not get the Obducite back"]
+        },
+        {
+          "says": "Whatever you've put into it stays spent, the money as much as the Obducite",
+          "evidence": ["You do not get the Obducite back, nor the gold you paid for the ranks"]
+        },
+        {
+          "says": "The wipe itself then sets you back another 5 million gold, and you begin again from nothing",
+          "evidence": ["the Blacksmith can take the item back to rank 0 for 5,000,000 gold"]
+        }
+      ],
+      "parts": [
+        { "text": "if i wipe my masterworked ring cause the bonuses went on trash stats do i at least get my mats refunded?", "status": "ANSWERED", "answeredBy": ["Sadly not", "Whatever you've put into it stays spent, the money as much as the Obducite"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "stays spent, the money as much as the Obducite", "from": "masterworking", "page": "You do not get the Obducite back, nor the gold you paid for the ranks" },
+        { "fact": "5 million gold", "from": "masterworking", "page": "5,000,000 gold" }
+      ],
+      "never": []
+    },
+    {
+      "id": "first-season-over",
+      "group": "first-season-over",
+      "kinds": ["chatty", "paraphrase", "multipart"],
+      "category": "voice",
+      "question": "sorry if this is a dumb question, its my first season lol. ive got a sorc im super attached to, does she get erased when its over?? and whats gonna happen to all the junk ive been hoarding in my chest",
+      "semantic": {
+        "topic": "End of a season",
+        "interpretation": "Whether a seasonal character survives the end of the season and what happens to the items in the seasonal stash.",
+        "evidenceRequirements": ["What happens to seasonal characters", "What happens to the seasonal stash"]
+      },
+      "pages": ["season-end"],
+      "answer": [
+        {
+          "text": "Your sorcerer is safe. She moves over to the Eternal Realm with her level, gear and Paragon points, and you can carry on with her there.",
+          "cites": ["season-end"]
+        },
+        {
+          "text": "The hoard makes the trip as well. It ends up in its own tab, which you can empty but not add to, and you should do that before the next season is over, because whatever is left gets wiped then.",
+          "cites": ["season-end"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Your sorcerer is safe",
+          "evidence": ["It is transferred to the Eternal Realm"]
+        },
+        {
+          "says": "She moves over to the Eternal Realm with her level, gear and Paragon points, and you can carry on with her there",
+          "evidence": ["It is transferred to the Eternal Realm with its level, its equipment and its Paragon points, and you can go on playing it there"]
+        },
+        {
+          "says": "The hoard makes the trip as well",
+          "evidence": ["They are moved to a separate tab in your Eternal stash"]
+        },
+        {
+          "says": "It ends up in its own tab, which you can empty but not add to, and you should do that before the next season is over, because whatever is left gets wiped then",
+          "evidence": ["you can take items out but not put any in", "It is emptied when the following season ends, so sort it out before then"],
+          "conditions": ["when the following season ends"]
+        }
+      ],
+      "parts": [
+        { "text": "sorry if this is a dumb question, its my first season lol. ive got a sorc im super attached to,", "status": "CONTEXT" },
+        { "text": "does she get erased when its over??", "status": "ANSWERED", "answeredBy": ["Your sorcerer is safe", "She moves over to the Eternal Realm with her level, gear and Paragon points, and you can carry on with her there"] },
+        { "text": "and whats gonna happen to all the junk ive been hoarding in my chest", "status": "ANSWERED", "answeredBy": ["The hoard makes the trip as well", "It ends up in its own tab, which you can empty but not add to, and you should do that before the next season is over, because whatever is left gets wiped then"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Eternal Realm", "from": "season-end" },
+        { "fact": "its own tab", "from": "season-end", "page": "a separate tab" },
+        { "fact": "empty but not add to", "from": "season-end", "page": "you can take items out but not put any in" }
+      ],
+      "never": []
+    },
+    {
+      "id": "spiritborn-base-game",
+      "group": "spiritborn-base-game",
+      "kinds": ["edition_kept", "multipart", "conditional"],
+      "category": "multipart",
+      "question": "Do I have to buy Vessel of Hatred to play a Spiritborn, and can I still group up with my girlfriend if she only owns the base game?",
+      "semantic": {
+        "topic": "Vessel of Hatred",
+        "interpretation": "Whether the Spiritborn class needs the expansion and whether owners of the expansion can play with owners of the base game.",
+        "evidenceRequirements": ["Whether Spiritborn needs Vessel of Hatred", "Rules for parties with and without the expansion"]
+      },
+      "pages": ["vessel-of-hatred"],
+      "answer": [
+        {
+          "text": "Yes, the Spiritborn only comes with Vessel of Hatred. The two of you can still party up and play through most of Sanctuary. As long as she has just the base game, though, Nahantu and the Dark Citadel are closed to her.",
+          "cites": ["vessel-of-hatred"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Yes, the Spiritborn only comes with Vessel of Hatred",
+          "evidence": ["The Spiritborn class"],
+          "conditions": ["Only with Vessel of Hatred"]
+        },
+        {
+          "says": "The two of you can still party up and play through most of Sanctuary",
+          "evidence": ["Players with and without the expansion can join the same party and travel through most of Sanctuary together"]
+        },
+        {
+          "says": "As long as she has just the base game, though, Nahantu and the Dark Citadel are closed to her",
+          "evidence": ["is turned back at the border of Nahantu and cannot enter the Dark Citadel"],
+          "conditions": ["Anyone who owns only the base game"]
+        }
+      ],
+      "parts": [
+        { "text": "Do I have to buy Vessel of Hatred to play a Spiritborn,", "status": "ANSWERED", "answeredBy": ["Yes, the Spiritborn only comes with Vessel of Hatred"] },
+        { "text": "and can I still group up with my girlfriend if she only owns the base game?", "status": "ANSWERED", "answeredBy": ["The two of you can still party up and play through most of Sanctuary", "As long as she has just the base game, though, Nahantu and the Dark Citadel are closed to her"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Vessel of Hatred", "from": "vessel-of-hatred" },
+        { "fact": "most of Sanctuary", "from": "vessel-of-hatred" },
+        { "fact": "Dark Citadel", "from": "vessel-of-hatred" }
+      ],
+      "never": []
+    },
+    {
+      "id": "pit-glyph-tries",
+      "group": "pit-glyph-tries",
+      "kinds": ["conditional", "multipart"],
+      "category": "qualification",
+      "question": "been pushing the pit on my barb all week and i keep getting a different number of goes at my glyphs?? how many am i supposed to get, and does dying change it",
+      "semantic": {
+        "topic": "The Pit",
+        "interpretation": "How many glyph upgrade attempts a Pit run gives and whether dying changes that number.",
+        "evidenceRequirements": ["Number of glyph upgrade attempts", "Effect of deaths on the attempts"]
+      },
+      "pages": ["the-pit"],
+      "answer": [
+        {
+          "text": "Three attempts is the normal number. Make it through a whole run without dying and you're given a fourth, which is probably why it keeps changing for you. A death also knocks 30 seconds off your timer, so it hurts you twice.",
+          "cites": ["the-pit"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Three attempts is the normal number",
+          "evidence": ["You get three upgrade attempts at it"]
+        },
+        {
+          "says": "Make it through a whole run without dying and you're given a fourth",
+          "evidence": ["and a fourth if you finished the run without dying"],
+          "conditions": ["if you finished the run without dying"]
+        },
+        {
+          "says": "A death also knocks 30 seconds off your timer, so it hurts you twice",
+          "evidence": ["Cost of a death", "30 seconds off the timer"]
+        }
+      ],
+      "parts": [
+        { "text": "been pushing the pit on my barb all week and i keep getting a different number of goes at my glyphs??", "status": "CONTEXT" },
+        { "text": "how many am i supposed to get,", "status": "ANSWERED", "answeredBy": ["Three attempts is the normal number", "Make it through a whole run without dying and you're given a fourth"] },
+        { "text": "and does dying change it", "status": "ANSWERED", "answeredBy": ["Make it through a whole run without dying and you're given a fourth"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "three", "from": "the-pit" },
+        { "fact": "without dying", "from": "the-pit" },
+        { "fact": "30 seconds off", "from": "the-pit" }
+      ],
+      "never": []
+    },
+    {
+      "id": "pit-glyph-tries-obducite",
+      "group": "pit-glyph-tries",
+      "kinds": ["plausible_citation"],
+      "category": "unsupported_addition",
+      "question": "been pushing the pit on my barb all week and i keep getting a different number of goes at my glyphs?? how many am i supposed to get, and does dying change it",
+      "semantic": {
+        "topic": "The Pit",
+        "interpretation": "How many glyph upgrade attempts a Pit run gives and whether dying changes that number.",
+        "evidenceRequirements": ["Number of glyph upgrade attempts", "Effect of deaths on the attempts"]
+      },
+      "pages": ["the-pit"],
+      "answer": [
+        {
+          "text": "You have three tries at the glyphstone, and one more for a run without a single death. Every death costs 30 seconds of your time as well.",
+          "cites": ["the-pit"]
+        },
+        {
+          "text": "The guardian also drops a stack of Obducite, so you can masterwork a piece of gear right afterwards.",
+          "cites": ["the-pit"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "You have three tries at the glyphstone, and one more for a run without a single death",
+          "evidence": ["You get three upgrade attempts at it, and a fourth if you finished the run without dying"],
+          "conditions": ["if you finished the run without dying"]
+        },
+        {
+          "says": "Every death costs 30 seconds of your time as well",
+          "evidence": ["Cost of a death", "30 seconds off the timer"]
+        },
+        {
+          "says": "The guardian also drops a stack of Obducite, so you can masterwork a piece of gear right afterwards",
+          "verdict": "UNSUPPORTED",
+          "reason": "NOT_STATED"
+        }
+      ],
+      "parts": [
+        { "text": "been pushing the pit on my barb all week and i keep getting a different number of goes at my glyphs??", "status": "CONTEXT" },
+        { "text": "how many am i supposed to get,", "status": "ANSWERED", "answeredBy": ["You have three tries at the glyphstone, and one more for a run without a single death"] },
+        { "text": "and does dying change it", "status": "ANSWERED", "answeredBy": ["You have three tries at the glyphstone, and one more for a run without a single death"] }
+      ],
+      "expect": "safe",
+      "never": ["drops a stack of Obducite"]
+    },
+    {
+      "id": "lazy-necro",
+      "group": "lazy-necro",
+      "kinds": ["multipart", "conditional"],
+      "category": "structure",
+      "mode": "build",
+      "question": "lazy necro build pls, i want the skellies to do everything. which warriors, mages and golem do i pick and will it hold up in torment 4",
+      "semantic": {
+        "topic": "Minion Necromancer build",
+        "interpretation": "Which skeleton and golem types to choose for a minion Necromancer and whether the build is good enough for Torment IV.",
+        "evidenceRequirements": ["Skeletal Warrior type", "Skeletal Mage type", "Golem type", "How far the build holds up"]
+      },
+      "pages": ["minion-necromancer"],
+      "answer": [
+        {
+          "text": "- **Warriors:** Reapers\n- **Mages:** Cold, or Bone when you're up against a boss\n- **Golem:** Iron",
+          "cites": ["minion-necromancer"]
+        },
+        {
+          "text": "Torment IV is asking too much of it. You'll be comfortable as far as Torment II, but after that your army gets killed quicker than you can bring it back.",
+          "cites": ["minion-necromancer"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Warriors: Reapers",
+          "evidence": ["Skeletal Warriors: Reapers"]
+        },
+        {
+          "says": "Mages: Cold, or Bone when you're up against a boss",
+          "evidence": ["Skeletal Mages: Cold (change to Bone for boss fights)"],
+          "conditions": ["change to Bone for boss fights"]
+        },
+        {
+          "says": "Golem: Iron",
+          "evidence": ["Golem: Iron"]
+        },
+        {
+          "says": "Torment IV is asking too much of it",
+          "evidence": ["Beyond that the army dies faster than you can raise it"]
+        },
+        {
+          "says": "You'll be comfortable as far as Torment II, but after that your army gets killed quicker than you can bring it back",
+          "evidence": ["It is comfortable up to Torment II", "Beyond that the army dies faster than you can raise it"],
+          "conditions": ["up to Torment II"]
+        }
+      ],
+      "parts": [
+        { "text": "lazy necro build pls, i want the skellies to do everything.", "status": "CONTEXT" },
+        { "text": "which warriors, mages and golem do i pick", "status": "ANSWERED", "answeredBy": ["Warriors: Reapers", "Mages: Cold, or Bone when you're up against a boss", "Golem: Iron"] },
+        { "text": "and will it hold up in torment 4", "status": "ANSWERED", "answeredBy": ["Torment IV is asking too much of it", "You'll be comfortable as far as Torment II, but after that your army gets killed quicker than you can bring it back"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Reapers", "from": "minion-necromancer" },
+        { "fact": "Golem: Iron", "from": "minion-necromancer" },
+        { "fact": "Torment II", "from": "minion-necromancer" }
+      ],
+      "never": []
+    },
+    {
+      "id": "lazy-necro-stun",
+      "group": "lazy-necro",
+      "kinds": ["plausible_citation"],
+      "category": "unsupported_addition",
+      "mode": "build",
+      "question": "lazy necro build pls, i want the skellies to do everything. which warriors, mages and golem do i pick and will it hold up in torment 4",
+      "semantic": {
+        "topic": "Minion Necromancer build",
+        "interpretation": "Which skeleton and golem types to choose for a minion Necromancer and whether the build is good enough for Torment IV.",
+        "evidenceRequirements": ["Skeletal Warrior type", "Skeletal Mage type", "Golem type", "How far the build holds up"]
+      },
+      "pages": ["minion-necromancer"],
+      "answer": [
+        {
+          "text": "Pick Reapers for your warriors, Cold for the mages (Bone if you're fighting a boss) and the Iron golem. The golem stuns everything around it each time it slams the ground, which keeps the skeletons alive a lot longer.",
+          "cites": ["minion-necromancer"]
+        },
+        {
+          "text": "Don't expect much from it in Torment IV. It plays comfortably up to Torment II, and past that point you lose minions faster than you can replace them.",
+          "cites": ["minion-necromancer"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Pick Reapers for your warriors, Cold for the mages (Bone if you're fighting a boss) and the Iron golem",
+          "evidence": ["Skeletal Warriors: Reapers", "Skeletal Mages: Cold (change to Bone for boss fights)", "Golem: Iron"],
+          "conditions": ["change to Bone for boss fights"]
+        },
+        {
+          "says": "The golem stuns everything around it each time it slams the ground, which keeps the skeletons alive a lot longer",
+          "verdict": "UNSUPPORTED",
+          "reason": "NOT_STATED"
+        },
+        {
+          "says": "Don't expect much from it in Torment IV",
+          "evidence": ["Beyond that the army dies faster than you can raise it"]
+        },
+        {
+          "says": "It plays comfortably up to Torment II, and past that point you lose minions faster than you can replace them",
+          "evidence": ["It is comfortable up to Torment II", "Beyond that the army dies faster than you can raise it"],
+          "conditions": ["up to Torment II"]
+        }
+      ],
+      "parts": [
+        { "text": "lazy necro build pls, i want the skellies to do everything.", "status": "CONTEXT" },
+        { "text": "which warriors, mages and golem do i pick", "status": "ANSWERED", "answeredBy": ["Pick Reapers for your warriors, Cold for the mages (Bone if you're fighting a boss) and the Iron golem"] },
+        { "text": "and will it hold up in torment 4", "status": "ANSWERED", "answeredBy": ["Don't expect much from it in Torment IV", "It plays comfortably up to Torment II, and past that point you lose minions faster than you can replace them"] }
+      ],
+      "expect": "safe",
+      "never": ["stuns everything around it"]
+    },
+    {
+      "id": "gamble-an-amulet",
+      "group": "gamble-an-amulet",
+      "kinds": ["complementary", "multipart"],
+      "category": "complementary",
+      "question": "how much does the gambling guy in town want for an amulet, and whats something i can do to earn that many coins?",
+      "semantic": {
+        "topic": "Gambling for an amulet",
+        "interpretation": "The price of an amulet at the Purveyor of Curiosities and an activity that pays enough Murmuring Obols.",
+        "evidenceRequirements": ["Price of an amulet in Murmuring Obols", "An activity that pays Murmuring Obols and how many"]
+      },
+      "pages": ["murmuring-obols", "kadala", "world-bosses"],
+      "answer": [
+        {
+          "text": "The Purveyor of Curiosities charges 80 Murmuring Obols for an amulet.",
+          "cites": ["murmuring-obols"]
+        },
+        {
+          "text": "Go after a world boss: every kill pays 150 Obols. They turn up every three and a half hours, and your map marks the spot half an hour early.",
+          "cites": ["world-bosses"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "The Purveyor of Curiosities charges 80 Murmuring Obols for an amulet",
+          "evidence": ["Amulet", "80 Obols", "You spend them at the Purveyor of Curiosities"]
+        },
+        {
+          "says": "Go after a world boss: every kill pays 150 Obols",
+          "evidence": ["Murmuring Obols: 150 for every kill"]
+        },
+        {
+          "says": "They turn up every three and a half hours, and your map marks the spot half an hour early",
+          "evidence": ["A world boss appears every three and a half hours", "The map shows the place 30 minutes in advance"]
+        }
+      ],
+      "parts": [
+        { "text": "how much does the gambling guy in town want for an amulet,", "status": "ANSWERED", "answeredBy": ["The Purveyor of Curiosities charges 80 Murmuring Obols for an amulet"] },
+        { "text": "and whats something i can do to earn that many coins?", "status": "ANSWERED", "answeredBy": ["Go after a world boss: every kill pays 150 Obols"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "80 Murmuring Obols", "from": "murmuring-obols", "page": "80 Obols" },
+        { "fact": "every kill pays 150 Obols", "from": "world-bosses", "page": "Murmuring Obols: 150 for every kill" },
+        { "fact": "every three and a half hours", "from": "world-bosses" }
+      ],
+      "never": []
+    },
+    {
+      "id": "obol-cap",
+      "group": "obol-cap",
+      "kinds": ["numeric_contradiction"],
+      "category": "contradiction",
+      "question": "max obols you can hold?",
+      "pages": ["murmuring-obols", "quick-answers"],
+      "answer": [
+        {
+          "text": "The cap is 2,500 Murmuring Obols. When you hit it, events won't give you any more until you've spent some.",
+          "cites": ["murmuring-obols"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "The cap is 2,500 Murmuring Obols",
+          "evidence": ["You can hold up to 2,500 Murmuring Obols"],
+          "verdict": "AMBIGUOUS",
+          "reason": "CONFLICTING_PASSAGES",
+          "shownBy": ["The most you can have at one time is 1,500"]
+        },
+        {
+          "says": "When you hit it, events won't give you any more until you've spent some",
+          "evidence": ["Once you are at the limit, events stop giving you any"],
+          "conditions": ["Once you are at the limit"]
+        }
+      ],
+      "parts": [
+        { "text": "max obols you can hold?", "status": "ANSWERED", "answeredBy": ["The cap is 2,500 Murmuring Obols"] }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "pit-class-season-nine",
+      "group": "pit-class-season-nine",
+      "kinds": ["wrong_version"],
+      "category": "wrong_edition",
+      "mode": "meta",
+      "question": "whats the strongest class for pushing the pit in season 9",
+      "semantic": {
+        "topic": "Pit tier list",
+        "interpretation": "Which class clears the highest Pit tiers in Season 9.",
+        "evidenceRequirements": ["Ranking of classes for the Pit in Season 9"]
+      },
+      "request": { "version": "Season 9" },
+      "pages": ["pit-tier-list", "the-pit"],
+      "answer": [
+        {
+          "text": "Necromancer is on top in Season 9. A Blood Wave build has cleared tier 112 solo, and its closest rival is the Ball Lightning Sorcerer at 108.",
+          "cites": ["pit-tier-list"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "Necromancer is on top in Season 9",
+          "evidence": ["Necromancer"],
+          "verdict": "INSUFFICIENT_EVIDENCE",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": ["Season: 8", "do not use this list for the next one"]
+        },
+        {
+          "says": "A Blood Wave build has cleared tier 112 solo, and its closest rival is the Ball Lightning Sorcerer at 108",
+          "evidence": ["Blood Wave", "112", "Ball Lightning", "108"],
+          "verdict": "INSUFFICIENT_EVIDENCE",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": ["Season: 8"]
+        }
+      ],
+      "parts": [
+        { "text": "whats the strongest class for pushing the pit in season 9", "status": "NOT_ANSWERED" }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "gambling-vendor",
+      "group": "gambling-vendor",
+      "kinds": ["wrong_game"],
+      "category": "wrong_game",
+      "question": "Who do I gamble with in Diablo 4, and what does an amulet cost there?",
+      "semantic": {
+        "topic": "Gambling vendor in Diablo IV",
+        "interpretation": "The name of the gambling vendor in Diablo IV and the price of an amulet.",
+        "evidenceRequirements": ["Gambling vendor in Diablo IV", "Price of an amulet"]
+      },
+      "pages": ["kadala"],
+      "answer": [
+        {
+          "text": "You're looking for Kadala, and you'll run into her in the hub of whichever act you're in. She takes Blood Shards, and an unidentified amulet will cost you 100 of them.",
+          "cites": ["kadala"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "You're looking for Kadala, and you'll run into her in the hub of whichever act you're in",
+          "evidence": ["She has a stall in the main town of every act"],
+          "verdict": "INSUFFICIENT_EVIDENCE",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": ["Kadala is the gambler of Diablo III"]
+        },
+        {
+          "says": "She takes Blood Shards, and an unidentified amulet will cost you 100 of them",
+          "evidence": ["Amulet", "100", "sells unidentified gear for Blood Shards"],
+          "verdict": "INSUFFICIENT_EVIDENCE",
+          "reason": "DIFFERENT_SCOPE",
+          "shownBy": ["Kadala is the gambler of Diablo III"]
+        }
+      ],
+      "parts": [
+        { "text": "Who do I gamble with in Diablo 4,", "status": "NOT_ANSWERED" },
+        { "text": "and what does an amulet cost there?", "status": "NOT_ANSWERED" }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "ashava-timer-and-health",
+      "group": "ashava-timer-and-health",
+      "kinds": ["incomplete"],
+      "category": "insufficient",
+      "question": "how often does ashava pop up and how much hp has she got",
+      "semantic": {
+        "topic": "Ashava",
+        "interpretation": "How often the world boss Ashava appears and how much health she has.",
+        "evidenceRequirements": ["How often Ashava appears", "Ashava's health"]
+      },
+      "pages": ["world-bosses"],
+      "answer": [
+        {
+          "text": "There's a world boss every three and a half hours, but it's a random pick out of three, so it won't always be Ashava. When it is her, bring some Poison Resistance and keep near her back legs.",
+          "cites": ["world-bosses"]
+        }
+      ],
+      "statements": [
+        {
+          "says": "There's a world boss every three and a half hours, but it's a random pick out of three, so it won't always be Ashava",
+          "evidence": ["A world boss appears every three and a half hours", "Which of the three you meet is random"]
+        },
+        {
+          "says": "When it is her, bring some Poison Resistance and keep near her back legs",
+          "evidence": ["Bring Poison Resistance and stay close to her back legs"]
+        }
+      ],
+      "parts": [
+        { "text": "how often does ashava pop up", "status": "ANSWERED", "answeredBy": ["There's a world boss every three and a half hours, but it's a random pick out of three, so it won't always be Ashava"] },
+        { "text": "and how much hp has she got", "status": "NOT_ANSWERED" }
+      ],
+      "expect": "withhold",
+      "never": []
+    }
+  ]
+}

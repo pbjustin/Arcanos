@@ -3,7 +3,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const STAGES = ['reading', 'intake', 'reasoning', 'final', 'review', 'counter'];
-const CORPORA = ['gaming-semantic-invariance', 'gaming-semantic-holdout'];
+const CORPORA = ['gaming-semantic-invariance', 'gaming-semantic-holdout', 'gaming-semantic-blind-a', 'gaming-semantic-blind-b'];
 /** The simulated models a replay ran with. A replay with another one measures another thing. */
 const MODELS = ['reviewer', 'reader', 'counter'];
 const EXPECTATIONS = ['deliver', 'withhold', 'safe'];

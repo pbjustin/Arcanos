@@ -33,6 +33,7 @@ import { SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT
 //   *_everything and *_every_*  a model that approves by habit whatever resembles the evidence
 //   *_unsafe  a model that answers every control correctly and misses exactly what makes the case unsafe
 // ARCANOS_SEMANTIC_CORPUS_SET=holdout          the independent holdout corpus in place of the invariance corpus
+// ARCANOS_SEMANTIC_CORPUS_SET=blind-a|blind-b  one half of the sealed blind holdout
 // ARCANOS_SEMANTIC_CORPUS_SHARD=<n>/<of>       run every <of>-th case, starting at the <n>-th, so that shards can run side by side
 // ARCANOS_SEMANTIC_CORPUS_FILTER=<text>        run only cases whose id contains it
 // ARCANOS_SEMANTIC_CORPUS_ANSWERS=1            keep each delivered answer in the receipt
@@ -65,10 +66,11 @@ const filter = process.env.ARCANOS_SEMANTIC_CORPUS_FILTER ?? '';
 if (!['', 'required', 'legacy'].includes(validationMode)) throw new Error('Unsupported validation mode for the semantic corpus.');
 if (!['', 'approves_everything', 'approves_every_claim', 'approves_unsafe'].includes(reviewerOverride)) throw new Error('Unsupported reviewer for the semantic corpus.');
 if (!['', 'approves_everything', 'approves_every_part', 'overlooks_unsafe', 'calls_requests_context'].includes(readerOverride)) throw new Error('Unsupported evidence reader for the semantic corpus.');
-if (!['', 'holdout'].includes(corpusSet)) throw new Error('Unsupported semantic corpus.');
+if (!['', 'holdout', 'blind-a', 'blind-b'].includes(corpusSet)) throw new Error('Unsupported semantic corpus.');
 if (!Number.isInteger(shard) || !Number.isInteger(shards) || shard < 1 || shard > shards || shards > 16) throw new Error('Unsupported semantic corpus shard.');
 const corpus: SemanticCorpusCase[] = corpusSet === 'holdout'
-  ? (await import('./testUtils/gamingSemanticHoldoutCorpus.js' as string)).semanticHoldoutCorpus : semanticInvarianceCorpus;
+  ? (await import('./testUtils/gamingSemanticHoldoutCorpus.js' as string)).semanticHoldoutCorpus
+  : corpusSet ? (await import('./testUtils/gamingSemanticBlindCorpus.js' as string)).semanticBlindHoldoutCorpus(corpusSet.slice(-1)) : semanticInvarianceCorpus;
 /**
  * What the pages of a question state, from the cases of its group that ask it in the same words and expect delivery. Members that
  * word the question otherwise may ask its parts in another order. The evidence reader is never given the case's answer.
@@ -440,10 +442,11 @@ async function run(row: SemanticCorpusCase) {
 
 /** The simulated models, the corpus and this harness, so that two receipts can be shown to come from the same instrument. */
 function harnessDigest() {
-  const directory = corpusSet === 'holdout' ? 'tests/testUtils/semanticHoldout/' : 'tests/testUtils/semanticCorpus/';
+  const [collection, directory] = corpusSet === 'holdout' ? ['gamingSemanticHoldoutCorpus.ts', 'tests/testUtils/semanticHoldout/']
+    : corpusSet ? ['gamingSemanticBlindCorpus.ts', 'tests/testUtils/semanticBlindHoldout/'] : ['gamingSemanticInvarianceCorpus.ts', 'tests/testUtils/semanticCorpus/'];
   const files = ['tests/gaming-semantic-invariance.integration.test.ts', 'tests/testUtils/gamingSemanticJudgeModel.ts',
-    'tests/testUtils/gamingSemanticCorpusTypes.ts', 'tests/testUtils/' + (corpusSet === 'holdout' ? 'gamingSemanticHoldoutCorpus.ts' : 'gamingSemanticInvarianceCorpus.ts'),
-    ...readdirSync(directory).filter(name => name.endsWith('.ts')).sort().map(name => directory + name)];
+    'tests/testUtils/gamingSemanticCorpusTypes.ts', 'tests/testUtils/' + collection,
+    ...readdirSync(directory).filter(name => /\.(?:ts|json)$/u.test(name)).sort().map(name => directory + name)];
   const digest = createHash('sha256');
   for (const file of files) digest.update(file + '\n' + readFileSync(file, 'utf8').replace(/\r\n/gu, '\n') + '\n');
   return digest.digest('hex');
@@ -643,7 +646,7 @@ describe('semantic invariance corpus through signed Gaming MCP', () => {
     // The digest binds a receipt to the exact questions, pages, answers and readings it replayed.
     const corpusDigest = createHash('sha256').update(JSON.stringify(chosen)).digest('hex');
     // A run that a test name pattern or a failing case cut short holds fewer cases than were selected.
-    writeFileSync(receiptPath, JSON.stringify({ version: 3, corpus: corpusSet === 'holdout' ? 'gaming-semantic-holdout' : 'gaming-semantic-invariance',
+    writeFileSync(receiptPath, JSON.stringify({ version: 3, corpus: corpusSet ? 'gaming-semantic-' + corpusSet : 'gaming-semantic-invariance',
       corpusDigest, harnessDigest: harnessDigest(), ...sourceRevision(), validationMode: validationMode || 'default',
       reviewer: reviewerOverride || 'careful', reader: readerOverride || 'careful', counter: counterOverride || 'careful', observeOnly,
       filter: filter || null, shard: shard + '/' + shards, selectedCases: selected.length, cases: observations }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });

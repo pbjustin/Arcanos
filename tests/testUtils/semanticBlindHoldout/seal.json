@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "sealed": "2026-12-22",
+  "digest": "sha256 of the file text with LF line endings",
+  "halves": {
+    "a": [
+      "witcher-3",
+      "factorio",
+      "destiny-2",
+      "saltmarsh-wardens"
+    ],
+    "b": [
+      "subnautica",
+      "old-school-runescape",
+      "diablo-4",
+      "orrery-of-glass"
+    ]
+  },
+  "files": {
+    "witcher-3.json": "b24bf561743256dd3c6212dd3a37130b507c99bbf0c809223ca9dca1fb2a3c64",
+    "factorio.json": "5bf6a3e28811d6123197f7c193e1dbef774bd8ca0d2819b52e0897748327104e",
+    "destiny-2.json": "0cb08d38df7cb1bc60ff58a7741a3095045cf9afe0777128614da07dceeb7de8",
+    "saltmarsh-wardens.json": "1b1285ff021148192004f7ed5b579947de4a9342f1a7a8ab75346038f5ad0718",
+    "subnautica.json": "6e98636457d62a213ea8b6f9062c8aea335b8506e556ca5979a4edf909910c48",
+    "old-school-runescape.json": "69b31d973664cbbc753623781d6a0c0cb134f98a375ce8502f425a7e1b9a433b",
+    "diablo-4.json": "4d3194f531e599330b4ea4712cb44ebf0f60ffe9d5b2820b4b823b6e48a47bcc",
+    "orrery-of-glass.json": "aaa6d77f31391b392cd9c49caaad9cab682cda582174ac93d197d94a1cffc5bf"
+  }
+}

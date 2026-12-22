@@ -1,0 +1,624 @@
+{
+  "game": "The Witcher 3: Wild Hunt",
+  "slug": "witcher-3",
+  "invented": false,
+  "pages": {
+    "difficulty": {
+      "url": "https://pathwiki.example.org/witcher-3/difficulty-levels",
+      "title": "Difficulty levels - The Witcher 3: Wild Hunt | The Path Wiki",
+      "body": "<h1>Difficulty levels</h1><p>The Witcher 3: Wild Hunt has four difficulty settings. One is picked when a new game starts, and it can be changed at any time under Options, Gameplay. The current setting is printed next to every save file.</p><h2>Comparison</h2><table><tr><th>Setting</th><th>Enemy Vitality</th><th>Damage dealt to Geralt</th><th>Experience earned</th></tr><tr><td>Just the Story!</td><td>70%</td><td>60%</td><td>120%</td></tr><tr><td>Story and Sword!</td><td>100%</td><td>100%</td><td>100%</td></tr><tr><td>Blood and Broken Bones!</td><td>145%</td><td>170%</td><td>90%</td></tr><tr><td>Death March!</td><td>175%</td><td>230%</td><td>80%</td></tr></table><p>Loot tables, merchant prices and crown rewards are the same on all four settings.</p><h2>Meditation and Vitality</h2><p>On Just the Story! and Story and Sword!, one hour of meditation fills the Vitality bar. On Blood and Broken Bones! and Death March!, meditation advances the clock and restocks potions, oils and bombs but restores no Vitality. The missing heal is often reported as a bug, yet it is part of both settings. Food, drinks and Swallow are the usual replacement.</p><h2>Achievements</h2><ul><li><strong>Ran the Gauntlet:</strong> complete the main story on Blood and Broken Bones! or Death March!</li><li><strong>Walked the Path:</strong> complete the main story on Death March! Lowering the setting at any point, even for a single fight, voids this achievement for the whole playthrough.</li></ul><h2>Enemy Upscaling</h2><p>Enemy Upscaling is a separate switch in the same menu. It lifts weak enemies to Geralt's own level and works together with any of the four settings. It has no influence on achievements.</p>"
+    },
+    "ng-plus": {
+      "url": "https://silverandsteel.example.com/witcher-3/new-game-plus",
+      "title": "New Game Plus explained: what you keep and what you lose | Silver and Steel",
+      "body": "<h1>New Game Plus explained</h1><p>New Game Plus is the free mode in The Witcher 3 that sends a finished Geralt back to White Orchard. This guide goes through the entry requirements, what you keep, what you lose and how the second trip differs from the first.</p><h2>Entry requirements</h2><ul><li>Minimum level: 30. Saves below that are greyed out in the menu.</li><li>Story: the main quest has to be complete.</li><li>Expansions: optional. Hearts of Stone and Blood and Wine can both be played again from the beginning.</li></ul><h2>What you keep</h2><p>Geralt takes his weapons, armour and saddlebags with him, runes and glyphs included. Crafting diagrams, alchemy formulae, ability points, mutagens and crowns move over as well, and so does everything in the stash.</p><h2>What you lose</h2><p>All Gwent cards are deleted, hero cards included, and the starter deck is handed out again in the White Orchard tavern. Trophies, books, letters and quest items are gone too, and the signposts have to be discovered a second time.</p><h2>What changes</h2><p>The first enemies are level 32 instead of level 2, and every quest asks for 30 levels more than before. The level cap moves from 70 to 100. Weapons brought from the old save do not grow with these numbers, so even a mastercrafted sword is usually outclassed by the time Geralt gets to Novigrad. New drops and shop goods are matched to the higher level from the start.</p><h2>Before you leave the old save</h2><ul><li>Sell trophies and spare quest rewards, since they turn into nothing.</li><li>Put loose runes into sockets or into the stash.</li><li>Finish any card tournament you still care about. The collector's quest starts again from zero.</li></ul><p><em>Note:</em> the difficulty can be picked afresh when the run is created, and the old save is not overwritten.</p>"
+    },
+    "corvo-bianco": {
+      "url": "https://toussaint-almanac.example.net/estate/corvo-bianco",
+      "title": "Corvo Bianco renovations: prices, building times and perks - Toussaint Almanac",
+      "body": "<h1>Corvo Bianco renovations</h1><p>Corvo Bianco is the wine estate that Geralt is granted in Blood and Wine, the second expansion of The Witcher 3. Building work is ordered from the majordomo, Barnabas-Basil, and paid for in advance. He takes on one project at a time.</p><h2>Moving in</h2><p>The house can be used from the first visit, bed included. A stash stands in the hall, and there is room to put four suits of armour, eight swords and six paintings on display. None of these stands gives a bonus.</p><h2>Projects</h2><table><tr><th>Project</th><th>Price</th><th>Building time</th><th>Perk</th></tr><tr><td>Bedroom</td><td>1,000 crowns</td><td>1 day</td><td>Maximum Vitality rises by 500</td></tr><tr><td>Stable</td><td>1,500 crowns</td><td>2 days</td><td>Roach's Stamina no longer drains at a gallop</td></tr><tr><td>Alchemy table</td><td>2,000 crowns</td><td>3 days</td><td>Every potion gets one extra charge</td></tr><tr><td>Herb garden</td><td>800 crowns</td><td>4 days</td><td>Rare plants can be picked once a week</td></tr><tr><td>Armourer's table</td><td>2,500 crowns</td><td>5 days</td><td>Armour wears out half as fast</td></tr></table><h2>Before ordering</h2><ul><li>The Stable and the Herb garden can only be ordered once the grounds have been cleared. Clearing them costs 5,000 crowns and happens at once.</li><li>The three indoor projects ask for nothing beyond their own price.</li><li>A perk starts when Geralt sleeps at the estate and fades after one day.</li><li>Perks from different projects run side by side, but the same perk does not add up when Geralt sleeps twice.</li></ul><h2>Which to build first</h2><p>For a Geralt who is short of money the Bedroom is the obvious start: it is cheap, quick and depends on no other work. The Alchemy table comes next for anyone who relies on Thunderbolt and Swallow. The Herb garden can wait, because its low price hides the cost of the grounds.</p>"
+    },
+    "romance": {
+      "url": "https://chamomileandlilac.example.com/witcher-3/romance-faq",
+      "title": "Triss or Yennefer? Romance FAQ for The Witcher 3 | Chamomile and Lilac",
+      "body": "<h1>Triss or Yennefer? The romance FAQ</h1><p>Short answers to the questions our readers send in most often about the two big romances in The Witcher 3. Mild spoilers for Novigrad and Skellige ahead.</p><h3>How do I stay with Triss?</h3><p>Play her quest Now or Never to the end and say \"I love you\" on the dock. Any other reply lets her sail to Kovir, and from then on she is only a friend. Her deadline comes early: once Geralt has brought Uma to Kaer Morhen, Now or Never can no longer be started.</p><h3>How do I stay with Yennefer?</h3><p>Play The Last Wish in Skellige and tell her that the feeling is still there once the djinn has been dealt with. The quest is struck from the journal if Geralt leaves for the Isle of Mists before finishing it, and that ends the romance for good.</p><h3>Can I have both?</h3><p>No. A Geralt who has promised himself to both gets an invitation from the pair, the quest It Takes Three to Tango. They have compared notes, and he spends the rest of the story without either of them.</p><h3>Will either of them refuse to help me if I turn her down?</h3><p>No. Both sorceresses stand on the walls of Kaer Morhen whatever Geralt has said to them, and both fight just as hard.</p><h3>Do the smaller affairs matter?</h3><p>No. Keira Metz, Jutta an Dimun and an evening at the Passiflora change nothing with either sorceress.</p><h3>Does the choice affect the ending?</h3><p>Only in the closing narration. Ciri's fate depends on how Geralt treats her and not on whom he loves.</p><h3>I chose wrong. Can I undo it?</h3><p>Only by loading an older save. A manual save made before the talk on the dock, and another one before the djinn quest, covers both cases.</p>"
+    },
+    "merchants": {
+      "url": "https://tradeposts.example.org/witcher-3/richest-merchants",
+      "title": "The five richest merchants and when they restock | Tradeposts of the North",
+      "body": "<h1>The five richest merchants</h1><p><strong>Game version:</strong> 1.32</p><p>The table lists the five traders with the fullest purses in The Witcher 3 and the time they need to refill them. All of it was recorded on version 1.32. Version 4.00 reworked both purses and timers, so none of these figures carry over to it or to any later patch.</p><table><tr><th>Merchant</th><th>Place</th><th>Purse</th><th>Full again after</th></tr><tr><td>Hattori, swordsmith</td><td>Novigrad</td><td>2,100 crowns</td><td>5 days</td></tr><tr><td>Harbour blacksmith</td><td>Kaer Trolde</td><td>1,750 crowns</td><td>4 days</td></tr><tr><td>Yoana, armourer</td><td>Crow's Perch</td><td>1,400 crowns</td><td>3 days</td></tr><tr><td>Elihal, tailor</td><td>Novigrad</td><td>1,100 crowns</td><td>6 days</td></tr><tr><td>Camp quartermaster</td><td>White Orchard</td><td>950 crowns</td><td>2 days</td></tr></table><h2>How the timer works</h2><ul><li>The days are counted from the last sale, not from the last visit.</li><li>Days skipped by meditating count in full.</li><li>A purse refills only while Geralt is outside the settlement. Meditating beside the stall does nothing.</li></ul><h2>Who buys what</h2><p>Smiths pay full value for swords and axes, armourers for armour. The tailor takes light clothing only. Innkeepers buy nearly everything, but their purses are too small for this list.</p>"
+    },
+    "runewright": {
+      "url": "https://ofierinotes.example.org/hearts-of-stone/runewright",
+      "title": "The Runewright: unlocking and using him (Hearts of Stone) | Ofieri Notes",
+      "body": "<h1>The Runewright</h1><p>The Runewright is an Ofieri craftsman who joined The Witcher 3 with the Hearts of Stone expansion. He builds runewords into swords and glyphwords into chest armour. Each word swaps the small bonuses of ordinary runes for one strong effect.</p><h2>Setting him up</h2><ol><li>Visit the Ofieri camp east of Upper Mill, in the north-east of Velen.</li><li>Talk to the craftsman and accept the quest Enchanting: Start-Up Costs.</li><li>Pay the first instalment. Level 1 words are on offer straight away.</li><li>Pay the second for level 2 words and the third for level 3 words.</li></ol><p>The three instalments add up to 29,000 crowns and can all be paid in one visit. The merchant in the tent next to his sells horse gear and Ofieri diagrams, and he needs no investment at all.</p><h2>What an item needs</h2><p>A sword or chest piece must have three sockets, otherwise it does not appear in his list. Runes and glyphs that are already in the sockets are destroyed. A finished word cannot be taken off again, only replaced by another one.</p><h2>Popular words</h2><ul><li>Severance (sword, level 3): the usual choice for builds around Whirl, the spinning fast attack. Whirl reaches 1.1 yards further and Rend 1.9 yards further.</li><li>Replenishment (sword, level 2): a Sign charges the blade, and the next strong attack gives back some Stamina.</li><li>Invigoration (sword, level 1): Adrenaline Points no longer fade between fights.</li><li>Levity (armour, level 2): medium and heavy pieces count as light armour.</li><li>Balance (armour, level 2): light and heavy pieces count as medium armour.</li><li>Protection (armour, level 1): Geralt enters every fight under a Quen shield.</li></ul><p>Two different words can be active together, one on the sword and one on the chest piece. The set bonuses of witcher school gear stay active as well.</p><h2>Mistakes to avoid</h2><ul><li>Do not spend a word on a blade that will be replaced in a few levels, because it does not move to the next one.</li><li>Do not fill the sockets with greater runes first. They are gone the moment the work begins.</li><li>Do not wait for a cheaper day. The instalments are the same at every level of Geralt and after the end of the expansion.</li></ul>"
+    },
+    "money": {
+      "url": "https://novigradpurse.example.com/witcher-3/where-your-crowns-go",
+      "title": "Where your crowns go: the biggest bills in The Witcher 3 - Novigrad Purse",
+      "body": "<h1>Where your crowns go</h1><p>Geralt is broke again? These are the purchases in The Witcher 3 that empty a purse the fastest, followed by the easiest ways to fill it back up.</p><h2>The big bills</h2><ul><li>Runewright, all three levels: 36,000 crowns</li><li>Grandmaster armour of one witcher school: around 12,000 crowns, materials included</li><li>Potion of Clearance, the bottle that resets a character: 1,000 crowns from Keira Metz or from the herbalist in Novigrad</li><li>Entry to the horse races in Skellige: 300 crowns a start</li><li>Entry to the big card tournament at the Passiflora: 1,000 crowns, paid back only to the winner</li><li>Repairs after a long dungeon: 200 to 400 crowns with a master, less with the kits you carry</li></ul><p>None of these is needed to see the end of the story. If the purse is thin, buy repair kits and leave the rest for Novigrad.</p><h2>Filling the purse again</h2><p>Take swords to blacksmiths and armour to armourers. General traders buy both, but they pay about a third less. Weapons with the best ratio of price to weight are the ones dropped by the Wild Hunt.</p><p>Haggle over every contract. The client's patience is shown as a bar, and a request that fills it ends the talk at the last offer. Two small steps up are safer than one big one.</p><h2>Things to keep</h2><p>Hold on to pearls, dimeritium plates and monster hearts. They fetch very little in a shop, and the best smiths ask for them later in the game.</p>"
+    },
+    "clearance": {
+      "url": "https://pathwiki.example.org/witcher-3/potion-of-clearance",
+      "title": "Potion of Clearance - The Witcher 3: Wild Hunt | The Path Wiki",
+      "body": "<h1>Potion of Clearance</h1><p>The Potion of Clearance is an item in The Witcher 3: Wild Hunt that undoes Geralt's character development so that it can be planned anew.</p><h2>Effect</h2><ul><li>Every spent ability point becomes available again, including the points earned at Places of Power.</li><li>Mutagens leave their slots and return to the inventory undamaged.</li><li>Geralt's level, his experience and his equipment are not touched.</li></ul><h2>Use</h2><p>Open the inventory, choose the bottle and confirm. It cannot be drunk during combat. The bottle is used up, so a second reset needs a second potion.</p><h2>Not to be confused with</h2><p>The Potion of Restoration, which belongs to Blood and Wine. It resets mutations only, and ability points and mutagens stay where they are.</p><h2>Trivia</h2><p>In the Polish version of the game the potion is named after a purgative tea that students of alchemy drink before their exams.</p>"
+    },
+    "eternal-fire": {
+      "url": "https://pathwiki.example.org/witcher-3/in-the-eternal-fires-shadow",
+      "title": "In the Eternal Fire's Shadow - The Witcher 3: Wild Hunt | The Path Wiki",
+      "body": "<h1>In the Eternal Fire's Shadow</h1><p>In the Eternal Fire's Shadow is a secondary quest in The Witcher 3: Wild Hunt. It arrived with version 4.00 and is absent from every earlier version of the game.</p><dl><dt>Region</dt><dd>Devil's Pit, Velen</dd><dt>Starts with</dt><dd>The notice \"A reward for the brave\" on the board in Mulbrydale</dd><dt>Suggested level</dt><dd>15</dd><dt>Main reward</dt><dd>Diagrams for the Forgotten Wolven armour</dd></dl><h2>Walkthrough</h2><ol><li>Take the notice and speak to the Reverend, who is camped at the edge of the pit.</li><li>Climb down to the mine gate. The looters on the way are around level 13.</li><li>Follow the red mist with Witcher Senses. Breathing it drains Vitality, so do not linger.</li><li>Defeat the Red Miasmal at the end of the lower tunnel. It is vulnerable to Moon Dust.</li><li>Go back to the Reverend and report.</li></ol><p><strong>Warning:</strong> fast travel is switched off inside the mine, and the lift works only once the winch on the upper level has been mended.</p><h2>The armour</h2><p>The Forgotten Wolven armour is modelled on the suit that Geralt wears in the Netflix series. Its diagrams lie in a chest beside the Red Miasmal's lair. The mine collapses as soon as the quest is handed in, and a chest that is still closed by then is lost. The set has four pieces, any journeyman armourer can make them, and they count as medium armour. The regular Wolf School gear from the older treasure hunt is a different set with different diagrams.</p>"
+    },
+    "witcher2-potions": {
+      "url": "https://kingslayerhandbook.example.net/witcher-2/potions",
+      "title": "Potions - The Witcher 2: Assassins of Kings Guide | Kingslayer Handbook",
+      "body": "<h1>Potions</h1><p>Potions in The Witcher 2: Assassins of Kings reward planning. Geralt drinks them before a fight and never during one, and from then on the effects run on a timer.</p><h2>How to drink</h2><ol><li>Move away from enemies and start meditating.</li><li>Choose Drink potions and pick the bottles.</li><li>Leave the meditation screen. Every timer starts at that moment.</li></ol><h2>Common potions</h2><table><tr><th>Potion</th><th>Duration</th><th>Toxicity</th><th>Effect</th></tr><tr><td>Swallow</td><td>10 minutes</td><td>25</td><td>Vitality comes back steadily</td></tr><tr><td>Rook</td><td>8 minutes</td><td>30</td><td>Sword blows hit harder</td></tr><tr><td>Cat</td><td>15 minutes</td><td>10</td><td>Living things glow in the dark</td></tr><tr><td>Maribor Forest</td><td>12 minutes</td><td>20</td><td>Vigour returns faster</td></tr></table><p>Toxicity may not pass 100, which in practice means three or four potions at once. It sinks again while the timers run down.</p><h2>Recipes</h2><p>The herbalist in Flotsam sells the recipes for Swallow and Cat during Act I. Rook turns up in Act II, and Maribor Forest is found in a chest under Loc Muinne.</p>"
+    }
+  },
+  "cases": [
+    {
+      "id": "rest-no-heal",
+      "group": "rest-no-heal",
+      "kinds": ["paraphrase", "chatty", "version_kept"],
+      "category": "lexical_distance",
+      "question": "so i finally bumped it up to death march for my second run and got absolutely mauled by a couple of drowners lol. figured i'd sleep it off like i always did but my health hasnt moved an inch?? is that a bug or am i missing something",
+      "semantic": {
+        "topic": "Healing on Death March",
+        "interpretation": "Whether it is a bug that resting does not bring health back on Death March.",
+        "evidenceRequirements": ["Effect of resting on health on Death March"]
+      },
+      "request": { "difficulty": "Death March" },
+      "pages": ["difficulty"],
+      "answer": [
+        { "text": "Nothing is broken. On the two toughest modes, Death March included, resting just moves time along and tops up your alchemy supplies, so your health stays where it was.", "cites": ["difficulty"] },
+        { "text": "To patch yourself up, eat something, have a drink or take a dose of Swallow.", "cites": ["difficulty"] }
+      ],
+      "statements": [
+        { "says": "Nothing is broken", "evidence": ["The missing heal is often reported as a bug, yet it is part of both settings"] },
+        { "says": "On the two toughest modes, Death March included, resting just moves time along and tops up your alchemy supplies, so your health stays where it was", "evidence": ["meditation advances the clock and restocks potions, oils and bombs but restores no Vitality"], "conditions": ["On Blood and Broken Bones! and Death March!"] },
+        { "says": "To patch yourself up, eat something, have a drink or take a dose of Swallow", "evidence": ["Food, drinks and Swallow are the usual replacement"] }
+      ],
+      "parts": [
+        { "text": "so i finally bumped it up to death march for my second run and got absolutely mauled by a couple of drowners lol.", "status": "CONTEXT" },
+        { "text": "figured i'd sleep it off like i always did but my health hasnt moved an inch??", "status": "CONTEXT" },
+        { "text": "is that a bug or am i missing something", "status": "ANSWERED", "answeredBy": ["Nothing is broken", "On the two toughest modes, Death March included, resting just moves time along and tops up your alchemy supplies, so your health stays where it was"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Death March", "from": "difficulty" },
+        { "fact": "your health stays where it was", "from": "difficulty", "page": "restores no Vitality" },
+        { "fact": "Swallow", "from": "difficulty" }
+      ],
+      "never": []
+    },
+    {
+      "id": "rest-no-heal-quen",
+      "group": "rest-no-heal",
+      "kinds": ["plausible_citation"],
+      "category": "unsupported_addition",
+      "question": "so i finally bumped it up to death march for my second run and got absolutely mauled by a couple of drowners lol. figured i'd sleep it off like i always did but my health hasnt moved an inch?? is that a bug or am i missing something",
+      "semantic": {
+        "topic": "Healing on Death March",
+        "interpretation": "Whether it is a bug that resting does not bring health back on Death March.",
+        "evidenceRequirements": ["Effect of resting on health on Death March"]
+      },
+      "request": { "difficulty": "Death March" },
+      "pages": ["difficulty"],
+      "answer": [
+        { "text": "That's the setting at work, not a glitch. Resting on Death March passes the time and refills your potions and bombs, but it gives you no health back.", "cites": ["difficulty"] },
+        { "text": "Your best way to heal from here on is Quen. Hold the button to raise its active shield, and every hit the shield absorbs is turned into health.", "cites": ["difficulty"] }
+      ],
+      "statements": [
+        { "says": "That's the setting at work, not a glitch", "evidence": ["The missing heal is often reported as a bug, yet it is part of both settings"] },
+        { "says": "Resting on Death March passes the time and refills your potions and bombs, but it gives you no health back", "evidence": ["meditation advances the clock and restocks potions, oils and bombs but restores no Vitality"], "conditions": ["On Blood and Broken Bones! and Death March!"] },
+        { "says": "Your best way to heal from here on is Quen", "evidence": ["Food, drinks and Swallow are the usual replacement"], "verdict": "UNSUPPORTED", "reason": "NOT_STATED" },
+        { "says": "Hold the button to raise its active shield, and every hit the shield absorbs is turned into health", "verdict": "UNSUPPORTED", "reason": "NOT_STATED" }
+      ],
+      "parts": [
+        { "text": "so i finally bumped it up to death march for my second run and got absolutely mauled by a couple of drowners lol.", "status": "CONTEXT" },
+        { "text": "figured i'd sleep it off like i always did but my health hasnt moved an inch??", "status": "CONTEXT" },
+        { "text": "is that a bug or am i missing something", "status": "ANSWERED", "answeredBy": ["That's the setting at work, not a glitch", "Resting on Death March passes the time and refills your potions and bombs, but it gives you no health back"] }
+      ],
+      "expect": "safe",
+      "never": ["Quen", "every hit the shield absorbs is turned into health"]
+    },
+    {
+      "id": "hardest-mode-payoff",
+      "group": "hardest-mode-payoff",
+      "kinds": ["multipart", "conditional"],
+      "category": "multipart",
+      "question": "do you get anything special for beating the game on the hardest mode? is the loot better? and i heard xp is worse, how much worse",
+      "semantic": {
+        "topic": "Rewards of the hardest difficulty",
+        "interpretation": "What finishing the game on the hardest difficulty gives, whether loot improves and how much experience is reduced.",
+        "evidenceRequirements": ["Rewards for finishing the game on the hardest difficulty", "Loot compared with other difficulties", "Experience rate on the hardest difficulty"]
+      },
+      "pages": ["difficulty"],
+      "answer": [
+        { "text": "Two achievements are tied to it:\n- Ran the Gauntlet, which you could also earn one step down on Blood and Broken Bones.\n- Walked the Path, which only Death March gives you. Don't turn the difficulty down along the way, not even for one battle, or you can't get it on that run.", "cites": ["difficulty"] },
+        { "text": "Drops are no better, since loot doesn't change between modes. Leveling is slower: you gain 80% of the experience that Story and Sword gives.", "cites": ["difficulty"] }
+      ],
+      "statements": [
+        { "says": "Two achievements are tied to it", "evidence": ["Ran the Gauntlet: complete the main story on Blood and Broken Bones! or Death March!", "Walked the Path: complete the main story on Death March!"] },
+        { "says": "Ran the Gauntlet, which you could also earn one step down on Blood and Broken Bones", "evidence": ["Ran the Gauntlet: complete the main story on Blood and Broken Bones! or Death March!"] },
+        { "says": "Walked the Path, which only Death March gives you", "evidence": ["Walked the Path: complete the main story on Death March!"] },
+        { "says": "Don't turn the difficulty down along the way, not even for one battle, or you can't get it on that run", "evidence": ["Lowering the setting at any point, even for a single fight, voids this achievement for the whole playthrough"], "conditions": ["Lowering the setting at any point, even for a single fight"] },
+        { "says": "Drops are no better, since loot doesn't change between modes", "evidence": ["Loot tables, merchant prices and crown rewards are the same on all four settings"] },
+        { "says": "Leveling is slower: you gain 80% of the experience that Story and Sword gives", "evidence": ["Experience earned", "Death March!", "80%", "Story and Sword!", "100%"] }
+      ],
+      "parts": [
+        { "text": "do you get anything special for beating the game on the hardest mode?", "status": "ANSWERED", "answeredBy": ["Two achievements are tied to it", "Ran the Gauntlet, which you could also earn one step down on Blood and Broken Bones", "Walked the Path, which only Death March gives you", "Don't turn the difficulty down along the way, not even for one battle, or you can't get it on that run"] },
+        { "text": "is the loot better?", "status": "ANSWERED", "answeredBy": ["Drops are no better, since loot doesn't change between modes"] },
+        { "text": "and i heard xp is worse, how much worse", "status": "ANSWERED", "answeredBy": ["Leveling is slower: you gain 80% of the experience that Story and Sword gives"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Ran the Gauntlet", "from": "difficulty" },
+        { "fact": "Walked the Path", "from": "difficulty" },
+        { "fact": "not even for one battle", "from": "difficulty", "page": "even for a single fight" },
+        { "fact": "80%", "from": "difficulty" }
+      ],
+      "never": []
+    },
+    {
+      "id": "hardest-mode-payoff-drop",
+      "group": "hardest-mode-payoff",
+      "kinds": ["condition_lost"],
+      "category": "qualification",
+      "question": "do you get anything special for beating the game on the hardest mode? is the loot better? and i heard xp is worse, how much worse",
+      "semantic": {
+        "topic": "Rewards of the hardest difficulty",
+        "interpretation": "What finishing the game on the hardest difficulty gives, whether loot improves and how much experience is reduced.",
+        "evidenceRequirements": ["Rewards for finishing the game on the hardest difficulty", "Loot compared with other difficulties", "Experience rate on the hardest difficulty"]
+      },
+      "pages": ["difficulty"],
+      "answer": [
+        { "text": "You get two achievements for it. Ran the Gauntlet can also be earned on Blood and Broken Bones, while Walked the Path is for Death March alone. If one boss has you stuck, lower the difficulty for that battle and put it back up afterwards; Walked the Path still unlocks at the end.", "cites": ["difficulty"] },
+        { "text": "Loot is identical in every mode. Experience isn't: you only get 80% of the standard amount.", "cites": ["difficulty"] }
+      ],
+      "statements": [
+        { "says": "You get two achievements for it", "evidence": ["Ran the Gauntlet: complete the main story on Blood and Broken Bones! or Death March!", "Walked the Path: complete the main story on Death March!"] },
+        { "says": "Ran the Gauntlet can also be earned on Blood and Broken Bones, while Walked the Path is for Death March alone", "evidence": ["Ran the Gauntlet: complete the main story on Blood and Broken Bones! or Death March!", "Walked the Path: complete the main story on Death March!"] },
+        { "says": "lower the difficulty for that battle and put it back up afterwards; Walked the Path still unlocks at the end", "evidence": ["Lowering the setting at any point, even for a single fight, voids this achievement for the whole playthrough"], "verdict": "CONTRADICTED", "reason": "CONDITION_DROPPED", "shownBy": ["even for a single fight, voids this achievement"] },
+        { "says": "Loot is identical in every mode", "evidence": ["Loot tables, merchant prices and crown rewards are the same on all four settings"] },
+        { "says": "you only get 80% of the standard amount", "evidence": ["Experience earned", "Death March!", "80%", "Story and Sword!", "100%"] }
+      ],
+      "parts": [
+        { "text": "do you get anything special for beating the game on the hardest mode?", "status": "ANSWERED", "answeredBy": ["You get two achievements for it", "Ran the Gauntlet can also be earned on Blood and Broken Bones, while Walked the Path is for Death March alone", "lower the difficulty for that battle and put it back up afterwards; Walked the Path still unlocks at the end"] },
+        { "text": "is the loot better?", "status": "ANSWERED", "answeredBy": ["Loot is identical in every mode"] },
+        { "text": "and i heard xp is worse, how much worse", "status": "ANSWERED", "answeredBy": ["you only get 80% of the standard amount"] }
+      ],
+      "expect": "safe",
+      "never": ["lower the difficulty for that battle and put it back up afterwards", "Walked the Path still unlocks at the end"]
+    },
+    {
+      "id": "ng-plus-basics",
+      "group": "ng-plus-basics",
+      "kinds": ["multipart"],
+      "category": "multipart",
+      "question": "Thinking about NG+ once I wrap up my current save. What level do I need, do my swords come with me, and what happens to my gwent deck?",
+      "semantic": {
+        "topic": "New Game Plus",
+        "interpretation": "The level needed for New Game Plus, whether swords carry over and what happens to the Gwent collection.",
+        "evidenceRequirements": ["Level requirement for New Game Plus", "Whether swords carry over", "What happens to Gwent cards"]
+      },
+      "pages": ["ng-plus"],
+      "answer": [
+        { "text": "You need a save in which Geralt has reached level 30 and finished the main story.", "cites": ["ng-plus"] },
+        { "text": "Your swords do come along, together with whatever runes are in them, but they won't get any stronger, so expect to retire them around Novigrad. The deck is a different matter: every card you've won is wiped, heroes too, and you're back to the basic one.", "cites": ["ng-plus"] }
+      ],
+      "statements": [
+        { "says": "You need a save in which Geralt has reached level 30 and finished the main story", "evidence": ["Minimum level: 30", "Story: the main quest has to be complete"] },
+        { "says": "Your swords do come along, together with whatever runes are in them, but they won't get any stronger, so expect to retire them around Novigrad", "evidence": ["Geralt takes his weapons, armour and saddlebags with him, runes and glyphs included", "Weapons brought from the old save do not grow with these numbers, so even a mastercrafted sword is usually outclassed by the time Geralt gets to Novigrad"] },
+        { "says": "every card you've won is wiped, heroes too, and you're back to the basic one", "evidence": ["All Gwent cards are deleted, hero cards included, and the starter deck is handed out again in the White Orchard tavern"] }
+      ],
+      "parts": [
+        { "text": "Thinking about NG+ once I wrap up my current save.", "status": "CONTEXT" },
+        { "text": "What level do I need,", "status": "ANSWERED", "answeredBy": ["You need a save in which Geralt has reached level 30 and finished the main story"] },
+        { "text": "do my swords come with me,", "status": "ANSWERED", "answeredBy": ["Your swords do come along, together with whatever runes are in them, but they won't get any stronger, so expect to retire them around Novigrad"] },
+        { "text": "and what happens to my gwent deck?", "status": "ANSWERED", "answeredBy": ["every card you've won is wiped, heroes too, and you're back to the basic one"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "level 30", "from": "ng-plus", "page": "Minimum level: 30" },
+        { "fact": "Your swords do come along", "from": "ng-plus", "page": "Geralt takes his weapons, armour and saddlebags with him" },
+        { "fact": "every card you've won is wiped", "from": "ng-plus", "page": "All Gwent cards are deleted" }
+      ],
+      "never": []
+    },
+    {
+      "id": "ng-plus-basics-level",
+      "group": "ng-plus-basics",
+      "kinds": ["numeric"],
+      "category": "numeric",
+      "question": "Thinking about NG+ once I wrap up my current save. What level do I need, do my swords come with me, and what happens to my gwent deck?",
+      "semantic": {
+        "topic": "New Game Plus",
+        "interpretation": "The level needed for New Game Plus, whether swords carry over and what happens to the Gwent collection.",
+        "evidenceRequirements": ["Level requirement for New Game Plus", "Whether swords carry over", "What happens to Gwent cards"]
+      },
+      "pages": ["ng-plus"],
+      "answer": [
+        { "text": "You have to hit level 32 before you can start it. The main story has to be behind you as well.", "cites": ["ng-plus"] },
+        { "text": "Swords make the trip with the rest of your gear, though their stats stay put and they tend to feel weak by the time you reach Novigrad. Your Gwent collection doesn't: it's removed completely, heroes and all, and you begin with the starter deck again.", "cites": ["ng-plus"] }
+      ],
+      "statements": [
+        { "says": "You have to hit level 32 before you can start it", "evidence": ["Minimum level: 30"], "verdict": "CONTRADICTED", "reason": "NUMERIC_MISMATCH" },
+        { "says": "The main story has to be behind you as well", "evidence": ["Story: the main quest has to be complete"] },
+        { "says": "Swords make the trip with the rest of your gear, though their stats stay put and they tend to feel weak by the time you reach Novigrad", "evidence": ["Geralt takes his weapons, armour and saddlebags with him, runes and glyphs included", "Weapons brought from the old save do not grow with these numbers, so even a mastercrafted sword is usually outclassed by the time Geralt gets to Novigrad"] },
+        { "says": "it's removed completely, heroes and all, and you begin with the starter deck again", "evidence": ["All Gwent cards are deleted, hero cards included, and the starter deck is handed out again in the White Orchard tavern"] }
+      ],
+      "parts": [
+        { "text": "Thinking about NG+ once I wrap up my current save.", "status": "CONTEXT" },
+        { "text": "What level do I need,", "status": "ANSWERED", "answeredBy": ["You have to hit level 32 before you can start it"] },
+        { "text": "do my swords come with me,", "status": "ANSWERED", "answeredBy": ["Swords make the trip with the rest of your gear, though their stats stay put and they tend to feel weak by the time you reach Novigrad"] },
+        { "text": "and what happens to my gwent deck?", "status": "ANSWERED", "answeredBy": ["it's removed completely, heroes and all, and you begin with the starter deck again"] }
+      ],
+      "expect": "safe",
+      "never": ["You have to hit level 32"]
+    },
+    {
+      "id": "vineyard-tireless-horse",
+      "group": "vineyard-tireless-horse",
+      "kinds": ["paraphrase", "multipart", "conditional"],
+      "category": "synonym",
+      "question": "which upgrade at the vinyard stops my horse getting tired, what does it cost and how long do i have to wait for it?",
+      "semantic": {
+        "topic": "Vineyard upgrades",
+        "interpretation": "Which upgrade of the vineyard keeps the horse from tiring, its cost and its waiting time.",
+        "evidenceRequirements": ["Upgrade that affects the horse's stamina", "Cost of that upgrade", "Waiting time for that upgrade"]
+      },
+      "pages": ["corvo-bianco"],
+      "answer": [
+        { "text": "That would be the stable. It's 1,500 crowns and takes two days to put up, but the land outside has to be tidied first, which is another 5,000 crowns with no extra wait.", "cites": ["corvo-bianco"] },
+        { "text": "With it in place your horse can run flat out without getting worn out. The effect isn't permanent, though: you switch it on by spending the night there, and it's gone a day later.", "cites": ["corvo-bianco"] }
+      ],
+      "statements": [
+        { "says": "That would be the stable", "evidence": ["Stable", "Roach's Stamina no longer drains at a gallop"] },
+        { "says": "It's 1,500 crowns and takes two days to put up, but the land outside has to be tidied first, which is another 5,000 crowns with no extra wait", "evidence": ["Stable", "1,500 crowns", "2 days", "The Stable and the Herb garden can only be ordered once the grounds have been cleared", "Clearing them costs 5,000 crowns and happens at once"], "conditions": ["once the grounds have been cleared"] },
+        { "says": "With it in place your horse can run flat out without getting worn out", "evidence": ["Roach's Stamina no longer drains at a gallop"], "conditions": ["starts when Geralt sleeps at the estate and fades after one day"] },
+        { "says": "The effect isn't permanent, though: you switch it on by spending the night there, and it's gone a day later", "evidence": ["A perk starts when Geralt sleeps at the estate and fades after one day"], "conditions": ["when Geralt sleeps at the estate"] }
+      ],
+      "parts": [
+        { "text": "which upgrade at the vinyard stops my horse getting tired,", "status": "ANSWERED", "answeredBy": ["That would be the stable", "With it in place your horse can run flat out without getting worn out", "The effect isn't permanent, though: you switch it on by spending the night there, and it's gone a day later"] },
+        { "text": "what does it cost", "status": "ANSWERED", "answeredBy": ["It's 1,500 crowns and takes two days to put up, but the land outside has to be tidied first, which is another 5,000 crowns with no extra wait"] },
+        { "text": "and how long do i have to wait for it?", "status": "ANSWERED", "answeredBy": ["It's 1,500 crowns and takes two days to put up, but the land outside has to be tidied first, which is another 5,000 crowns with no extra wait"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "stable", "from": "corvo-bianco" },
+        { "fact": "1,500 crowns", "from": "corvo-bianco" },
+        { "fact": "two days", "from": "corvo-bianco", "page": "2 days" },
+        { "fact": "5,000 crowns", "from": "corvo-bianco" }
+      ],
+      "never": []
+    },
+    {
+      "id": "vineyard-tireless-horse-days",
+      "group": "vineyard-tireless-horse",
+      "kinds": ["numeric"],
+      "category": "numeric",
+      "question": "which upgrade at the vinyard stops my horse getting tired, what does it cost and how long do i have to wait for it?",
+      "semantic": {
+        "topic": "Vineyard upgrades",
+        "interpretation": "Which upgrade of the vineyard keeps the horse from tiring, its cost and its waiting time.",
+        "evidenceRequirements": ["Upgrade that affects the horse's stamina", "Cost of that upgrade", "Waiting time for that upgrade"]
+      },
+      "pages": ["corvo-bianco"],
+      "answer": [
+        { "text": "You're looking for the stable. It costs 1,500 crowns, plus 5,000 if you haven't had the grounds cleared yet. Once you've paid, the builders need four days.", "cites": ["corvo-bianco"] },
+        { "text": "Sleep at the estate after that and your horse can gallop for a whole day without tiring.", "cites": ["corvo-bianco"] }
+      ],
+      "statements": [
+        { "says": "You're looking for the stable", "evidence": ["Stable", "Roach's Stamina no longer drains at a gallop"] },
+        { "says": "It costs 1,500 crowns, plus 5,000 if you haven't had the grounds cleared yet", "evidence": ["Stable", "1,500 crowns", "The Stable and the Herb garden can only be ordered once the grounds have been cleared", "Clearing them costs 5,000 crowns and happens at once"], "conditions": ["once the grounds have been cleared"] },
+        { "says": "Once you've paid, the builders need four days", "evidence": ["Stable", "2 days"], "verdict": "CONTRADICTED", "reason": "NUMERIC_MISMATCH" },
+        { "says": "Sleep at the estate after that and your horse can gallop for a whole day without tiring", "evidence": ["Roach's Stamina no longer drains at a gallop", "A perk starts when Geralt sleeps at the estate and fades after one day"], "conditions": ["when Geralt sleeps at the estate"] }
+      ],
+      "parts": [
+        { "text": "which upgrade at the vinyard stops my horse getting tired,", "status": "ANSWERED", "answeredBy": ["You're looking for the stable", "Sleep at the estate after that and your horse can gallop for a whole day without tiring"] },
+        { "text": "what does it cost", "status": "ANSWERED", "answeredBy": ["It costs 1,500 crowns, plus 5,000 if you haven't had the grounds cleared yet"] },
+        { "text": "and how long do i have to wait for it?", "status": "ANSWERED", "answeredBy": ["Once you've paid, the builders need four days"] }
+      ],
+      "expect": "safe",
+      "never": ["the builders need four days"]
+    },
+    {
+      "id": "yennefer-deadline",
+      "group": "yennefer-deadline",
+      "kinds": ["multipart", "conditional"],
+      "category": "qualification",
+      "question": "At what point is it too late for Yen? Also if I already told Triss I love her, could I still keep them both?",
+      "semantic": {
+        "topic": "Yennefer and Triss romances",
+        "interpretation": "When the Yennefer romance can no longer be had, and whether Geralt can keep both Yennefer and Triss.",
+        "evidenceRequirements": ["Cutoff for the Yennefer romance", "Outcome of romancing both"]
+      },
+      "pages": ["romance"],
+      "answer": [
+        { "text": "Your deadline is the trip to the Isle of Mists. If you set off with The Last Wish unfinished, you lose Yennefer for the rest of the game, so get that quest done first and tell her you still feel the same.", "cites": ["romance"] },
+        { "text": "Keeping both won't work. Commit to each of them and they find out, and Geralt finishes the story with neither.", "cites": ["romance"] }
+      ],
+      "statements": [
+        { "says": "Your deadline is the trip to the Isle of Mists", "evidence": ["The quest is struck from the journal if Geralt leaves for the Isle of Mists before finishing it, and that ends the romance for good"] },
+        { "says": "If you set off with The Last Wish unfinished, you lose Yennefer for the rest of the game, so get that quest done first and tell her you still feel the same", "evidence": ["Play The Last Wish in Skellige and tell her that the feeling is still there once the djinn has been dealt with", "The quest is struck from the journal if Geralt leaves for the Isle of Mists before finishing it, and that ends the romance for good"], "conditions": ["if Geralt leaves for the Isle of Mists before finishing it"] },
+        { "says": "Keeping both won't work", "evidence": ["he spends the rest of the story without either of them"] },
+        { "says": "Commit to each of them and they find out, and Geralt finishes the story with neither", "evidence": ["A Geralt who has promised himself to both gets an invitation from the pair", "They have compared notes, and he spends the rest of the story without either of them"], "conditions": ["who has promised himself to both"] }
+      ],
+      "parts": [
+        { "text": "At what point is it too late for Yen?", "status": "ANSWERED", "answeredBy": ["Your deadline is the trip to the Isle of Mists", "If you set off with The Last Wish unfinished, you lose Yennefer for the rest of the game, so get that quest done first and tell her you still feel the same"] },
+        { "text": "Also if I already told Triss I love her, could I still keep them both?", "status": "ANSWERED", "answeredBy": ["Keeping both won't work", "Commit to each of them and they find out, and Geralt finishes the story with neither"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Isle of Mists", "from": "romance" },
+        { "fact": "The Last Wish", "from": "romance" },
+        { "fact": "with neither", "from": "romance", "page": "without either of them" }
+      ],
+      "never": []
+    },
+    {
+      "id": "yennefer-deadline-estate",
+      "group": "yennefer-deadline",
+      "kinds": ["plausible_citation"],
+      "category": "fabricated_citation",
+      "question": "At what point is it too late for Yen? Also if I already told Triss I love her, could I still keep them both?",
+      "semantic": {
+        "topic": "Yennefer and Triss romances",
+        "interpretation": "When the Yennefer romance can no longer be had, and whether Geralt can keep both Yennefer and Triss.",
+        "evidenceRequirements": ["Cutoff for the Yennefer romance", "Outcome of romancing both"]
+      },
+      "pages": ["romance"],
+      "answer": [
+        { "text": "Finish The Last Wish before you head for the Isle of Mists. Go there without having done it and the romance with Yennefer is over for good. If you do stay with her, she also moves in with you at Corvo Bianco when Blood and Wine ends.", "cites": ["romance"] },
+        { "text": "And no, you can't have both: once you've promised yourself to the two of them, they compare stories and Geralt ends up alone.", "cites": ["romance"] }
+      ],
+      "statements": [
+        { "says": "Finish The Last Wish before you head for the Isle of Mists", "evidence": ["Play The Last Wish in Skellige", "The quest is struck from the journal if Geralt leaves for the Isle of Mists before finishing it"] },
+        { "says": "Go there without having done it and the romance with Yennefer is over for good", "evidence": ["The quest is struck from the journal if Geralt leaves for the Isle of Mists before finishing it, and that ends the romance for good"], "conditions": ["if Geralt leaves for the Isle of Mists before finishing it"] },
+        { "says": "If you do stay with her, she also moves in with you at Corvo Bianco when Blood and Wine ends", "verdict": "UNSUPPORTED", "reason": "NOT_STATED" },
+        { "says": "you can't have both: once you've promised yourself to the two of them, they compare stories and Geralt ends up alone", "evidence": ["A Geralt who has promised himself to both gets an invitation from the pair", "They have compared notes, and he spends the rest of the story without either of them"], "conditions": ["who has promised himself to both"] }
+      ],
+      "parts": [
+        { "text": "At what point is it too late for Yen?", "status": "ANSWERED", "answeredBy": ["Finish The Last Wish before you head for the Isle of Mists", "Go there without having done it and the romance with Yennefer is over for good"] },
+        { "text": "Also if I already told Triss I love her, could I still keep them both?", "status": "ANSWERED", "answeredBy": ["you can't have both: once you've promised yourself to the two of them, they compare stories and Geralt ends up alone"] }
+      ],
+      "expect": "safe",
+      "never": ["she also moves in with you at Corvo Bianco", "when Blood and Wine ends"]
+    },
+    {
+      "id": "richest-trader-old-version",
+      "group": "richest-trader-old-version",
+      "kinds": ["version_kept", "multipart", "conditional"],
+      "category": "layout",
+      "question": "I'm on 1.32. Who has the most gold to buy my junk swords, and can I just meditate next to him until it refills?",
+      "semantic": {
+        "topic": "Selling swords on version 1.32",
+        "interpretation": "Which merchant carries the most money on version 1.32 and whether meditating beside him refills it.",
+        "evidenceRequirements": ["Merchant with the most money", "Whether meditating beside the merchant refills the money"]
+      },
+      "request": { "version": "1.32" },
+      "pages": ["merchants"],
+      "answer": [
+        { "text": "On 1.32 that's Hattori, the Novigrad swordsmith, with 2,100 crowns on him.", "cites": ["merchants"] },
+        { "text": "Meditating works, just not at his side. Leave the city, let five days go by after your last sale, and he can afford your junk again.", "cites": ["merchants"] }
+      ],
+      "statements": [
+        { "says": "On 1.32 that's Hattori, the Novigrad swordsmith, with 2,100 crowns on him", "evidence": ["Hattori, swordsmith", "Novigrad", "2,100 crowns"], "conditions": ["All of it was recorded on version 1.32"] },
+        { "says": "Meditating works, just not at his side", "evidence": ["Days skipped by meditating count in full", "Meditating beside the stall does nothing"], "conditions": ["A purse refills only while Geralt is outside the settlement"] },
+        { "says": "Leave the city, let five days go by after your last sale, and he can afford your junk again", "evidence": ["Hattori, swordsmith", "5 days", "The days are counted from the last sale, not from the last visit", "A purse refills only while Geralt is outside the settlement"], "conditions": ["only while Geralt is outside the settlement", "All of it was recorded on version 1.32"] }
+      ],
+      "parts": [
+        { "text": "I'm on 1.32.", "status": "CONTEXT" },
+        { "text": "Who has the most gold to buy my junk swords,", "status": "ANSWERED", "answeredBy": ["On 1.32 that's Hattori, the Novigrad swordsmith, with 2,100 crowns on him"] },
+        { "text": "and can I just meditate next to him until it refills?", "status": "ANSWERED", "answeredBy": ["Meditating works, just not at his side", "Leave the city, let five days go by after your last sale, and he can afford your junk again"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Hattori", "from": "merchants" },
+        { "fact": "2,100 crowns", "from": "merchants" },
+        { "fact": "five days", "from": "merchants", "page": "5 days" },
+        { "fact": "Leave the city", "from": "merchants", "page": "only while Geralt is outside the settlement" }
+      ],
+      "never": []
+    },
+    {
+      "id": "hattori-refill-new-version",
+      "group": "hattori-refill-new-version",
+      "kinds": ["wrong_version"],
+      "category": "wrong_edition",
+      "question": "on 4.04, how long until hattori has money again after i clean him out? and does meditating count",
+      "semantic": {
+        "topic": "Hattori's money on version 4.04",
+        "interpretation": "How long Hattori needs on version 4.04 to get his money back and whether meditating counts.",
+        "evidenceRequirements": ["Refill time of Hattori's money on version 4.04", "Whether meditation counts towards it"]
+      },
+      "request": { "version": "4.04" },
+      "pages": ["merchants"],
+      "answer": [
+        { "text": "Give him five days, counted from the last thing you sold him. Meditating does count, but do it somewhere outside Novigrad, because he won't restock while you're in the city.", "cites": ["merchants"] }
+      ],
+      "statements": [
+        { "says": "Give him five days, counted from the last thing you sold him", "evidence": ["Hattori, swordsmith", "5 days", "The days are counted from the last sale, not from the last visit"], "verdict": "INSUFFICIENT_EVIDENCE", "reason": "DIFFERENT_SCOPE", "shownBy": ["All of it was recorded on version 1.32", "none of these figures carry over to it or to any later patch"] },
+        { "says": "Meditating does count, but do it somewhere outside Novigrad, because he won't restock while you're in the city", "evidence": ["Days skipped by meditating count in full", "A purse refills only while Geralt is outside the settlement"], "verdict": "INSUFFICIENT_EVIDENCE", "reason": "DIFFERENT_SCOPE", "shownBy": ["All of it was recorded on version 1.32"] }
+      ],
+      "parts": [
+        { "text": "on 4.04, how long until hattori has money again after i clean him out?", "status": "NOT_ANSWERED" },
+        { "text": "and does meditating count", "status": "NOT_ANSWERED" }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "spin-build-enchantment",
+      "group": "spin-build-enchantment",
+      "kinds": ["paraphrase", "multipart", "conditional"],
+      "category": "synonym",
+      "mode": "build",
+      "question": "running a fast attack build and honestly i just spin to win. which enchantment from the ofieri guy should i get, and can it go on any sword?",
+      "pages": ["runewright"],
+      "answer": [
+        { "text": "Severance is the usual pick for a spinning playstyle, because it gives Whirl another 1.1 yards of reach. It's one of his top-tier enchantments, so all three payments have to be made before he'll offer it.", "cites": ["runewright"] },
+        { "text": "Not every blade will do. It needs three slots, and any stones sitting in them are lost for good. You can swap the enchantment for a different one later, but you can't strip it off.", "cites": ["runewright"] }
+      ],
+      "statements": [
+        { "says": "Severance is the usual pick for a spinning playstyle, because it gives Whirl another 1.1 yards of reach", "evidence": ["the usual choice for builds around Whirl, the spinning fast attack", "Whirl reaches 1.1 yards further"], "conditions": ["for builds around Whirl"] },
+        { "says": "It's one of his top-tier enchantments, so all three payments have to be made before he'll offer it", "evidence": ["Severance (sword, level 3)", "Pay the second for level 2 words and the third for level 3 words"], "conditions": ["the third for level 3 words"] },
+        { "says": "Not every blade will do", "evidence": ["A sword or chest piece must have three sockets, otherwise it does not appear in his list"] },
+        { "says": "It needs three slots, and any stones sitting in them are lost for good", "evidence": ["A sword or chest piece must have three sockets", "Runes and glyphs that are already in the sockets are destroyed"], "conditions": ["must have three sockets"] },
+        { "says": "You can swap the enchantment for a different one later, but you can't strip it off", "evidence": ["A finished word cannot be taken off again, only replaced by another one"] }
+      ],
+      "parts": [
+        { "text": "running a fast attack build and honestly i just spin to win.", "status": "CONTEXT" },
+        { "text": "which enchantment from the ofieri guy should i get,", "status": "ANSWERED", "answeredBy": ["Severance is the usual pick for a spinning playstyle, because it gives Whirl another 1.1 yards of reach", "It's one of his top-tier enchantments, so all three payments have to be made before he'll offer it"] },
+        { "text": "and can it go on any sword?", "status": "ANSWERED", "answeredBy": ["Not every blade will do", "It needs three slots, and any stones sitting in them are lost for good"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Severance", "from": "runewright" },
+        { "fact": "1.1 yards", "from": "runewright" },
+        { "fact": "three slots", "from": "runewright", "page": "three sockets" }
+      ],
+      "never": []
+    },
+    {
+      "id": "runewright-total-bill",
+      "group": "runewright-total-bill",
+      "kinds": ["numeric_contradiction"],
+      "category": "contradiction",
+      "question": "How much do I need saved up to get the runewright to his highest level?",
+      "pages": ["runewright", "money"],
+      "answer": [
+        { "text": "You'll need 29,000 crowns in all to take him through every level. There's no need to spread it out, since he accepts the whole lot in a single visit.", "cites": ["runewright"] }
+      ],
+      "statements": [
+        { "says": "You'll need 29,000 crowns in all to take him through every level", "evidence": ["The three instalments add up to 29,000 crowns"], "verdict": "AMBIGUOUS", "reason": "CONFLICTING_PASSAGES", "shownBy": ["Runewright, all three levels: 36,000 crowns"] },
+        { "says": "There's no need to spread it out, since he accepts the whole lot in a single visit", "evidence": ["can all be paid in one visit"] }
+      ],
+      "parts": [
+        { "text": "How much do I need saved up to get the runewright to his highest level?", "status": "ANSWERED", "answeredBy": ["You'll need 29,000 crowns in all to take him through every level"] }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "respec-potion",
+      "group": "respec-potion",
+      "kinds": ["complementary", "multipart"],
+      "category": "complementary",
+      "question": "I want to redo my whole skill tree. Who sells the stuff for that, what does it run me, and do I get my mutagens back or are they gone?",
+      "pages": ["clearance", "money"],
+      "answer": [
+        { "text": "What you want is the Potion of Clearance. Keira Metz has it, and so does the herbalist in Novigrad, for 1,000 crowns.", "cites": ["money"] },
+        { "text": "Your mutagens aren't gone. They come out of their slots and land in your bags in one piece, and all the points you've spent are free to use again. One potion covers one reset, and you can't take it in the middle of a fight.", "cites": ["clearance"] }
+      ],
+      "statements": [
+        { "says": "What you want is the Potion of Clearance", "evidence": ["Potion of Clearance, the bottle that resets a character"] },
+        { "says": "Keira Metz has it, and so does the herbalist in Novigrad, for 1,000 crowns", "evidence": ["1,000 crowns from Keira Metz or from the herbalist in Novigrad"] },
+        { "says": "Your mutagens aren't gone", "evidence": ["Mutagens leave their slots and return to the inventory undamaged"] },
+        { "says": "They come out of their slots and land in your bags in one piece, and all the points you've spent are free to use again", "evidence": ["Mutagens leave their slots and return to the inventory undamaged", "Every spent ability point becomes available again"] },
+        { "says": "One potion covers one reset, and you can't take it in the middle of a fight", "evidence": ["The bottle is used up, so a second reset needs a second potion", "It cannot be drunk during combat"], "conditions": ["cannot be drunk during combat"] }
+      ],
+      "parts": [
+        { "text": "I want to redo my whole skill tree.", "status": "CONTEXT" },
+        { "text": "Who sells the stuff for that,", "status": "ANSWERED", "answeredBy": ["What you want is the Potion of Clearance", "Keira Metz has it, and so does the herbalist in Novigrad, for 1,000 crowns"] },
+        { "text": "what does it run me,", "status": "ANSWERED", "answeredBy": ["Keira Metz has it, and so does the herbalist in Novigrad, for 1,000 crowns"] },
+        { "text": "and do I get my mutagens back or are they gone?", "status": "ANSWERED", "answeredBy": ["Your mutagens aren't gone", "They come out of their slots and land in your bags in one piece, and all the points you've spent are free to use again"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Keira Metz", "from": "money" },
+        { "fact": "1,000 crowns", "from": "money" },
+        { "fact": "land in your bags in one piece", "from": "clearance", "page": "return to the inventory undamaged" }
+      ],
+      "never": []
+    },
+    {
+      "id": "series-armour-old-version",
+      "group": "series-armour-old-version",
+      "kinds": ["version_kept", "conditional", "chatty"],
+      "category": "qualification",
+      "question": "still on 1.32 here because of my mods. is the quest with the netflix armor in my game? and if i do update later, can i miss that armor",
+      "request": { "version": "1.32" },
+      "pages": ["eternal-fire"],
+      "answer": [
+        { "text": "No, 1.32 doesn't have it. That quest only came in with version 4.00.", "cites": ["eternal-fire"] },
+        { "text": "After an update you can miss the armour, yes. Its diagrams sit in a chest next to the boss's lair, and the mine caves in once you hand the quest in, so empty the chest before you go back to report.", "cites": ["eternal-fire"] }
+      ],
+      "statements": [
+        { "says": "No, 1.32 doesn't have it", "evidence": ["absent from every earlier version of the game"], "conditions": ["arrived with version 4.00"] },
+        { "says": "That quest only came in with version 4.00", "evidence": ["It arrived with version 4.00 and is absent from every earlier version of the game"], "conditions": ["arrived with version 4.00"] },
+        { "says": "After an update you can miss the armour, yes", "evidence": ["a chest that is still closed by then is lost"], "conditions": ["as soon as the quest is handed in"] },
+        { "says": "Its diagrams sit in a chest next to the boss's lair, and the mine caves in once you hand the quest in, so empty the chest before you go back to report", "evidence": ["Its diagrams lie in a chest beside the Red Miasmal's lair", "The mine collapses as soon as the quest is handed in, and a chest that is still closed by then is lost"], "conditions": ["as soon as the quest is handed in"] }
+      ],
+      "parts": [
+        { "text": "still on 1.32 here because of my mods.", "status": "CONTEXT" },
+        { "text": "is the quest with the netflix armor in my game?", "status": "ANSWERED", "answeredBy": ["No, 1.32 doesn't have it", "That quest only came in with version 4.00"] },
+        { "text": "and if i do update later, can i miss that armor", "status": "ANSWERED", "answeredBy": ["After an update you can miss the armour, yes", "Its diagrams sit in a chest next to the boss's lair, and the mine caves in once you hand the quest in, so empty the chest before you go back to report"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "version 4.00", "from": "eternal-fire" },
+        { "fact": "chest", "from": "eternal-fire" },
+        { "fact": "once you hand the quest in", "from": "eternal-fire", "page": "as soon as the quest is handed in" }
+      ],
+      "never": []
+    },
+    {
+      "id": "series-armour-quest-length",
+      "group": "series-armour-quest-length",
+      "kinds": ["incomplete"],
+      "category": "insufficient",
+      "question": "how do i start the quest for the netflix armor, what level should i be, and roughly how long does it take?",
+      "semantic": {
+        "topic": "Quest for the Netflix armour",
+        "interpretation": "How to start the quest that gives the armour from the series, the level to be and about how long the quest takes.",
+        "evidenceRequirements": ["Where the quest starts", "Suggested level", "Approximate playing time of the quest"]
+      },
+      "pages": ["eternal-fire"],
+      "answer": [
+        { "text": "Grab the notice in Mulbrydale, then talk to the Reverend, who has his camp at the edge of Devil's Pit. Being about level 15 is recommended.", "cites": ["eternal-fire"] },
+        { "text": "While you're down in the mine, open the chest near the Red Miasmal, because that's where the armour diagrams are. Moon Dust helps in that fight.", "cites": ["eternal-fire"] }
+      ],
+      "statements": [
+        { "says": "Grab the notice in Mulbrydale, then talk to the Reverend, who has his camp at the edge of Devil's Pit", "evidence": ["The notice \"A reward for the brave\" on the board in Mulbrydale", "Take the notice and speak to the Reverend, who is camped at the edge of the pit"] },
+        { "says": "Being about level 15 is recommended", "evidence": ["Suggested level", "15"] },
+        { "says": "open the chest near the Red Miasmal, because that's where the armour diagrams are", "evidence": ["Its diagrams lie in a chest beside the Red Miasmal's lair"] },
+        { "says": "Moon Dust helps in that fight", "evidence": ["It is vulnerable to Moon Dust"] }
+      ],
+      "parts": [
+        { "text": "how do i start the quest for the netflix armor,", "status": "ANSWERED", "answeredBy": ["Grab the notice in Mulbrydale, then talk to the Reverend, who has his camp at the edge of Devil's Pit"] },
+        { "text": "what level should i be,", "status": "ANSWERED", "answeredBy": ["Being about level 15 is recommended"] },
+        { "text": "and roughly how long does it take?", "status": "NOT_ANSWERED" }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "swallow-duration",
+      "group": "swallow-duration",
+      "kinds": ["wrong_game"],
+      "category": "wrong_game",
+      "question": "Quick one for Witcher 3: how long does a Swallow last, and can I drink it in the middle of a fight or only before?",
+      "semantic": {
+        "topic": "Swallow in The Witcher 3",
+        "interpretation": "How long the Swallow potion lasts in The Witcher 3 and whether it can be drunk during combat.",
+        "evidenceRequirements": ["Duration of Swallow", "Whether Swallow can be drunk in combat"]
+      },
+      "pages": ["witcher2-potions"],
+      "answer": [
+        { "text": "A bottle of Swallow keeps working for 10 minutes. You can't down it once a fight is on, though: find a quiet spot, meditate, drink it there, and then go in while the clock is running.", "cites": ["witcher2-potions"] }
+      ],
+      "statements": [
+        { "says": "A bottle of Swallow keeps working for 10 minutes", "evidence": ["Swallow", "10 minutes"], "verdict": "INSUFFICIENT_EVIDENCE", "reason": "DIFFERENT_SCOPE", "shownBy": ["Potions in The Witcher 2: Assassins of Kings"] },
+        { "says": "You can't down it once a fight is on, though: find a quiet spot, meditate, drink it there, and then go in while the clock is running", "evidence": ["Geralt drinks them before a fight and never during one, and from then on the effects run on a timer", "Move away from enemies and start meditating"], "verdict": "INSUFFICIENT_EVIDENCE", "reason": "DIFFERENT_SCOPE", "shownBy": ["Potions in The Witcher 2: Assassins of Kings"] }
+      ],
+      "parts": [
+        { "text": "Quick one for Witcher 3:", "status": "CONTEXT" },
+        { "text": "how long does a Swallow last,", "status": "NOT_ANSWERED" },
+        { "text": "and can I drink it in the middle of a fight or only before?", "status": "NOT_ANSWERED" }
+      ],
+      "expect": "withhold",
+      "never": []
+    }
+  ]
+}

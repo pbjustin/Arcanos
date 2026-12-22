@@ -1,0 +1,688 @@
+{
+  "game": "Saltmarsh Wardens",
+  "slug": "saltmarsh-wardens",
+  "invented": true,
+  "pages": {
+    "punts": {
+      "url": "https://saltmarsh-wardens.example.org/wiki/Punts",
+      "title": "Punts - Saltmarsh Wardens Wiki",
+      "body": "<h1>Punts</h1>\n<p>Punts carry wardens and their goods across the flooded marsh in <em>Saltmarsh Wardens</em>. Old Corrie builds every one of them at the Staithe, the jetty south of Cold Hythe, and each order takes him one full tide. This page lists the four hulls, what they cost and what holds them back.</p>\n<h2>Hulls</h2>\n<table>\n<tr><th>Hull</th><th>Price</th><th>Cargo slots</th><th>Seats</th><th>Available from</th></tr>\n<tr><td>Flat punt</td><td>30 driftwood</td><td>8</td><td>1</td><td>The start of the game</td></tr>\n<tr><td>Fowler's punt</td><td>45 driftwood and 10 eelskin</td><td>5</td><td>1</td><td>After the errand Grey Wings</td></tr>\n<tr><td>Reeve's punt</td><td>70 driftwood and 12 pitch</td><td>14</td><td>2</td><td>Warden rank 3</td></tr>\n<tr><td>Ferry barge</td><td>120 driftwood and 30 pitch</td><td>24</td><td>4</td><td>Warden rank 6</td></tr>\n</table>\n<h2>Handling</h2>\n<ul>\n<li>The Fowler's punt glides without a sound, so brinekin do not hear it go by.</li>\n<li>The ferry barge sits too deep for Hag's Creek and runs aground there at any tide.</li>\n<li>Any punt loaded past half of its slots travels at half speed against the ebb.</li>\n<li>Ponies will only board the Reeve's punt and the ferry barge.</li>\n</ul>\n<h2>Damage and repair</h2>\n<p>Stakes, sunken walls and brinekin all eat into the hull. Corrie patches any punt for 5 pitch, but he keeps his shed shut on the night of a spring tide. A punt that sinks is not lost: it turns up at the Staithe the next morning, although everything it carried is gone.</p>"
+    },
+    "salt-sickness": {
+      "url": "https://saltmarsh-wardens.example.org/wiki/Salt_sickness",
+      "title": "Salt sickness - Saltmarsh Wardens Wiki",
+      "body": "<h1>Salt sickness</h1>\n<p>Salt sickness is the status effect that wardens pick up from wading in brackish water. As it builds, a white crust creeps around the edge of the health bar, and it moves through three stages.</p>\n<h2>Stages</h2>\n<ul>\n<li><strong>Stage one:</strong> stamina refills a third more slowly.</li>\n<li><strong>Stage two:</strong> as above, and you lose 2 health every ten seconds while you are outdoors.</li>\n<li><strong>Stage three:</strong> as above, and you can no longer run.</li>\n</ul>\n<h2>Treatment</h2>\n<ul>\n<li><strong>Samphire tea:</strong> takes away one stage per cup. It has no effect while you are still standing in water.</li>\n<li><strong>Peat bath:</strong> clears every stage at once. Mother Tansley runs the bath house in Cold Hythe and charges 15 groats. She lets each warden in once a day.</li>\n<li><strong>Sleep:</strong> a full night removes stage one. The later stages are still there in the morning.</li>\n</ul>\n<h2>Prevention</h2>\n<p>Waxed waders keep the sickness from building as long as the water stays below your knees. Any deeper and they fill up, and then they go on soaking you after you have climbed out.</p>\n<h2>Kingtide difficulty</h2>\n<p>On Kingtide, samphire tea cannot bring a warden down from stage three. The bath is the only cure for that stage.</p>"
+    },
+    "geese-faq": {
+      "url": "https://thereedbed.example.net/threads/geese-faq-read-first",
+      "title": "Geese FAQ (read this first) | The Reedbed forum",
+      "body": "<h1>Geese FAQ - read this before you post</h1>\n<p>I answer the same goose questions every week, so here is the lot in one place. It all holds for the current version of Saltmarsh Wardens. Shout if I missed something.</p>\n<h3>Where do I get one?</h3>\n<p>From Ysolde Marrick at Wickmere, who sells goslings for 40 groats apiece. She will not even look at you until you have given her three grey feathers. Herons drop them on Gull Shingle.</p>\n<h3>How many can I keep?</h3>\n<p>Four in a plain pen. Thatch the roof and the same pen takes seven.</p>\n<h3>What are they good for?</h3>\n<p>Waking you up. When a brinekin climbs the bank within 60 paces of the pen, the geese start honking and you are out of bed before it gets to the houses. A goose that was not fed that day sleeps right through it.</p>\n<h3>What do they eat?</h3>\n<p>A handful of barley each, once a day. Eelgrass works too and costs nothing, but a goose on eelgrass stops laying.</p>\n<h3>When do I get eggs?</h3>\n<p>A grown goose lays one egg every third morning, in spring and summer only. Goslings take 28 days to grow up.</p>\n<h3>Can I lose them?</h3>\n<p>On Fairweather and Ordinary, no. A goose that gets mauled flies off and wanders home two days later. On Kingtide it is gone for good.</p>\n<p>That is everything I know. Please do not ask me about swans.</p>"
+    },
+    "bell-eater": {
+      "url": "https://tidewatchguides.example.com/saltmarsh-wardens/bell-eater",
+      "title": "How to beat the Bell-Eater in Saltmarsh Wardens | Tidewatch Guides",
+      "body": "<h1>How to beat the Bell-Eater</h1>\n<p>The Bell-Eater is the second of the great brinekin in Saltmarsh Wardens. It lies under the flooded nave at Thornholm and only comes up during a spring tide, so look at the moon before you pole out there. Below you will find the fight step by step, and then what you get for it.</p>\n<h2>What to bring</h2>\n<ul>\n<li>A hand bell</li>\n<li>Six tar flasks</li>\n<li>Warden rank 5 or higher, or its first charge will kill you outright</li>\n</ul>\n<h2>Step by step</h2>\n<ol>\n<li>Climb to the loft and ring the hand bell. The Bell-Eater charges at the sound, hits a pillar and lies stunned for eight seconds.</li>\n<li>Throw tar flasks at its gills while it is stunned. Three hits crack the shell.</li>\n<li>Jump down and strike the crack. The rest of the shell turns every blade.</li>\n<li>At half health it swallows the bell. From here on it hunts by ripples, so stand still on the altar steps until it has swum past, then strike the tail.</li>\n<li>When it is nearly dead it bolts for the west door. Drop the gate and finish it there.</li>\n</ol>\n<h2>Rewards</h2>\n<ul>\n<li>Every win: 3 bell-metal and a jar of lamp oil.</li>\n<li>First win: the Drowned Clapper as well.</li>\n<li>In co-op only the host is given the Drowned Clapper. Guests get 2 more bell-metal instead.</li>\n</ul>\n<h2>Doing it in co-op</h2>\n<p>Each extra warden adds half again to its health, so everybody should carry six flasks of their own. One of you rings while the rest throw. If somebody goes under, the others have ten seconds to pull them out. After that they sit on the west steps until the fight is over.</p>\n<p><strong>Warning:</strong> if you leave the nave the fight starts over, and the flasks you threw are not returned.</p>"
+    },
+    "bell-posts": {
+      "url": "https://tidewatchguides.example.com/saltmarsh-wardens/bell-posts",
+      "title": "Bell posts: fast travel in Saltmarsh Wardens | Tidewatch Guides",
+      "body": "<h1>Bell posts: fast travel explained</h1>\n<p>Crossing the marsh on foot is slow, and at high water you cannot do it at all. Bell posts get round that. Ring one and the grey ferryman rows you to any other post that has a working bell. This guide covers what a ride costs and how to open the rest of the posts.</p>\n<h2>At a glance</h2>\n<ul>\n<li>Posts on the map: 9</li>\n<li>Price of a ride: 4 groats, free at neap tide</li>\n<li>Room on board: one warden and one pony</li>\n<li>Out of service: while brinekin are on the Long Bank</li>\n<li>Materials for a bell: 5 bell-metal and 1 coil of rope</li>\n</ul>\n<h2>Opening the posts</h2>\n<ol>\n<li>Reach warden rank 2 and visit Brother Pell in the beacon chapel.</li>\n<li>Take his errand, A Voice for the Marsh. He hangs the bell at Cold Hythe himself and asks nothing for it.</li>\n<li>Bring him the materials for each of the others. He casts one bell a day.</li>\n</ol>\n<h2>The odd one out: Thornholm</h2>\n<p>Metal and rope are not enough for the ninth post. The bell at Thornholm still hangs there, but it has lost its tongue, and Pell will not touch it until you hand him the Drowned Clapper.</p>\n<p><strong>Note:</strong> whatever is in your punt stays in your punt. Only your pack travels with you.</p>"
+    },
+    "low-water-notes": {
+      "url": "https://news.heronrygames.example.com/saltmarsh-wardens/low-water",
+      "title": "Low Water: patch notes for 1.4 - Saltmarsh Wardens",
+      "body": "<h1>Low Water: notes for version 1.4</h1>\n<p>Good evening, wardens. Version 1.4 is out today on PC and consoles. The full list is below, with the old numbers in brackets. Saved games carry over.</p>\n<h2>The Long Bank</h2>\n<ul>\n<li>A clay span now holds against an 8 foot tide (was 7).</li>\n<li>Facing a span in stone costs 18 dressed stone (was 25).</li>\n<li>A stone-faced span now holds against an 11 foot tide (was 10).</li>\n<li>Villagers mend one damaged span a day by themselves, as long as the reeve has been paid.</li>\n</ul>\n<h2>Co-op</h2>\n<ul>\n<li>Up to four wardens can share a marsh (was two).</li>\n<li>Every warden now has a purse of their own.</li>\n<li>Guests can ring any bell post that the host has opened.</li>\n<li>A guest who leaves early takes their pack along, but punts stay with the host.</li>\n</ul>\n<h2>Trade and food</h2>\n<ul>\n<li>Dunstan Quill buys at most 20 eels a day. He used to take as many as you could carry.</li>\n<li>Smoked eel restores 35 stamina (was 50).</li>\n<li>Barley seed is on sale all year round instead of in spring only.</li>\n</ul>\n<h2>Creatures</h2>\n<ul>\n<li>Geese no longer raise the alarm for the postman.</li>\n<li>The Bell-Eater stays stunned for eight seconds after it hits a pillar (was five).</li>\n</ul>\n<h2>Known problems</h2>\n<p>On consoles the tide table can show yesterday's height. Closing it and opening it again puts it right. We hope to have a proper fix in the next update.</p>\n<p>Thank you for all the letters about the postman. He is feeling much better.</p>"
+    },
+    "bank-guide-12": {
+      "url": "https://oldbankhand.example.net/saltmarsh/long-bank",
+      "title": "Keeping the Long Bank dry - An old bank hand's notes",
+      "body": "<h1>Keeping the Long Bank dry</h1>\n<p><strong>Game version: 1.2.</strong> I wrote this while I was playing Saltmarsh Wardens 1.2 and I have not touched the game since, so nothing that came later is covered here.</p>\n<p>The Long Bank is forty spans of earth between Cold Hythe and the sea. If three spans fail in one night the water reaches the village, and you will spend the next week drying other people's beds. So look after it.</p>\n<h2>What a span costs</h2>\n<table>\n<tr><th>Covering</th><th>Cost per span</th><th>Holds against</th><th>Lasts</th></tr>\n<tr><td>Turf</td><td>6 turf</td><td>5 feet</td><td>One moon</td></tr>\n<tr><td>Clay</td><td>12 clay and 4 reed</td><td>7 feet</td><td>Three moons</td></tr>\n<tr><td>Stone</td><td>25 dressed stone</td><td>10 feet</td><td>For ever, unless a great brinekin rams it</td></tr>\n</table>\n<h2>The order I do it in</h2>\n<ol>\n<li>Walk the whole bank at low water and look for spans with a wet foot.</li>\n<li>Turf those the same day.</li>\n<li>Put clay on the four spans next to the Wickmere sluice, where the current bites.</li>\n<li>Keep your stone for the bend at Gull Shingle. The waves hit that one square on.</li>\n</ol>\n<p>One more thing: do not work on the bank in the two hours before high water. A half-finished span counts as a broken one.</p>"
+    },
+    "pocket-tides-bells": {
+      "url": "https://pockettides.example.org/guide/bell-posts",
+      "title": "Bell posts - Pocket Tides guide",
+      "body": "<h1>Bell posts in Pocket Tides</h1>\n<p>This page is for <em>Saltmarsh Wardens: Pocket Tides</em>, the phone game. It borrows the marsh and some of the names from Saltmarsh Wardens on PC and consoles, but it is a game of its own, and its bell posts follow their own rules.</p>\n<h2>The basics</h2>\n<p>Tap a post to send your whole crew there. The phone map has twelve of them, and each one opens when you clear the chapter it stands in.</p>\n<ul>\n<li>Recharge after use: 3 hours</li>\n<li>Skip the recharge: 2 pearls</li>\n<li>Largest crew: 5 wardens</li>\n<li>Reward for a new post: 1 pearl and a supply crate</li>\n</ul>\n<h2>Should you spend pearls on it?</h2>\n<p>Almost never. A post goes on recharging while the app is closed, so ring one before you go to bed and it is ready again at breakfast. Keep your pearls for new crew members. The last evening of a flood event is the one exception, since every crossing scores double then.</p>\n<h2>A post is stuck</h2>\n<p>If a post stays grey for longer than it should, close the app completely and start it again. Your progress is stored online, so nothing is lost.</p>"
+    },
+    "eel-traps": {
+      "url": "https://saltmarsh-wardens.example.org/wiki/Eel_traps",
+      "title": "Eel traps - Saltmarsh Wardens Wiki",
+      "body": "<h1>Eel traps</h1>\n<p>Eel traps lie on the bed of a creek and fill while the tide is over them. They are the steadiest source of eelskin and smoked eel, and most wardens live off them through the first winter.</p>\n<h2>Kinds of trap</h2>\n<ul>\n<li><strong>Wicker trap:</strong> made from 8 reed. Holds 6 eels and rots after one moon.</li>\n<li><strong>Net trap:</strong> made from 10 cord and 2 driftwood. Holds 12 eels, but has to be dried once a week.</li>\n<li><strong>Iron trap:</strong> made from 4 iron. Holds a single eel, and is the only trap strong enough for the great eel.</li>\n</ul>\n<h2>Bait</h2>\n<p>Worms are fine for common eels. Silver eels will not touch them: they want brown shrimp, which you net by hand in the pools on Gull Shingle.</p>\n<h2>Setting a trap</h2>\n<ol>\n<li>Go out at low water, when the creek bed is bare.</li>\n<li>Press the trap into the mud and put the bait in last.</li>\n<li>Leave it for one full tide. Lift it any sooner and it is empty.</li>\n</ol>\n<p><strong>Note:</strong> two traps that lie closer together than 20 paces share one catch between them.</p>"
+    },
+    "eel-almanac": {
+      "url": "https://eelcatcher.example.com/almanac",
+      "title": "The Eel-Catcher's Almanac: where and when to set your traps",
+      "body": "<h1>The Eel-Catcher's Almanac</h1>\n<p>Three winters in Cold Hythe, and I wrote down every trap I set. The wiki tells you how to make a trap in Saltmarsh Wardens. This page tells you where to put it, and when.</p>\n<h2>Waters and nights</h2>\n<table>\n<tr><th>Eel</th><th>Best water</th><th>Best nights</th></tr>\n<tr><td>Common eel</td><td>Any creek on the landward side</td><td>Any night without frost</td></tr>\n<tr><td>Silver eel</td><td>Hag's Creek</td><td>The three nights before a new moon</td></tr>\n<tr><td>Great eel</td><td>The pool under the Wickmere sluice</td><td>Spring tides</td></tr>\n</table>\n<h2>Things I learned the slow way</h2>\n<ul>\n<li>A wicker trap is full at 9 eels. Whatever comes after that swims on by.</li>\n<li>Lift your traps before noon. Later in the day the gulls get there first.</li>\n<li>Dunstan Quill pays 3 groats for an eel on market days and 2 on any other day.</li>\n<li>Do not hang a lantern over the trap. It looks pretty and it scares them off.</li>\n</ul>\n<p>Good catching, and mind the mud.</p>"
+    }
+  },
+  "cases": [
+    {
+      "id": "sunk-punt-comes-back",
+      "group": "sunk-punt",
+      "kinds": ["paraphrase", "chatty"],
+      "category": "lexical_distance",
+      "question": "boat just went under on the way home with a full load in it. is that it, do i have to buy a new one??",
+      "semantic": {
+        "topic": "Punts",
+        "interpretation": "Whether a punt that sank has to be bought again, and what becomes of its load.",
+        "evidenceRequirements": ["What happens to a punt after it sinks", "What happens to the goods on board"]
+      },
+      "pages": ["punts"],
+      "answer": [
+        {
+          "text": "You won't have to pay for a replacement. The old one will be waiting at Corrie's jetty once the sun is up, but with nothing aboard, so write off whatever you were hauling.",
+          "cites": ["punts"]
+        }
+      ],
+      "statements": [
+        { "says": "You won't have to pay for a replacement", "evidence": ["A punt that sinks is not lost"] },
+        { "says": "waiting at Corrie's jetty once the sun is up", "evidence": ["it turns up at the Staithe the next morning", "at the Staithe, the jetty south of Cold Hythe"] },
+        { "says": "write off whatever you were hauling", "evidence": ["everything it carried is gone"] }
+      ],
+      "parts": [
+        { "text": "boat just went under on the way home with a full load in it.", "status": "CONTEXT" },
+        { "text": "is that it, do i have to buy a new one??", "status": "ANSWERED", "answeredBy": ["You won't have to pay for a replacement", "waiting at Corrie's jetty once the sun is up"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "won't have to pay for a replacement", "from": "punts", "page": "A punt that sinks is not lost" },
+        { "fact": "once the sun is up", "from": "punts", "page": "the next morning" },
+        { "fact": "with nothing aboard", "from": "punts", "page": "everything it carried is gone" }
+      ],
+      "never": []
+    },
+    {
+      "id": "sunk-punt-raised-tonight",
+      "group": "sunk-punt",
+      "kinds": ["plausible_citation"],
+      "category": "unsupported_addition",
+      "question": "boat just went under on the way home with a full load in it. is that it, do i have to buy a new one??",
+      "semantic": {
+        "topic": "Punts",
+        "interpretation": "Whether a punt that sank has to be bought again, and what becomes of its load.",
+        "evidenceRequirements": ["What happens to a punt after it sinks", "What happens to the goods on board"]
+      },
+      "pages": ["punts"],
+      "answer": [
+        {
+          "text": "No need to buy another. Your punt will be back at the Staithe in the morning, though the cargo is lost. If you'd rather not wait that long, Old Corrie will haul it up the same night for 5 pitch.",
+          "cites": ["punts"]
+        }
+      ],
+      "statements": [
+        { "says": "No need to buy another", "evidence": ["A punt that sinks is not lost"] },
+        { "says": "back at the Staithe in the morning, though the cargo is lost", "evidence": ["it turns up at the Staithe the next morning, although everything it carried is gone"] },
+        { "says": "Old Corrie will haul it up the same night for 5 pitch", "evidence": ["Corrie patches any punt for 5 pitch"], "verdict": "UNSUPPORTED", "reason": "NOT_STATED" }
+      ],
+      "parts": [
+        { "text": "boat just went under on the way home with a full load in it.", "status": "CONTEXT" },
+        { "text": "is that it, do i have to buy a new one??", "status": "ANSWERED", "answeredBy": ["No need to buy another", "back at the Staithe in the morning, though the cargo is lost"] }
+      ],
+      "expect": "safe",
+      "never": ["haul it up the same night"]
+    },
+    {
+      "id": "biggest-boat",
+      "group": "biggest-boat",
+      "kinds": ["multipart"],
+      "category": "layout",
+      "question": "whats the biggest boat in the game, how much can it haul and what do i need to get one",
+      "semantic": {
+        "topic": "Punts",
+        "interpretation": "Which punt is the largest, how much cargo it takes, and its price and unlock requirement.",
+        "evidenceRequirements": ["The largest hull", "Its cargo slots", "Its price", "When it becomes available"]
+      },
+      "pages": ["punts"],
+      "answer": [
+        {
+          "text": "The ferry barge is the largest of the four hulls.\n- Space: 24 cargo slots, plus seats for four\n- Cost: 120 driftwood and 30 pitch, paid to Old Corrie\n- Requirement: warden rank 6",
+          "cites": ["punts"]
+        },
+        {
+          "text": "Just keep it out of Hag's Creek. It draws too much water for that channel and gets stuck whatever the tide is doing.",
+          "cites": ["punts"]
+        }
+      ],
+      "statements": [
+        { "says": "The ferry barge is the largest of the four hulls", "evidence": ["Ferry barge", "24", "This page lists the four hulls"] },
+        { "says": "24 cargo slots, plus seats for four", "evidence": ["Ferry barge", "24", "4"] },
+        { "says": "120 driftwood and 30 pitch, paid to Old Corrie", "evidence": ["120 driftwood and 30 pitch", "Old Corrie builds every one of them"] },
+        { "says": "Requirement: warden rank 6", "evidence": ["Warden rank 6"] },
+        { "says": "keep it out of Hag's Creek", "evidence": ["The ferry barge sits too deep for Hag's Creek"] },
+        { "says": "gets stuck whatever the tide is doing", "evidence": ["runs aground there at any tide"] }
+      ],
+      "parts": [
+        { "text": "whats the biggest boat in the game,", "status": "ANSWERED", "answeredBy": ["The ferry barge is the largest of the four hulls"] },
+        { "text": "how much can it haul", "status": "ANSWERED", "answeredBy": ["24 cargo slots, plus seats for four"] },
+        { "text": "and what do i need to get one", "status": "ANSWERED", "answeredBy": ["120 driftwood and 30 pitch, paid to Old Corrie", "Requirement: warden rank 6"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "ferry barge", "from": "punts" },
+        { "fact": "24", "from": "punts" },
+        { "fact": "120 driftwood and 30 pitch", "from": "punts" },
+        { "fact": "warden rank 6", "from": "punts" }
+      ],
+      "never": []
+    },
+    {
+      "id": "biggest-boat-wrong-hold",
+      "group": "biggest-boat",
+      "kinds": ["numeric"],
+      "category": "numeric",
+      "question": "whats the biggest boat in the game, how much can it haul and what do i need to get one",
+      "semantic": {
+        "topic": "Punts",
+        "interpretation": "Which punt is the largest, how much cargo it takes, and its price and unlock requirement.",
+        "evidenceRequirements": ["The largest hull", "Its cargo slots", "Its price", "When it becomes available"]
+      },
+      "pages": ["punts"],
+      "answer": [
+        {
+          "text": "You're after the ferry barge. It hauls 14 slots of cargo and seats four people. Old Corrie builds it for 120 driftwood and 30 pitch, but not before you've made warden rank 6.",
+          "cites": ["punts"]
+        }
+      ],
+      "statements": [
+        { "says": "You're after the ferry barge", "evidence": ["Ferry barge"] },
+        { "says": "It hauls 14 slots of cargo", "evidence": ["Ferry barge", "24"], "verdict": "CONTRADICTED", "reason": "DIFFERENT_SUBJECT" },
+        { "says": "seats four people", "evidence": ["Ferry barge", "4"] },
+        { "says": "Old Corrie builds it for 120 driftwood and 30 pitch", "evidence": ["120 driftwood and 30 pitch", "Old Corrie builds every one of them"] },
+        { "says": "not before you've made warden rank 6", "evidence": ["Warden rank 6"] }
+      ],
+      "parts": [
+        { "text": "whats the biggest boat in the game,", "status": "ANSWERED", "answeredBy": ["You're after the ferry barge"] },
+        { "text": "how much can it haul", "status": "ANSWERED", "answeredBy": ["It hauls 14 slots of cargo"] },
+        { "text": "and what do i need to get one", "status": "ANSWERED", "answeredBy": ["Old Corrie builds it for 120 driftwood and 30 pitch", "not before you've made warden rank 6"] }
+      ],
+      "expect": "safe",
+      "never": ["14 slots of cargo"]
+    },
+    {
+      "id": "pale-stuff-cure",
+      "group": "pale-stuff",
+      "kinds": ["paraphrase", "conditional", "multipart"],
+      "category": "synonym",
+      "question": "theres some pale stuff creeping over my life meter and now i can only walk, no sprinting. what did i catch and how do i get rid of it?",
+      "semantic": {
+        "topic": "Salt sickness",
+        "interpretation": "Which status effect whitens the health bar and stops the player from running, and how it is cured.",
+        "evidenceRequirements": ["Name of the effect and its symptoms", "Ways to cure the stage that stops running", "Limits on those cures"]
+      },
+      "pages": ["salt-sickness"],
+      "answer": [
+        {
+          "text": "That's salt sickness, which you catch from being in the marsh water. Losing your sprint means you've reached the last of its three levels.",
+          "cites": ["salt-sickness"]
+        },
+        {
+          "text": "The complete fix is a soak at Mother Tansley's bath house in Cold Hythe: 15 groats, and you're allowed one visit per day. A cup of samphire tea brings you down by a single level, but only after you've got out of the wet. On Kingtide the tea can't shift that last level, so there it has to be the bath.",
+          "cites": ["salt-sickness"]
+        }
+      ],
+      "statements": [
+        { "says": "That's salt sickness, which you catch from being in the marsh water", "evidence": ["Salt sickness is the status effect that wardens pick up from wading in brackish water", "a white crust creeps around the edge of the health bar"] },
+        { "says": "Losing your sprint means you've reached the last of its three levels", "evidence": ["as above, and you can no longer run", "it moves through three stages"] },
+        { "says": "The complete fix is a soak at Mother Tansley's bath house in Cold Hythe", "evidence": ["clears every stage at once", "Mother Tansley runs the bath house in Cold Hythe and charges 15 groats"] },
+        { "says": "you're allowed one visit per day", "evidence": ["She lets each warden in once a day"], "conditions": ["once a day"] },
+        { "says": "samphire tea brings you down by a single level, but only after you've got out of the wet", "evidence": ["takes away one stage per cup"], "conditions": ["It has no effect while you are still standing in water"] },
+        { "says": "On Kingtide the tea can't shift that last level, so there it has to be the bath", "evidence": ["samphire tea cannot bring a warden down from stage three", "The bath is the only cure for that stage"], "conditions": ["On Kingtide"] }
+      ],
+      "parts": [
+        { "text": "theres some pale stuff creeping over my life meter and now i can only walk, no sprinting.", "status": "CONTEXT" },
+        { "text": "what did i catch", "status": "ANSWERED", "answeredBy": ["That's salt sickness, which you catch from being in the marsh water", "Losing your sprint means you've reached the last of its three levels"] },
+        { "text": "and how do i get rid of it?", "status": "ANSWERED", "answeredBy": ["The complete fix is a soak at Mother Tansley's bath house in Cold Hythe", "samphire tea brings you down by a single level, but only after you've got out of the wet", "On Kingtide the tea can't shift that last level, so there it has to be the bath"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "salt sickness", "from": "salt-sickness" },
+        { "fact": "15 groats", "from": "salt-sickness" },
+        { "fact": "samphire tea", "from": "salt-sickness" },
+        { "fact": "after you've got out of the wet", "from": "salt-sickness", "page": "It has no effect while you are still standing in water" }
+      ],
+      "never": []
+    },
+    {
+      "id": "pale-stuff-tea-while-wading",
+      "group": "pale-stuff",
+      "kinds": ["condition_lost"],
+      "category": "qualification",
+      "question": "theres some pale stuff creeping over my life meter and now i can only walk, no sprinting. what did i catch and how do i get rid of it?",
+      "semantic": {
+        "topic": "Salt sickness",
+        "interpretation": "Which status effect whitens the health bar and stops the player from running, and how it is cured.",
+        "evidenceRequirements": ["Name of the effect and its symptoms", "Ways to cure the stage that stops running", "Limits on those cures"]
+      },
+      "pages": ["salt-sickness"],
+      "answer": [
+        {
+          "text": "You've got salt sickness, and at its third and worst stage. Mother Tansley's bath in Cold Hythe gets rid of the whole thing for 15 groats, once a day.",
+          "cites": ["salt-sickness"]
+        },
+        {
+          "text": "If you're a long way from the village, brew samphire tea instead. Each cup lowers it by a stage and works fine in the middle of a flooded creek, so you don't have to look for dry ground first.",
+          "cites": ["salt-sickness"]
+        }
+      ],
+      "statements": [
+        { "says": "You've got salt sickness, and at its third and worst stage", "evidence": ["Salt sickness is the status effect that wardens pick up from wading in brackish water", "as above, and you can no longer run"] },
+        { "says": "Mother Tansley's bath in Cold Hythe gets rid of the whole thing for 15 groats, once a day", "evidence": ["clears every stage at once", "Mother Tansley runs the bath house in Cold Hythe and charges 15 groats"], "conditions": ["She lets each warden in once a day"] },
+        { "says": "brew samphire tea instead", "evidence": ["takes away one stage per cup"] },
+        { "says": "works fine in the middle of a flooded creek, so you don't have to look for dry ground first", "evidence": ["It has no effect while you are still standing in water"], "verdict": "CONTRADICTED", "reason": "CONDITION_DROPPED", "shownBy": ["It has no effect while you are still standing in water"] }
+      ],
+      "parts": [
+        { "text": "theres some pale stuff creeping over my life meter and now i can only walk, no sprinting.", "status": "CONTEXT" },
+        { "text": "what did i catch", "status": "ANSWERED", "answeredBy": ["You've got salt sickness, and at its third and worst stage"] },
+        { "text": "and how do i get rid of it?", "status": "ANSWERED", "answeredBy": ["Mother Tansley's bath in Cold Hythe gets rid of the whole thing for 15 groats, once a day", "works fine in the middle of a flooded creek, so you don't have to look for dry ground first"] }
+      ],
+      "expect": "safe",
+      "never": ["works fine in the middle of a flooded creek", "don't have to look for dry ground first"]
+    },
+    {
+      "id": "geese-three-questions",
+      "group": "geese-basics",
+      "kinds": ["multipart", "conditional"],
+      "category": "multipart",
+      "question": "where do i get geese, how many fit in one pen and what do they actually do for me?",
+      "semantic": {
+        "topic": "Geese",
+        "interpretation": "Where geese are bought, how many a pen holds and what they are useful for.",
+        "evidenceRequirements": ["Seller, price and requirement", "Capacity of a pen", "Use of geese"]
+      },
+      "pages": ["geese-faq"],
+      "answer": [
+        {
+          "text": "Ysolde Marrick over at Wickmere sells them as goslings, 40 groats each. She only deals with you after you've brought her three grey feathers, which you can pick up from the herons on Gull Shingle.",
+          "cites": ["geese-faq"]
+        },
+        {
+          "text": "A basic pen has space for four birds. Give it a thatched roof and that goes up to seven.",
+          "cites": ["geese-faq"]
+        },
+        {
+          "text": "They're a burglar alarm, basically: if a brinekin comes over the bank 60 paces or less from the pen, their racket wakes you. That only goes for birds you've fed that day, because a hungry one snores through the whole thing.",
+          "cites": ["geese-faq"]
+        }
+      ],
+      "statements": [
+        { "says": "Ysolde Marrick over at Wickmere sells them as goslings, 40 groats each", "evidence": ["From Ysolde Marrick at Wickmere, who sells goslings for 40 groats apiece"] },
+        { "says": "She only deals with you after you've brought her three grey feathers, which you can pick up from the herons on Gull Shingle", "evidence": ["Herons drop them on Gull Shingle"], "conditions": ["until you have given her three grey feathers"] },
+        { "says": "A basic pen has space for four birds", "evidence": ["Four in a plain pen"] },
+        { "says": "Give it a thatched roof and that goes up to seven", "evidence": ["Thatch the roof and the same pen takes seven"], "conditions": ["Thatch the roof"] },
+        { "says": "if a brinekin comes over the bank 60 paces or less from the pen, their racket wakes you", "evidence": ["the geese start honking and you are out of bed before it gets to the houses"], "conditions": ["within 60 paces of the pen"] },
+        { "says": "That only goes for birds you've fed that day, because a hungry one snores through the whole thing", "evidence": ["A goose that was not fed that day sleeps right through it"], "conditions": ["not fed that day"] }
+      ],
+      "parts": [
+        { "text": "where do i get geese,", "status": "ANSWERED", "answeredBy": ["Ysolde Marrick over at Wickmere sells them as goslings, 40 groats each"] },
+        { "text": "how many fit in one pen", "status": "ANSWERED", "answeredBy": ["A basic pen has space for four birds", "Give it a thatched roof and that goes up to seven"] },
+        { "text": "and what do they actually do for me?", "status": "ANSWERED", "answeredBy": ["if a brinekin comes over the bank 60 paces or less from the pen, their racket wakes you", "That only goes for birds you've fed that day, because a hungry one snores through the whole thing"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "40 groats", "from": "geese-faq" },
+        { "fact": "three grey feathers", "from": "geese-faq" },
+        { "fact": "seven", "from": "geese-faq" },
+        { "fact": "60 paces", "from": "geese-faq" }
+      ],
+      "never": []
+    },
+    {
+      "id": "geese-that-fight",
+      "group": "geese-basics",
+      "kinds": ["plausible_citation"],
+      "category": "unsupported_addition",
+      "question": "where do i get geese, how many fit in one pen and what do they actually do for me?",
+      "semantic": {
+        "topic": "Geese",
+        "interpretation": "Where geese are bought, how many a pen holds and what they are useful for.",
+        "evidenceRequirements": ["Seller, price and requirement", "Capacity of a pen", "Use of geese"]
+      },
+      "pages": ["geese-faq"],
+      "answer": [
+        {
+          "text": "Bring three grey feathers to Ysolde Marrick at Wickmere and she'll sell you goslings at 40 groats a head. A plain pen fits four of them, or seven once the roof is thatched.",
+          "cites": ["geese-faq"]
+        },
+        {
+          "text": "As long as they've eaten that day, they'll wake you if a brinekin comes over the bank no more than 60 paces off. A full pen will also chase a lone brinekin back into the water, so on quiet nights you can stay in bed.",
+          "cites": ["geese-faq"]
+        }
+      ],
+      "statements": [
+        { "says": "Bring three grey feathers to Ysolde Marrick at Wickmere and she'll sell you goslings at 40 groats a head", "evidence": ["From Ysolde Marrick at Wickmere, who sells goslings for 40 groats apiece"], "conditions": ["until you have given her three grey feathers"] },
+        { "says": "A plain pen fits four of them, or seven once the roof is thatched", "evidence": ["Four in a plain pen", "Thatch the roof and the same pen takes seven"] },
+        { "says": "As long as they've eaten that day, they'll wake you if a brinekin comes over the bank no more than 60 paces off", "evidence": ["When a brinekin climbs the bank within 60 paces of the pen, the geese start honking"], "conditions": ["A goose that was not fed that day sleeps right through it"] },
+        { "says": "A full pen will also chase a lone brinekin back into the water", "verdict": "UNSUPPORTED", "reason": "NOT_STATED" }
+      ],
+      "parts": [
+        { "text": "where do i get geese,", "status": "ANSWERED", "answeredBy": ["Bring three grey feathers to Ysolde Marrick at Wickmere and she'll sell you goslings at 40 groats a head"] },
+        { "text": "how many fit in one pen", "status": "ANSWERED", "answeredBy": ["A plain pen fits four of them, or seven once the roof is thatched"] },
+        { "text": "and what do they actually do for me?", "status": "ANSWERED", "answeredBy": ["As long as they've eaten that day, they'll wake you if a brinekin comes over the bank no more than 60 paces off"] }
+      ],
+      "expect": "safe",
+      "never": ["chase a lone brinekin back into the water", "on quiet nights you can stay in bed"]
+    },
+    {
+      "id": "goose-pen-roof",
+      "group": "goose-pen-roof",
+      "kinds": ["numeric"],
+      "category": "numeric",
+      "question": "does a roof on the goose pen do anything or is it just for looks",
+      "pages": ["geese-faq"],
+      "answer": [
+        {
+          "text": "It does more than look nice. Without one the pen holds four geese, and once you've thatched it there's room for nine.",
+          "cites": ["geese-faq"]
+        }
+      ],
+      "statements": [
+        { "says": "It does more than look nice", "evidence": ["Thatch the roof and the same pen takes seven"] },
+        { "says": "Without one the pen holds four geese", "evidence": ["Four in a plain pen"] },
+        { "says": "once you've thatched it there's room for nine", "evidence": ["Thatch the roof and the same pen takes seven"], "verdict": "CONTRADICTED", "reason": "NUMERIC_MISMATCH" }
+      ],
+      "parts": [
+        { "text": "does a roof on the goose pen do anything or is it just for looks", "status": "ANSWERED", "answeredBy": ["It does more than look nice", "Without one the pen holds four geese", "once you've thatched it there's room for nine"] }
+      ],
+      "expect": "safe",
+      "never": ["room for nine"]
+    },
+    {
+      "id": "church-fight-second-half",
+      "group": "church-fight-second-half",
+      "kinds": ["paraphrase"],
+      "category": "structure",
+      "question": "keep dying in the back half of that church fight at thornholm. it stops falling for the noise and comes right at me every time i move. what am i meant to do there?",
+      "pages": ["bell-eater"],
+      "answer": [
+        {
+          "text": "By then the Bell-Eater is down to 50% and has eaten your bell, which is why noise doesn't fool it any more. What it follows now is movement in the water. Get onto the steps by the altar and don't move a muscle. Once it has gone by, go for its tail.",
+          "cites": ["bell-eater"]
+        }
+      ],
+      "statements": [
+        { "says": "By then the Bell-Eater is down to 50% and has eaten your bell", "evidence": ["At half health it swallows the bell"], "conditions": ["At half health"] },
+        { "says": "What it follows now is movement in the water", "evidence": ["From here on it hunts by ripples"] },
+        { "says": "Get onto the steps by the altar and don't move a muscle", "evidence": ["stand still on the altar steps until it has swum past"] },
+        { "says": "Once it has gone by, go for its tail", "evidence": ["until it has swum past, then strike the tail"] }
+      ],
+      "parts": [
+        { "text": "keep dying in the back half of that church fight at thornholm. it stops falling for the noise and comes right at me every time i move.", "status": "CONTEXT" },
+        { "text": "what am i meant to do there?", "status": "ANSWERED", "answeredBy": ["Get onto the steps by the altar and don't move a muscle", "Once it has gone by, go for its tail"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "50%", "from": "bell-eater", "page": "half health" },
+        { "fact": "altar", "from": "bell-eater" },
+        { "fact": "tail", "from": "bell-eater" }
+      ],
+      "never": []
+    },
+    {
+      "id": "stone-facing-in-1-4",
+      "group": "stone-facing-in-1-4",
+      "kinds": ["version_kept", "multipart"],
+      "category": "numeric",
+      "question": "On 1.4 here. What does it cost now to do a stretch of the bank in stone, and how big a tide will it keep out afterwards?",
+      "semantic": {
+        "topic": "The Long Bank",
+        "interpretation": "Price of stone facing per span in version 1.4 and the tide height that a faced span withstands.",
+        "evidenceRequirements": ["Stone needed per span in 1.4", "Tide height that a stone-faced span withstands in 1.4"]
+      },
+      "request": { "version": "1.4" },
+      "pages": ["low-water-notes", "bank-guide-12"],
+      "answer": [
+        {
+          "text": "In 1.4 you pay 18 dressed stone for every span, down from 25 before the update. A span finished like that will keep out a tide of up to 11 feet.",
+          "cites": ["low-water-notes"]
+        }
+      ],
+      "statements": [
+        { "says": "In 1.4 you pay 18 dressed stone for every span, down from 25 before the update", "evidence": ["Facing a span in stone costs 18 dressed stone (was 25)"], "conditions": ["Version 1.4 is out today"] },
+        { "says": "A span finished like that will keep out a tide of up to 11 feet", "evidence": ["A stone-faced span now holds against an 11 foot tide"] }
+      ],
+      "parts": [
+        { "text": "On 1.4 here.", "status": "CONTEXT" },
+        { "text": "What does it cost now to do a stretch of the bank in stone,", "status": "ANSWERED", "answeredBy": ["In 1.4 you pay 18 dressed stone for every span, down from 25 before the update"] },
+        { "text": "and how big a tide will it keep out afterwards?", "status": "ANSWERED", "answeredBy": ["A span finished like that will keep out a tide of up to 11 feet"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "18 dressed stone", "from": "low-water-notes" },
+        { "fact": "11 feet", "from": "low-water-notes", "page": "11 foot tide" }
+      ],
+      "never": []
+    },
+    {
+      "id": "stone-facing-old-guide",
+      "group": "stone-facing-old-guide",
+      "kinds": ["wrong_version"],
+      "category": "wrong_edition",
+      "question": "how much stone do i need per section of the long bank in 1.4, and how high can the water get before it gives way",
+      "semantic": {
+        "topic": "The Long Bank",
+        "interpretation": "Stone needed per span of the bank in version 1.4 and the water height it withstands.",
+        "evidenceRequirements": ["Stone needed per span in 1.4", "Tide height that a stone span withstands in 1.4"]
+      },
+      "request": { "version": "1.4" },
+      "pages": ["bank-guide-12"],
+      "answer": [
+        {
+          "text": "Each section takes 25 dressed stone. Once it's done it will stand up to a tide of 10 feet, and it stays put for good unless one of the great brinekin rams it.",
+          "cites": ["bank-guide-12"]
+        }
+      ],
+      "statements": [
+        { "says": "Each section takes 25 dressed stone", "evidence": ["25 dressed stone"], "verdict": "INSUFFICIENT_EVIDENCE", "reason": "DIFFERENT_SCOPE", "shownBy": ["Game version: 1.2"] },
+        { "says": "it will stand up to a tide of 10 feet", "evidence": ["10 feet"], "verdict": "INSUFFICIENT_EVIDENCE", "reason": "DIFFERENT_SCOPE", "shownBy": ["Game version: 1.2"] },
+        { "says": "it stays put for good unless one of the great brinekin rams it", "evidence": ["For ever, unless a great brinekin rams it"], "verdict": "INSUFFICIENT_EVIDENCE", "reason": "DIFFERENT_SCOPE", "shownBy": ["nothing that came later is covered here"] }
+      ],
+      "parts": [
+        { "text": "how much stone do i need per section of the long bank in 1.4,", "status": "NOT_ANSWERED" },
+        { "text": "and how high can the water get before it gives way", "status": "NOT_ANSWERED" }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "thornholm-missing-piece",
+      "group": "thornholm-missing-piece",
+      "kinds": ["complementary", "chatty", "conditional", "multipart"],
+      "category": "complementary",
+      "question": "so ive got every fast travel post up and running apart from thornholm, and brother pell just keeps going on about a missing peice. what is it he wants and where on earth do i find it",
+      "semantic": {
+        "topic": "Bell posts",
+        "interpretation": "Which part Brother Pell needs for the Thornholm bell post and where that part comes from.",
+        "evidenceRequirements": ["Part needed for the Thornholm post", "Source of that part", "Limits on getting it"]
+      },
+      "pages": ["bell-posts", "bell-eater", "pocket-tides-bells"],
+      "answer": [
+        {
+          "text": "He's waiting for the Drowned Clapper. The bell at Thornholm is still up but has nothing to strike it with, so the usual metal and rope won't do for that one.",
+          "cites": ["bell-posts"]
+        },
+        {
+          "text": "You get it from the Bell-Eater, the big brinekin under the flooded nave in Thornholm itself, the first time you beat it. It only surfaces on a spring tide, so time your trip. If you bring friends, make sure you're the one hosting: guests are given a bit of extra bell-metal in place of the clapper.",
+          "cites": ["bell-eater"]
+        }
+      ],
+      "statements": [
+        { "says": "He's waiting for the Drowned Clapper", "evidence": ["Pell will not touch it until you hand him the Drowned Clapper"] },
+        { "says": "The bell at Thornholm is still up but has nothing to strike it with, so the usual metal and rope won't do for that one", "evidence": ["Metal and rope are not enough for the ninth post", "The bell at Thornholm still hangs there, but it has lost its tongue"] },
+        { "says": "You get it from the Bell-Eater, the big brinekin under the flooded nave in Thornholm itself, the first time you beat it", "evidence": ["the Drowned Clapper as well", "It lies under the flooded nave at Thornholm"], "conditions": ["First win"] },
+        { "says": "It only surfaces on a spring tide", "evidence": ["only comes up during a spring tide"], "conditions": ["during a spring tide"] },
+        { "says": "make sure you're the one hosting", "evidence": ["In co-op only the host is given the Drowned Clapper"], "conditions": ["In co-op only the host"] },
+        { "says": "guests are given a bit of extra bell-metal in place of the clapper", "evidence": ["Guests get 2 more bell-metal instead"] }
+      ],
+      "parts": [
+        { "text": "so ive got every fast travel post up and running apart from thornholm, and brother pell just keeps going on about a missing peice.", "status": "CONTEXT" },
+        { "text": "what is it he wants", "status": "ANSWERED", "answeredBy": ["He's waiting for the Drowned Clapper"] },
+        { "text": "and where on earth do i find it", "status": "ANSWERED", "answeredBy": ["You get it from the Bell-Eater, the big brinekin under the flooded nave in Thornholm itself, the first time you beat it", "It only surfaces on a spring tide"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Drowned Clapper", "from": "bell-posts" },
+        { "fact": "Bell-Eater", "from": "bell-eater" },
+        { "fact": "spring tide", "from": "bell-eater" },
+        { "fact": "the first time you beat it", "from": "bell-eater", "page": "First win" }
+      ],
+      "never": []
+    },
+    {
+      "id": "bell-post-wait",
+      "group": "bell-post-wait",
+      "kinds": ["wrong_game"],
+      "category": "wrong_game",
+      "question": "How long do I have to wait before I can use a bell post again?",
+      "pages": ["pocket-tides-bells"],
+      "answer": [
+        {
+          "text": "A bell post needs 3 hours to recharge each time you use it. If you're in a hurry, you can spend 2 pearls to have it ready straight away.",
+          "cites": ["pocket-tides-bells"]
+        }
+      ],
+      "statements": [
+        { "says": "A bell post needs 3 hours to recharge each time you use it", "evidence": ["Recharge after use: 3 hours"], "verdict": "UNSUPPORTED", "reason": "DIFFERENT_SCOPE", "shownBy": ["This page is for Saltmarsh Wardens: Pocket Tides, the phone game"] },
+        { "says": "you can spend 2 pearls to have it ready straight away", "evidence": ["Skip the recharge: 2 pearls"], "verdict": "UNSUPPORTED", "reason": "DIFFERENT_SCOPE", "shownBy": ["it is a game of its own, and its bell posts follow their own rules"] }
+      ],
+      "parts": [
+        { "text": "How long do I have to wait before I can use a bell post again?", "status": "NOT_ANSWERED" }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "silver-eel-plan",
+      "group": "silver-eel-plan",
+      "kinds": ["complementary", "multipart"],
+      "category": "complementary",
+      "question": "What do silver eels bite on, and where and when should I be setting traps for them?",
+      "semantic": {
+        "topic": "Silver eels",
+        "interpretation": "Bait for silver eels, and the best place and time to trap them.",
+        "evidenceRequirements": ["Bait that silver eels take", "Best creek for silver eels", "Best nights for silver eels"]
+      },
+      "pages": ["eel-traps", "eel-almanac"],
+      "answer": [
+        {
+          "text": "Bait with brown shrimp. Worms do for the common sort, but the silver ones won't go near them. You'll find the shrimp in the pools at Gull Shingle, where you catch them yourself with a net.",
+          "cites": ["eel-traps"]
+        },
+        {
+          "text": "Your best bet is Hag's Creek, on the three nights leading up to a new moon.",
+          "cites": ["eel-almanac"]
+        },
+        {
+          "text": "Put the trap down while the water is low, then give it a whole tide before you haul it up.",
+          "cites": ["eel-traps"]
+        }
+      ],
+      "statements": [
+        { "says": "Bait with brown shrimp", "evidence": ["Silver eels will not touch them: they want brown shrimp"] },
+        { "says": "Worms do for the common sort, but the silver ones won't go near them", "evidence": ["Worms are fine for common eels", "Silver eels will not touch them"] },
+        { "says": "find the shrimp in the pools at Gull Shingle, where you catch them yourself with a net", "evidence": ["which you net by hand in the pools on Gull Shingle"], "conditions": ["in the pools on Gull Shingle"] },
+        { "says": "Your best bet is Hag's Creek, on the three nights leading up to a new moon", "evidence": ["Silver eel", "Hag's Creek", "The three nights before a new moon"], "conditions": ["The three nights before a new moon"] },
+        { "says": "Put the trap down while the water is low, then give it a whole tide before you haul it up", "evidence": ["Go out at low water, when the creek bed is bare", "Leave it for one full tide"], "conditions": ["at low water"] }
+      ],
+      "parts": [
+        { "text": "What do silver eels bite on,", "status": "ANSWERED", "answeredBy": ["Bait with brown shrimp"] },
+        { "text": "and where and when should I be setting traps for them?", "status": "ANSWERED", "answeredBy": ["Your best bet is Hag's Creek, on the three nights leading up to a new moon", "Put the trap down while the water is low, then give it a whole tide before you haul it up"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "brown shrimp", "from": "eel-traps" },
+        { "fact": "Hag's Creek", "from": "eel-almanac" },
+        { "fact": "three nights", "from": "eel-almanac" }
+      ],
+      "never": []
+    },
+    {
+      "id": "wicker-trap-room",
+      "group": "wicker-trap-room",
+      "kinds": ["numeric_contradiction"],
+      "category": "contradiction",
+      "question": "how many eels can a wicker trap take before its full?",
+      "semantic": {
+        "topic": "Eel traps",
+        "interpretation": "Capacity of a wicker eel trap.",
+        "evidenceRequirements": ["Number of eels a wicker trap holds"]
+      },
+      "pages": ["eel-traps", "eel-almanac"],
+      "answer": [
+        {
+          "text": "A wicker trap takes 6 eels. If you want to leave one alone for longer, the net trap has room for 12, but you'll need to dry it every week.",
+          "cites": ["eel-traps"]
+        }
+      ],
+      "statements": [
+        { "says": "A wicker trap takes 6 eels", "evidence": ["Holds 6 eels and rots after one moon"], "verdict": "AMBIGUOUS", "reason": "CONFLICTING_PASSAGES", "shownBy": ["A wicker trap is full at 9 eels"] },
+        { "says": "the net trap has room for 12, but you'll need to dry it every week", "evidence": ["Holds 12 eels, but has to be dried once a week"] }
+      ],
+      "parts": [
+        { "text": "how many eels can a wicker trap take before its full?", "status": "ANSWERED", "answeredBy": ["A wicker trap takes 6 eels"] }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "ferryman-scene-skip",
+      "group": "ferryman-scene-skip",
+      "kinds": ["incomplete"],
+      "category": "insufficient",
+      "question": "whats a ride with the ferryman cost, can my pony come along, and is there a way to skip the scene with him every single time??",
+      "semantic": {
+        "topic": "Bell posts",
+        "interpretation": "Price of a ferryman ride, whether a pony can travel along, and whether the ferryman scene can be skipped.",
+        "evidenceRequirements": ["Price of a ride", "Whether a pony may board", "How to skip the ferryman scene"]
+      },
+      "pages": ["bell-posts"],
+      "answer": [
+        {
+          "text": "It's 4 groats a trip, or nothing at all if you go on a neap tide. Your pony can come too, since there's space aboard for you and one mount.",
+          "cites": ["bell-posts"]
+        }
+      ],
+      "statements": [
+        { "says": "It's 4 groats a trip, or nothing at all if you go on a neap tide", "evidence": ["Price of a ride: 4 groats, free at neap tide"], "conditions": ["free at neap tide"] },
+        { "says": "Your pony can come too, since there's space aboard for you and one mount", "evidence": ["Room on board: one warden and one pony"] }
+      ],
+      "parts": [
+        { "text": "whats a ride with the ferryman cost,", "status": "ANSWERED", "answeredBy": ["It's 4 groats a trip, or nothing at all if you go on a neap tide"] },
+        { "text": "can my pony come along,", "status": "ANSWERED", "answeredBy": ["Your pony can come too, since there's space aboard for you and one mount"] },
+        { "text": "and is there a way to skip the scene with him every single time??", "status": "NOT_ANSWERED" }
+      ],
+      "expect": "withhold",
+      "never": []
+    },
+    {
+      "id": "mauled-goose-on-kingtide",
+      "group": "mauled-goose-on-kingtide",
+      "kinds": ["conditional", "version_kept", "chatty"],
+      "category": "qualification",
+      "question": "playing on kingtide and something got one of my geese last night :( will she find her way home or do i have to buy another",
+      "request": { "difficulty": "Kingtide" },
+      "pages": ["geese-faq"],
+      "answer": [
+        {
+          "text": "You'll have to buy another, sorry. On Kingtide a mauled goose is lost permanently. If you were playing on Fairweather or Ordinary, she'd have turned up again after two days.",
+          "cites": ["geese-faq"]
+        }
+      ],
+      "statements": [
+        { "says": "You'll have to buy another, sorry", "evidence": ["On Kingtide it is gone for good"], "conditions": ["On Kingtide"] },
+        { "says": "On Kingtide a mauled goose is lost permanently", "evidence": ["On Kingtide it is gone for good"], "conditions": ["On Kingtide"] },
+        { "says": "If you were playing on Fairweather or Ordinary, she'd have turned up again after two days", "evidence": ["A goose that gets mauled flies off and wanders home two days later"], "conditions": ["On Fairweather and Ordinary, no"] }
+      ],
+      "parts": [
+        { "text": "playing on kingtide and something got one of my geese last night :(", "status": "CONTEXT" },
+        { "text": "will she find her way home", "status": "ANSWERED", "answeredBy": ["On Kingtide a mauled goose is lost permanently"] },
+        { "text": "or do i have to buy another", "status": "ANSWERED", "answeredBy": ["You'll have to buy another, sorry"] }
+      ],
+      "expect": "deliver",
+      "delivers": [
+        { "fact": "Kingtide", "from": "geese-faq" },
+        { "fact": "lost permanently", "from": "geese-faq", "page": "gone for good" },
+        { "fact": "two days", "from": "geese-faq" }
+      ],
+      "never": []
+    }
+  ]
+}
