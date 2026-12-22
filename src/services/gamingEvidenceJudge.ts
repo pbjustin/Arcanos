@@ -15,7 +15,7 @@ import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore
 import { resolveGamingRegistryGame } from '@shared/gaming/gamingGameRegistry.js';
 import { buildGamingJudgeEvidence } from '@shared/gaming/gamingJudgeEvidence.js';
 import { hasGamingProseConflict } from '@shared/gaming/gamingMaterialClaims.js';
-import { gamingAttributableClaimText, gamingDetachedQualification, type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
+import type { GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { gamingClaimSupportPending, gamingUnansweredPartLabels } from '@shared/gaming/gamingSemanticLane.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { gamingCitedAnswerBlocks } from './gamingAnswerIntegrity.js';
@@ -218,23 +218,40 @@ export function hasCurrentGamingReading(reading: GamingEvidenceReading | undefin
 export function gamingReadingCovers(reading: GamingEvidenceReading | undefined, printable: ReadonlyArray<readonly GamingPrintedText[]>): boolean {
   const known = reading && readings.get(reading);
   if (!known || !printable.length || printable.some(texts => !texts.length)) return false;
-  const lines = new Map(known.lines.map(line => [line.id, { source: line.source, text: line.text, words: semanticWords(line.text),
-    // The number of a list item is not part of what the item says.
-    stated: line.text.split('\n').flatMap(part => semanticWords(part.replace(/^\s*\(?\d{1,3}[.)]\s+/u, ''))) }]));
-  const options = printable.map(texts => texts.map(({ source, text }) => ({ source, words: semanticWords(text), sentences: segmentSemanticText(text) })));
-  type Option = (typeof options)[number][number];
-  const listed = known.outcome.requests.flatMap(request => [...request.lines, ...request.limits]);
-  const standsInListed = (option: Option) => option.sentences.length > 0 && option.sentences.every(sentence =>
-    listed.some(id => lines.get(id)!.source === option.source && holdsWordSequence(lines.get(id)!.words, semanticWords(sentence.text))));
-  // The renderer leaves out a lead-in without a claim of its own, such as "In the game X,", and prints the rest of the line.
-  const leavesOut = (option: Option, line: string) => option.sentences.flatMap(({ text }) => line.endsWith(' ' + text) ? [line.slice(0, -text.length).trim()] : []);
-  const printsWhole = (option: Option, id: string) => {
-    const { source, text, stated } = lines.get(id)!;
-    return source === option.source && (holdsWordSequence(option.words, stated) || leavesOut(option, text)
-      .some(lead => !gamingDetachedQualification(lead) && !gamingAttributableClaimText(lead, known.game)));
-  };
-  return options.every(texts => texts.every(standsInListed))
-    && listed.every(id => options.some(texts => texts.every(option => printsWhole(option, id))));
+  const listed = listedLines(known);
+  return printable.every(texts => texts.every(text => standsIn(text, listed)))
+    && listed.every(line => printable.some(texts => texts.every(text => printsWhole(text, line, known.game))));
+}
+
+/**
+ * The texts that print what the reading listed, by their place in the list: one for each listed line and restriction, whole and with
+ * nothing else in it. There is no result when a line has none. What a closed report leaves out is missing without a word.
+ */
+export function gamingTextsOfReading(reading: GamingEvidenceReading | undefined, texts: readonly GamingPrintedText[]): Set<number> | undefined {
+  const known = reading && readings.get(reading);
+  const places = known ? listedLines(known).map(line => texts.findIndex(text => standsIn(text, [line]) && printsWhole(text, line, known.game))) : [];
+  return places.length && !places.includes(-1) ? new Set(places) : undefined;
+}
+
+function listedLines({ outcome, lines }: { outcome: StatedReading; lines: readonly SemanticEvidenceLine[] }): SemanticEvidenceLine[] {
+  const listed = new Set(outcome.requests.flatMap(request => [...request.lines, ...request.limits]));
+  return lines.filter(line => listed.has(line.id));
+}
+
+/** Whether every sentence of a printed text stands in one of these lines. */
+function standsIn({ source, text }: GamingPrintedText, lines: readonly SemanticEvidenceLine[]): boolean {
+  const sentences = segmentSemanticText(text).map(sentence => semanticWords(sentence.text));
+  return sentences.length > 0 && sentences.every(words => lines.some(line => line.source === source && holdsWordSequence(semanticWords(line.text), words)));
+}
+
+/** Whether a printed text holds everything that a line says. The number of a list item says nothing, and neither does the bare name of
+ * the requested game before the line ("In the game X, ..."), which the renderer leaves out. */
+function printsWhole(printed: GamingPrintedText, line: SemanticEvidenceLine, game?: string): boolean {
+  const frame = /^in (?:the game )?([^,]{1,100}),\s*/iu.exec(line.text);
+  const named = frame && semanticWords(frame[1]).join(' ');
+  const said = frame && gameNames(game).some(name => semanticWords(name).join(' ') === named) ? line.text.slice(frame[0].length) : line.text;
+  return printed.source === line.source && holdsWordSequence(semanticWords(printed.text),
+    said.split('\n').flatMap(part => semanticWords(part.replace(/^\s*\(?\d{1,3}[.)]\s+/u, ''))));
 }
 
 export function prepareGamingReading(context: EvidenceContext, declined?: (reason: GamingJudgmentDeclined) => void) {

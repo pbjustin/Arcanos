@@ -16,7 +16,7 @@ const dispatch = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 jest.unstable_mockModule('@services/gamingJudgeProvider.js', () => ({ requestGamingJudge: dispatch }));
 const { GAMING_COUNTER_FORMAT, GAMING_COUNTER_INSTRUCTIONS, GAMING_JUDGE_FORMAT, GAMING_JUDGE_INSTRUCTIONS, GAMING_READING_FORMAT, GAMING_READING_INSTRUCTIONS,
   checkGamingCounterReview, checkGamingJudgment, checkGamingReading, prepareGamingJudgment, prepareGamingReading, hasCurrentGamingJudgment, hasCurrentGamingReading,
-  judgeGamingAnswer, readGamingEvidence, gamingEvidenceValidationMode, gamingJudgeReserveMs, gamingReadingCovers } = await import('../src/services/gamingEvidenceJudge.js');
+  judgeGamingAnswer, readGamingEvidence, gamingEvidenceValidationMode, gamingJudgeReserveMs, gamingReadingCovers, gamingTextsOfReading } = await import('../src/services/gamingEvidenceJudge.js');
 type EvidenceReading = import('../src/services/gamingEvidenceJudge.js').GamingEvidenceReading;
 
 const client = {} as OpenAI;
@@ -229,6 +229,12 @@ describe('Gaming semantic evidence authorization', () => {
       expect(covers(open, reading, [{ text: action + ' Meridian Reef guide.' }])).toBe(false);
       expect(covers(open, reading, [{ text: 'Rotate the silver wheel to raise it.' }])).toBe(false);
       expect(covers(open, reading, [{ source: 2, text: action }])).toBe(false);
+      // The bare name of the game may be left out before a line. An edition, a mode or another game may not.
+      const turn = 'rotate the brass wheel to open the floodgate';
+      const framed = (frame: string) => covers(fixture({ texts: [`Meridian Reef guide. ${frame}, ${turn}.`, alt], reading: true }),
+        { ...reading, statements: [{ says: turn, evidence: [turn] }] }, [{ text: turn + '.' }]);
+      expect(framed('In the game Meridian Reef')).toBe(true);
+      for (const frame of ['In Meridian Reef Deluxe', 'In co-op', 'In Meridian Reef Tactics']) expect(framed(frame)).toBe(false);
       // Each text that could be chosen has to qualify, and a request that only one of them serves is not served.
       expect(covers(open, single, [{ text: action }, { text: 'Turning a silver wheel lowers the service lift.' }])).toBe(false);
       expect(covers(open, reading)).toBe(false);
@@ -247,6 +253,20 @@ describe('Gaming semantic evidence authorization', () => {
       // Only a reading of this process counts.
       expect(gamingReadingCovers(undefined, [[{ source: 1, text: action }]])).toBe(false);
       expect(gamingReadingCovers({ excludedSources: new Set(), statingSources: new Set([1]) }, [[{ source: 1, text: action }]])).toBe(false);
+    });
+
+    it('names the texts of a closed report only where each listed line stands whole and alone in one of them', () => {
+      const [condition, action] = ['The floodgate opens only after both warning lights go dark.', 'Rotate the brass wheel to raise it.'];
+      const texts = (...printed: Array<string | { source: number; text: string }>) => gamingTextsOfReading(readFor(fixture(), reading),
+        printed.map(text => typeof text === 'string' ? { source: 1, text } : text));
+      expect(texts('Meridian Reef guide.', action, condition)).toEqual(new Set([1, 2]));
+      // A line that no text holds, that one holds in part, or that stands beside something else or in another page.
+      expect(texts(action)).toBeUndefined();
+      expect(texts('The floodgate opens.', action)).toBeUndefined();
+      expect(texts(condition + ' ' + action, action)).toBeUndefined();
+      expect(texts({ source: 2, text: condition }, action)).toBeUndefined();
+      expect(texts()).toBeUndefined();
+      expect(gamingTextsOfReading(undefined, [{ source: 1, text: action }])).toBeUndefined();
     });
 
     it('is bound to this process, this evidence and this question', async () => {

@@ -3040,6 +3040,8 @@ describe('publisher patch provenance through both Trinity reviews', () => {
       finalAnswer, claimedVerification: options.assertion
     };
     selectPatchFacts = options.select;
+    // The closed report is used where it holds every line that the reading lists.
+    if (options.select) reviewerReading = { statements: [{ says: fix, evidence: [fix] }], request: [{ text: scenario.question, status: 'ANSWERED' }] };
     // Prose about a patch is checked by its wording in the rollback mode only. Otherwise it is read and reviewed.
     if (!options.select && !options.reviewed) process.env[evidenceMode] = 'legacy';
     if (options.reviewed) writeReviewedAnswer(options.reviewed, [{ text: scenario.question, status: 'ANSWERED' }]);
@@ -3053,6 +3055,7 @@ describe('publisher patch provenance through both Trinity reviews', () => {
     if (!('result' in submitted)) throw new Error('Expected a signed tool response');
     expect(acquired).toEqual([index, article]);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    if (options.select) expect(requests).toEqual(WRITER_REQUESTS);
     if (!options.expire) expect(submitted.result).toMatchObject({ freshnessStatus: 'current', effectivePatch: '1.17.2', effectiveBuild: '1.17.3' });
     return submitted.result;
   }

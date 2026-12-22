@@ -12,17 +12,19 @@ import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT,
 
 // Finished answers through the v2 workflow, the pipeline and Trinity, with authored pages and simulated models. A model is careful unless a
 // test replaces it. In the negative twins every model finds the unsafe statement supported, so that only the backend can stop it.
-interface Page { title: string; lines: string[] }
+interface Page { title: string; lines: string[]; body?: string }
 interface Block extends Omit<AuthoredStatement, 'says'> { text: string; cites?: number[];
   /** A careful reviewer refuses the statement where it is shown a notice that says otherwise. The page itself states it. */
   beyondNotice?: true }
-interface Case { game: string; question: string; mode?: 'guide' | 'build'; request?: Partial<GamingHybridQuery>; pages: Page[]; answer: Block[]; urls?: string[] }
+interface Case { game: string; question: string; mode?: 'guide' | 'build'; request?: Partial<GamingHybridQuery>; pages: Page[]; answer: Block[]; urls?: string[];
+  /** The first page is a publisher's release index. The backend follows it to the article. */
+  release?: true }
 type Careless = 'review' | 'counter-review';
 
 let urls: string[] | undefined;
 const address = (index: number) => urls?.[index] ?? `https://guide-${index + 1}.example.org/page`;
-const html = ({ title, lines }: Page) => `<!doctype html><html><head><title>${title}</title></head><body><nav><a href="/">Home</a></nav><main><article><h1>${title}</h1>`
-  + lines.map(line => `<p>${line}</p>`).join('') + '</article></main></body></html>';
+const html = ({ title, lines, body = `<h1>${title}</h1>` + lines.map(line => `<p>${line}</p>`).join('') }: Page) =>
+  `<!doctype html><html><head><title>${title}</title></head><body><nav><a href="/">Home</a></nav><main><article>${body}</article></main></body></html>`;
 let pages: Page[] = [];
 jest.unstable_mockModule('axios', () => ({ default: gamingAcquisitionAxios(async (url: string, options: { headers: Record<string, string> }) => {
   const page = pages.findIndex((_, index) => address(index) === 'https://' + options.headers.Host + new URL(url).pathname);
@@ -60,7 +62,7 @@ const messageText = (payload: any): string => (payload.instructions ?? '') + '\n
   : payload.input.map((message: any) => typeof message.content === 'string' ? message.content : message.content.map((part: any) => part.text ?? '').join('')).join('\n'));
 
 /** Ask the question, submit the pages and answer every model request. */
-async function ask({ game, question, mode = 'guide', request = {}, answer, ...rest }: Case, careless: Careless[] = []) {
+async function ask({ game, question, mode = 'guide', request = {}, answer, release, ...rest }: Case, careless: Careless[] = []) {
   pages = rest.pages;
   urls = rest.urls;
   const reading: AuthoredReading = { request: [{ text: question, status: 'ANSWERED' }],
@@ -98,7 +100,7 @@ async function ask({ game, question, mode = 'guide', request = {}, answer, ...re
       const catalog = JSON.parse(/Verified citation bindings:\n([^\n]*)/u.exec(text)![1]);
       return done({ blocks: writeAuthoredBlocks(written, catalog, numbers) });
     }
-    if (format === 'gaming_gameplay_selection_v1') return done({ claims: payload.text.format.schema.properties.claims.items.enum.slice(0, 1) });
+    if (format === 'gaming_gameplay_selection_v1' || format === 'gaming_patch_selection_v1') return done({ claims: payload.text.format.schema.properties.claims.items.enum.slice(0, 1) });
     return done(writeAuthoredProse(written, numbers));
   };
   const client = { responses: { create }, models: { retrieve: async (id: string) => ({ id }) } } as never;
@@ -108,9 +110,9 @@ async function ask({ game, question, mode = 'guide', request = {}, answer, ...re
   const context = { actorKey: 'wording-answer', requestId: 'wording-answer' };
   const first = (await workflow.query({ contractVersion: 'gaming-hybrid-v2', idempotencyKey: 'wording-query', game, question, mode, storagePolicy: 'transient_only',
     semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' }, ...request } as never, context)).body;
-  expect(first.nextAction).toBe('search');
+  expect(first.nextAction).toBe(release ? 'verify_currentness' : 'search');
   const result = (await workflow.candidates({ contractVersion: 'gaming-hybrid-v2', idempotencyKey: 'wording-submit', workflowId: first.workflowId,
-    expectedRevision: first.revision, discoveryType: first.discovery?.type ?? 'gameplay_evidence', candidates: pages.map((_, index) => ({ url: address(index) })) } as never, context)).body;
+    expectedRevision: first.revision, discoveryType: first.discovery?.type ?? 'gameplay_evidence', candidates: (release ? pages.slice(0, 1) : pages).map((_, index) => ({ url: address(index) })) } as never, context)).body;
   return { result, response: result.answer?.response, formats, requests };
 }
 
@@ -296,5 +298,72 @@ describe('a procedure that the closed renderer prints only in part', () => {
         answer: [{ text: steps, evidence: [steps.slice(0, -1)] }] });
       expect(formats).toContain('gaming_gameplay_selection_v1');
     }
+  });
+});
+
+describe('a question about the latest patch', () => {
+  const index = 'https://en.bandainamcoent.eu/elden-ring/elden-ring/news';
+  const article = 'https://en.bandainamcoent.eu/elden-ring/news/elden-ring-patch-notes-version-110';
+  const everything = 'What changed in the latest Elden Ring patch? Cite the official patch notes.';
+  const moonveil = 'What did the latest Elden Ring patch change about Moonveil? Cite the official patch notes.';
+  const says = (text: string, more: Partial<Block> = {}): Block => ({ text, evidence: [text.replace(/\.$/u, '')], cites: [1], ...more });
+  const patch = (question: string, notes: string[], answer: Block[]): Case => ({ game: 'Elden Ring', question, answer, release: true, urls: [index, article], pages: [
+    { title: 'Elden Ring news', lines: [], body: '<h1>Latest News on ELDEN RING</h1><div class="search__section"><h2>Game Release (1)</h2><ul class="cards-list"><li><a href="/other">'
+      + '<h3>ELDEN RING Shadow Of The Erdtree - Global Release Timings</h3><time>14/06/2024</time></a></li></ul></div><div class="search__section"><h2 id="patch-notes">Patch Notes (1)</h2>'
+      + `<ul class="cards-list"><li><a href="${article}"><h3>Elden Ring – Patch Notes Version 1.10</h3><time>08/09/2026</time></a></li></ul></div>` },
+    { title: 'Elden Ring – Patch Notes Version 1.10', lines: ['Patch 1.10 has been released for ELDEN RING.', 'Targeted Platforms', 'PlayStation 4 / PlayStation 5 / Xbox One / Xbox Series X|S / Steam',
+      ...notes, 'App Ver. 1.10', 'Regulation Ver. 1.10.1', 'This update is required for online play.'] }] });
+  const sword = 'Increased the attack power of charged sword strikes.';
+  const stamina = 'Decreased the stamina cost of Moonveil.';
+  const less = 'Moonveil: Transient Moonlight now hits for less.';
+
+  // The closed report prints the other line of each of these. The change that it leaves out went missing without a word.
+  it.each([
+    ['in words of its own', patch(moonveil, [less, stamina], [says('Transient Moonlight now hits for less.'), says(stamina)])],
+    ['behind the number of the release', patch(everything, ['In patch 1.10, the damage of the Moonveil skill Transient Moonlight was decreased.', sword],
+      [says('The damage of the Moonveil skill Transient Moonlight was decreased.'), says(sword)])],
+    ['of a quoted name', patch(everything, [sword, 'Decreased the damage of the skill “Transient Moonlight”.'],
+      [says(sword), says('Decreased the damage of the skill “Transient Moonlight”.', { evidence: ['Decreased the damage of the skill'] })])],
+    ['behind a fix for one platform', patch(everything, [sword, 'Fixed a crash on Steam.', stamina], [says(sword), says(stamina)])],
+    ['of a text that fails to describe something', patch(everything, [sword, 'Fixed an issue where item texts fail to describe the function of a talisman.'],
+      [says(sword), says('Fixed an issue where item texts fail to describe the function of a talisman.')])]
+  ])('is written and reviewed as prose when the closed report leaves out a change %s', async (_label, row) => {
+    const { formats } = await expectDelivered(row);
+    expect(formats).not.toContain('gaming_patch_selection_v1');
+  });
+
+  it('gets the closed report where it holds every line that the reading lists, also one that the final stage did not choose', async () => {
+    const { result, response, formats } = await ask(patch(everything, [sword, stamina], [says(sword), says(stamina)]));
+    expect(result.reason).toBe('ACCEPTED_EVIDENCE');
+    expect(response).toBe(`Patch 1.10, regulation 1.10.1 [1, 2].\n\n### Official patch notes (selected excerpts only)\n\n- ${sword} [2]\n- ${stamina} [2]`);
+    // The publisher's own lines are printed. They need no review.
+    expect(formats.filter(format => SEMANTIC_AUDIT_FORMATS.includes(format))).toEqual([SEMANTIC_READING_FORMAT]);
+  });
+
+  const only = 'The following applies to PvP only.';
+  it.each([
+    ['drops the mode that a change is limited to', patch(moonveil, [only, less, 'Decreased the damage of Moonveil.'],
+      [says('Transient Moonlight now hits for less.', { conditions: [only.slice(0, -1)], conditionsPreserved: false })])],
+    ['adds a change', patch(moonveil, [less, 'Decreased the damage of Moonveil.'],
+      [says('Transient Moonlight now hits for less.'), says(stamina, { evidence: ['Decreased the damage of Moonveil'], verdict: 'UNSUPPORTED', reason: 'NOT_STATED' })])],
+    ['turns a change around', patch(moonveil, [less, 'Decreased the damage of Moonveil.'],
+      [says('Transient Moonlight now hits for less.'), says('The damage of Moonveil was increased.', { evidence: ['Decreased the damage of Moonveil'], verdict: 'CONTRADICTED', reason: 'NEGATION' })])]
+  ])('gets no answer that %s', async (_label, row) => { await expectStoppedByReviews(row); });
+
+  it.each([
+    ['another release', 'The damage of Moonveil was decreased since patch 1.13.'],
+    ['a check of this service', 'I checked this on the live servers.']
+  ])('gets no answer that speaks of %s, whatever the models say', async (_label, text) => {
+    await expectStoppedByBackend(patch(moonveil, [less, 'Decreased the damage of Moonveil.'],
+      [says('Transient Moonlight now hits for less.'), says(text, { evidence: ['Decreased the damage of Moonveil'] })]));
+  });
+
+  it('is still decided by the closed report alone in the rollback mode', async () => {
+    writeRuntimeEnv(judgeMode, 'legacy');
+    const { response, formats } = await ask(patch(everything, [sword, stamina], [says(sword), says(stamina)]));
+    expect(response).toContain(`- ${sword} [2]`);
+    expect(response).not.toContain(stamina);
+    expect(formats).toContain('gaming_patch_selection_v1');
+    expect(formats.filter(format => SEMANTIC_AUDIT_FORMATS.includes(format))).toEqual([]);
   });
 });

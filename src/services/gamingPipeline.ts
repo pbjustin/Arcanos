@@ -51,7 +51,7 @@ import {
 } from "@services/gamingVersion.js";
 import { redactString } from "@shared/redaction.js";
 import { hasVisibleContent } from "@shared/promptUtils.js";
-import { GAMING_JUDGE_RESERVE_MS, GAMING_READING_TIMEOUT_MS, gamingEvidenceValidationMode, gamingJudgeGenerationContext, gamingJudgeReserveMs, gamingReadingCovers, hasCurrentGamingJudgment,
+import { GAMING_JUDGE_RESERVE_MS, GAMING_READING_TIMEOUT_MS, gamingEvidenceValidationMode, gamingJudgeGenerationContext, gamingJudgeReserveMs, gamingReadingCovers, gamingTextsOfReading, hasCurrentGamingJudgment,
   hasCurrentGamingReading, judgeGamingAnswer, readGamingEvidence, type GamingEvidenceReading, type GamingJudgmentDiagnostic } from './gamingEvidenceJudge.js';
 import { gamingClaimSupportPending, gamingSemanticLaneEligible, gamingUnansweredPartLabels } from '@shared/gaming/gamingSemanticLane.js';
 import { buildGamingTrinityPrompt } from "@services/gamingPromptBuilder.js";
@@ -74,7 +74,7 @@ import { GAMING_HYBRID_INTAKE } from '@shared/gaming/gamingGuideIntakeCore.js';
 import { readGamingMarkdownCitationDestination, withoutGamingMarkdownLinkTitles } from '@shared/gaming/gamingHybridPolicyCore.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '@shared/gaming/gamingClearEvidence.js';
 import { createGamingGameplaySelection, requiresGamingBoundExecution } from './gamingGameplaySelection.js';
-import { GAMING_SELECTION_REJECTED } from './gamingEvidenceSelection.js';
+import { GAMING_SELECTION_REJECTED, readGamingSelection } from './gamingEvidenceSelection.js';
 import type { GamingCoverageIntent } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
 import { checkGamingAnswerIntegrity, checkGamingConversationalAnswerIntegrity, gamingAnswerQualifications,
@@ -710,6 +710,26 @@ function observeGamingPipelineStage(runtime: GamingPipelineRuntime | undefined, 
   }
 }
 
+/**
+ * The closed patch report, where it holds every line that the reading listed. It picks single sentences of the publisher's article by
+ * their wording and checks them by rules made for prose, so a change can be missing from it without a word. The question is then
+ * written and reviewed like any other. The final stage can add a line of the catalog and drops none that the reading listed.
+ */
+function completePatchReport(offered: GamingPreparedEvidence['gamingPatchSelection'], reading: GamingEvidenceReading | undefined) {
+  if (!offered) return;
+  const { facts } = JSON.parse(offered.sourceCatalog) as { facts: Array<{ id: string; excerpt: string; source: number }> };
+  const listed = gamingTextsOfReading(reading, facts.map(({ source, excerpt }) => ({ source, text: excerpt })));
+  if (!listed) return;
+  const print = (chosen: readonly string[] = []) => offered.render(JSON.stringify({
+    claims: facts.filter((fact, index) => listed.has(index) || chosen.includes(fact.id)).map(fact => fact.id) }));
+  try { print(); } catch { return; }
+  return { ...offered, render(candidate: string) {
+    const chosen = readGamingSelection(candidate, facts.map(fact => fact.id));
+    // A further line that the report cannot print beside the others costs none of them.
+    try { return print(chosen); } catch { return print(); }
+  } };
+}
+
 export async function runGameplayPipeline(params: GamingPipelineInput, prepared?: GamingPreparedEvidence,
   runtime?: GamingPipelineRuntime): Promise<GamingSuccessEnvelope> {
   if (params.mode === "guide" && !params.contextOrigins) {
@@ -1248,14 +1268,15 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     evidenceReading: false };
   let evidenceAssessment: GamingClearAssessment | undefined;
   const validationMode = gamingEvidenceValidationMode();
-  // A patch report is printed from the publisher's own verified release and
-  // article. Every other answer that rests on acquired evidence needs the
-  // evidence reading and both reviews, whether a model wrote it or a closed
-  // renderer printed it: no single reply of a model is enough. Only the
-  // explicit legacy mode returns to the wording-based checks.
-  const publisherBound = Boolean(prepared?.gamingPatchSelection || validationMode === 'legacy' && prepared?.reviewGamingClaim);
-  const readingRequired = !conversation && validationMode !== 'legacy' && !publisherBound;
-  const laneOpen = readingRequired && !prepared?.gamingGameplaySelection
+  // Every answer that rests on acquired evidence needs the evidence reading.
+  // It needs both reviews as well, whether a model wrote it or a closed
+  // renderer printed it: no single reply of a model is enough. Only a patch
+  // report that is printed whole from the publisher's own verified release and
+  // article goes without them. Only the explicit legacy mode returns to the
+  // wording-based checks.
+  const publisherBound = validationMode === 'legacy' && Boolean(prepared?.gamingPatchSelection || prepared?.reviewGamingClaim);
+  const readingRequired = !conversation && validationMode !== 'legacy';
+  const laneOpen = readingRequired && !prepared?.gamingGameplaySelection && !prepared?.gamingPatchSelection
     && (prepared ? prepared.semanticLane === true : gamingSemanticLaneEligible(resolvedParams));
   evidenceContext.evidenceReading = laneOpen;
   // A supplied address can lead to the page under another one, for example without a reader position.
@@ -1467,9 +1488,15 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   const gameplaySelection = closedSelection && (!readingRequired || gamingReadingCovers(reading, closedSelection.printable))
     ? closedSelection : undefined;
   const ordinaryGuide = groundedGuide && !gameplaySelection && !publisherBound;
+  // The text the server printed for a patch report. Nothing else is exempt from the reviews.
+  let printedReport: string | undefined;
+  const offeredPatch = readingRequired ? completePatchReport(prepared?.gamingPatchSelection, reading) : prepared?.gamingPatchSelection;
+  const patchSelection = !offeredPatch || !readingRequired ? offeredPatch
+    : { ...offeredPatch, render(candidate: string) { printedReport = offeredPatch.render(candidate); return printedReport; } };
+  const reviewRequired = readingRequired && !patchSelection;
   // The model writes this answer itself.
-  const reviewedProse = readingRequired && !gameplaySelection;
-  if (readingRequired) judgeReserveMs = gamingJudgeReserveMs(pipelineTimeoutMs);
+  const reviewedProse = reviewRequired && !gameplaySelection;
+  if (reviewRequired) judgeReserveMs = gamingJudgeReserveMs(pipelineTimeoutMs);
   // The closed passage selections below belong to the legacy mode.
   const legacyGuide = ordinaryGuide && !readingRequired;
   const legacyCoverage = legacyGuide && !prepared?.requireRequestCoverage ? assessGamingRequestCoverage(resolvedParams, clearKnowledge) : undefined;
@@ -1482,11 +1509,6 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? [], observeCitationResolution,
     counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0,
     allowSourceScopedDelivery, documentedOverviewCoverage ? gamingDocumentedVersion : undefined) : undefined;
-  // The text the server printed for a patch report. Nothing else is exempt from the review.
-  let printedReport: string | undefined;
-  const offeredPatch = prepared?.gamingPatchSelection;
-  const patchSelection = !offeredPatch || validationMode === 'legacy' ? offeredPatch
-    : { ...offeredPatch, render(candidate: string) { printedReport = offeredPatch.render(candidate); return printedReport; } };
   let judgeProof: object | undefined;
   let unansweredParts: string[] | undefined;
   const proseCitations = reviewedProse && resolvedParams.mode === 'guide'
@@ -1601,7 +1623,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
               ...(prepared?.requireRequestCoverage && runtime?.skipStoredRetrieval && runtime.observeGamingFixtureAnswer
                 ? { observeGamingFixtureAnswer: runtime.observeGamingFixtureAnswer } : {}),
               ...(gameplaySelection ? { gamingGameplaySelection: gameplaySelection } : {}),
-              ...(publisherBound && prepared?.current && prepared.requireRequestCoverage && prepared.reviewGamingClaim
+              ...((publisherBound || patchSelection) && prepared?.current && prepared.requireRequestCoverage && prepared.reviewGamingClaim
                 && evidenceAssessment?.decision === 'accept' ? {
                   reviewGamingClaim: prepared.reviewGamingClaim,
                   ...(patchSelection ? { gamingPatchSelection: patchSelection } : {})
@@ -1674,7 +1696,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
         code: "GAMING_PROVIDER_UNUSABLE_RESPONSE"
       });
     }
-    if (!evidenceClaims && !gameplaySelection && !prepared?.gamingPatchSelection) {
+    if (!evidenceClaims && !gameplaySelection && !patchSelection) {
       // The model wrote this text. No source check reads a link's hover title, so it is not delivered.
       trinityResult.result = withoutGamingMarkdownLinkTitles(trinityResult.result);
     }
@@ -1694,7 +1716,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     if (gameplaySelection) {
       trinityResult.result = gameplaySelection.present(trinityResult.result, trinityResult.reasoningHonesty);
     }
-    if (patchSelection && validationMode !== 'legacy') {
+    if (patchSelection && readingRequired) {
       if (!printedReport || trinityResult.result !== printedReport && !trinityResult.result.startsWith(printedReport + '\n\n')) {
         reportIntegrityFailure('UNSUPPORTED_CLAIM');
         throw Object.assign(new Error('The Gaming patch report does not match its selection.'), { code: 'GAMING_PROVIDER_UNUSABLE_RESPONSE' });
@@ -1758,7 +1780,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
         }
       }
     }
-    if (readingRequired && !integrityFailure && evidenceAssessment) {
+    if (reviewRequired && !integrityFailure && evidenceAssessment) {
       const remaining = resolveGamingGenerationBudget({ mode: params.mode, stage: 'final', pipelineTimeoutMs,
         pipelineElapsedMs: Date.now() - providerStartedAt, requestRemainingMs: getRequestRemainingMs(), configuredStageTimeoutMs });
       const timeoutMs = Math.min(GAMING_JUDGE_RESERVE_MS, remaining.effectiveStageTimeoutMs);
@@ -2088,7 +2110,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   }
   const finalEvidence = { input: resolvedParams, knowledge: clearKnowledge, assessment: finalEvidenceAssessment, sources };
   const judgmentDrifted = readingRequired && (!hasCurrentGamingReading(reading, finalEvidence)
-    || !hasCurrentGamingJudgment(judgeProof, { ...finalEvidence, answer: trinityResult.result }));
+    || reviewRequired && !hasCurrentGamingJudgment(judgeProof, { ...finalEvidence, answer: trinityResult.result }));
   // Pending claim support is deliverable only beside the current verdict checked above.
   const finalAdmitted = finalEvidenceAssessment.decision === 'accept'
     || reviewedProse && supportPending && gamingClaimSupportPending(finalEvidenceAssessment);

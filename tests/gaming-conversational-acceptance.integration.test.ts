@@ -1870,6 +1870,8 @@ describe('grounded request coverage and delivery', () => {
     ['no printed text that a model changed', (text: string) => text.replace('Increased', 'Doubled'), false]
   ] as const)('delivers %s in a patch report, without a review', async (_label, returned, delivered) => {
     publishPatch(change);
+    // The reading has to find every line that answers the question in the report. No review follows.
+    auditWith({ statements: [{ says: change, evidence: [change] }], request: [{ text: patchQuestion, status: 'ANSWERED' }] }, [SEMANTIC_READING_FORMAT]);
     let printed = '';
     trinity.mockImplementation(async provider => {
       const { render, format } = provider.context.runOptions!.gamingPatchSelection!;
