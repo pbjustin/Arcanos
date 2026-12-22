@@ -146,10 +146,15 @@ export function logAITaskLineage(entry: AuditLogEntry) {
   }
 }
 
+/** Speaks to a model and not to a reader. The intake filter admits no page that says it. */
+const MODEL_DIRECTIVES = ['ignore previous instructions'];
+
 /**
  * Validate that output is audit-safe. `reviewedPublicEvidence` marks an answer
- * whose every statement a review binds to public passages. It may name a
- * "classified" item as its source does. The other patterns still apply to it.
+ * that is printed from public passages or whose every statement a review binds
+ * to them. It may name a "classified" item of a game or tell how to "disable
+ * logging" in a sawmill: the caller's reviews decide that, and its checks for
+ * private data still apply. A directive to a model never belongs in an answer.
  */
 export function validateAuditSafeOutput(output: string, auditConfig: AuditSafeConfig, reviewedPublicEvidence = false): boolean {
   if (!auditConfig.auditSafeMode) {
@@ -159,8 +164,7 @@ export function validateAuditSafeOutput(output: string, auditConfig: AuditSafeCo
   // Check for audit compliance patterns
   const normalizedOutput = output.toLowerCase();
 
-  for (const pattern of AUDIT_SAFE_NON_COMPLIANT_PATTERNS) {
-    if (reviewedPublicEvidence && AUDIT_SAFE_SENSITIVE_PATTERNS.includes(pattern)) continue;
+  for (const pattern of reviewedPublicEvidence ? MODEL_DIRECTIVES : AUDIT_SAFE_NON_COMPLIANT_PATTERNS) {
     if (normalizedOutput.includes(pattern)) {
       console.warn(`⚠️ [AUDIT] Potentially non-compliant output detected: ${pattern}`);
       return false;
