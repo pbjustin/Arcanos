@@ -30,11 +30,11 @@ const stageModels = coordinatedStageModels(SEMANTIC_LIVE_MODELS);
  */
 export const SEMANTIC_LIVE_ROLES = freeze({
   reading: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_reading_v2'], bytes: 40_000, outputTokens: 2_048 },
-  intake: { model: stageModels.intake, effort: 'none', formats: [null, 'gaming_intake_card_v1'], bytes: 20_000, outputTokens: 500 },
+  intake: { model: stageModels.intake, effort: 'none', formats: [null, 'gaming_intake_card_v1'], bytes: 32_000, outputTokens: 500 },
   reasoning: { model: stageModels.reasoning, effort: 'low', formats: ['trinity_structured_reasoning', 'trinity_structured_reasoning_compact'],
-    bytes: 24_000, outputTokens: 4_096 },
+    bytes: 36_000, outputTokens: 4_096 },
   final: { model: stageModels.final, effort: 'low', formats: [null, 'gaming_prose_citations_v1', 'gaming_gameplay_selection_v1', 'gaming_evidence_claims_v1'],
-    bytes: 28_000, outputTokens: 1_000 },
+    bytes: 38_000, outputTokens: 1_000 },
   review: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_evidence_v3'], bytes: 40_000, outputTokens: 4_096 },
   counter: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_counter_v2'], bytes: 40_000, outputTokens: 2_048 }
 });
@@ -51,7 +51,7 @@ export const SEMANTIC_LIVE_ROLES = freeze({
 export const SEMANTIC_LIVE_STAGES = freeze({
   reviewer: { arm: 'candidate', cases: 174, maxSpendMicroUsd: 2_000_000, maxRequests: 522, caseSpendMicroUsd: 60_000, caseRequests: 3,
     roles: [['reading'], ['review', 'counter']], metadata: 0, durationMs: 1_800_000, concurrency: 2, requestTimeoutMs: 30_000 },
-  workflow: { arm: 'candidate', cases: 7, maxSpendMicroUsd: 2_240_000, maxRequests: 49, caseSpendMicroUsd: 320_000, caseRequests: 7,
+  workflow: { arm: 'candidate', cases: 7, maxSpendMicroUsd: 3_360_000, maxRequests: 49, caseSpendMicroUsd: 480_000, caseRequests: 7,
     roles: [['reading'], ['intake'], ['reasoning'], ['final'], ['review', 'counter']], metadata: 1, durationMs: 1_330_000, concurrency: 1 },
   comparison: { arm: 'baseline', cases: 7, maxSpendMicroUsd: 2_100_000, maxRequests: 28, caseSpendMicroUsd: 300_000, caseRequests: 4,
     roles: [['intake'], ['reasoning'], ['final']], metadata: 1, durationMs: 1_330_000, concurrency: 1 }

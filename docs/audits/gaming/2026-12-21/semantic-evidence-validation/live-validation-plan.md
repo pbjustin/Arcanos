@@ -7,13 +7,17 @@ rehearsal issues the digest that an approval has to name.
 | Stage | What | Requests, at most | Ceiling |
 | --- | --- | ---: | ---: |
 | 1. Reviewer | 174 labelled answers through the three checks. No writer runs | 522 | USD 2.00 |
-| 2. Workflow | 7 requests end to end, with the failed SWTOR Expert Venture request | 49 | USD 2.24 |
+| 2. Workflow | 7 requests end to end, with the failed SWTOR Expert Venture request | 49 | USD 3.36 |
 | 3. Comparison | The same 7 on `main`, from the page bytes of stage 2 | 28 | USD 2.10 |
-| Total | | 599 | **USD 6.34** |
+| Total | | 599 | **USD 7.46** |
 
 A ceiling is reserved spend, not an estimate. A reservation is never returned.
-There is no retry. The proposed cap stays below the USD 6.40 of the earlier
-plan.
+There is no retry.
+
+The first proposal had USD 2.24 for stage 2 and USD 6.34 in total. A reading is
+now offered up to 16,000 characters of the pages instead of 5,000, so the
+largest requests of a workflow grew and would have been refused by the earlier
+limits. One workflow may now reserve USD 0.48.
 
 Stages 2 and 3 run only when stage 1 finds the reviewer usable: at most 5
 false approvals, 80% usable replies and 40% of the supported answers approved.

@@ -31,7 +31,7 @@ function guard({ answer = request => request.model ? reply(request.model) : look
 const code = value => ({ code: value });
 
 test('the allowances of the stages add up to the approved ceiling, and one case fits its share', () => {
-  assert.equal(SEMANTIC_LIVE_LIMITS.maxSpendMicroUsd, 6_340_000);
+  assert.equal(SEMANTIC_LIVE_LIMITS.maxSpendMicroUsd, 7_460_000);
   assert.equal(SEMANTIC_LIVE_LIMITS.maxRequests, 599);
   for (const item of Object.values(SEMANTIC_LIVE_STAGES)) {
     assert.equal(item.cases * item.caseRequests, item.maxRequests);

@@ -161,7 +161,7 @@ workflows unverified.
 `scripts/live-validation-semantic-evidence.mjs` runs the
 [plan of pull request #1635](audits/gaming/2026-12-21/semantic-evidence-validation/live-validation-plan.md):
 the reviewer on 174 labelled answers, seven signed Gaming workflows, and the
-same seven on `main`. It allows at most 599 requests and USD 6.34, without a
+same seven on `main`. It allows at most 599 requests and USD 7.46, without a
 retry. No paid run has been approved.
 
 Both checkouts need installed packages and a build that names their commit.
@@ -178,7 +178,7 @@ builds, the inputs, models, prices, limits and decision rules, so any later
 commit needs a new rehearsal.
 
 A paid run needs the owner's approval of that exact digest and both ceilings.
-It then takes `--authorize-plan <digest>`, `--max-spend-micro-usd 6340000`,
+It then takes `--authorize-plan <digest>`, `--max-spend-micro-usd 7460000`,
 `--max-provider-requests 599` and `--local-key-stdin` in place of
 `--rehearse`. An approval is used once. Afterwards a person judges the
 answers, and `--adjudicate <verdicts> --receipt <receipt>` applies the
