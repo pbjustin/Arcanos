@@ -82,6 +82,9 @@ export function assessGamingClearEvidence(
   options: GamingClearEvidenceOptions = {}
 ): GamingClearAssessment {
   input = { ...input, edition: resolveGamingRequestEdition(input) };
+  // The hybrid workflow, which asks for the coverage of each request, leaves notes, columns and descriptions to its reading. The direct route reads its
+  // evidence too and keeps its own rules for them.
+  const readWhole = options.evidenceReading === true && options.requireRequestCoverage === true;
   // Explicit independent requests and atomic named targets need complete
   // coverage on every generation route, including legacy and hybrid v1.
   const requirements = buildGamingRequestRequirements(input);
@@ -163,14 +166,14 @@ export function assessGamingClearEvidence(
   const progress = assessGamingProgressionRequest(input);
   // Whether a publisher's page states what a guide question asks for is a matter of its text, and the reading decides it. Build and meta advice is not
   // taken from patch notes.
-  const advises = ['current_build', 'advisory_recommendation'].includes(questionProfile) && !(options.evidenceReading && input.mode === 'guide');
+  const advises = ['current_build', 'advisory_recommendation'].includes(questionProfile) && !(readWhole && input.mode === 'guide');
   const gameplayChunks = selected.filter(chunk => {
     const source = sources.find(item => item.sourceId === chunk.sourceId);
     const item = relevantMetadata.find(entry => entry.id === chunk.sourceId || entry.url === chunk.publicUrl);
     const role = source?.clearSourceAssessment?.sourceRole;
     if (chunk.recordId.endsWith(':verification') || role === 'currentness_index' || item?.currentness === 'current_index') return false;
     // A description of the page can be what the question asks for. A reading takes it for no gameplay fact.
-    if (!options.evidenceReading && isGamingDocumentOverviewOnly(chunk.text, { title: source?.title, headings: chunk.headingPath?.at(-1) }, input.game)) return false;
+    if (!readWhole && isGamingDocumentOverviewOnly(chunk.text, { title: source?.title, headings: chunk.headingPath?.at(-1) }, input.game)) return false;
     return !advises || (role !== 'patch_authority' && source?.sourceType !== 'official_updates'
       && source?.sourceType !== 'patch_notes' && item?.category !== 'official_updates');
   });
@@ -186,8 +189,8 @@ export function assessGamingClearEvidence(
   const coverageProseText = progress.progressionDependent && progress.hasProgressAnchor
     ? gamingClearGuideTopicCoverageText(proseText, input.game) : proseText;
   const coverage = gamingTermCoverage(coverageProseText, focusTerms);
-  const structural = assessGamingStructuralUsability({ units: structuralUnits, ...input, proseText, compareAcrossSources: options.requireRequestCoverage, semanticEvidence: options.evidenceReading });
-  const fullStructuralConflict = options.requireRequestCoverage ? gamingCrossSourceStructuralConflict({ ...input, semanticEvidence: options.evidenceReading,
+  const structural = assessGamingStructuralUsability({ units: structuralUnits, ...input, proseText, compareAcrossSources: options.requireRequestCoverage, semanticEvidence: readWhole });
+  const fullStructuralConflict = options.requireRequestCoverage ? gamingCrossSourceStructuralConflict({ ...input, semanticEvidence: readWhole,
     sources: knowledge.sources.map(source => ({ sourceUrl: source.url,
       units: chunks.filter(chunk => chunk.sourceId === source.sourceId && chunk.publicUrl === source.url)
         .flatMap(chunk => chunk.evidenceUnits ?? []) })) }) : structural.materialConflict;
@@ -236,7 +239,7 @@ export function assessGamingClearEvidence(
   // note ("unconfirmed on this patch") stands in the same line, and may belong to another row: the reading lists what it limits.
   // Records that contradict each other still support nothing.
   if (structuredClaim && !structural.claimSupported && !independentProse && !explicitRequestSupported) for (const reason of structural.reasonCodes)
-    if (!options.evidenceReading || reason === 'CONTRADICTORY_STRUCTURAL_RECORDS') finding(reason);
+    if (!options.evidenceReading || reason === 'CONTRADICTORY_STRUCTURAL_RECORDS' || reason === 'QUALIFIED_RECORD_NOT_AFFIRMATIVE' && !readWhole) finding(reason);
   if (!traceable) finding('CITATION_PROVENANCE_MISSING');
   if (patchSensitive && !freshnessCoversSet) finding(sourceScopedDelivery ? 'SOURCE_FRESHNESS_UNVERIFIED'
     : advisoryFreshness ? 'ADVISORY_FRESHNESS_UNVERIFIED' : 'REQUIRED_FRESHNESS_UNVERIFIED', !advisoryFreshness && !sourceScopedDelivery);

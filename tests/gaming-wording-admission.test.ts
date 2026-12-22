@@ -752,3 +752,33 @@ describe('a guide that names no platform or region', () => {
     expect([await marked(true), await marked(false)]).toEqual([[true], [undefined]]);
   });
 });
+
+describe('the direct route, which reads its evidence too', () => {
+  const url = 'https://guide-1.example.org/page';
+  const row = (id: string, cells: Record<string, string>): GamingEvidenceUnit => {
+    const fields = Object.entries(cells).map(([label, value]) => ({ label, value }));
+    return { id, kind: 'table_row', fields, text: fields.map(field => field.label + ': ' + field.value).join('; '), context: { scope: 'table-1/' + id },
+      provenance: { sourceUrl: url, strategy: 'html_table', policyVersion: 'gaming-evidence-units/v1', locator: id, representation: 'html_dom' }, integrity: { status: 'complete', reasons: [] } };
+  };
+  const codes = (prompt: string, chunks: Array<{ text: string; evidenceUnits?: GamingEvidenceUnit[] }>, hybrid: boolean, sourceType = 'community') => {
+    const source = { sourceId: 'page', url, game: 'Lantern Reach', sourceType, fetchedAt: '2026-12-01T00:00:00.000Z', snippet: '' };
+    const { findings, dimensionScores } = assessGamingClearEvidence({ game: 'Lantern Reach', mode: 'guide', prompt }, { context: '', sources: [source], sourceKnown: true, evidence: chunks.map((chunk, index) => ({ sourceId: 'page',
+      revisionId: 'r', recordId: 'page:' + index, recordType: 'guide', publicUrl: url, lexicalScore: 1, combinedScore: 1, provenance: { fetchedAt: source.fetchedAt }, ...chunk })) } as never,
+    { evidenceReading: true, ...(hybrid ? { requireRequestCoverage: true } : {}) });
+    return [...findings.map(({ code }) => code), ...dimensionScores.leverage.unresolvedFacts];
+  };
+  const records = (...units: GamingEvidenceUnit[]) => units.map(unit => ({ text: unit.text, evidenceUnits: [unit] }));
+
+  it('keeps its own rules about notes, columns and descriptions', () => {
+    const damage = 'What damage does the Frost Axe do?';
+    const noted = records(row('row-1', { Weapon: 'Frost Axe', Stat: 'Damage', Value: '85', Notes: 'unconfirmed' }));
+    expect([codes(damage, noted, false).includes('QUALIFIED_RECORD_NOT_AFFIRMATIVE'), codes(damage, noted, true).includes('QUALIFIED_RECORD_NOT_AFFIRMATIVE')]).toEqual([true, false]);
+    // Two rows that differ in a further column.
+    const columns = records(row('row-1', { Weapon: 'Frost Axe', Stat: 'Damage', Value: '85', Edition: 'Base game', Upgrade: 'none' }), row('row-2', { Weapon: 'Frost Axe', Stat: 'Damage', Value: '97', Edition: 'Base game', Upgrade: 'third' }));
+    expect([codes(damage, columns, false).includes('CONTRADICTORY_STRUCTURAL_RECORDS'), codes(damage, columns, true).includes('CONTRADICTORY_STRUCTURAL_RECORDS')]).toEqual([true, false]);
+    // A page that only describes itself supports nothing there, whatever words it shares with the question.
+    const covers = [{ text: 'This guide covers the Sunken Crypt locations.' }];
+    expect(codes('Does this guide cover the Sunken Crypt locations?', covers, false)).toContain('QUESTION_COVERAGE_INSUFFICIENT');
+    expect(codes('Does this guide cover the Sunken Crypt locations?', covers, true)).not.toContain(GAMING_GAMEPLAY_EVIDENCE_MISSING);
+  });
+});
