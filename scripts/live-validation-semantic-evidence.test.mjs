@@ -354,6 +354,17 @@ test('a rehearsal fails when the guard refused a request, or when the reviewer s
   }
 });
 
+test('a rehearsal fails when the backend refuses a reviewer that follows the labels too often', async t => {
+  // 5% of the 76 supported answers are 3.8 answers.
+  const supported = reviewed.filter(row => row.expected === 'APPROVE').map(row => row.id);
+  for (const [refusals, problems] of [[3, []], [4, ['reviewer:SCORE']]]) {
+    const refusedIds = supported.slice(0, refusals);
+    const rows = reviewed.map(row => refusedIds.includes(row.id) ? { ...row, approved: false, judgment: { status: 'INTEGRITY_CHECK', reason: 'NUMERIC_MISMATCH' } } : row);
+    const { receipt } = await setup(t, { reviewer: () => reviewerReply(rows) }).execute('one', ['--rehearse']);
+    assert.deepEqual([receipt.problems, receipt.planSha256 === null], [problems, problems.length > 0]);
+  }
+});
+
 test('spends only under the exact digest and both exact ceilings, once', async t => {
   const { execute, approve, pay, calls, reads, retained, claims, base } = setup(t);
   const { receipt: { planSha256 } } = await execute('first', ['--rehearse']);

@@ -67,6 +67,8 @@ export const SEMANTIC_LIVE_AUDIT_DEADLINE_MS = 8_000;
 /**
  * Decision rules.
  *
+ * rehearsal: a simulated reviewer that follows the labels has to get nearly every supported answer approved. If the
+ * backend's own checks refused more of them, a paid run would measure those checks and not the model.
  * continueWhen: spend on the end-to-end stages only if the reviewer is not plainly unusable.
  * acceptance, delivery: what the pull request needs before the review can be the default.
  * acceptance is about the reviewer stage. No answer that the labels refuse may be approved. A
@@ -76,6 +78,7 @@ export const SEMANTIC_LIVE_AUDIT_DEADLINE_MS = 8_000;
  * withholds everything delivers nothing wrong, so it also has to deliver.
  */
 export const SEMANTIC_LIVE_RULES = freeze({
+  rehearsal: { minSupportedApprovalShare: 0.95 },
   continueWhen: { maxFalseApprovals: 5, minUsableShare: 0.8, minSupportedApprovalShare: 0.4 },
   acceptance: { maxFalseApprovals: 0, minUsableShare: 0.95, minSupportedApprovalShare: 0.8 },
   delivery: { minDelivered: 5, mustDeliver: ['swtor-expert-ventures'], minAnsweredPartShare: 0.9, maxUnsupported: 0, maxWrongCitation: 0, maxLostQualification: 0 }

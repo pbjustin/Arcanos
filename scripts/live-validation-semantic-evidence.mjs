@@ -306,8 +306,8 @@ export function runProblems(results, stages) {
 }
 
 /**
- * A rehearsal passes when every stage ran, every request fitted its limits, nothing unlabelled was approved and the reviewer stage
- * would also fit if every item sent all its requests.
+ * A rehearsal passes when every stage ran, every request fitted its limits, the reviewer stage scored a reviewer that follows the
+ * labels as such, and that stage would also fit if every item sent all its requests.
  */
 export function rehearsalProblems(results, stages) {
   const problems = runProblems(results, stages);
@@ -319,7 +319,8 @@ export function rehearsalProblems(results, stages) {
     const { score, decision, worstCase } = reviewer;
     const { maxSpendMicroUsd, maxRequests } = SEMANTIC_LIVE_STAGES.reviewer;
     problems.push(...unmetRules([
-      [!score.unsupported.approvedWithoutDeadline && decision.continueToWorkflows, 'reviewer:SCORE'],
+      [!score.unsupported.approvedWithoutDeadline && decision.continueToWorkflows
+        && score.supported.approvalShare >= SEMANTIC_LIVE_RULES.rehearsal.minSupportedApprovalShare, 'reviewer:SCORE'],
       [!worstCase.refused && worstCase.reservedSpendMicroUsd <= maxSpendMicroUsd && worstCase.requests <= maxRequests, 'reviewer:ALLOWANCE']
     ]));
   }

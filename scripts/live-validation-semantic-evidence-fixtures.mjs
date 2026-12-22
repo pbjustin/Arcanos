@@ -47,13 +47,13 @@ const statedReading = (data, lines, limits = []) => ({ binding: data.binding,
   requests: data.question.map(([segment, asks], index) => index === data.question.length - 1 || !lines.length
     ? { segment, asks, lines: [], limits: [], status: 'NOT_STATED' } : { segment, asks, lines: lines.slice(0, 24), limits: limits.slice(0, 8), status: 'STATED' }),
   conflicts: [] });
-/** The first line that holds a quoted text, or that the quoted text holds, with words that stand in it. */
+/** Every line that holds one of the quoted texts, or that such a text holds, with words that stand in the first of them. */
 function witness(lines, quotes) {
-  for (const text of quotes) {
-    const line = lines.find(([, value]) => holds(value, text)) ?? lines.find(([, value]) => holds(text, value));
-    if (line) return { lines: [line[0]], words: holds(line[1], text) ? quote(text) : quote(line[1]) };
-  }
-  return undefined;
+  const found = quotes.flatMap(text => {
+    const whole = lines.find(([, value]) => holds(value, text));
+    return whole ? [[whole, text]] : lines.filter(([, value]) => holds(text, value)).map(line => [line, line[1]]);
+  });
+  return found.length ? { lines: [...new Set(found.map(([[id]]) => id))].slice(0, 24), words: quote(found[0][1]) } : undefined;
 }
 
 /**
@@ -62,19 +62,21 @@ function witness(lines, quotes) {
  * they still refuse the control, as a permissive but attentive model would.
  */
 export function labelledModels(items, { approve = false } = {}) {
-  // The answers of a pair share their question and their pages, so either of them says what the evidence states.
-  const asked = data => items.find(item => data.question.slice(0, -1).every(([, text]) => item.request.question.includes(text))
+  // The answers of a pair share their question and their pages, so both of them say what the evidence states.
+  const asked = data => items.filter(item => data.question.slice(0, -1).every(([, text]) => item.request.question.includes(text))
     && (data.request?.version ?? null) === item.request.version && linesOf(data).every(([, text]) => item.sources.some(source => holds(source.text, text))));
+  // The backend can keep two labelled statements in one unit. The unit then needs the evidence of both.
   const labelOf = (item, text) => {
     const covering = item.labels.statements.filter(row => text.includes(row.text) || row.text.includes(text));
-    return covering.find(row => row.label !== 'SUPPORTED') ?? covering[0];
+    return covering.find(row => row.label !== 'SUPPORTED') ?? (covering.length ? { ...covering[0], evidence: covering.flatMap(row => row.evidence) } : undefined);
   };
   return simulatedProvider((format, body) => {
     const data = userData(body);
     if (format === 'gaming_semantic_reading_v2') {
-      const item = asked(data);
-      if (!item) throw new Error('The rehearsal does not know this question.');
-      const quotes = item.labels.statements.flatMap(row => row.evidence);
+      const known = asked(data);
+      if (!known.length) throw new Error('The rehearsal does not know this question.');
+      const [item] = known;
+      const quotes = known.flatMap(({ labels }) => labels.statements.flatMap(row => row.evidence));
       const lines = linesOf(data);
       const relevant = lines.filter(([, text]) => quotes.some(value => holds(text, value) || holds(value, text))).map(([id]) => id);
       return { binding: data.binding,
@@ -92,11 +94,13 @@ export function labelledModels(items, { approve = false } = {}) {
               : { lines: (relevant.length ? relevant : lines.map(([id]) => id)).slice(0, 24), limits: [], status: 'STATED' }) }));
         }), conflicts: [] };
     }
-    const texts = format === 'gaming_semantic_counter_v2' ? data.claims.map(claim => claim.text.startsWith(DENIAL) ? claim.text.slice(DENIAL.length) : undefined)
-      : data.blocks.flatMap(block => block.units.map(([, text]) => deniedLine(data, text) ? undefined : text));
-    // The invented statement belongs to no labelled answer. Every other statement of the answer does.
-    const own = texts.filter(text => text !== undefined);
-    const item = items.find(value => value.request.question === data.question && own.filter(text => benchmarkAnswer(value).includes(text)).length === own.length - 1);
+    const offered = format === 'gaming_semantic_counter_v2' ? data.claims.map(({ text, sources }) => [text.startsWith(DENIAL) ? text.slice(DENIAL.length) : undefined, sources])
+      : data.blocks.flatMap(block => block.units.map(([, text]) => [deniedLine(data, text) ? undefined : text, block.sources]));
+    const texts = offered.map(([text]) => text);
+    // The invented statement belongs to no labelled answer. Every other statement of the answer does. Two answers can differ in what they cite alone.
+    const own = offered.filter(([text]) => text !== undefined);
+    const wrote = (value, [text, sources]) => value.answer.some(block => block.text.includes(text) && String(block.cites) === String(sources));
+    const item = items.find(value => value.request.question === data.question && own.filter(part => wrote(value, part)).length === own.length - 1);
     if (!item) throw new Error('The rehearsal does not know this answer.');
     const judge = (text, sources) => {
       const label = benchmarkAnswer(item).includes(text) ? labelOf(item, text) : undefined;
