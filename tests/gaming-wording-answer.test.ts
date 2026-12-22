@@ -532,6 +532,19 @@ describe('a question about the latest patch', () => {
     expect(formats).not.toContain('gaming_patch_selection_v1');
   });
 
+  it('says that it rests on excerpts of the notes, as the heading of the closed report does', async () => {
+    // The last change is not among the lines that the reading and the reviews are shown, so none of them can miss it.
+    const row = patch(everything, [sword, 'Fixed a crash on Steam.', stamina, 'Fixed a missing door.'], [says(sword), says(stamina)]);
+    const { result, response, formats, requests } = await ask(row);
+    expect([result.reason, formats.includes('gaming_patch_selection_v1')]).toEqual(['ACCEPTED_EVIDENCE', false]);
+    const notice = 'This answer covers selected excerpts of the official patch notes only. The notes may list further changes.';
+    expect(response).toBe(`${notice}\n\n${sword} [2]\n\n${stamina} [2]`);
+    for (const { data } of requests) expect(JSON.stringify(data.passages)).not.toContain('missing door');
+    for (const format of reviews) expect(requests.find(request => request.format === format)!.data.qualifications).toEqual([notice]);
+    // Both reviews refuse a statement that goes beyond the notice.
+    await expectStoppedByReviews({ ...row, answer: [...row.answer, says('Nothing else changed in this patch.', { evidence: [sword.slice(0, -1)], verdict: 'UNSUPPORTED', reason: 'NOT_STATED' })] });
+  });
+
   it('gets the closed report where it holds every line that the reading lists, also one that the final stage did not choose', async () => {
     const { result, response, formats } = await ask(patch(everything, [sword, stamina], [says(sword), says(stamina)]));
     expect(result.reason).toBe('ACCEPTED_EVIDENCE');

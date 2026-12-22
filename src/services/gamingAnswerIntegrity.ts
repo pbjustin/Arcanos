@@ -37,6 +37,8 @@ export const GAMING_COVERAGE_DISCLAIMER = /\b(?:does not|doesn['’]t|do not|don
 const MAX_GAMING_ANSWER_CHARS = 12_000;
 const MAX_GAMING_CITATION_REFERENCES = 128;
 export const PATCH_EXCERPT_HEADING = '### Official patch notes (selected excerpts only)';
+/** The same for an answer that a model writes from these excerpts. */
+export const PATCH_EXCERPT_QUALIFICATION = 'This answer covers selected excerpts of the official patch notes only. The notes may list further changes.';
 const NUMERIC_CITATION = new RegExp(citationSyntax.numericReferencePattern, 'giu');
 const MARKDOWN_LINK = /\[(?:[^\[\]\r\n]|\[[^\[\]\r\n]*\])+\]\(/gu;
 const NUMBERED_CITATION_LABEL = /^\[\s*(?:sources?\s+)?(\d+(?:\s*,\s*\d+)*)\s*\]\($/iu;

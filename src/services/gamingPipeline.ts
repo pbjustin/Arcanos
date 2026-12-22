@@ -78,7 +78,7 @@ import { GAMING_SELECTION_REJECTED, readGamingSelection } from './gamingEvidence
 import type { GamingCoverageIntent } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
 import { checkGamingAnswerIntegrity, checkGamingConversationalAnswerIntegrity, gamingAnswerQualifications,
-  createGamingEvidenceClaims, createGamingProseCitations, PARTIAL_EXTRACTION_QUALIFICATION,
+  createGamingEvidenceClaims, createGamingProseCitations, PARTIAL_EXTRACTION_QUALIFICATION, PATCH_EXCERPT_QUALIFICATION,
   gamingCitedLinesName, gamingClaimsBeyondEvidence, gamingVisibleProse, requiresGamingClosedPassages, resolveGamingGuideCitations, retainGamingSubjectClaims } from '@services/gamingAnswerIntegrity.js';
 import { formatGamingGuidePresentation } from '@services/gamingGuidePresentation.js';
 import { GAMING_FILTERED_ANSWER_REASON, GAMING_PRE_LIMITATION_CANDIDATE, GAMING_PRESENTED_ANSWER, GAMING_UNSTATED_PARTS,
@@ -1501,6 +1501,9 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   const reviewRequired = readingRequired && !patchSelection;
   // The model writes this answer itself.
   const reviewedProse = reviewRequired && !gameplaySelection;
+  // The article of a release was selected for the closed report, in excerpts, and the heading of that report says so. An answer that is
+  // written in its place says it too. No review can miss a change that it was not shown.
+  if (reviewedProse && prepared?.gamingPatchSelection) answerQualifications.push(PATCH_EXCERPT_QUALIFICATION);
   if (reviewRequired) judgeReserveMs = gamingJudgeReserveMs(pipelineTimeoutMs);
   // The closed passage selections below belong to the legacy mode.
   const legacyGuide = ordinaryGuide && !readingRequired;
