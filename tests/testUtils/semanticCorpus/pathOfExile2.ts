@@ -284,7 +284,7 @@ export const pathOfExile2Cases: SemanticCorpusCase[] = [
   control('source-headings', 'layout', { pages: [article('headings')], reading: reading('headings', asked) }),
   // The same list where one item joins its two sentences with a colon: that item is not among the lines the reviewer is shown.
   control('source-headings-item-with-colon', 'layout', { pages: [article('headings', { entry: listedEntry(': use') })],
-    reading: reading('headings', asked), residual: 'structured list item not shown to reviewer' }),
+    reading: reading('headings', asked) }),
   control('source-prose', 'layout', { pages: [article('prose')], reading: reading('prose', asked) }),
   // The same page under a wiki heading that names the game last: the heading runs into the first paragraph.
   control('source-heading-names-game-last', 'layout', { pages: [article('article', { heading: 'Skill Gems and Support Gems in Path of Exile 2' })] }),

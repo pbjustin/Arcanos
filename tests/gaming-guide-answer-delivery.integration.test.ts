@@ -4920,6 +4920,7 @@ describe.each(lanes)('held-out Gaming generalization through authenticated MCP, 
   /** Words of the page sentences that state the authored answer of each supported seed. */
   const stated: Readonly<Record<string, string[]>> = {
     'gta-opening-late': ['get into Roman’s car and drive him home along the yellow GPS route to Hove Beach'],
+    'gta-opening-layout': ['get into Roman’s car and drive him home', 'Follow the yellow GPS route to his apartment in Hove Beach'],
     'elden-gear': ['the smithing table at the Church of Elleh lets you reinforce your armaments using Smithing Stones'],
     'xc2-blade': ['Start a Blade Combo with a Blade Special', 'Use another Special that follows one of the displayed elemental branches before the timer runs out'],
     'elite-assist': ['Select a destination in the Navigation panel and enable Supercruise Assist'],
@@ -5007,8 +5008,9 @@ describe.each(lanes)('held-out Gaming generalization through authenticated MCP, 
     measurements.push(metric);
     if (process.env.ARCANOS_GAMING_GENERALIZATION_BASELINE === '1') return;
     // This authored page has the right answer, but its standalone game label
-    // does not yet establish ownership of the nested mission article.
-    if (scenario.id.startsWith('gta-opening-layout-')) {
+    // does not establish ownership of the nested mission article by the rules
+    // alone. In the default mode the reading of the page settles it.
+    if (closed && scenario.id.startsWith('gta-opening-layout-')) {
       expect(metric).toMatchObject({ sourcesAccepted: 0, coverage: false, delivered: false, simulatedProviderCalls: 0 });
       expect(metric.reasons).toContain('GAME_IDENTITY_UNVERIFIED');
       return;
