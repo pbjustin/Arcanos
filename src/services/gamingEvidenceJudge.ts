@@ -15,7 +15,7 @@ import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore
 import { resolveGamingRegistryGame } from '@shared/gaming/gamingGameRegistry.js';
 import { buildGamingJudgeEvidence } from '@shared/gaming/gamingJudgeEvidence.js';
 import { hasGamingProseConflict } from '@shared/gaming/gamingMaterialClaims.js';
-import type { GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
+import { gamingAttributableClaimText, gamingDetachedQualification, type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { gamingClaimSupportPending, gamingUnansweredPartLabels } from '@shared/gaming/gamingSemanticLane.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { gamingCitedAnswerBlocks } from './gamingAnswerIntegrity.js';
@@ -197,7 +197,7 @@ export interface GamingEvidenceReading {
   readonly statingSources: ReadonlySet<number>;
 }
 type StatedReading = Extract<SemanticReadingOutcome, { status: 'STATED' }>;
-const readings = new WeakMap<object, { fingerprint: string; outcome: StatedReading; lines: readonly SemanticEvidenceLine[] }>();
+const readings = new WeakMap<object, { fingerprint: string; game?: string; outcome: StatedReading; lines: readonly SemanticEvidenceLine[] }>();
 
 export function hasCurrentGamingReading(reading: GamingEvidenceReading | undefined, context: EvidenceContext): boolean {
   const known = reading && readings.get(reading);
@@ -205,34 +205,36 @@ export function hasCurrentGamingReading(reading: GamingEvidenceReading | undefin
 }
 
 /**
- * Whether a closed renderer can print only what the reading found. Its text is
+ * Whether a closed renderer prints exactly what the reading found. Its text is
  * copied from the page, so it is genuine. Whether those lines answer the
  * question is a matter of meaning, and the reading decided it. Every sentence
- * that can be printed must stand in a line the reading listed, every request
- * must be served by one of its own lines, and every restriction it listed must
- * be printed whole. `printable` holds, for each objective, the texts to choose
- * from, and each of them has to qualify. Otherwise the answer is written.
- * Either way it is reviewed: one reading does not authorize an answer.
+ * that can be printed must stand in a line the reading listed, and every line
+ * and restriction it listed must be printed whole: a procedure without its
+ * last step is worse than none. `printable` holds, for each objective, the
+ * texts to choose from, and each of them has to qualify. Otherwise the answer
+ * is written. Either way it is reviewed: one reading does not authorize an
+ * answer.
  */
 export function gamingReadingCovers(reading: GamingEvidenceReading | undefined, printable: ReadonlyArray<readonly GamingPrintedText[]>): boolean {
   const known = reading && readings.get(reading);
   if (!known || !printable.length || printable.some(texts => !texts.length)) return false;
-  const lines = new Map(known.lines.map(line => [line.id, { source: line.source, words: semanticWords(line.text),
+  const lines = new Map(known.lines.map(line => [line.id, { source: line.source, text: line.text, words: semanticWords(line.text),
     // The number of a list item is not part of what the item says.
     stated: line.text.split('\n').flatMap(part => semanticWords(part.replace(/^\s*\(?\d{1,3}[.)]\s+/u, ''))) }]));
-  const options = printable.map(texts => texts.map(({ source, text }) => ({ source, words: semanticWords(text),
-    sentences: segmentSemanticText(text).map(sentence => semanticWords(sentence.text)) })));
+  const options = printable.map(texts => texts.map(({ source, text }) => ({ source, words: semanticWords(text), sentences: segmentSemanticText(text) })));
   type Option = (typeof options)[number][number];
-  const standsIn = (option: Option, sentence: readonly string[], ids: readonly string[]) =>
-    ids.some(id => lines.get(id)!.source === option.source && holdsWordSequence(lines.get(id)!.words, sentence));
-  const always = (test: (option: Option) => boolean) => options.some(texts => texts.every(test));
-  const { requests } = known.outcome;
-  const listed = requests.flatMap(request => [...request.lines, ...request.limits]);
-  return options.every(texts => texts.every(option => option.sentences.length > 0
-      && option.sentences.every(sentence => standsIn(option, sentence, listed))))
-    && requests.every(request => always(option => option.sentences.some(sentence => standsIn(option, sentence, request.lines)))
-      && request.limits.every(id => always(option => lines.get(id)!.source === option.source
-        && holdsWordSequence(option.words, lines.get(id)!.stated))));
+  const listed = known.outcome.requests.flatMap(request => [...request.lines, ...request.limits]);
+  const standsInListed = (option: Option) => option.sentences.length > 0 && option.sentences.every(sentence =>
+    listed.some(id => lines.get(id)!.source === option.source && holdsWordSequence(lines.get(id)!.words, semanticWords(sentence.text))));
+  // The renderer leaves out a lead-in without a claim of its own, such as "In the game X,", and prints the rest of the line.
+  const leavesOut = (option: Option, line: string) => option.sentences.flatMap(({ text }) => line.endsWith(' ' + text) ? [line.slice(0, -text.length).trim()] : []);
+  const printsWhole = (option: Option, id: string) => {
+    const { source, text, stated } = lines.get(id)!;
+    return source === option.source && (holdsWordSequence(option.words, stated) || leavesOut(option, text)
+      .some(lead => !gamingDetachedQualification(lead) && !gamingAttributableClaimText(lead, known.game)));
+  };
+  return options.every(texts => texts.every(standsInListed))
+    && listed.every(id => options.some(texts => texts.every(option => printsWhole(option, id))));
 }
 
 export function prepareGamingReading(context: EvidenceContext, declined?: (reason: GamingJudgmentDeclined) => void) {
@@ -280,7 +282,7 @@ export function checkGamingReading(prepared: Omit<NonNullable<ReturnType<typeof 
     row.lines.map(id => lines.get(id)!.text), false, false))) return { status: 'CONFLICTING' };
   const reading: GamingEvidenceReading = Object.freeze({ excludedSources: new Set(outcome.excluded.map(item => item.source)),
     statingSources: new Set(outcome.requests.flatMap(request => [...request.lines, ...request.limits]).map(id => lines.get(id)!.source)) });
-  readings.set(reading, { fingerprint: prepared.fingerprint, outcome, lines: prepared.request.inventory.lines });
+  readings.set(reading, { fingerprint: prepared.fingerprint, game: prepared.game, outcome, lines: prepared.request.inventory.lines });
   return { status: 'STATED', reading, excludedSources };
 }
 

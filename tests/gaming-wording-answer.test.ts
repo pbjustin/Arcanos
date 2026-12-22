@@ -275,3 +275,26 @@ describe('a word such as "live", "latest" or "current" that the cited page print
     expect(formats.filter(format => SEMANTIC_AUDIT_FORMATS.includes(format))).toEqual([]);
   });
 });
+
+describe('a procedure that the closed renderer prints only in part', () => {
+  it.each([
+    ['How do I perform a drone recall?', 'drone recall', 'To perform a drone recall, open the radial menu.', ['Then hold the recall button for 3 seconds.']],
+    ['How can I execute a riposte?', 'riposte', 'To perform a riposte, block a hit with your shield.', ['Then tap the heavy attack button.']],
+    ['How do I perform a ground slam?', 'ground slam', 'To perform a ground slam, jump from a ledge.', ['Hold down and press the light attack button in the air.']],
+    ['How do I perform a mine descent?', 'mine descent', 'To perform a mine descent, open the lift gate.', ['Then step inside.', 'Then call the lift from the panel.']]
+  ])('is written and reviewed as prose with every step: %s', async (question, topic, first, others) => {
+    const steps = [first, ...others];
+    const { formats } = await expectDelivered({ game: reach, question, pages: [guide(reach, topic, steps.join(' '))],
+      answer: steps.map(step => ({ text: step, evidence: [step.slice(0, -1)] })) });
+    expect(formats).not.toContain('gaming_gameplay_selection_v1');
+  });
+
+  it('is printed when the text holds every line that the reading listed', async () => {
+    const steps = 'To perform a guard counter, block an enemy attack, then immediately use a strong attack.';
+    for (const line of [steps, `In the game ${reach}, ${steps}`]) {
+      const { formats } = await expectDelivered({ game: reach, question: 'How do I perform a guard counter?', pages: [guide(reach, 'guard counter', line)],
+        answer: [{ text: steps, evidence: [steps.slice(0, -1)] }] });
+      expect(formats).toContain('gaming_gameplay_selection_v1');
+    }
+  });
+});

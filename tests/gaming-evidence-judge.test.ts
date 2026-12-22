@@ -208,15 +208,18 @@ describe('Gaming semantic evidence authorization', () => {
       expect(request.instructions).not.toContain('Meridian Reef');
     });
 
-    it('lets a closed renderer print only what it tied to the question, with every restriction whole', () => {
+    it('lets a closed renderer print only what it tied to the question, with every line and restriction whole', () => {
       const [condition, action] = ['The floodgate opens only after both warning lights go dark.', 'Rotate the brass wheel to raise it.'];
       const covers = (candidate: Candidate, read: AuthoredReading, ...objectives: Array<Array<{ source?: number; text: string }>>) =>
         gamingReadingCovers(readFor(candidate, read), objectives.map(texts => texts.map(item => ({ source: 1, ...item }))));
       const open = fixture();
       const restricted: AuthoredReading = { ...reading, statements: [reading.statements[1], { ...reading.statements[0],
         conditions: ['opens only after both warning lights go dark'] }] };
-      expect(covers(open, reading, [{ text: action }])).toBe(true);
+      // The reading listed both lines for the question. A text that holds one of them would leave a step out.
+      expect(covers(open, reading, [{ text: action }])).toBe(false);
       expect(covers(open, reading, [{ text: condition + '\n' + action }])).toBe(true);
+      const single: AuthoredReading = { ...reading, statements: [reading.statements[1]] };
+      expect(covers(open, single, [{ text: action }])).toBe(true);
       // The restriction has to be printed, and whole.
       expect(covers(open, restricted, [{ text: action }])).toBe(false);
       expect(covers(open, restricted, [{ text: 'The floodgate opens.\n' + action }])).toBe(false);
@@ -227,7 +230,7 @@ describe('Gaming semantic evidence authorization', () => {
       expect(covers(open, reading, [{ text: 'Rotate the silver wheel to raise it.' }])).toBe(false);
       expect(covers(open, reading, [{ source: 2, text: action }])).toBe(false);
       // Each text that could be chosen has to qualify, and a request that only one of them serves is not served.
-      expect(covers(open, reading, [{ text: action }, { text: 'Turning a silver wheel lowers the service lift.' }])).toBe(false);
+      expect(covers(open, single, [{ text: action }, { text: 'Turning a silver wheel lowers the service lift.' }])).toBe(false);
       expect(covers(open, reading)).toBe(false);
       expect(covers(open, reading, [])).toBe(false);
       expect(covers(open, reading, [{ text: '' }])).toBe(false);
@@ -237,8 +240,10 @@ describe('Gaming semantic evidence authorization', () => {
       const two: AuthoredReading = { statements: [...reading.statements, { says: 'turn a silver wheel', evidence: ['Turning a silver wheel'] }],
         request: [{ text: 'How do I open the floodgate?', status: 'ANSWERED', answeredBy: reading.statements.map(item => item.says) },
           { text: 'How do I lower the lift?', status: 'ANSWERED', answeredBy: ['turn a silver wheel'] }] };
-      expect(covers(both, two, [{ text: action }])).toBe(false);
-      expect(covers(both, two, [{ text: action }], [{ source: 2, text: lift }])).toBe(true);
+      const opening = condition + '\n' + action;
+      expect(covers(both, two, [{ text: opening }])).toBe(false);
+      expect(covers(both, two, [{ text: action }], [{ source: 2, text: lift }])).toBe(false);
+      expect(covers(both, two, [{ text: opening }], [{ source: 2, text: lift }])).toBe(true);
       // Only a reading of this process counts.
       expect(gamingReadingCovers(undefined, [[{ source: 1, text: action }]])).toBe(false);
       expect(gamingReadingCovers({ excludedSources: new Set(), statingSources: new Set([1]) }, [[{ source: 1, text: action }]])).toBe(false);
