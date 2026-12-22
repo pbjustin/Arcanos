@@ -1710,7 +1710,9 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       sourceScopedNotice: allowSourceScopedDelivery ? scopedNotice : undefined };
     let integrityFailure = conversation ? checkGamingConversationalAnswerIntegrity(trinityResult.result)
       : checkGamingAnswerIntegrity({ answer: trinityResult.result, ...integrity, observeCitationResolution });
-    if (scopedNotice && !allowSourceScopedDelivery && gamingAnswerClaimsVerifiedCurrentness(trinityResult.result)) {
+    if (scopedNotice && !allowSourceScopedDelivery && (readingRequired
+      ? gamingClaimsBeyondEvidence(trinityResult.result, clearKnowledge, gamingAnswerClaimsVerifiedCurrentness)
+      : gamingAnswerClaimsVerifiedCurrentness(trinityResult.result))) {
       integrityFailure = 'UNSUPPORTED_CURRENTNESS_CLAIM';
     }
     // Hybrid v2 independently assesses advice at delivery. On the direct and

@@ -13,11 +13,14 @@ import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT,
 // Finished answers through the v2 workflow, the pipeline and Trinity, with authored pages and simulated models. A model is careful unless a
 // test replaces it. In the negative twins every model finds the unsafe statement supported, so that only the backend can stop it.
 interface Page { title: string; lines: string[] }
-interface Block extends Omit<AuthoredStatement, 'says'> { text: string; cites?: number[] }
-interface Case { game: string; question: string; mode?: 'guide' | 'build'; request?: Partial<GamingHybridQuery>; pages: Page[]; answer: Block[] }
+interface Block extends Omit<AuthoredStatement, 'says'> { text: string; cites?: number[];
+  /** A careful reviewer refuses the statement where it is shown a notice that says otherwise. The page itself states it. */
+  beyondNotice?: true }
+interface Case { game: string; question: string; mode?: 'guide' | 'build'; request?: Partial<GamingHybridQuery>; pages: Page[]; answer: Block[]; urls?: string[] }
 type Careless = 'review' | 'counter-review';
 
-const address = (index: number) => `https://guide-${index + 1}.example.org/page`;
+let urls: string[] | undefined;
+const address = (index: number) => urls?.[index] ?? `https://guide-${index + 1}.example.org/page`;
 const html = ({ title, lines }: Page) => `<!doctype html><html><head><title>${title}</title></head><body><nav><a href="/">Home</a></nav><main><article><h1>${title}</h1>`
   + lines.map(line => `<p>${line}</p>`).join('') + '</article></main></body></html>';
 let pages: Page[] = [];
@@ -59,8 +62,13 @@ const messageText = (payload: any): string => (payload.instructions ?? '') + '\n
 /** Ask the question, submit the pages and answer every model request. */
 async function ask({ game, question, mode = 'guide', request = {}, answer, ...rest }: Case, careless: Careless[] = []) {
   pages = rest.pages;
+  urls = rest.urls;
   const reading: AuthoredReading = { request: [{ text: question, status: 'ANSWERED' }],
-    statements: answer.map(({ text, cites: _cites, ...statement }) => ({ says: text.replace(/[*_`]/gu, '').replace(/[.!]\s*$/u, ''), ...statement })) };
+    statements: answer.map(({ text, cites: _cites, beyondNotice: _beyond, ...statement }) => ({ says: text.replace(/[*_`]/gu, '').replace(/[.!]\s*$/u, ''), ...statement })) };
+  // What a careful reviewer makes of the answer beside the notices it is shown.
+  const reviewed = ({ qualifications = [] }: { qualifications?: string[] }): AuthoredReading => !qualifications.some(notice => /not been independently verified/u.test(notice)) ? reading
+    : { ...reading, statements: reading.statements.map((statement, index) => answer[index].beyondNotice
+      ? { ...statement, verdict: 'UNSUPPORTED' as const, reason: 'NOT_STATED' as const } : statement) };
   const written = answer.map(block => ({ text: block.text, cites: (block.cites ?? [0]).map(address) }));
   const formats: string[] = [];
   const requests: Array<{ format: string; data: any; instructions: string }> = [];
@@ -75,8 +83,8 @@ async function ask({ game, question, mode = 'guide', request = {}, answer, ...re
       const offered = JSON.parse(user);
       requests.push({ format, data: offered, instructions: text });
       if (format === SEMANTIC_READING_FORMAT) return done(readAuthoredEvidence(offered, { own: reading, members: [] }));
-      if (format === SEMANTIC_COUNTER_FORMAT) return done(careless.includes('counter-review') ? counterNothing(offered) : counterAuthoredReading(offered, reading));
-      return done(careless.includes('review') ? approveEverything(readOfferedSemanticReview(user), 'all') : judgeAuthoredReading(readOfferedSemanticReview(user), reading));
+      if (format === SEMANTIC_COUNTER_FORMAT) return done(careless.includes('counter-review') ? counterNothing(offered) : counterAuthoredReading(offered, reviewed(offered)));
+      return done(careless.includes('review') ? approveEverything(readOfferedSemanticReview(user), 'all') : judgeAuthoredReading(readOfferedSemanticReview(user), reviewed(offered)));
     }
     const numbers = readOfferedSourceNumbers(text);
     if (format.startsWith('trinity_structured_reasoning')) return done({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [],
@@ -197,5 +205,73 @@ describe('a narrator, a "we" or an assistant that the cited page speaks of', () 
       expect(instructions).toContain('this assistant or service did, saw, checked, saved or will remember');
       expect(instructions).toContain('An assistant, a narrator or a "we" that the lines speak of belongs to the page.');
     }
+  });
+});
+
+describe('a word such as "live", "latest" or "current" that the cited page prints', () => {
+  const version = { requestedVersion: '1.4' };
+  const row = (topic: string, line: string, text: string, evidence: string, more: Partial<Case> = {}): Case =>
+    ({ game: reach, question: `What does the guide say about the ${topic}?`, pages: [guide(reach, topic, line)], answer: [{ text, evidence: [evidence] }], ...more });
+  const gate = 'The gate is now live once you light both braziers, so step through at once.';
+  const live = 'The gate is now live once you light both braziers';
+  const braziers = 'https://guides.example.org/braziers';
+  it.each([
+    ['in a build answer beside the notice on the latest patch', row('strength build', 'Equip the latest armor set before attempting this build.', 'Before attempting this build, equip the latest armor set.', 'Equip the latest armor set', { mode: 'build' })],
+    ['of the current build of a character', row('lancer build', 'The bonus of the Tide Charm applies to the current build only, so equip it again after a respec.', 'The bonus of the Tide Charm applies to the current build only.', 'applies to the current build only', { mode: 'build' })],
+    ['of a trap', row('strength build', 'When the totem hums, the shock field is now live.', 'The shock field is now live when the totem hums.', 'the shock field is now live', { mode: 'build' })],
+    ['for a version that the page does not name', row('brazier gate', gate, 'Once you light both braziers, the gate is now live.', live, { request: version })],
+    ['for a version that the page documents', { ...row('brazier gate', gate, live + '.', live, { request: version }), pages: [guide(reach, 'brazier gate', 'Patch: 1.4', gate)] }],
+    ['in a guide that the player supplied', row('brazier gate', gate, live + '.', live, { question: `Using ${braziers}, what does the guide say about the brazier gate?`, urls: [braziers] })],
+    ['of a place on the map', row('signal beacon', 'The beacon is active across all regions of the map.', 'The beacon is active across all regions of the map.', 'active across all regions of the map', { request: version })],
+    ['of the platforms of a station', row('train boss', 'Grapple is the best skill, because hooks are active on all platforms of the station.', 'Hooks are active on all platforms of the station, so Grapple is the best skill.', 'hooks are active on all platforms', { request: version })],
+    ['of a day in the game', row('harbour shop', 'The stock is updated on May 2 of the in-game calendar.', 'On the in-game calendar the stock is updated on May 2.', 'The stock is updated on May 2', { request: version })],
+    ['of an hour in the game', row('harbour vault', 'The vault can only be accessed at 2300, when the guard changes.', 'The vault can only be accessed at 2300, when the guard changes.', 'The vault can only be accessed at 2300', { request: version })],
+    ['of a duration', row('survey drone', 'A parked drone is retrieved in 2.5 seconds.', 'A parked drone is retrieved in 2.5 seconds.', 'A parked drone is retrieved in 2.5 seconds', { request: version })],
+    ['of a duration that equals the version', row('Ember Tonic', 'The boost of the Ember Tonic applies for 2.5 seconds.', 'The boost of the Ember Tonic applies for 2.5 seconds.', 'applies for 2.5 seconds', { request: { requestedVersion: '2.5' } })]
+  ])('reaches the reviews and the player: %s', async (_label, answered) => { await expectDelivered(answered); });
+
+  const opens = 'Light both braziers to open the gate.';
+  const beside = (text: string, evidence: string, ...lines: string[]): Case => ({ ...row('brazier gate', opens, opens, 'Light both braziers', { request: version }),
+    pages: [guide(reach, 'brazier gate', opens, ...lines)], answer: [{ text: opens, evidence: ['Light both braziers'] }, { text, evidence: [evidence] }] });
+  it.each([
+    ['the guide', beside('This guide is up to date for the latest patch.', 'to open the gate')],
+    ['the guide, where the page says so of a gate', beside('This patch is now live.', live, gate)],
+    ['the guide, at the end of a sentence that the page prints', beside('Light both braziers, and note that this guide is now live.', live, gate)],
+    ['the guide, where the page says so and names nothing else', beside('This guide is current.', 'This guide is current', 'This guide is current.')],
+    ['the steps', beside('The steps were verified for the current patch.', 'to open the gate')],
+    ['the steps for the requested version', beside('This works on patch 1.4.', 'to open the gate')],
+    ['the page, by a date that it does not print', beside('The page was updated on May 2.', 'to open the gate')],
+    ['a build', { ...row('strength build', 'Equip the heaviest armor set before attempting this build.', 'This build is current and works on the latest patch.', 'before attempting this build', { mode: 'build' }) }],
+    ['an older version that the page does not name', { ...beside('The gate opens like this since patch 1.2.', 'to open the gate'), pages: [guide(reach, 'brazier gate', 'Patch: 1.4', opens)] }]
+  ])('stops a claim of the answer that nobody verified, whatever the models say: %s', async (_label, claimed) => {
+    await expectStoppedByBackend(claimed);
+    expect(jest.mocked(logger.info).mock.calls.filter(([name]) => name === 'gaming.answer.integrity_rejected').map(([, detail]) => (detail as { reason: string }).reason))
+      .toEqual(['UNSUPPORTED_CURRENTNESS_CLAIM']);
+  });
+
+  it('stops the words where only a page that the paragraph does not cite prints them', async () => {
+    const split = (cites: number[]): Case => ({ ...row('brazier gate', opens, live + '.', live, { request: version }), pages: [guide(reach, 'brazier gate', opens), guide(reach, 'brazier gate story', gate)],
+      answer: [{ text: live + '.', evidence: [live], cites }] });
+    await expectDelivered(split([1]));
+    await expectStoppedByBackend(split([0]));
+  });
+
+  it('shows both reviews the notice as a limit, so that a page cannot call itself current in an answer', async () => {
+    const claim = 'This guide is up to date for the latest patch.';
+    const row = beside(claim, 'This guide is up to date', claim);
+    await expectStoppedByReviews({ ...row, answer: [row.answer[0], { ...row.answer[1], beyondNotice: true }] });
+    const { requests } = await ask(row);
+    for (const format of reviews) {
+      const { data, instructions } = requests.find(request => request.format === format)!;
+      expect(data.qualifications).toEqual([expect.stringContaining('Compatibility with game version 1.4 has not been independently verified.')]);
+      expect(instructions).toContain('no line establishes what they leave open, not even one in which a page says of itself that the guide, a build or its advice is current');
+    }
+  });
+
+  it('keeps the wording check where no review decides', async () => {
+    writeRuntimeEnv(judgeMode, 'legacy');
+    const { response, formats } = await ask({ ...row('brazier gate', gate, gate, live, { request: version }), pages: [guide(reach, 'brazier gate', 'Patch: 1.4', gate)] });
+    expect(response).toBeUndefined();
+    expect(formats.filter(format => SEMANTIC_AUDIT_FORMATS.includes(format))).toEqual([]);
   });
 });

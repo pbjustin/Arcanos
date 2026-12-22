@@ -50,7 +50,7 @@ import { createGamingGameplaySelection, requiresGamingBoundExecution, requiresGa
 import { extractExplicitGamingVersions } from './gamingVersion.js';
 import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview,
   gamingAnswerQualifications, gamingQuestionRequestsCitations, gamingUnquotedText, hasGamingAnswerClaimCoverage, isGamingBroadOverview,
-  requiresGamingEvidenceClaims,
+  requiresGamingEvidenceClaims, gamingClaimsBeyondEvidence,
   type GamingAnswerRequirementDecision } from './gamingAnswerIntegrity.js';
 import { getGamingReadingContextMaxChars, getGamingWebContextMaxChars, getGamingConfiguredStageTimeoutMs, getGamingExecutionBudget } from './gamingConfig.js';
 import { buildGamingDiscoveryQueries, discoverGamingSources, sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js';
@@ -1193,7 +1193,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       ? `${advisory!.qualification}\n\n${generated.data.response}` : generated.data.response;
     if (generated.data.fallbackReason || generated.data.grounding?.groundingStatus !== 'grounded'
       || !generated.data.response.trim() || response.length > 18_000
-      || (advisoryAllowed || scopedNotice) && gamingAnswerClaimsVerifiedCurrentness(generated.data.response)) {
+      || (advisoryAllowed || scopedNotice) && (gamingEvidenceValidationMode() === 'legacy' ? gamingAnswerClaimsVerifiedCurrentness(generated.data.response)
+        : gamingClaimsBeyondEvidence(generated.data.response, usable, gamingAnswerClaimsVerifiedCurrentness))) {
       // The final selection read the selected passages and reported the
       // question unanswered in them. That is a coverage gap like any other.
       if (unstated?.conflict) return discovery(context, workflow, { ...body, evidenceSelected: false, coverageSatisfied: false,

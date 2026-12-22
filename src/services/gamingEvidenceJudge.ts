@@ -77,14 +77,16 @@ export const GAMING_READING_INSTRUCTIONS = [SEMANTIC_READING_INSTRUCTIONS, ...GA
   'A sequel, a remake, a spin-off or a separately released edition of the requested game is another subject. A mode, class, region, season or feature of the requested game is not.',
   'When the request names no version or edition, a page that names one still APPLIES.'
 ].join('\n');
-// Both reviews have to tell a character of the page from this service: the backend lets a sentence through that repeats a cited line.
+// Both reviews are told what no line of a page can establish. The backend lets a sentence through that repeats a cited line.
 const GAMING_PAGE_ACTORS = 'An assistant, a narrator or a "we" that the lines speak of belongs to the page. It is not this service, and what is said of it is judged by the lines.';
+const GAMING_NOTICE_LIMITS = 'qualifications, where present, holds the server notices attached to the answer. They limit what it may say: no line establishes what they leave open, not even one in which a page says of itself that the guide, a build or its advice is current, up to date or checked for a version. "Current", "latest" or "live" said of a thing in the game, such as the current build of a character or a live trap, is no such claim.';
 export const GAMING_JUDGE_INSTRUCTIONS = [SEMANTIC_EVIDENCE_INSTRUCTIONS, ...GAMING_SCOPE,
   'A unit that says this assistant or service did, saw, checked, saved or will remember something is not gameplay, and no source line supports it: it is UNSUPPORTED. So is a unit that reports what the player\'s own account, save file or inventory holds. ' + GAMING_PAGE_ACTORS,
-  'qualifications are server notices already attached to the answer. They are not units and receive no verdict.'
+  GAMING_NOTICE_LIMITS + ' A unit that claims what the notices leave open is UNSUPPORTED. The notices themselves are not units and receive no verdict.'
 ].join('\n');
 export const GAMING_COUNTER_INSTRUCTIONS = [SEMANTIC_COUNTER_INSTRUCTIONS, ...GAMING_SCOPE,
-  'No line speaks about what this assistant or service did, saw, checked, saved or will remember, or about what the player\'s own account, save file or inventory holds: the denial of such a statement is NOT_STATED. ' + GAMING_PAGE_ACTORS
+  'No line speaks about what this assistant or service did, saw, checked, saved or will remember, or about what the player\'s own account, save file or inventory holds: the denial of such a statement is NOT_STATED. ' + GAMING_PAGE_ACTORS,
+  GAMING_NOTICE_LIMITS + ' The denial of a statement that claims what the notices leave open is NOT_STATED.'
 ].join('\n');
 
 export { gamingJudgeGenerationContext } from '@shared/gaming/gamingJudgeEvidence.js';
@@ -349,7 +351,8 @@ export function prepareGamingJudgment(candidate: JudgeCandidate, declined?: (rea
   const counter = createSemanticCounterReview(review, bindingOf([review.binding, 'counter']), GAMING_CONTROLS);
   if (!counter) return void declined?.('REVIEW_LIMITS');
   const counterBody = semanticCounterReviewData(counter);
-  const counterData = JSON.stringify({ ...counterBody, passages: dated(counterBody.passages, scope.ordered), request: { ...request, question: undefined } });
+  const counterData = JSON.stringify({ ...counterBody, passages: dated(counterBody.passages, scope.ordered), request: { ...request, question: undefined },
+    ...(candidate.qualifications.length ? { qualifications: candidate.qualifications } : {}) });
   if (GAMING_JUDGE_INSTRUCTIONS.length + data.length > MAX_PROMPT_CHARS
     || GAMING_COUNTER_INSTRUCTIONS.length + counterData.length > MAX_PROMPT_CHARS) return void declined?.('REVIEW_LIMITS');
   return { binding: review.binding, review, data, counter, counterData, fingerprint: scope.fingerprint };

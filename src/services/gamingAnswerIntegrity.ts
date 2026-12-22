@@ -273,9 +273,10 @@ function printsClaim(tokens: readonly string[], claim: readonly number[], line: 
   const [first, last] = [claim[0], claim[claim.length - 1]];
   const outside = around.filter(({ at }) => last - first > 5 || at < first || at > last);
   const words = [outside, around].map(list => list.flatMap(({ token }) => claimWords(token))).find(list => list.length) ?? [];
-  // A short everyday word stands in almost any line and names nothing.
+  // A short everyday word stands in almost any line and names nothing. A claim that names nothing else, such as "This guide is
+  // current", speaks of the answer itself.
   const naming = words.filter(word => word.length > 4 || gamingSourceTopicTerms(word).length);
-  return (naming.length ? naming : words).some(word => printed.has(wordForm(word)));
+  return (naming.length ? naming : words.filter(word => word.length > 3)).some(word => printed.has(wordForm(word)));
 }
 
 /**
@@ -288,7 +289,7 @@ export function gamingClaimsBeyondEvidence(answer: string, knowledge: GamingStor
   const evidence = buildGamingJudgeEvidence(knowledge) ?? [];
   const rest = citedAnswerParts(answer).flatMap(({ text, citations }) => {
     const lines = evidence.filter(passage => citations.includes(passage.sourceNumber)).flatMap(passage => segmentSemanticText(passage.text).map(line => line.text));
-    return segmentSemanticText(text).map(statement => {
+    return !lines.length ? [text] : segmentSemanticText(text).map(statement => {
       let tokens: string[] = statement.text.match(CLAIM_TOKEN) ?? [];
       while (tokens.length <= MAX_CLAIM_TOKENS && objects(tokens.join(' '))) {
         const claim = objectionableTokens(tokens, objects);
@@ -2604,7 +2605,10 @@ export function checkGamingAnswerIntegrity(input: {
   if (advisory && !(answer.includes(GAMING_UNVERIFIED_GUIDE_WARNING) || answer.includes(GAMING_STALE_GUIDE_WARNING))) {
     return 'FRESHNESS_WARNING_REQUIRED';
   }
-  if (advisory && gamingAnswerClaimsVerifiedCurrentness(answer)) return 'UNSUPPORTED_CURRENTNESS_CLAIM';
+  // A page can call a gate "live" or a character's build "current". Where the reviews decide the answer, a cited line that says so is
+  // enough here. Both reviews are shown the notice as a limit, for a page that calls itself current.
+  const claims = (text: string, objects: (text: string) => boolean) => input.reviewed ? gamingClaimsBeyondEvidence(text, knowledge, objects) : objects(text);
+  if (advisory && claims(answer, gamingAnswerClaimsVerifiedCurrentness)) return 'UNSUPPORTED_CURRENTNESS_CLAIM';
   const patches = new Set(knowledge.sources.flatMap(source => [
     source.verifiedPatchVersion, source.freshnessMetadata?.patch, source.freshnessMetadata?.currentPatch
   ]).filter((value): value is string => typeof value === 'string'));
@@ -2614,10 +2618,12 @@ export function checkGamingAnswerIntegrity(input: {
     const paragraphs = answer.split(/\r?\n(?:[ \t]*\r?\n)+/u);
     const start = paragraphs.findIndex(paragraph => !input.leadingQualifications?.includes(paragraph));
     if (start < 0) return 'INVALID_ANSWER_LENGTH';
-    const prose = paragraphs.slice(start).join('\n').normalize('NFKC').replace(/[*_`]/gu, '');
+    const plain = (text: string) => text.normalize('NFKC').replace(/[*_`]/gu, '');
+    const prose = plain(paragraphs.slice(start).join('\n'));
     if (input.sourceScopedNotice) {
       if (!paragraphs.slice(0, start).includes(input.sourceScopedNotice)) return 'FRESHNESS_WARNING_REQUIRED';
-      if (qualifiedClaimExceedsScope(prose, input.reviewed ? input.sourceScopedNotice : undefined)) return 'UNSUPPORTED_CURRENTNESS_CLAIM';
+      const notice = input.reviewed ? input.sourceScopedNotice : undefined;
+      if (claims(paragraphs.slice(start).join('\n\n'), text => qualifiedClaimExceedsScope(plain(text), notice))) return 'UNSUPPORTED_CURRENTNESS_CLAIM';
     }
     if (patches.size) {
       // A page can say in which earlier version something was added. The review then holds the number to the lines it cites.
