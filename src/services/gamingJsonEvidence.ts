@@ -4,7 +4,7 @@ import { countGamingHtmlElements, filterGamingDocumentInstructions, GAMING_DOCUM
   gamingDocumentExtractionProfile, gamingDocumentFetchOptions } from '@services/gamingDocumentExtraction.js';
 import { normalizeGamingDocumentInstructionCharacters, normalizeGamingDocumentTextBlocks,
   preservePrimaryContentSidebarLayouts } from '@shared/gaming/gamingDocumentTextNormalization.js';
-import { restoreGamingStaticStream } from './gamingHtmlEvidence.js';
+import { restoreGamingStaticStream, type GamingEmbeddedRows, type GamingReadingLayout } from './gamingHtmlEvidence.js';
 import {
   GAMING_EVIDENCE_UNIT_POLICY_VERSION,
   type GamingEvidenceExtractionInput,
@@ -162,12 +162,36 @@ interface ScopeContext {
   integrityReasons?: string[];
 }
 
-/** Only explicitly named record groups and schema.org PropertyValue/ItemList envelopes are traversed. */
+/**
+ * Only explicitly named record groups and schema.org PropertyValue/ItemList envelopes are traversed. `rows` receives the records of
+ * which no whole unit is made, each on a line.
+ */
 function extractRecords(
   root: JsonValue, strategy: 'json_ld' | 'application_json', scope: string, sourceUrl: string,
-  deadline: number, result: GamingEvidenceExtractionResult, visibleContext?: ScopeContext
+  deadline: number, result: GamingEvidenceExtractionResult, visibleContext?: ScopeContext, rows?: string[]
 ): void {
   const addReason = (reason: string): void => { if (!result.subreasons.includes(reason)) result.subreasons.push(reason); };
+  /**
+   * What a record is called and how much is said about it decide which unit is made of it, not whether a reading may see it. A flat
+   * record is written out with what its group says about it. One list of records among plain values is such a group, whatever its
+   * name. Typed nodes outside of the supported envelopes describe the page or its publisher.
+   */
+  const writeOut = (value: JsonValue, inherited: ScopeContext): void => {
+    const input = record(value);
+    if (!rows || !input || rows.length >= LIMITS.records) return;
+    const entries = Object.entries(input).filter(([, raw]) => raw !== null && raw !== '');
+    const groups = entries.filter(([, raw]) => Array.isArray(raw));
+    const plain = entries.filter(([, raw]) => !Array.isArray(raw)).map(([label, raw]) => ({ label, value: typeof raw === 'boolean' ? String(raw) : scalar(raw) ?? '' }));
+    if (groups.length > 1 || entries.some(([label]) => label.startsWith('@') || SENSITIVE_KEY.test(keyForm(label)) || !safeText(label))
+      || plain.some(field => !field.value || !safeText(field.value))) return;
+    // What the group and the record say differently is written twice.
+    const fields = [...inherited.fields.filter(field => !plain.some(own => keyForm(own.label) === keyForm(field.label) && own.value === field.value)), ...plain];
+    if (groups.length) { for (const entry of groups[0][1] as JsonValue[]) writeOut(entry, { ...inherited, fields }); return; }
+    if (!plain.length || fields.length < 2 || !fields.some(field => /\p{L}/u.test(field.value))) return;
+    // The notes on the page itself are laid out beside the record, in their place.
+    rows.push([...fields.map(field => `${field.label}: ${field.value}`), ...inherited.qualifiers.slice(visibleContext?.qualifiers.length ?? 0)]
+      .join('; ').replace(/\s+/gu, ' '));
+  };
   const completeContext = (input: JsonRecord, inherited: ScopeContext): ScopeContext | undefined => {
     const next = { ...inherited, fields: [...inherited.fields], qualifiers: [...inherited.qualifiers] };
     const supplied = new Set<string>();
@@ -209,18 +233,18 @@ function extractRecords(
       const key = keyForm(label);
       if (METADATA_KEYS.has(label) || CONTEXT_KEYS.has(key) || QUALIFIER_KEYS.has(key)) continue;
       const mapping = FIELD_KEYS.get(key);
-      if (!mapping || SENSITIVE_KEY.test(key)) { addReason('no_supported_structured_records'); return; }
-      if (seen.has(mapping)) { addReason('ambiguous_field_mapping'); return; }
+      if (!mapping || SENSITIVE_KEY.test(key)) { addReason('no_supported_structured_records'); writeOut(input, inherited); return; }
+      if (seen.has(mapping)) { addReason('ambiguous_field_mapping'); writeOut(input, inherited); return; }
       const text = scalar(raw);
       if (!text || !safeText(text)) {
-        addReason(text && !safeText(text) ? 'instruction_or_sensitive_content_filtered' : 'incomplete_record'); return;
+        addReason(text && !safeText(text) ? 'instruction_or_sensitive_content_filtered' : 'incomplete_record'); writeOut(input, inherited); return;
       }
       seen.add(mapping);
       fields.push({ label, value: text });
     }
     const gameplayCount = fields.filter(field => !CONTEXT_KEYS.has(keyForm(field.label))).length;
     if (gameplayCount < 2 || !fields.some(field => /^(?:system|body|site|resource|item|equipment|stat|mechanic|change|skill|slot)$/u.test(keyForm(field.label)))) {
-      addReason('no_supported_structured_records'); return;
+      addReason('no_supported_structured_records'); writeOut(input, inherited); return;
     }
     // Sorting establishes stable source serialization without query-derived labels or padding.
     fields.sort((left, right) => left.label < right.label ? -1 : left.label > right.label ? 1 : 0);
@@ -231,7 +255,7 @@ function extractRecords(
       || fields.length > LIMITS.fields || fields.some(field => field.label.length > LIMITS.labelChars || field.value.length > LIMITS.fieldChars)
       || qualifiers.length > LIMITS.qualifiers || qualifiers.some(qualifier => qualifier.length > LIMITS.qualifierChars)
       || (context.heading?.length ?? 0) > LIMITS.qualifierChars || (context.attribution?.length ?? 0) > LIMITS.labelChars) {
-      result.truncated = true; addReason('content_truncated'); return;
+      result.truncated = true; addReason('content_truncated'); writeOut(input, inherited); return;
     }
     const locator = `${scope}#${pointer}`;
     const id = createHash('sha256').update(JSON.stringify({ sourceUrl, locator, text, policy: GAMING_EVIDENCE_UNIT_POLICY_VERSION })).digest('hex').slice(0, 24);
@@ -245,6 +269,7 @@ function extractRecords(
     };
     result.units.push(unit);
     result.outputChars += text.length;
+    if (unit.integrity.status !== 'complete') writeOut(input, inherited);
   };
   const visit = (value: JsonValue, pointer: string, inherited: ScopeContext, envelopeDepth = 0): void => {
     if (Date.now() >= deadline || result.units.length >= LIMITS.records) {
@@ -314,7 +339,7 @@ function extractRecords(
     }
     for (const group of ['records', 'locations', 'equipmentStats', 'patchChanges']) {
       if (Array.isArray(input[group])) {
-        if (!allowedEnvelopeKeys([group])) { addReason('no_supported_structured_records'); return; }
+        if (!allowedEnvelopeKeys([group])) { addReason('no_supported_structured_records'); writeOut(input, inherited); return; }
         input[group].forEach((entry, index) => visit(entry, `${pointer}/${pointerPart(group)}/${index}`, context, envelopeDepth + 1));
         return;
       }
@@ -325,8 +350,9 @@ function extractRecords(
 }
 
 /** Inert, document-oriented extraction from the existing accepted response. Never fetches or executes. */
-export function extractGamingJsonEvidence(input: GamingEvidenceExtractionInput): GamingEvidenceExtractionResult {
-  const result: GamingEvidenceExtractionResult = {
+export function extractGamingJsonEvidence(input: GamingEvidenceExtractionInput & { reading?: GamingReadingLayout }):
+GamingEvidenceExtractionResult & { embeddedRows?: GamingEmbeddedRows[] } {
+  const result: GamingEvidenceExtractionResult & { embeddedRows?: GamingEmbeddedRows[] } = {
     units: [], attempts: [], subreasons: [], truncated: false,
     inputBytes: Buffer.byteLength(input.body, 'utf8'), outputChars: 0
   };
@@ -340,15 +366,18 @@ export function extractGamingJsonEvidence(input: GamingEvidenceExtractionInput):
   };
   if (deadlineExpired()) return result;
   let bytes = 0;
-  const parse = (text: string, strategy: 'json_ld' | 'application_json', scope: string, context?: ScopeContext): void => {
+  const parse = (text: string, strategy: 'json_ld' | 'application_json', scope: string, context?: ScopeContext, scriptAt?: number): void => {
     result.attempts.push(strategy);
     const size = Buffer.byteLength(text, 'utf8');
     bytes += size;
     if (size > LIMITS.jsonBytes || bytes > LIMITS.totalJsonBytes || Date.now() >= deadline) {
       result.truncated = true; reason('extraction_budget_exhausted'); return;
     }
-    try { extractRecords(parseJson(text, deadline), strategy, scope, input.sourceUrl, deadline, result, context); }
-    catch (error) {
+    const rows = input.reading && scriptAt !== undefined ? [] : undefined;
+    try {
+      extractRecords(parseJson(text, deadline), strategy, scope, input.sourceUrl, deadline, result, context, rows);
+      if (rows?.length) (result.embeddedRows ??= []).push({ scriptAt: scriptAt!, rows, scope, strategy });
+    } catch (error) {
       const subreason = error instanceof JsonFailure ? error.reason : 'invalid_json';
       reason(subreason);
       if (subreason === 'extraction_budget_exhausted' || subreason === 'content_truncated') result.truncated = true;
@@ -537,7 +566,7 @@ export function extractGamingJsonEvidence(input: GamingEvidenceExtractionInput):
       const sourceIndex = stream === 'restored' ? originalScriptOrder.get(element) : index;
       if (sourceIndex === undefined) { reason('required_context_missing'); continue; }
       parse(input.body.slice(location.startTag.endOffset, location.endTag.startOffset),
-        type === 'application/ld+json' ? 'json_ld' : 'application_json', `script[${sourceIndex + 1}]`, visibleContext);
+        type === 'application/ld+json' ? 'json_ld' : 'application_json', `script[${sourceIndex + 1}]`, visibleContext, location.startTag.startOffset);
       if (bytes >= LIMITS.totalJsonBytes) break;
     }
     if (input.transportTruncated) { result.truncated = true; reason('content_truncated'); }

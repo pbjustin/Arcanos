@@ -310,3 +310,44 @@ describe('a budget or a notice of the data inside of a page', () => {
     expect((await read(shell(`${game} Ember Blade guide`, ''), 'What does the Ember Blade cost?')).passages).toEqual([]);
   });
 });
+
+describe('a record in the data of a page', () => {
+  const data = (value: unknown, type = 'application/json') => `<script type="${type}">${JSON.stringify(value)}</script>`;
+
+  it.each<[string, string, string]>([
+    ['a key that no list knows', data({ item: 'Ember Blade', value: '120 coins', tier: 'rare' }), 'item: Ember Blade; value: 120 coins; tier: rare'],
+    ['names of its own for everything', data({ title: 'Ember Blade', cost: 120, tradeable: false }), 'title: Ember Blade; cost: 120; tradeable: false'],
+    ['one field and a note', data({ skill: 'Ember Step', note: 'Taught by the harbour smith' }), 'skill: Ember Step; note: Taught by the harbour smith'],
+    ['two names for the same thing', data({ item: 'Ember Blade', equipment: 'Sword', value: '120 coins' }), 'item: Ember Blade; equipment: Sword; value: 120 coins'],
+    ['a group of any name', data({ shop: 'Pier', weapons: [{ name: 'Ember Blade', price: '120 coins' }] }), 'shop: Pier; name: Ember Blade; price: 120 coins'],
+    ['a patch that its group gives differently', data({ patch: '1.0', weapons: [{ name: 'Ember Blade', price: '120 coins', patch: '1.2' }] }), 'patch: 1.0; name: Ember Blade; price: 120 coins; patch: 1.2'],
+    ['a note of its group', data({ note: 'first release', records: [{ item: 'Ember Blade', cost: '120 coins' }] }), 'item: Ember Blade; cost: 120 coins; note: first release'],
+    ['more notes on the page than one record holds', data({ item: 'Ember Blade', value: '120 coins' }) + bells(17), 'item: Ember Blade; value: 120 coins'],
+    ['a long paragraph on the page', data({ item: 'Ember Blade', value: '120 coins' }) + `<p>${lane}Knock before you enter the forge. ${lane}</p>`, 'item: Ember Blade; value: 120 coins']
+  ])('is read whole, whatever its keys are called: %s', async (_label, embedded, row) => {
+    expect((await read(page(intro + embedded), 'What does the Ember Blade cost?')).lines).toContain(row);
+    // No lane that matches words is given it, and it is no record there.
+    expect((await matched(page(intro + embedded), 'What does the Ember Blade cost?')).text).not.toContain(row);
+  });
+
+  it('stands below its heading, with the sentences of the page that restrict it', async () => {
+    const { passages } = await read(page(`${intro}<h2>Blades</h2><p>These prices are not valid on market days.</p>${data([{ name: 'Ember Blade', price: '120 coins' }, { name: 'Ash Bow', price: '90 coins' }])}`), 'What does the Ember Blade cost?');
+    expect(passages).toContainEqual(['Blades', 'These prices are not valid on market days.', 'name: Ember Blade; price: 120 coins', 'name: Ash Bow; price: 90 coins']);
+  });
+
+  it.each<[string, string]>([
+    ['holds a secret', data({ name: 'Ember Blade', price: '120 coins', sessionToken: 'abc' })],
+    ['holds a value that looks like a secret', data({ name: 'Ember Blade', price: '120 coins', info: 'api_key=abc' })],
+    ['belongs to another game', data({ game: 'Harbor Keeper', name: 'Ember Blade', price: '120 coins' })],
+    ['describes the page or its publisher', data({ '@context': 'https://schema.org', '@type': 'Product', name: 'Ember Blade', price: '120 coins' }, 'application/ld+json')],
+    ['holds more than plain values', data({ name: 'Ember Blade', price: '120 coins', source: { shop: 'elsewhere' } })],
+    ['stands in an aside', `<aside>${data({ name: 'Ember Blade', price: '120 coins' })}</aside>`]
+  ])('stays out when it %s', async (_label, embedded) => {
+    expect((await read(page(intro + embedded), 'What does the Ember Blade cost?')).lines.join('\n')).not.toContain('120 coins');
+  });
+
+  it('restricts the page when it says so in escaped words', async () => {
+    const escaped = '<script type="application/json">{"name":"Terms","text":"No\\u0020automated\\u0020access."}</script>';
+    expect((await read(page(intro + escaped))).passages).toEqual([]);
+  });
+});

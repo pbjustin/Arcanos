@@ -47,11 +47,13 @@ import type { GamingAcquiredSourceDates } from '@shared/gaming/gamingFreshnessCo
 export const GAMING_DOCUMENT_RESOLVER_VERSION = "gaming-document-v19";
 /** No page is about this. A text whose game contradicts it says by itself which game it is about. */
 const NO_GAME = 'Unnamed page';
-/** Whether the scope rules find a game or an edition in a text taken by itself. */
-const statesScope = (text: string): boolean => assessGamingClearSourceIdentity({ text, metadata: {}, publicUrl: '' },
-  { game: NO_GAME, mode: 'guide', prompt: '' }, assessGamingSourcePolicy('https://page.invalid/', NO_GAME)).status === 'conflict'
-  || classifyGamingEditionRequirements(text) !== 'clear'
-  || GAMING_GAME_REGISTRY.games.some(game => game.editions.length > 0 && readGamingRegistryEditionScope({ text, metadata: {} }, game.name).status !== 'none');
+/** Whether the scope rules find a game or an edition in lines taken by themselves. The rules read lines as one run, and each as a sentence. */
+const statesScope = (lines: readonly string[]): boolean => [lines.join('\n'), lines.join('.\n')].some(text => {
+  const { status } = assessGamingClearSourceIdentity({ text, metadata: {}, publicUrl: '' }, { game: NO_GAME, mode: 'guide', prompt: '' },
+    assessGamingSourcePolicy('https://page.invalid/', NO_GAME));
+  return status === 'conflict' || classifyGamingEditionRequirements(text) !== 'clear'
+    || GAMING_GAME_REGISTRY.games.some(game => game.editions.length > 0 && readGamingRegistryEditionScope({ text, metadata: {} }, game.name).status !== 'none');
+});
 const acquisitionAttestations = new WeakMap<GamingDocumentAcquisition, string>();
 const documentBinding = (document: ResolvedGamingDocument): string => createHash("sha256")
   .update(JSON.stringify({ requestedUrl: document.requestedUrl, canonicalUrl: document.canonicalUrl,

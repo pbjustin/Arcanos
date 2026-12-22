@@ -28,8 +28,8 @@ export function extractGamingDocumentEvidence(input: GamingEvidenceExtractionInp
   articleScopeUnverified?: true;
   localTopicReferences?: GamingHtmlLocalTopicReference[] } {
   const startedAt = Date.now();
-  const html = extractGamingHtmlEvidence(input);
   const json = extractGamingJsonEvidence(input);
+  const html = extractGamingHtmlEvidence(input, json.embeddedRows);
   const subreasons = [...new Set([...html.subreasons, ...json.subreasons])]
     .filter(reason => reason !== 'no_supported_structured_records' || !html.units.length && !json.units.length).slice(0, 16);
   if (!input.body.trim()) subreasons.push('empty_response');
@@ -64,7 +64,7 @@ export function extractGamingDocumentEvidence(input: GamingEvidenceExtractionInp
   // Inert JSON-only content is never indexed by falling back to its entire state blob.
   const proseBody = input.contentType === 'application/json' ? '' : html.proseBody ?? input.body;
   const sourceUseRestricted = html.sourceUseRestricted === true
-    || json.units.some(unit => GAMING_SOURCE_USE_RESTRICTION.test(normalize(unit.text)))
+    || [...json.units.map(unit => unit.text), ...(json.embeddedRows ?? []).flatMap(({ rows }) => rows)].some(value => GAMING_SOURCE_USE_RESTRICTION.test(normalize(value)))
     || GAMING_SOURCE_USE_RESTRICTION.test(stripGamingHtmlTags(input.body));
   // A budget on the data inside of a page says nothing about the text that the page prints. It marks the document where records were
   // made of that data, since one that is missing could contradict them, and where the page prints nothing else.

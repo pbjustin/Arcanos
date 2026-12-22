@@ -39,9 +39,11 @@ export interface GamingHtmlLocalTopicReference {
 }
 /** Given where the document can serve a reading of the evidence. The text that no whole record shows is then laid out for it. */
 export interface GamingReadingLayout {
-  /** Whether a text by itself says which game or which edition it is about. */
-  statesScope(text: string): boolean;
+  /** Whether lines by themselves say which game or which edition they are about. */
+  statesScope(lines: readonly string[]): boolean;
 }
+/** Records in the data of a page of which no whole unit is made, by the place where their script begins in the source. */
+export interface GamingEmbeddedRows { scriptAt: number; rows: string[]; scope: string; strategy: 'json_ld' | 'application_json' }
 export interface GamingHtmlEvidenceExtractionResult extends GamingEvidenceExtractionResult {
   /** Text taken out of the prose that no whole record shows. See placeGamingText. */
   readingUnits?: GamingEvidenceUnit[];
@@ -467,8 +469,8 @@ export interface GamingPlacedText {
   /** Its rows or items. `shown` marks one that a whole record or the prose shows already. It is laid out beside the others only. */
   rows: readonly { text: string; shown?: boolean }[];
   caption?: string; footer?: string;
-  /** What it stands under: headings, a reporter. */
-  under?: readonly string[];
+  /** What it stands under: headings, a reporter. And where the nearest of these headings stands. */
+  under?: readonly string[]; underAt?: number;
   /** The text right above and right below. */
   above?: string; below?: string;
   /** The sentences that may restrict it, and where each stands. */
@@ -487,11 +489,11 @@ export interface GamingPlacedText {
  * that may restrict it are added in their place, the nearest first, as far as there is room. A row that cannot be shown whole is
  * left out. So are rows that say which game or edition they are about: every lane reads the scope of a page from its text, and
  * what no lane had seen must not decide that. Small tables and lists share one text, because a reading is shown only a few. One
- * without a heading or a lead-in of its own begins a new text, so that it never stands under those of another.
+ * without a heading or a lead-in of its own never stands under those of another.
  */
 export function placeGamingText(blocks: readonly GamingPlacedText[], { statesScope }: GamingReadingLayout): GamingEvidenceUnit[] {
   const { rowChars, noteChars, texts } = GAMING_PLACED_TEXT_LIMITS;
-  interface Piece { block: GamingPlacedText; head: string[]; rows: string[]; tail: string[]; size: number }
+  interface Piece { block: GamingPlacedText; under: string[]; head: string[]; rows: string[]; tail: string[]; size: number }
   const whole = GAMING_STRUCTURAL_EVIDENCE_LIMITS.usableUnitChars;
   const packs: Array<{ pieces: Piece[]; size: number }> = [];
   const known = new Set<string>();
@@ -512,35 +514,41 @@ export function placeGamingText(blocks: readonly GamingPlacedText[], { statesSco
       }
     }
     for (const group of groups) {
-      if (group.shown || group.size >= whole || statesScope([block.caption ?? '', ...group.rows, block.footer ?? ''].join('\n'))) continue;
+      if (group.shown || group.size >= whole || statesScope([block.caption ?? '', ...group.rows, block.footer ?? ''].filter(Boolean))) continue;
       let room = whole - group.size;
       const take = (line: string | undefined): line is string => Boolean(line) && line!.length < room && !group.rows.includes(line!) && (room -= line!.length + 1) > 0;
-      const head = [...block.under ?? [], block.caption, block.above].filter(take);
+      const under = [...block.under ?? []].filter(take);
+      const head = [block.caption, block.above].filter(take);
       const tail = [block.footer, block.below].filter(take);
-      const piece = { block, head, rows: group.rows, tail, size: whole - room };
+      const piece = { block, under, head, rows: group.rows, tail, size: whole - room };
       // Pages print the same list twice, for a wide and for a narrow screen.
-      const text = [...head, ...group.rows, ...tail].join('\n');
+      const text = [...under, ...head, ...group.rows, ...tail].join('\n');
       if (known.has(text)) continue;
       known.add(text);
       const pack = packs.at(-1);
-      if (pack && head.length && pack.size + piece.size < rowChars) { pack.pieces.push(piece); pack.size += piece.size + 1; }
+      const led = (part: Piece) => part.under.length + part.head.length > 0;
+      if (pack && (led(piece) || !pack.pieces.some(led)) && pack.size + piece.size < rowChars) { pack.pieces.push(piece); pack.size += piece.size + 1; }
       else packs.push({ pieces: [piece], size: piece.size });
     }
   }
   return packs.slice(0, texts).flatMap(({ pieces, size }) => {
     let room = noteChars - size;
     const away = ({ at }: { at: number }) => Math.min(...pieces.map(({ block }) => at < block.at ? block.at - at : Math.max(0, at - block.end)));
-    const beside = pieces.flatMap(piece => [...piece.head, ...piece.rows, ...piece.tail]);
+    const beside = pieces.flatMap(piece => [...piece.under, ...piece.head, ...piece.rows, ...piece.tail]);
     const notes = [...new Map(pieces.flatMap(({ block }) => block.notes ?? []).map(note => [note.text, note])).values()]
       .filter(note => !beside.some(line => line.includes(note.text))).sort((left, right) => away(left) - away(right))
       .filter(note => note.text.length < room && (room -= note.text.length + 1) > 0).sort((left, right) => left.at - right.at);
     const lines: string[] = [];
-    for (const [index, { block, head, rows, tail }] of pieces.entries()) {
-      while (notes.length && notes[0].at < block.at) lines.push(notes.shift()!.text);
+    const upTo = (at: number) => { while (notes.length && notes[0].at < at) lines.push(notes.shift()!.text); };
+    for (const [index, { block, under, head, rows, tail }] of pieces.entries()) {
       const previous = pieces[index - 1];
-      lines.push(...head.filter(line => !previous || line !== previous.head[0] && line !== previous.tail.at(-1)), ...rows, ...tail);
+      upTo(block.underAt ?? block.at);
+      lines.push(...under.filter(line => line !== previous?.under[0]));
+      upTo(block.at);
+      lines.push(...head.filter(line => line !== previous?.tail.at(-1)), ...rows, ...tail);
     }
-    const value = [...lines, ...notes.map(note => note.text)].join('\n');
+    upTo(Infinity);
+    const value = lines.join('\n');
     // Never filter a malicious clause and show what is left as the whole text.
     if (filterGamingDocumentInstructions(value) !== blockText(value)) return [];
     const [{ block }] = pieces;
@@ -584,7 +592,8 @@ function applicabilityListLabel($: CheerioAPI, list: Element): ApplicabilityList
 }
 
 /** Parse only the already acquired HTML. There is no fetch, script evaluation, or question input. */
-export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput & { reading?: GamingReadingLayout }): GamingHtmlEvidenceExtractionResult {
+export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput & { reading?: GamingReadingLayout },
+  embeddedRows: readonly GamingEmbeddedRows[] = []): GamingHtmlEvidenceExtractionResult {
   const result: GamingHtmlEvidenceExtractionResult = {
     units: [], attempts: [], subreasons: [], truncated: Boolean(input.transportTruncated),
     inputBytes: Buffer.byteLength(input.body, 'utf8'), outputChars: 0
@@ -1035,20 +1044,23 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
     && (isGamingReadableUnit(unit) || unit.fields.every(field => /^Game$/iu.test(field.label)));
   const pageHeadings = $('h1,h2,h3,h4,h5,h6').toArray().filter(heading => eligible($, heading));
   const pageTitle = pageHeadings.filter(heading => $(heading).is('h1'));
-  /** The headings an element stands under. The one title of a page is left out: every source is shown with it. */
-  function headingsAbove(element: Element): string {
+  /** The headings an element stands under, and where the nearest stands. The one title of a page is left out: every source is shown with it. */
+  function headingsAbove(element: Element): { path: string; at?: number } {
     const start = elementIndex.get(element)!;
     const around = new Set($(element).parents().toArray());
     const path: string[] = [];
+    let at: number | undefined;
     let level = 7;
     for (const heading of pageHeadings.filter(item => elementIndex.get(item)! < start).reverse()) {
       const depth = Number((heading as cheerio.TagElement).name.slice(1));
       const owner = $(heading).closest('section,article,main,figure').get(0);
       if (depth >= level || owner && !around.has(owner)) continue;
       level = depth;
-      if (pageTitle.length !== 1 || heading !== pageTitle[0]) path.unshift(text($(heading).text()));
+      if (pageTitle.length === 1 && heading === pageTitle[0]) continue;
+      path.unshift(text($(heading).text()));
+      at ??= elementIndex.get(heading);
     }
-    return path.join(' > ');
+    return { path: path.join(' > '), at };
   }
   /** A sentence that every lane leaves out as a mere reference to another game. */
   const refersElsewhere = (sentence: string) => selectGamingGameScopedDocument({ text: sentence, publicUrl: '' }, '').status === 'projected';
@@ -1085,6 +1097,16 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
       .map(sentence => ({ ...place, text: sentence }));
   });
   const sourceEnd = input.body.trimEnd().length;
+  /** What an element stands under, where it stands, and the sentences that may restrict it. */
+  function placeOf(element: Element): Pick<GamingPlacedText, 'under' | 'underAt' | 'notes' | 'at' | 'end'> {
+    const around = new Set($(element).parents().toArray());
+    const post = $(element).closest(DISCUSSION).get(0);
+    const at = elementIndex.get(element)!;
+    const attribution = post ? text($(post).find('[itemprop="author"]').first().text()).slice(0, 160) : '';
+    const headings = headingsAbove(element);
+    return { under: [headings.path, attribution ? `Reported by ${attribution}` : ''], underAt: headings.at, at, end: at + $(element).find('*').length,
+      notes: readRestrictions().filter(note => (!note.section || around.has(note.section)) && (note.post === undefined || note.post === post)) };
+  }
   type PlacedRow = { text: () => string; shown?: boolean };
   /** Keep the rows or items of a table or list to lay them out where no whole record shows them. See placeGamingText. */
   function showInPlace(element: Element, rows: PlacedRow[], unitContext: GamingEvidenceUnit['context'],
@@ -1095,15 +1117,10 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
       // A list inside of a definition is laid out with the term that it describes.
       || $(element).is('ul,ol') && $(element).closest('dl').length
       || blocks.length >= limit.lists || deadlineExpired()) return;
-    const around = new Set($(element).parents().toArray());
-    const post = $(element).closest(DISCUSSION).get(0);
-    const start = elementIndex.get(element)!;
-    const notes = readRestrictions().filter(note => (!note.section || around.has(note.section)) && (note.post === undefined || note.post === post))
-      .map(({ text, at }) => ({ text, at }));
+    const place = placeOf(element);
     blocks.push({ rows: rows.map(row => ({ text: row.text(), shown: row.shown })).filter(row => /[\p{L}\p{N}]/u.test(row.text)),
-      under: [headingsAbove(element), unitContext.attribution ? `Reported by ${unitContext.attribution}` : ''], caption, footer,
-      above: textBeside(element, 'prev'), below: textBeside(element, 'next'), notes, at: start, end: start + $(element).find('*').length,
-      scope: unitContext.scope, provenance: { sourceUrl: input.sourceUrl, strategy, locator: `${strategy}:element:${start}`, representation: 'html_dom' } });
+      caption, footer, above: textBeside(element, 'prev'), below: textBeside(element, 'next'), ...place, scope: unitContext.scope,
+      provenance: { sourceUrl: input.sourceUrl, strategy, locator: `${strategy}:element:${place.at}`, representation: 'html_dom' } });
   }
 
   // Keep the scope assertion as metadata, outside gameplay claims and passage selection.
@@ -1451,6 +1468,12 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
     }
     const items = linkedItems.get(list) ?? $(list).children('li').toArray();
     showInPlace(list, items.slice(0, limit.units).map(item => rowOf.get(item) ?? { text: () => whole(item) }), unitContext, 'html_list');
+  }
+  const scripts = new Map(embeddedRows.length ? $('script').toArray().map(script => [(script as LocatedElement).sourceCodeLocation?.startOffset, script]) : []);
+  for (const { scriptAt, rows, scope, strategy } of embeddedRows) {
+    const script = scripts.get(scriptAt);
+    if (script) blocks.push({ rows: rows.map(row => ({ text: row })), ...placeOf(script), scope,
+      provenance: { sourceUrl: input.sourceUrl, strategy, locator: scope, representation: 'json_pointer', jsonOnly: true } });
   }
   if (input.reading && blocks.length) result.readingUnits = placeGamingText(blocks, input.reading);
   for (const element of removedProseElements) $(element).remove();
