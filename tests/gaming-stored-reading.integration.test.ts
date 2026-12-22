@@ -116,7 +116,7 @@ describe('an answer from a stored page', () => {
 
   it.each([['is withheld when', true], ['is delivered unless', false]])('%s the page says at its beginning, far from the passage, that it describes the demo', async (_case, demo) => {
     const about = `This ${game} guide describes the demo, in which every creature has other weaknesses.`;
-    const long = ['# Notes on the northern cliffs', demo ? about : `This ${game} guide describes the northern cliffs.`, '## Watch posts', posts(900), '## What stops a wyrm', cure].join('\n\n');
+    const long = ['# Notes on the northern cliffs', demo ? about : `This ${game} guide describes the northern cliffs.`, '## Watch posts', posts(2_000), '## What stops a wyrm', cure].join('\n\n');
     const [first] = rows;
     rows = (await chunkGamingDocument(long)).chunks.map(({ text, ordinal, totalChunks, startChar, endChar, headingPath }) => ({ ...first, recordId: 'part-' + ordinal,
       semanticKey: 'part-' + ordinal, searchText: text, normalized: { text, chunk: { ordinal, totalChunks, startChar, endChar, headingPath } }, relevance: ordinal >= totalChunks - 2 ? 0.4 : 0 }));
@@ -128,7 +128,7 @@ describe('an answer from a stored page', () => {
     });
     const { ask, shown } = setup(right, demo ? { statements: [{ ...rightReading.statements[0], verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: [about] }], request: [asked] } : rightReading);
     const { body } = await ask();
-    expect(rows.length).toBeGreaterThan(22);
+    expect(rows.length).toBeGreaterThan(51);
     expect(shown.some(text => text.includes('Notes on the northern cliffs'))).toBe(false);
     expect(Boolean(body.answer)).toBe(!demo);
   });

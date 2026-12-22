@@ -526,7 +526,7 @@ export function projectStoredGamingEvidenceCandidates<RecordType extends GamingS
   });
   const requiredRecordIds = new Set(requiredRecords.map(record => record.recordId));
   const boundedRecords = requiredRecords.length ? [...requiredRecords, ...records.filter(record => !requiredRecordIds.has(record.recordId))] : records;
-  const projectionRecords = input.requireRequestCoverage ? boundedRecords : boundedRecords.slice(0, MAX_STORED_GAMING_CANDIDATES);
+  const projectionRecords = input.requireRequestCoverage || input.semanticEvidence ? boundedRecords : boundedRecords.slice(0, MAX_STORED_GAMING_CANDIDATES);
   // The player request is fixed for this batch. Source applicability, passage
   // scope and factual support still run independently for each record.
   let requirements: readonly GamingRequestRequirement[] | undefined;

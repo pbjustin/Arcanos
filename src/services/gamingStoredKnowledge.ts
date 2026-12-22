@@ -37,6 +37,8 @@ export type {
 
 type PatchResolver = GamingStoredPatchResolver<GamingKnowledgeProvenanceRecord>;
 const MAX_CONCURRENT_LOOKUPS = 4;
+/** Stored records that are read: the best matches, and the ones that stand nearest to them. The repository returns as many at once. */
+const MAX_READ_RECORDS = 50;
 /** The rank of a record that shares no word with the question, as for a submitted page. */
 const MIN_READ_RELEVANCE = 0.01;
 let activeLookups = 0;
@@ -65,7 +67,7 @@ function getStoredGamingEvidenceLimits(reading = false): GamingStoredEvidenceLim
 /** Bind runtime configuration to the production-shared pure selection policy. */
 export function selectStoredGamingEvidence(records: readonly GamingKnowledgeProvenanceRecord[], input: GamingStoredKnowledgeInput,
   resolvePatch: PatchResolver = () => undefined, openings: readonly GamingKnowledgeProvenanceRecord[] = []): GamingStoredEvidenceCandidate[] {
-  const validatedRecords = records.slice(0, MAX_STORED_GAMING_CANDIDATES).map(record => {
+  const validatedRecords = records.slice(0, input.semanticEvidence ? MAX_READ_RECORDS : MAX_STORED_GAMING_CANDIDATES).map(record => {
     const assessment = parseGamingClearAssessment(record.provenance?.gamingClear);
     const bound = assessment?.profile === 'source'
       && assessment.subjectHash === (record.provenance?.approvedContentHash ?? record.revisionId);
@@ -286,22 +288,23 @@ export async function retrieveStoredGamingKnowledge(input: GamingStoredKnowledge
           }
           offset += page.length;
         }
+        eligible.splice(MAX_STORED_GAMING_CANDIDATES);
         if (input.semanticEvidence) {
-          // The beginning of a page says which version, platform or mode it is about. The passages that match may stand far from it.
-          const kept = eligible.slice(0, MAX_STORED_GAMING_CANDIDATES);
-          const pages = new Set(kept.map(({ sourceId }) => sourceId));
-          for (const record of kept) if (pagePosition(record) === 0) pages.delete(record.sourceId);
+          // Words find the page, and a word of its title finds every record of it. The passage that answers may share none with the
+          // question, and a record that begins within a sentence is only shown with the one before it. So the best matches are read
+          // with the records that stand nearest to them on the same pages.
+          collect(await readNear(eligible.flatMap(record => {
+            const ordinal = pagePosition(record);
+            return ordinal === undefined ? [] : [{ sourceId: record.sourceId, ordinal }];
+          }), MAX_READ_RECORDS));
+          // The beginning of a page says which version, platform or mode it is about. It may stand far from all of them.
+          const pages = new Set(eligible.map(({ sourceId }) => sourceId));
+          for (const record of eligible) if (pagePosition(record) === 0) pages.delete(record.sourceId);
           openings = (await readNear([...pages].map(sourceId => ({ sourceId, ordinal: 0 })), pages.size))
             .filter(record => record.revisionId === sourceRevisions.get(record.sourceId) && !record.authorityReassessmentRequired
               && !gamingSourceHasAuthorityRestriction(record.provenance));
-          // Words find the page. The passage that answers may share none with the question, so evidence that will be read is
-          // completed with the records that stand nearest on the same pages, as far as the pool has room.
-          if (eligible.length < MAX_STORED_GAMING_CANDIDATES) collect(await readNear(eligible.flatMap(record => {
-            const ordinal = pagePosition(record);
-            return ordinal === undefined ? [] : [{ sourceId: record.sourceId, ordinal }];
-          }), MAX_STORED_GAMING_CANDIDATES));
         }
-        return eligible.slice(0, MAX_STORED_GAMING_CANDIDATES);
+        return [...eligible];
       }).finally(() => { activeLookups -= 1; });
       try {
         records = await Promise.race([pending, aborted]);
@@ -312,7 +315,7 @@ export async function retrieveStoredGamingKnowledge(input: GamingStoredKnowledge
         if (input.signal?.aborted || !timedOut || !eligible.length) throw error;
         // Preserve only records whose authority survived every completed page.
         // Late query results cannot mutate this snapshot after deadline abort.
-        records = eligible.slice(0, MAX_STORED_GAMING_CANDIDATES);
+        records = eligible.slice(0, input.semanticEvidence ? MAX_READ_RECORDS : MAX_STORED_GAMING_CANDIDATES);
         refillDeadlineReached = true;
       }
     } finally {

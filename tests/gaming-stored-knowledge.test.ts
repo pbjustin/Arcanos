@@ -631,7 +631,7 @@ describe('stored pages that a model will read', () => {
   describe('whose passage stands far from their beginning', () => {
     const about = 'This Synthetic Quest guide describes the mobile edition of the coast.';
     const dated = 'The bridges were counted in patch 1.04.';
-    const long = ['# Cobalt Coast notes', about, '## Watch posts', patrol(60, 'cliff'), '## Bridges', patrol(260, 'bridge'), dated, patrol(60, 'pier'), '## Frost wyrms', answer].join('\n\n');
+    const long = ['# Cobalt Coast notes', about, '## Watch posts', patrol(60, 'cliff'), '## Bridges', patrol(1_000, 'bridge'), dated, patrol(60, 'pier'), '## Frost wyrms', answer].join('\n\n');
     /** Answers like the repository: the records nearest to the places, as many as were asked for. */
     const serveNear = (rows: GamingKnowledgeProvenanceRecord[], opening: (row: GamingKnowledgeProvenanceRecord) => GamingKnowledgeProvenanceRecord[] = row => [row]) =>
       search.mockImplementation(async (query: unknown) => {
@@ -649,7 +649,8 @@ describe('stored pages that a model will read', () => {
 
     test('are offered with what the beginning says about them', async () => {
       const rows = await parts();
-      expect(rows.length).toBeGreaterThan(20);
+      // More than the repository returns at once.
+      expect(rows.length).toBeGreaterThan(51);
       expect(rows.at(-1)!.searchText).toContain(answer);
       serveNear(rows);
       const found = await retrieve(far);
@@ -659,6 +660,16 @@ describe('stored pages that a model will read', () => {
       const lines = found.sources[0].scopeLines!.join('\n');
       for (const line of ['Synthetic guide', about, dated]) expect(lines).toContain(line);
       expect(found.context).not.toContain('Synthetic guide');
+    });
+
+    test('are offered although a word of their title matches every record', async () => {
+      const rows = await parts();
+      // The word search returns the best match and nineteen others. The record before the best one is not among them.
+      const matched = [rows.at(-1)!, ...rows.slice(10, 29)].map((row, index) => ({ ...row, relevance: index ? 0.1 : 0.4 }));
+      serveNear(rows);
+      const beyond = search.getMockImplementation()!;
+      search.mockImplementation(async (query: unknown) => beside(query) ? beyond(query) : matched);
+      expect((await retrieve(far)).context).toContain('fire arrows');
     });
 
     test.each<[string, (row: GamingKnowledgeProvenanceRecord) => GamingKnowledgeProvenanceRecord[]]>([
