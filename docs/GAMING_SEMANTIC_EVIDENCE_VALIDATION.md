@@ -38,6 +38,14 @@ lane. See [known limitations](#known-limitations). The condition for removing
 each rule is recorded in the
 [migration ledger](audits/gaming/2026-12-21/semantic-evidence-validation/migration-ledger.json).
 
+Before this contract, a semantic review of grounded Gaming prose existed and
+was off by default. `ARCANOS_GAMING_EVIDENCE_JUDGE=required` enabled it under
+the contract `gaming-evidence-judge/v1`, with one audit-lane request and the
+same limits on time, output and retries. This contract replaces that review.
+Its verdict format differs, the review is on by default, and `required` now
+selects the behavior described under [modes and rollback](#modes-and-rollback).
+No value restores the earlier review.
+
 An earlier branch, `claude/moved-session-87fcmm`, explored a judge that
 decides, before an answer is written, whether one acquired passage supports
 an answer to the question. It was reviewed and not merged. This contract keeps
@@ -511,6 +519,26 @@ field, frontend hint or source text can select a mode, a model or a review.
 Under the unset value and `required`, each reviewed answer makes one
 audit-lane request beyond its generation stages. Setting `legacy` returns
 subsequent requests to the wording checks without a deployment of other code.
+
+`legacy` restores the wording checks. It does not restore every changed line.
+These changes apply in every mode:
+
+- A title that joins "Classic" to a sibling modifier has an unknown identity
+  (`GAME_IDENTITY_UNVERIFIED`) where it had a conflicting one
+  (`GAME_MISMATCH`). The page is still not used as evidence. Durable ingestion
+  rejects only a conflicting identity, so it can now store such a page as
+  unverified where it refused it before.
+- The question and the missing-part labels of a discovery query are redacted
+  together.
+- The labels of unanswered parts that are reported after a withheld answer are
+  bounded plain words.
+- The context recovered around an excerpt, which the contradiction check also
+  reads, is bounded to two neighbouring qualifications and 600 characters, and
+  is dropped in guide mode when a following line disavows the excerpt.
+
+The new value takes effect when the service process starts with it. The
+earlier opt-in review cannot be restored by configuration. A full rollback is
+a revert of the change.
 
 Three compatibility mechanisms remain and all are temporary.
 

@@ -109,8 +109,10 @@ parts.
   `main` at the base revision.
 - Test expectations that recorded a false rejection as correct behavior. They
   are rewritten in the `swtor-regression` group as cases that must be
-  delivered: the "Classic and Expert" title that was rejected as another game
-  (`classic-and-expert-title`), a reward list that was withheld because it
+  delivered: a question beside a page titled "Classic and Expert"
+  (`classic-and-expert-title`; the question is answered from a second page,
+  and the page with that title is still rejected, as unverified and no longer
+  as another game), a reward list that was withheld because it
   could not be printed with its limit and a reward that depends on a
   subscription (`reward-list-limit-kept`, `guide-reward-update-limit-kept`),
   and a complete list that ends the page (the `article` layout, whose reward

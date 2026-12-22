@@ -1,0 +1,157 @@
+{
+ "version": 1,
+ "recorded": "2026-12-22",
+ "platform": "Windows 11, Node 24.18.1, npm 11.16.0",
+ "revision": "b567892431977b9179e44daeadd4a1be073c9766",
+ "baseRevision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+ "workingTree": "The revision with uncommitted documentation only: files under docs/ that the following commit adds or changes.",
+ "checks": [
+  {
+   "name": "type-check",
+   "command": "npm run type-check",
+   "exitCode": 0
+  },
+  {
+   "name": "lint",
+   "command": "npm run lint",
+   "exitCode": 0,
+   "errors": 0,
+   "warnings": 76,
+   "warningsInFilesThisChangeTouches": 0
+  },
+  {
+   "name": "railway-configuration",
+   "command": "npm run validate:railway",
+   "exitCode": 0
+  },
+  {
+   "name": "build",
+   "command": "npm run build",
+   "exitCode": 0
+  },
+  {
+   "name": "jest",
+   "command": "node scripts/run-jest.mjs --coverage=false --silent --json",
+   "environment": "JEST_MAX_WORKERS=3, OPENAI_BASE_URL=http://127.0.0.1:9/v1, OPENAI_API_KEY removed from the environment of the run",
+   "exitCode": 1,
+   "suites": {
+    "total": 1125,
+    "passed": 1100,
+    "failed": 4,
+    "skippedWhole": 21,
+    "skippedInPart": 15
+   },
+   "tests": {
+    "total": 30880,
+    "passed": 30383,
+    "failed": 36,
+    "skipped": 461,
+    "skippedInSuitesNamedForPostgres": 444
+   },
+   "failedSuites": [
+    {
+     "suite": "tests/daemon-conversation-continuation-http.e2e.test.ts",
+     "failedTests": 32,
+     "tests": 38
+    },
+    {
+     "suite": "tests/arcanos-code-analysis-workflow.test.js",
+     "failedTests": 2,
+     "tests": 53
+    },
+    {
+     "suite": "tests/action-plan-execution-schema-contract.test.ts",
+     "failedTests": 1,
+     "tests": 4
+    },
+    {
+     "suite": "tests/production-git-source-proof.test.js",
+     "failedTests": 1,
+     "tests": 20
+    }
+   ],
+   "sameSuitesOnMain": {
+    "revision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+    "source": "An earlier run of these four suites in a clean worktree at the base revision, on the same machine.",
+    "failedTests": 36,
+    "tests": 115,
+    "failedTitlesOnlyHere": [],
+    "failedTitlesOnlyOnMain": []
+   }
+  },
+  {
+   "name": "evaluation-script-tests",
+   "command": "node --test scripts/evaluation/*.test.mjs",
+   "exitCode": 0,
+   "tests": 82,
+   "pass": 82,
+   "fail": 0,
+   "cancelled": 0,
+   "skipped": 0,
+   "todo": 0
+  },
+  {
+   "name": "preview-tests",
+   "command": "npm run test:native-pr-preview-e2e",
+   "exitCode": 0,
+   "tests": 67,
+   "pass": 67,
+   "fail": 0,
+   "cancelled": 0,
+   "skipped": 0,
+   "todo": 0
+  },
+  {
+   "name": "live-validation-offline-tests",
+   "command": "npm run test:live-validation:offline",
+   "exitCode": 1,
+   "tests": 611,
+   "pass": 482,
+   "fail": 120,
+   "cancelled": 0,
+   "skipped": 9,
+   "todo": 0,
+   "sameTestsOnMain": {
+    "revision": "10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2",
+    "source": "An earlier run at the base revision on the same machine.",
+    "failedTitlesOnlyHere": [],
+    "failedTitlesOnlyOnMain": []
+   }
+  },
+  {
+   "name": "documentation-audit",
+   "command": "npm run docs:check",
+   "exitCode": 0,
+   "tree": "The staged tree of the commit that adds this file.",
+   "passed": 1858,
+   "failed": 0,
+   "warnings": 0,
+   "generatedIndexesCurrent": true
+  },
+  {
+   "name": "documentation-links",
+   "command": "npm run docs:links -- --local-only",
+   "exitCode": 0,
+   "tree": "The staged tree of the commit that adds this file.",
+   "localTargetsPassed": 1261,
+   "localTargetsFailed": 0
+  },
+  {
+   "name": "whitespace",
+   "command": "git diff --cached --check",
+   "exitCode": 0,
+   "tree": "The staged tree of the commit that adds this file."
+  },
+  {
+   "name": "commit-guard",
+   "command": "npm run guard:commit",
+   "exitCode": 0,
+   "tree": "The staged tree of the commit that adds this file."
+  }
+ ],
+ "notRun": [
+  "The guarded PostgreSQL integration suites: no disposable database was authorized. Their database tests are among the skipped tests.",
+  "Coverage thresholds: the Jest run turned coverage off.",
+  "Any check on another operating system, and GitHub CI."
+ ]
+}
