@@ -15,7 +15,7 @@ import {
 import {
   selectStoredGamingEvidence, projectStoredGamingEvidenceCandidates, selectGamingCoverageEvidence, formatStoredGamingEvidence,
   type GamingStoredEvidenceCandidate, type GamingStoredEvidenceRecord, type GamingStoredEvidenceChunk,
-  type GamingStoredKnowledgeContext, type GamingStoredKnowledgeInput
+  type GamingStoredKnowledgeContext, type GamingStoredKnowledgeInput, type GamingStoredKnowledgeSource
 } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
 import { normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
@@ -617,7 +617,8 @@ export async function evaluateGamingHybridCandidates(
         clearSourceAssessment: sourceAssessment, transientSourceEvidence: true as const,
         fetchedAt: now(), publishedAt: null, provenance: { resolverId: document.resolution.resolverId,
           resolverVersion: document.resolution.resolverVersion, resolutionStrategy: document.resolution.strategy,
-          gameName: input.game, edition: freshness.edition ?? input.edition, gamingClear: sourceAssessment,
+          // A page whose edition only a reading can settle is not labelled with the requested one.
+          gameName: input.game, edition: freshness.edition ?? (editionPending ? undefined : input.edition), gamingClear: sourceAssessment,
           approvedContentHash: contentHash, hybridFreshness: { ...freshness } },
         relevance: overviewOnly(chunk) ? 0 : Math.max(gamingTermCoverage(chunk.text, terms), v2 && (hasGamingRelevantGuideContribution(chunk.text, input, requestRequirements)
           || requestRequirements.some(requirement => gamingTermCoverage(chunk.text, requirement.terms) === 1)) ? 0.25 : 0)
@@ -710,6 +711,7 @@ export async function evaluateGamingHybridCandidates(
     requiredSourceIds: requiredGamingHybridSourceIds(input, accepted) } : selectionInput, limits, undefined, assessGamingRequestCoverage);
   const knowledge = formatStoredGamingEvidence(selected, input, limits);
   retainHybridJudgeSpans(knowledge.evidence, accepted, false, context.evidenceReading === true);
+  if (context.evidenceReading) retainHybridSourceScope(knowledge.sources, accepted);
   knowledge.context = knowledge.context.replaceAll('Origin: stored gaming knowledge;', 'Origin: backend-validated transient Gaming evidence;');
   const selectedIds = new Set(knowledge.sources.map(source => source.sourceId));
   for (const evaluation of evaluations) {
@@ -801,6 +803,17 @@ function retainHybridJudgeSpans(chunks: readonly GamingStoredEvidenceChunk[] | u
   }
 }
 
+/** What each page says it is about, and the names that a reading has to find there where the backend could not settle its
+ * game or edition. Every lane needs both: without them a page of unresolved scope would pass for an established one. */
+function retainHybridSourceScope(sources: readonly GamingStoredKnowledgeSource[], accepted: readonly GamingHybridAcceptedCandidate[]) {
+  for (const source of sources) {
+    const candidate = accepted.find(item => item.candidateId === source.sourceId);
+    if (!candidate) continue;
+    source.scopeLines = gamingSourceScopeLines(gamingGameScopedText(candidate.document, candidate.sourceContext.game));
+    if (candidate.scopePending) source.scopePending = candidate.scopePending;
+  }
+}
+
 /** The semantic lane's evidence is an admitted record read whole, so its
  * witness is a range that holds the whole record. Otherwise recover the
  * excerpt's witness, except where the page's own text rules the record out.
@@ -853,8 +866,9 @@ export function selectGamingHybridAcceptedEvidence(input: GamingStoredKnowledgeI
   });
   const limits = hybridEvidenceLimits();
   const fullPool: GamingStoredKnowledgeContext = { context: '', sources: accepted.map(candidate => ({
-    sourceId: candidate.candidateId, game: candidate.sourceContext.game, edition: candidate.freshness.edition ?? candidate.sourceContext.edition,
-    url: candidate.publicUrl, sourceType: candidate.sourcePolicy.category, origin: 'live',
+    sourceId: candidate.candidateId, game: candidate.sourceContext.game,
+    edition: candidate.freshness.edition ?? (candidate.scopePending ? undefined : candidate.sourceContext.edition),
+    ...(candidate.scopePending ? { scopePending: candidate.scopePending } : {}), url: candidate.publicUrl, sourceType: candidate.sourcePolicy.category, origin: 'live',
     fetchedAt: candidate.freshness.fetchedAt, snippet: '', clearSourceAssessment: candidate.sourceAssessment,
     freshnessMetadata: { ...candidate.freshness }
   })), evidence: records.map(record => ({ sourceId: record.sourceId, revisionId: record.revisionId, recordId: record.recordId,
@@ -870,17 +884,13 @@ export function selectGamingHybridAcceptedEvidence(input: GamingStoredKnowledgeI
     const pool = projectStoredGamingEvidenceCandidates(records, selectionInput, limits);
     retainHybridJudgeSpans(pool.map(candidate => candidate.evidence), accepted, true);
     // The later passes measure a live source's longer header. Measure it here too.
-    for (const { source } of pool) {
-      source.origin = 'live';
-      const candidate = accepted.find(item => item.candidateId === source.sourceId);
-      // What the page says it is about. Only the reading of the evidence uses it.
-      if (candidate) source.scopeLines = gamingSourceScopeLines(gamingGameScopedText(candidate.document, candidate.sourceContext.game));
-      if (candidate?.scopePending) source.scopePending = candidate.scopePending;
-    }
+    for (const { source } of pool) source.origin = 'live';
+    retainHybridSourceScope(pool.map(candidate => candidate.source), accepted);
     selected = selectGamingSemanticEvidence(pool, input, gamingSemanticLimits(limits), selectionInput.requiredSourceIds, FINAL_SELECTION_RESERVE_CHARS);
   } else selected = selectStoredGamingEvidence(records, selectionInput, limits, undefined, assessGamingRequestCoverage);
   const knowledge = formatStoredGamingEvidence(selected, input, limits);
   if (!input.semanticEvidence) retainHybridJudgeSpans(knowledge.evidence, accepted, false, context.evidenceReading === true);
+  if (context.evidenceReading) retainHybridSourceScope(knowledge.sources, accepted);
   knowledge.materialConflict = hasGamingMaterialConflict(fullAssessment);
   knowledge.structuralConflictAssessmentUnavailable = fullAssessment.blockingFindings
     .some(finding => finding.code === 'STRUCTURAL_CONFLICT_ASSESSMENT_UNVERIFIED');

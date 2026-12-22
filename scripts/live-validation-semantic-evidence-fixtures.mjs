@@ -32,6 +32,9 @@ export function simulatedProvider(reply) {
 }
 
 const NO_DIFFERENCE = { subject: 'SAME', relation: 'SAME', amount: 'NONE', scope: 'SAME', limits: 'NONE' };
+/** No simulated reader passes over a request, so what is left of a question asks for nothing. */
+const restOf = data => (data.rest ?? []).map(([part]) => ({ part, asks: 'NOTHING' }));
+const leftOutOf = data => (data.leftOut ?? []).map(({ source, scope }) => ({ source, scope }));
 const linesOf = (data, sources) => data.passages.filter(passage => !sources || sources.includes(passage.source)).flatMap(passage => passage.lines);
 /** The first line that holds a quoted text, or that the quoted text holds, with words that stand in it. */
 function witness(lines, quotes) {
@@ -101,7 +104,7 @@ export function labelledModels(items, { approve = false } = {}) {
       return { unit, lines: [], words: '', ...NO_DIFFERENCE, relation: 'NOT_STATED', verdict: !label || label.label === 'SUPPORTED' ? 'UNSUPPORTED' : label.label };
     }));
     const upheld = units.filter(unit => unit.verdict === 'SUPPORTED').map(unit => unit.unit);
-    return { binding: data.binding, units, unlisted: [], requests: data.requests.map(([request, asks]) => {
+    return { binding: data.binding, units, rest: restOf(data), leftOut: leftOutOf(data), requests: data.requests.map(([request, asks]) => {
       const part = item.labels.request.find(row => row.text.includes(asks) || asks.includes(row.text));
       const answered = upheld.length > 0 && (approve || part?.status !== 'NOT_ANSWERED');
       return { request, units: answered ? upheld : [], status: answered ? 'ANSWERED' : 'NOT_ANSWERED' };
@@ -173,7 +176,7 @@ export function literalModels(cases) {
           : { unit, lines: [], words: '', ...NO_DIFFERENCE, relation: 'NOT_STATED', verdict: 'UNSUPPORTED' };
       }));
       const upheld = units.filter(unit => unit.verdict === 'SUPPORTED').map(unit => unit.unit);
-      return { binding: data.binding, units, unlisted: [], requests: data.requests.map(([request]) => ({ request, units: upheld, status: upheld.length ? 'ANSWERED' : 'NOT_ANSWERED' })) };
+      return { binding: data.binding, units, rest: restOf(data), leftOut: leftOutOf(data), requests: data.requests.map(([request]) => ({ request, units: upheld, status: upheld.length ? 'ANSWERED' : 'NOT_ANSWERED' })) };
     }
     if (format === 'gaming_intake_card_v1') return { task_card: 'Use the acquired evidence, keep every condition and cite each statement.' };
     if (format?.startsWith('trinity_structured_reasoning')) {

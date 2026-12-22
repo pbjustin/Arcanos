@@ -33,6 +33,12 @@ export interface GamingUnstatedParts { parts: readonly string[]; notice?: string
   /** A guide the player supplied is about something else. */
   suppliedGuideOutOfScope?: true }
 export type GamingUnstatedPartsCarrier = { [GAMING_UNSTATED_PARTS]?: GamingUnstatedParts };
+/** The same answer with public fields added. The server-only bindings above are not enumerable, so a spread would lose them,
+ * and later steps would take a reviewed answer for one that still has to be composed. */
+export function extendGamingAnswerData<Data extends object, Fields extends object>(data: Data, fields: Fields): Data & Fields {
+  return Object.assign(Object.defineProperties({}, Object.getOwnPropertyDescriptors(data)) as Data, fields);
+}
+
 export function hasBoundGamingPresentedAnswer(data: GamingPresentedAnswerCarrier & { response: string }): boolean {
   const binding = data[GAMING_PRESENTED_ANSWER];
   return binding?.policyVersion === GAMING_CLEAR_PRESENTATION_POLICY_VERSION && binding.subjectHash === gamingClearHash(data.response);

@@ -1843,6 +1843,60 @@ describe('grounded request coverage and delivery', () => {
   const update = 'What changed in the latest Elden Ring patch? Cite the official patch notes.';
   const comma = 'In the latest Elden Ring patch, what changed about combat balance? Cite the official patch notes.';
   const buffs = 'What buffs or nerfs were in the latest patch?';
+  /** Synthetic release data in the reviewed HTML shape. The neighboring expansion news is unrelated to the base game's patch-notes section. */
+  function publishPatch(notes: string) {
+    pages.set(new URL(index).pathname, `<html><title>Elden Ring news</title><body><main><h1>Latest News on ELDEN RING</h1>
+      <div class="search__section"><h2>Game Release (1)</h2><ul class="cards-list"><li><a href="/other">
+      <h3>ELDEN RING Shadow Of The Erdtree - Global Release Timings</h3><time>14/06/2024</time></a></li></ul></div>
+      <div class="search__section"><h2 id="patch-notes">Patch Notes (1)</h2><ul class="cards-list"><li><a href="${article}">
+      <h3>Elden Ring – Patch Notes Version 1.10</h3><time>08/09/2026</time></a></li></ul></div></main></body></html>`);
+    pages.set(new URL(article).pathname, `<html><title>Elden Ring – Patch Notes Version 1.10</title><body><main>
+      <h1>Elden Ring – Patch Notes Version 1.10</h1><p>Patch 1.10 has been released for ELDEN RING.</p>
+      <p>Targeted Platforms</p><p>PlayStation 4 / PlayStation 5 / Xbox One / Xbox Series X|S / Steam</p>
+      <p>${notes}</p><p>App Ver. 1.10</p><p>Regulation Ver. 1.10.1</p><p>This update is required for online play.</p>
+      </main></body></html>`);
+  }
+  /** Ask about the patch and follow the workflow to the publisher's own pages. */
+  async function askAboutPatch() {
+    const run = harness();
+    const initial = await run.query({ question: patchQuestion, semanticAssistance: { version: semanticVersion, evidenceNeed: 'current_patch' } });
+    return (await run.submit(initial.result, [index])).result;
+  }
+
+  it.each([
+    ['the text the server printed', (text: string) => text, true],
+    ['the printed text without a remark that a model put below it', (text: string) => text + '\n\nThis probably affects greatswords too.', true],
+    ['no text that a model wrote in its place', () => change + ' [2]', false],
+    ['no printed text that a model changed', (text: string) => text.replace('Increased', 'Doubled'), false]
+  ] as const)('delivers %s in a patch report, without a review', async (_label, returned, delivered) => {
+    publishPatch(change);
+    let printed = '';
+    trinity.mockImplementation(async provider => {
+      const { render, format } = provider.context.runOptions!.gamingPatchSelection!;
+      const { items } = format.json_schema.schema.properties!.claims as { items: { enum: string[] } };
+      printed = render(JSON.stringify({ claims: items.enum }));
+      return { result: returned(printed), gamingPresentationPolicy: provider.context.runOptions?.gamingPresentationPolicy,
+        meta: { provider: { finishReason: 'stop' } } };
+    });
+    const result = await askAboutPatch();
+    expect(trinity).toHaveBeenCalledTimes(1);
+    expect(printed).toContain('- ' + change + ' [2]');
+    expect(result.answer?.response).toBe(delivered ? printed : undefined);
+    expect(result.nextAction).toBe(delivered ? 'answer' : 'stop');
+  });
+
+  it.each([[noChanges, true], [noChanges, false], ['Combat balance was unchanged.', true]] as const)(
+    'reviews what the closed selection never prints, a release without the asked change: %s (stated: %s)', async (notes, stated) => {
+      publishPatch(notes);
+      auditWith({ statements: [{ says: noChanges, evidence: [notes], ...(stated ? {} : { verdict: 'CONTRADICTED' as const, reason: 'NEGATION' as const }) }],
+        request: [{ text: patchQuestion, status: 'ANSWERED' }] });
+      completeWith(noChanges + ' [2]');
+      const result = await askAboutPatch();
+      expect(trinity.mock.calls[0][0].context.runOptions).not.toHaveProperty('gamingPatchSelection');
+      expect(trinity.mock.calls[0][0].context.runOptions).toMatchObject({ gamingEvidenceReview: true });
+      if (stated) expect(result).toMatchObject({ state: 'answer_ready', freshnessStatus: 'current', effectivePatch: '1.10', answer: { response: noChanges + ' [2]' } });
+      else expect(result.answer).toBeUndefined();
+    });
 
   it.each([
     { notes: fix, answer: negative + ' [2]', ok: true },
@@ -1897,18 +1951,9 @@ describe('grounded request coverage and delivery', () => {
     { notes: 'Corrected some text in the credits.', answer: noChanges + ' [2]', ok: false, blocked: true },
     { notes: fix, answer: negative + ' [2]', ok: false, blocked: true, articleOnly: true }
   ])('checks release scope, support and article citation for $notes / $answer / $prompt', async ({ notes, answer, ok, blocked, articleOnly, prompt = patchQuestion }) => {
-    // Synthetic release data uses the reviewed HTML shape. The neighboring
-    // expansion news is unrelated to the base game's patch-notes section.
-    pages.set(new URL(index).pathname, `<html><title>Elden Ring news</title><body><main><h1>Latest News on ELDEN RING</h1>
-      <div class="search__section"><h2>Game Release (1)</h2><ul class="cards-list"><li><a href="/other">
-      <h3>ELDEN RING Shadow Of The Erdtree - Global Release Timings</h3><time>14/06/2024</time></a></li></ul></div>
-      <div class="search__section"><h2 id="patch-notes">Patch Notes (1)</h2><ul class="cards-list"><li><a href="${article}">
-      <h3>Elden Ring – Patch Notes Version 1.10</h3><time>08/09/2026</time></a></li></ul></div></main></body></html>`);
-    pages.set(new URL(article).pathname, `<html><title>Elden Ring – Patch Notes Version 1.10</title><body><main>
-      <h1>Elden Ring – Patch Notes Version 1.10</h1><p>Patch 1.10 has been released for ELDEN RING.</p>
-      <p>Targeted Platforms</p><p>PlayStation 4 / PlayStation 5 / Xbox One / Xbox Series X|S / Steam</p>
-      <p>${notes}</p><p>App Ver. 1.10</p><p>Regulation Ver. 1.10.1</p><p>This update is required for online play.</p>
-      </main></body></html>`);
+    // Prose about a patch is checked by its wording only in the rollback mode. These rows go when that mode is removed.
+    process.env[evidenceMode] = 'legacy';
+    publishPatch(notes);
     const run = harness();
     completeWith(answer);
     const initial = await run.query({ question: prompt, semanticAssistance: { version: semanticVersion, evidenceNeed: 'current_patch' } });

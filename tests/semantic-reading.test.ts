@@ -118,6 +118,24 @@ describe('semantic reading assessment', () => {
       excluded: [{ source: 1, scope: 'OTHER_SUBJECT' }, { source: 2, scope: 'OTHER_VERSION' }] });
   });
 
+  it('leaves a page out only for a line that shows why', () => {
+    const made = request();
+    const unexplained = withSource(careful(made), 1, { lines: [] });
+    expect(assessSemanticReading(made, unexplained)).toMatchObject({ status: 'STATED', excluded: [] });
+    // Where the backend itself could not tell what the page is about, it stays out without a line that names the subject.
+    const pending = request({ sources: [SOURCES[0], { ...SOURCES[1], mustName: [['Mark IV']] }] });
+    expect(assessSemanticReading(pending, withSource(careful(pending), 1, { lines: [] }))).toMatchObject({ status: 'STATED', excluded: [{ source: 2 }] });
+  });
+
+  it('takes the words of a request in the order of the question, with other words between them', () => {
+    const made = request({ question: 'When and where do I reset the meter?' });
+    const reply = (...asks: string[]): SemanticReadingDocument => ({ binding: made.binding, sources: careful(made).sources, conflicts: [],
+      requests: [...asks.map(text => row('q1', text, { lines: ['e1'], status: 'STATED' })), row('q2', made.segments[1].text, { status: 'NOT_STATED' })] });
+    expect(assessSemanticReading(made, reply('When do I reset the meter', 'where do I reset the meter')).status).toBe('STATED');
+    expect(assessSemanticReading(made, reply('reset the meter when'))).toEqual(invalid('QUESTION_WORDS'));
+    expect(assessSemanticReading(made, reply('When do I never reset the meter'))).toEqual(invalid('QUESTION_WORDS'));
+  });
+
   it('names every part of the question that is not stated in full', () => {
     const made = request();
     // Lines that state only part of it do not make it stated.
@@ -149,8 +167,11 @@ describe('semantic reading assessment', () => {
     expect(conflicting(['e1', 'e2'])).toEqual({ status: 'CONFLICTING', lines: ['e1', 'e2'] });
     // It stands ahead of a part that is not stated: discovery is told about the conflict first.
     expect(conflicting(['e1', 'e2'], withRow(careful(made), 2, { lines: [], status: 'NOT_STATED' })).status).toBe('CONFLICTING');
-    // One side is on a page about another meter.
-    expect(conflicting(['e2', 'e4']).status).toBe('STATED');
+    // A reading that leaves out a page the backend had tied to the subject, and still finds it in conflict, contradicts itself.
+    expect(conflicting(['e2', 'e4'])).toEqual({ status: 'CONFLICTING', lines: ['e2', 'e4'] });
+    // A page of unresolved subject is left out for good. What it says disputes nothing.
+    const unresolved = request({ sources: [SOURCES[0], { ...SOURCES[1], mustName: [['Mark IV']] }] });
+    expect(assessSemanticReading(unresolved, { ...careful(unresolved), conflicts: [{ lines: ['e2', 'e4'] }] }).status).toBe('STATED');
     const aside = withRow(withRow(careful(made), 1, { limits: [] }), 1, { lines: ['e1'] });
     expect(conflicting(['e3', 'e2'], withRow(aside, 2, { lines: ['e1'] })).status).toBe('STATED');
     for (const lines of [['e1'], [], ['e1', 'e1'], ['e1', 'e99'], ['a1', 'e1']]) expect(conflicting(lines)).toEqual(invalid('READING_REFERENCE'));

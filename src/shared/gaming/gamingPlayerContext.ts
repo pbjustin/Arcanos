@@ -103,6 +103,16 @@ function questionScope(prompt: string, preposition: 'on' | 'in', values: Readonl
   return values[clean(targets[0][1]).toLowerCase()];
 }
 
+const OTHER_PLATFORMS = 'ps[1-5]|playstation(?:\\s+\\d)?|xbox(?:\\s+(?:one|series\\s+[xs]))?|nintendo(?:\\s+switch)?|switch|steam\\s+deck|linux|windows|mac(?:os)?|console|mobile';
+const OTHER_REGIONS = 'latin\\s+america|middle\\s+east|africa|china|korea|us(?=\\s+(?:servers?|regions?|release))|usa|uk|eu|apac|emea|na|sa|oce';
+
+/** Whether a label is the name of a platform or a region, and nothing more. */
+export function isGamingScopeName(kind: 'platform' | 'region', value: string): boolean {
+  const [known, others] = kind === 'platform' ? [QUESTION_PLATFORMS, OTHER_PLATFORMS + '|steam|xbox\\s+(?:360|series\\s+x\\|s)|nintendo\\s+switch\\s+2|switch\\s+2|android|ios|all\\s+platforms']
+    : [QUESTION_REGIONS, OTHER_REGIONS + '|us|global|worldwide|asia'];
+  return new RegExp('^(?:' + [...Object.keys(known), others].join('|') + ')$', 'iu').test(clean(value));
+}
+
 /** Narrow user-request scope only. Source claims and acquired metadata never enter this parser. */
 export function resolveGamingQuestionScope(prompt: string): { platform?: string; region?: string } {
   const question = prompt.replace(/https?:\/\/\S+/giu, '');
@@ -110,10 +120,8 @@ export function resolveGamingQuestionScope(prompt: string): { platform?: string;
   // do not identify one safe request target. Leave them for material clarification.
   if (/["`“”]|(?:^|\s)'[^']+'/u.test(question) || /\b(?:if|suppose|imagine|hypothetical|not|never|without|except|excluding|avoid(?:ing)?|other\s+than|neither|nor|instead|rather|compare|versus|vs|no\s+longer|used\s+to|(?:don|doesn|didn|isn|aren|wasn|weren|won|can)['’]?t)\b/iu.test(question)
     || /\b(?:guide|source|article|page|snippet|title)\s+(?:is|says|states|claims|mentions|describes|reports|lists|contains|includes)\b|\baccording\s+to\b/iu.test(question)) return {};
-  const platform = questionScope(question, 'on', QUESTION_PLATFORMS,
-    'ps[1-5]|playstation(?:\\s+\\d)?|xbox(?:\\s+(?:one|series\\s+[xs]))?|nintendo(?:\\s+switch)?|switch|steam\\s+deck|linux|windows|mac(?:os)?|console|mobile');
-  const region = questionScope(question, 'in', QUESTION_REGIONS,
-    'latin\\s+america|middle\\s+east|africa|china|korea|us(?=\\s+(?:servers?|regions?|release))|usa|uk|eu|apac|emea|na|sa|oce');
+  const platform = questionScope(question, 'on', QUESTION_PLATFORMS, OTHER_PLATFORMS);
+  const region = questionScope(question, 'in', QUESTION_REGIONS, OTHER_REGIONS);
   return { ...(platform ? { platform } : {}), ...(region ? { region } : {}) };
 }
 

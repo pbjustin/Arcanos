@@ -195,6 +195,17 @@ describe('judged recommendation delivery', () => {
     expect(JSON.stringify(events)).not.toContain('wheel');
   });
 
+  it('reviews and delivers what the player will see, and nothing that is hidden from either', async () => {
+    generate.mockResolvedValue(completed(answer.replace('brass', '\u202Ebrass\u202C') + ' [1]'));
+    expect((await run('build')).data.response).toContain(answer + ' [1]');
+    expect(offered().blocks[0].units.map(([, unit]) => unit)).toContain(answer);
+    review.mockClear();
+    generate.mockResolvedValue(completed(answer.replace('.', ' <!-- only at low tide -->.') + ' [1]'));
+    const result = await run('build');
+    expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(audits()).toEqual([SEMANTIC_READING_FORMAT]);
+  });
+
   it.each(['[2]', '[1](https://unrelated.example/)', 'This works on the latest patch. [1]'])(
     'keeps deterministic attribution and applicability vetoes before review (%s)', async suffix => {
       generate.mockResolvedValue(completed(answer + ' ' + suffix));
@@ -408,7 +419,7 @@ describe('judged recommendation delivery', () => {
     });
 
     it('writes nothing when every source is about something else, and reports a conflict as one', async () => {
-      audit(read(), readingReply(reply => ({ ...reply, sources: reply.sources.map((row: object) => ({ ...row, scope: 'OTHER_VERSION' })) })));
+      audit(read(), readingReply(reply => ({ ...reply, sources: reply.sources.map((row: object) => ({ ...row, lines: ['e1'], scope: 'OTHER_VERSION' })) })));
       const outside = await run('guide');
       audit(read(), readingReply(reply => ({ ...reply, conflicts: [{ lines: ['e2', 'e3'] }] })));
       const conflicting = await run('guide');
@@ -549,6 +560,45 @@ describe('judged recommendation delivery', () => {
       expect(audits()).toEqual([SEMANTIC_READING_FORMAT]);
       expect(presented(result)).toBeUndefined();
       expect(result.data.response).not.toContain('dodge left');
+    });
+
+    it.each([
+      ['ties another line to the question', 'The left dodge after a block is safest at dusk.', {}],
+      ['finds a restriction that the closed text leaves out', 'It works only while the tide is low.', { conditions: ['works only while the tide is low'] }]
+    ] as const)('has a procedure written and reviewed as prose when the reading %s', async (_label, beside, change) => {
+      const prose = 'Block a strike and dodge left at once. The tide has to be low, and dusk is safest.';
+      const evidence = 'conditions' in change ? ['immediately dodge left', beside.slice(3)] : [beside];
+      const tied = read({ says: 'dodge left at once', evidence, ...change, ...('conditions' in change ? { conditions: [...change.conditions] } : {}) },
+        { says: 'The tide has to be low', evidence });
+      tied.request[0].text = sidestepQuestion;
+      audit(tied);
+      generate.mockImplementation(async request => completed(deliverDraftedGamingAnswer(optionsOf(request), prose + ' [1]')));
+      const selected = knowledge(sidestep, sidestep + '\n' + beside);
+      const result = await run('guide', selected, {}, sidestepQuestion);
+      expect(optionsOf(generate.mock.calls[0][0])).not.toHaveProperty('gamingGameplaySelection');
+      expect(audits()).toEqual(SEMANTIC_AUDIT_FORMATS);
+      expect(presented(result)?.factualIntegrity).toBe('semantic_evidence_v1');
+      expect(result.data.response).toContain(prose);
+    });
+
+    it('reviews prose about a patch like any other, unless the publisher\'s own text is printed', async () => {
+      const reviewGamingClaim = jest.fn(() => true as const);
+      const patch = (validation?: 'legacy') => {
+        select(validation);
+        generate.mockClear(); review.mockClear();
+        return runGameplayPipeline({ prompt: question, game, mode: 'guide', guideUrls: [], auditEnabled: false },
+          { knowledge: knowledge(), current: true, requireRequestCoverage: true, reviewGamingClaim } as never, { client: {} as never, skipStoredRetrieval: true });
+      };
+      const result = await patch();
+      expect(audits()).toEqual(SEMANTIC_AUDIT_FORMATS);
+      expect(optionsOf(generate.mock.calls[0][0])).toMatchObject({ gamingEvidenceReview: true });
+      // The wording checks of the rollback mode do not stand in for the review.
+      expect(optionsOf(generate.mock.calls[0][0])).not.toHaveProperty('reviewGamingClaim');
+      expect(presented(result)?.factualIntegrity).toBe('semantic_evidence_v1');
+      expect(reviewGamingClaim).not.toHaveBeenCalled();
+      await patch('legacy');
+      expect(audits()).toEqual([]);
+      expect(optionsOf(generate.mock.calls[0][0])).toMatchObject({ reviewGamingClaim });
     });
 
     it.each(lanes)('tells Trinity that the prose is reviewed exactly where it is: %s', async (_label, validation, start, decidedBy) => {

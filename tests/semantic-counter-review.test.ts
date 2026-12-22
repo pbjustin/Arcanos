@@ -77,6 +77,15 @@ describe('semantic counter-review', () => {
     expect(assessSemanticCounterReview(made, amend(careful(made), claim, { verdict: 'NOT_STATED', lines: [], words: '' }))).toEqual({ status: 'DISPUTED', unit, reason: 'NOT_STATED' });
   });
 
+  it('must rest every statement on a line that the other review named as well', () => {
+    const made = counter();
+    const units = made.claims.map(claim => claim.unit);
+    const reviewed = (...lines: string[][]) => new Map(lines.map((ids, index) => [units[index]!, ids]));
+    expect(assessSemanticCounterReview(made, careful(made), reviewed(['e1'], ['e2', 'e1'], ['e3']))).toEqual({ status: 'UPHELD' });
+    expect(assessSemanticCounterReview(made, careful(made), reviewed(['e1'], ['e1'], ['e3']))).toEqual({ status: 'DISPUTED', unit: units[1], reason: 'OTHER_EVIDENCE' });
+    expect(assessSemanticCounterReview(made, careful(made), reviewed(['e1'], ['e2']))).toEqual({ status: 'DISPUTED', unit: units[2], reason: 'OTHER_EVIDENCE' });
+  });
+
   it.each<[string, string, (document: SemanticCounterDocument) => unknown]>([
     ['COUNTER_SCHEMA', 'no reply', () => undefined],
     ['COUNTER_SCHEMA', 'an added score', document => ({ ...document, score: 1 })],

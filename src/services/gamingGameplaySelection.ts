@@ -16,7 +16,12 @@ export interface GamingGameplaySelection extends GamingEvidenceSelection {
   matchesDelivery(answer: string): boolean;
   present(answer: string, honesty?: TrinityReasoningHonesty): string;
   coverageText(answer: string): string;
+  /** For each objective, the page text that a selection may print for it. One of them is printed, or several for an effect. */
+  printable: ReadonlyArray<readonly GamingPrintedText[]>;
 }
+
+/** Text that a closed renderer copies from a page, with the number of its source. */
+export interface GamingPrintedText { source: number; text: string }
 
 type Content = { steps: string[] } | { effect: string };
 type Fact = { id: string; requirement: string; subject: string; source: number } & Content;
@@ -138,6 +143,8 @@ export function createGamingGameplaySelection(input: GamingRetrievalPolicyInput,
   const matchesDelivery = (answer: string) => delivered !== undefined && answer === delivered && binding === fingerprint();
   return {
     sourceCatalog,
+    printable: requirements.map(({ requirement }) => facts.filter(fact => fact.requirement === requirement)
+      .map(fact => ({ source: fact.source, text: 'steps' in fact ? fact.steps.join('\n') : fact.effect }))),
     instructions: 'Check the original question, reasoning draft and selected evidence independently. Interpret equivalent wording in context. '
       + 'Read the complete passage to resolve unfamiliar actions, references and alternatives. Reject a suggested objective '
       + 'that changes the player’s intent, even if the named subject is present. '

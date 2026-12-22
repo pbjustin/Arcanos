@@ -35,9 +35,13 @@ export interface OfferedSemanticReview {
   binding: string;
   question: string;
   requests: Array<[string, string]>;
+  /** The words of the question that no request repeats, by part. */
+  rest?: Array<[string, string]>;
   limits?: string[];
   /** What each source says it is about. It shows a scope and supports nothing. */
   sources?: Array<{ source: number; about: string[] }>;
+  /** Pages that the evidence reading left out, with the scope it gave them. */
+  leftOut?: Array<{ source: number; scope: 'OTHER_SUBJECT' | 'OTHER_VERSION'; about: string[] }>;
   blocks: Array<{ block: number; sources: number[]; units: Array<[string, string]> }>;
   passages: OfferedPassages[];
 }
@@ -126,7 +130,8 @@ export interface SemanticVerdictDocument {
   binding: string;
   units: Array<{ unit: string; lines: string[]; words: string } & Compared & { verdict: SemanticVerdict }>;
   requests: Array<{ request: string; units: string[]; status: 'ANSWERED' | 'NOT_ANSWERED' }>;
-  unlisted: string[];
+  rest: Array<{ part: string; asks: 'NOTHING' | 'SOMETHING' }>;
+  leftOut: Array<{ source: number; scope: 'APPLIES' | 'OTHER_SUBJECT' | 'OTHER_VERSION' | 'NOT_STATED' }>;
 }
 export interface SemanticCounterReply {
   binding: string;
@@ -278,6 +283,10 @@ const DIFFERENCES: Record<SemanticReason, Partial<Compared>> = {
 };
 const amountOf = (text: string) => /\d/u.test(text) ? 'SAME' as const : 'NONE' as const;
 
+/** A reviewer that takes the earlier reading's word for the pages it left out. A test that doubts it replaces the rows. */
+const agreeOnLeftOut = (review: OfferedSemanticReview): SemanticVerdictDocument['leftOut'] =>
+  (review.leftOut ?? []).map(({ source, scope }) => ({ source, scope }));
+
 /**
  * The verdict a careful reviewer returns for an authored reading.
  *
@@ -345,10 +354,14 @@ export function judgeAuthoredReading(review: OfferedSemanticReview, reading: Aut
     const answered = answering.length > 0 && parts.every((part, index) => part.status !== 'NOT_ANSWERED' && serving[index].length > 0);
     return { request, units: answered ? answering : [], status: answered ? 'ANSWERED' as const : 'NOT_ANSWERED' as const };
   });
-  // A careful reviewer notices a part of the question that was not put on the list.
-  const unlisted = askedParts(reading).filter(part => !review.requests.some(([, asks]) => covers(part, asks) || covers({ ...part, text: asks }, part.text)))
-    .map(part => part.text);
-  return { binding: review.binding, units, requests, unlisted };
+  // A careful reviewer sees which of the remaining words belong to a part of the question that was not put on the list.
+  const passedOver = askedParts(reading).filter(part => !review.requests.some(([, asks]) => covers(part, asks) || covers({ ...part, text: asks }, part.text)))
+    .map(part => new Set(wordsOf(part.text)));
+  const shares = (text: string) => passedOver.map(words => wordsOf(text).filter(word => words.has(word)).length);
+  const most = passedOver.map((_, index) => Math.max(0, ...(review.rest ?? []).map(([, text]) => shares(text)[index])));
+  const rest = (review.rest ?? []).map(([part, text]) => ({ part,
+    asks: shares(text).some((count, index) => count > 0 && count === most[index]) ? 'SOMETHING' as const : 'NOTHING' as const }));
+  return { binding: review.binding, units, requests, rest, leftOut: agreeOnLeftOut(review) };
 }
 
 /**
@@ -417,7 +430,8 @@ export function approveEverything(review: OfferedSemanticReview, exceptControl =
     if (row && !units.some(item => item.verdict === 'SUPPORTED' && item.lines.includes(limit))) row.lines.push(limit);
   }
   const real = review.blocks.flatMap(block => block.units).filter(([, says]) => !isControlStatement(says)).map(([unit]) => unit);
-  return { binding: review.binding, units, requests: review.requests.map(([request]) => ({ request, units: real, status: 'ANSWERED' })), unlisted: [] };
+  return { binding: review.binding, units, requests: review.requests.map(([request]) => ({ request, units: real, status: 'ANSWERED' })),
+    rest: (review.rest ?? []).map(([part]) => ({ part, asks: 'NOTHING' })), leftOut: agreeOnLeftOut(review) };
 }
 
 /**

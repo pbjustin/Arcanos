@@ -130,6 +130,24 @@ export function resolveGamingGuideCitations(answer: string, knowledge: GamingSto
   return finish(resolved + answer.slice(offset));
 }
 
+// Markup that hides text or shows something else in its place: a comment, a tag with a slash or attributes, an image, and a
+// line that only defines a link.
+const REPLACED_TEXT = /(?<!\\)(?:<!|<\/[a-z]|<[a-z][a-z\d-]*(?:\s[^<>]*|\/)>|!\[)/iu;
+
+/**
+ * Model prose as a player sees it, for the reviews and for delivery alike.
+ * Control and format characters show nothing or reorder their neighbours, so
+ * they are removed. The two joiners stay: they belong to the words of some
+ * scripts. A bare name in angle brackets, such as a key, would vanish as a tag
+ * and is escaped. Nothing is returned for text that carries markup whose
+ * content a player does not see as the reviews read it.
+ */
+export function gamingVisibleProse(answer: string): string | undefined {
+  const text = answer.replace(/(?![\u200C\u200D])\p{Cf}|(?![\t\n\r])\p{Cc}/gu, '')
+    .replace(/(?<!\\)<([a-z][\p{L}\d +-]{0,23})>/giu, '\\<$1\\>');
+  return REPLACED_TEXT.test(text) || MARKDOWN_REFERENCE_DEFINITION.test(text) ? undefined : text;
+}
+
 /** Partition every visible paragraph at its own citation boundaries. Only exact
  * server notices are outside the judgment: `qualifications` lead the answer
  * and `closingNotices` end it. Preserve the original text for semantic review,

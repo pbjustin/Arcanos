@@ -320,7 +320,10 @@ describe('gamingSemanticLaneEligible', () => {
     ['a meta question', { game, mode: 'meta', prompt: 'Which strategy is strongest?' }],
     ['a recommendation that mentions the latest patch', { game, mode: 'meta', prompt: 'What is the best build after the latest patch changes?' }],
     ['an execution request in build mode', { game, mode: 'build', prompt: 'How do I perform a parry?' }],
-    ['an execution request in meta mode', { game, mode: 'meta', prompt: 'How do I perform a parry?' }]
+    ['an execution request in meta mode', { game, mode: 'meta', prompt: 'How do I perform a parry?' }],
+    // Its closed renderer is a choice inside the lane and no longer a way around it.
+    ['a bound execution request', { game, mode: 'guide', prompt: 'How do I perform a parry?' }],
+    ['a bound execution request beside another question', { game, mode: 'guide', prompt: 'How do I perform a parry? Where is the reef key?' }]
   ])('admits %s', (_label, input) => {
     expect(gamingSemanticLaneEligible(input)).toBe(true);
   });
@@ -333,12 +336,8 @@ describe('gamingSemanticLaneEligible', () => {
       .map(item => 'Where is the ' + item + '?').join(' ') }],
     ['a patch-change question in guide mode', { game, mode: 'guide', prompt: 'What changed in the latest patch?' }],
     ['a patch-change question in meta mode', { game, mode: 'meta', prompt: 'What were the balance changes in the latest update?' }],
-    ['a patch-change question in build mode', { game, mode: 'build', prompt: 'What did the newest hotfix nerf?' }],
-    ['a bound execution request', { game, mode: 'guide', prompt: 'How do I perform a parry?' }],
-    ['a bound execution request asked politely', { game, mode: 'guide', prompt: 'Please explain how to execute a riposte.' }],
-    ['a bound execution request after a remark', { game, mode: 'guide', prompt: 'I am stuck. How do I perform a parry?' }],
-    ['a bound execution request beside another question', { game, mode: 'guide', prompt: 'How do I perform a parry? Where is the reef key?' }]
-  ])('keeps %s on its existing renderer', (_label, input) => {
+    ['a patch-change question in build mode', { game, mode: 'build', prompt: 'What did the newest hotfix nerf?' }]
+  ])('does not take %s', (_label, input) => {
     expect(gamingSemanticLaneEligible(input)).toBe(false);
   });
 });

@@ -8,6 +8,7 @@ import { resolveGamingExecutionOutcome } from "@shared/gaming/gamingGrounding.js
 import { GAMING_RESPONSE_MAX_CHARACTERS } from "@shared/http/clientResponseCommon.js";
 import { isRecord } from "@shared/typeGuards.js";
 import { pickGamingPlayerContext, validateGamingPlayerContextInput } from "@shared/gaming/gamingPlayerContext.js";
+import { extendGamingAnswerData } from "@shared/gaming/gamingPresentedAnswerBinding.js";
 import {
   BackendQueryAgent,
   ClarificationAgent,
@@ -233,13 +234,7 @@ async function executeGamingBackendQuery(payload: GamingBackendActionPayload): P
 
   try {
     const hrc = await evaluateWithHRC(response.data.response);
-    return {
-      ...response,
-      data: {
-        ...response.data,
-        hrc
-      }
-    };
+    return { ...response, data: extendGamingAnswerData(response.data, { hrc }) };
   } catch {
     return formatGamingError({
       mode,

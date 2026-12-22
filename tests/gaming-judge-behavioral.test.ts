@@ -71,7 +71,7 @@ function simulate(input: BlindInput, script: Script, refusals: Refusal[]) {
     response = { binding: offered.binding,
       units: units.map(([unit, text]) => ({ unit, lines: [], words: '', subject: 'SAME', relation: isControlStatement(text) ? 'NOT_STATED' : refusalScripts[script][0],
         amount: 'NONE', scope: 'SAME', limits: 'NONE', verdict: isControlStatement(text) ? 'UNSUPPORTED' : script })),
-      requests: offered.requests.map(([request]) => ({ request, status: 'NOT_ANSWERED', units: [] })), unlisted: [] };
+      requests: offered.requests.map(([request]) => ({ request, status: 'NOT_ANSWERED', units: [] })), rest: (offered.rest ?? []).map(([part]) => ({ part, asks: 'NOTHING' })), leftOut: [] };
   } else {
     // The most permissive well-formed document. Only two scripts also refuse the control statement.
     response = approveEverything(offered, script !== 'APPROVES_EVERYTHING');

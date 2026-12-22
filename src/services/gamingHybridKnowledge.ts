@@ -13,7 +13,7 @@ import { GAMING_HYBRID_CONTRACT_VERSION, GAMING_HYBRID_V2_CONTRACT_VERSION, GAMI
   type GamingHybridQuery, type GamingHybridResponse, type GamingSemanticAssistance } from '@shared/gaming/gamingHybridContract.js';
 import { GAMING_CONTEXT_MAX_CHARACTERS, GAMING_CONTEXT_MAX_CONSTRAINTS, GAMING_CONTEXT_MAX_CONSTRAINT_CHARACTERS,
   GAMING_CONTEXT_PUBLIC_FIELDS, normalizeGamingVersionContext,
-  resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
+  isGamingScopeName, resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingApplicabilityScopeRequired } from '@shared/gaming/gamingGuideApplicability.js';
 import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingLexicalTokens, gamingRequestFraming, gamingSemanticTerms, gamingSelectedPreference, resolveGamingCoverageIntent, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { allowsGamingSourceScopedDelivery, GAMING_HISTORICAL_SCOPE, isGamingPatchChangeQuestion, requiresGamingLiveCurrentness } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
@@ -117,6 +117,12 @@ function gamingResearchInterpretation(hints?: GamingSemanticAssistance) {
 }
 
 /** Whether every answer to this request rests on a reading of its evidence. Each passage then needs an intact witness. */
+/** A scope label of a page as a server notice may repeat it: its names where all of them are known ones, otherwise only that there is one. */
+const reportedScope = (kind: 'platform' | 'region', values: readonly string[]): string =>
+  values.every(value => isGamingScopeName(kind, value)) ? kind + ' scope ' + JSON.stringify(values.slice(0, 2)) : 'a ' + kind + ' scope of its own';
+/** The version in a page's version label. The rest of the label is page text. */
+const reportedVersion = (value?: string): string | undefined => value === undefined ? undefined : namedVersions('version ' + value)[0];
+
 const readsGamingEvidence = (input: GamingPipelineInput): boolean => gamingEvidenceValidationMode() !== 'legacy' && gamingSemanticLaneServes(input);
 
 /** Admit optional acquisition only with a full intake allowance, an ordinary
@@ -927,10 +933,11 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       patchPlatforms ? `Official release scope only: ${patchPlatforms.join(', ')}. Do not imply other platforms.` : '',
       patchReport ? 'Cite the patch article for each change. Keep the affected items, limits and scope. Distinguish documented fixes from balance adjustments. Do not infer absence from an excerpt.' : '',
       ...evidence.filter(item => selected.has(item.id)).slice(0, 3).flatMap(item => [
+        // A notice speaks for this service. It prints a value of the page only when the value is a name or a version, never page text.
         !input.platform && !patchPlatforms && item.platforms?.length && !item.platforms.some(value => value.toLowerCase() === 'all')
-          ? `A cited guide reports platform scope ${JSON.stringify(item.platforms.slice(0, 2))}; applicability to other platforms was not independently verified.` : '',
+          ? `A cited guide reports ${reportedScope('platform', item.platforms)}; applicability to other platforms was not independently verified.` : '',
         !input.region && item.regions?.length && !item.regions.some(value => value.toLowerCase() === 'all')
-          ? `A cited guide reports region scope ${JSON.stringify(item.regions.slice(0, 2))}; applicability to other regions was not independently verified.` : '',
+          ? `A cited guide reports ${reportedScope('region', item.regions)}; applicability to other regions was not independently verified.` : '',
         item.metadataWarnings?.includes('PUBLICATION_DATE_UNVERIFIED')
           ? 'A cited guide reports an unusable publication or update date; that date was not used as freshness proof.' : ''
       ]),
@@ -944,7 +951,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       freshness.season ? `${advisory ? 'Official index reports season' : 'Applicable season'}: ${freshness.season}.` : '',
       ...(advisory ? evidence.filter(item => selected.has(item.id)).slice(0, 3).map(item => [
         item.publishedAt ? `Guide publication date: ${item.publishedAt}.` : '',
-        item.patch ? `Guide-reported patch: ${item.patch}.` : '', item.build ? `Guide-reported build: ${item.build}.` : ''
+        reportedVersion(item.patch) ? `Guide-reported patch: ${reportedVersion(item.patch)}.` : '',
+        reportedVersion(item.build) ? `Guide-reported build: ${reportedVersion(item.build)}.` : ''
       ].filter(Boolean).join(' ')) : []),
       'Official changes establish announced mechanics, not the best strategy. Keep community recommendations distinct from official facts.'
     ].filter(Boolean).join(' ').slice(0, 1_000);
@@ -1184,10 +1192,10 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     }
     const binding = (generated.data as typeof generated.data & GamingPresentedAnswerCarrier)[GAMING_PRESENTED_ANSWER];
     const judged = binding?.factualIntegrity === 'semantic_evidence_v1';
-    // Only the closed procedure renderer and a patch report bound to the
+    // Only the closed procedure renderer and a patch report printed from the
     // publisher's release are delivered without a review of the prose. The
     // procedure still needs the reading of its evidence, checked below.
-    const semanticMode = gamingEvidenceValidationMode() !== 'legacy' && !gamingPatchSelection && !reviewGamingClaim;
+    const semanticMode = gamingEvidenceValidationMode() !== 'legacy' && !gamingPatchSelection;
     const printedProcedure = binding?.factualIntegrity === 'gameplay_selection_v1';
     if (semanticMode && !judged && !printedProcedure || judged && response !== generated.data.response) {
       return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };

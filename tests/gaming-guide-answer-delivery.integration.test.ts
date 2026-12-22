@@ -3016,7 +3016,7 @@ describe('publisher patch provenance through both Trinity reviews', () => {
   const bullet = 'Patch 1.17.2 [1].\n\n- ' + release + ' ' + cited;
 
   async function report(finalAnswer: string, options: { expire?: boolean; assertion?: string; question?: string; platform?: string;
-    select?: (ids: string[]) => string; headings?: boolean; scope?: string; multiple?: boolean } = {}) {
+    select?: (ids: string[]) => string; reviewed?: WrittenStatement[]; headings?: boolean; scope?: string; multiple?: boolean } = {}) {
     scenario = {
       id: 'patch', game: 'Elden Ring',
       question: options.question ?? 'What did the latest Elden Ring patch change about combat balance? Cite the official patch notes.',
@@ -3038,6 +3038,9 @@ describe('publisher patch provenance through both Trinity reviews', () => {
       finalAnswer, claimedVerification: options.assertion
     };
     selectPatchFacts = options.select;
+    // Prose about a patch is checked by its wording in the rollback mode only. Otherwise it is read and reviewed.
+    if (!options.select && !options.reviewed) process.env[evidenceMode] = 'legacy';
+    if (options.reviewed) writeReviewedAnswer(options.reviewed, [{ text: scenario.question, status: 'ANSWERED' }]);
     const run = harness(false, () => Date.now() + (options.expire && finalOutputs.length ? 86_400_000 : 0), !options.select);
     const initial = await run.query({ mode: 'guide', ...(options.platform ? { platform: options.platform } : {}),
       semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'current_patch',
@@ -3076,6 +3079,23 @@ describe('publisher patch provenance through both Trinity reviews', () => {
     ('withholds a report missing one verified patch topic: %s', async candidate => {
       expect((await report(candidate, topics)).answer).toBeUndefined();
     });
+  it('reads and reviews a patch answer that no closed selection prints, and knows which release is current', async () => {
+    const poise: WrittenStatement = { says: 'The latest patch, 1.17.2, raised poise by 10%.', evidence: ['Increased poise by 10%'], cites: article };
+    const stamina: WrittenStatement = { says: 'It also cut stamina costs by 8%.', evidence: ['Reduced stamina cost by 8%'], cites: article };
+    const result = await report('', { ...topics, reviewed: [poise, stamina] });
+    expectReviewedAnswer(result);
+    const shown = sdk.mock.calls.map(([payload]) => payload as any).filter(payload => SEMANTIC_AUDIT_FORMATS.includes(payload.text?.format?.name))
+      .map(payload => JSON.parse(userText(payload)));
+    expect(shown.map(data => data.request.currentVersion)).toEqual(Array(3).fill('1.17.2, build 1.17.3'));
+    // The release index proves the version. It is not among the lines that support a change.
+    expect(shown.map(data => data.passages.map((passage: { source: number }) => passage.source))).toEqual(Array(3).fill([2]));
+  });
+  it('withholds a patch answer that a reviewer does not find in the publisher\'s notes', async () => {
+    const wrong: WrittenStatement = { says: 'Poise was raised by 10% and stamina costs by 8%.', verdict: 'CONTRADICTED', reason: 'NEGATION',
+      evidence: ['Reduced stamina cost by 8%'], cites: article };
+    expect((await report('', { ...topics, reviewed: [wrong] })).answer).toBeUndefined();
+    expectRefusedByReview('CONTRADICTED', 'REVERSED');
+  });
   it('keeps a verified build outside a parenthesized version', async () => {
     const text = latest.replace('patch', 'patch (1.17.2), build 1.17.3');
     expect((await report(text)).answer?.response).toBe(text);

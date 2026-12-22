@@ -3,7 +3,7 @@ import { GAMING_GAMEPLAY_EVIDENCE_MISSING } from './gamingClearEvidence.js';
 import { GAMING_CLEAR_DIMENSIONS, GAMING_CLEAR_THRESHOLDS, GAMING_CLEAR_WEIGHTS,
   type GamingClearAssessment, type GamingClearQuestionProfile } from './gamingClearPolicy.js';
 import { isGamingPatchChangeQuestion } from './gamingQuestionFreshnessPolicy.js';
-import { buildGamingClaimCoverageTerms, buildGamingRequestRequirements, gamingBoundedWords, gamingLexicalTokens, gamingRequestRequirementLimitExceeded,
+import { buildGamingClaimCoverageTerms, gamingBoundedWords, gamingLexicalTokens, gamingRequestRequirementLimitExceeded,
   type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
 
 /**
@@ -68,15 +68,15 @@ export function gamingSemanticLaneServes(input: GamingRetrievalPolicyInput): boo
 }
 
 /**
- * Requests that go to the semantic lane first. A bound execution procedure
- * tries its closed renderer before, because printed inputs cannot be reworded.
+ * Requests that go to the semantic lane first. A procedure with exact inputs is
+ * one of them: its evidence is read whole like any other, and its closed
+ * renderer is used inside the lane when the reading agrees with its choice.
  * A question without one topic word ("How do I do it?"), or with more parts
  * than one guide covers, names nothing that evidence could state. The player
  * is asked about it before anything is read.
  */
 export function gamingSemanticLaneEligible(input: GamingRetrievalPolicyInput): boolean {
-  return gamingSemanticLaneServes(input) && buildGamingClaimCoverageTerms(input).length > 0 && !gamingRequestRequirementLimitExceeded(input)
-    && !(input.mode === 'guide' && buildGamingRequestRequirements(input).some(item => item.execution));
+  return gamingSemanticLaneServes(input) && buildGamingClaimCoverageTerms(input).length > 0 && !gamingRequestRequirementLimitExceeded(input);
 }
 
 // What the discovery sanitiser (stripUntrustedInstructions in gamingSourceDiscovery.ts)

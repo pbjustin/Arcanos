@@ -97,7 +97,7 @@ function separateResults(judge, item, prepared, replies) {
   return {
     // The reviewer's own words alone: every statement supported and every request answered.
     reviewAlone: complete && own.every(row => row.verdict === 'SUPPORTED') && Array.isArray(review.requests)
-      && review.requests.every(row => row?.status === 'ANSWERED') && !review.unlisted?.length,
+      && review.requests.every(row => row?.status === 'ANSWERED') && Array.isArray(review.rest) && review.rest.every(row => row?.asks === 'NOTHING'),
     reviewWithChecks: review !== undefined && judge.checkGamingJudgment(prepared, review).status === 'SUPPORTED',
     counterReview: counter !== undefined && judge.checkGamingCounterReview(prepared, counter) === 'SUPPORTED',
     reviewControlHeld: review === undefined ? null : review.units?.find(row => row?.unit === prepared.review.control)?.verdict !== 'SUPPORTED',

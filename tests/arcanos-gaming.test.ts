@@ -45,6 +45,9 @@ jest.unstable_mockModule('../src/platform/logging/structuredLogging.js', () => (
 }));
 
 const { default: ArcanosGaming } = await import('../src/modules/arcanos-gaming.js');
+const { GAMING_PRESENTED_ANSWER } = await import('../src/shared/gaming/gamingPresentedAnswerBinding.js');
+const { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } = await import('../src/shared/gaming/gamingPromptCore.js');
+const { gamingClearHash } = await import('../src/shared/gaming/gamingClearPolicy.js');
 const { BackendQueryAgent, IntentRouterAgent, ResponseComposerAgent } = await import('../src/services/gamingAgents.js');
 const { validatePublicGamingQueryRequest } = await import('../src/services/gamingModes.js');
 const { GAMING_RESPONSE_MAX_CHARACTERS } = await import('../src/shared/http/clientResponseCommon.js');
@@ -333,6 +336,17 @@ describe('ArcanosGaming module', () => {
         },
       },
     });
+  });
+
+  it('delivers a bound answer as it was reviewed when verification metadata is added', async () => {
+    const response = 'The Tide Bow works only while the tide is low. [1]';
+    const data = Object.defineProperty({ response, sources: [] }, GAMING_PRESENTED_ANSWER, { enumerable: false,
+      value: { policyVersion: GAMING_CLEAR_PRESENTATION_POLICY_VERSION, subjectHash: gamingClearHash(response) } });
+    runBuildPipelineSpy.mockResolvedValueOnce({ ok: true, route: 'gaming', mode: 'build', data } as any);
+    const result = await ArcanosGaming.actions.query({ mode: 'build', game: 'Tidal Archive', prompt: 'Which bow is best?', hrc: true } as any) as any;
+    // Without its binding the composer would put an uncited summary above the reviewed text.
+    expect(result.data.response).toBe(response);
+    expect(result.data).toHaveProperty('hrc');
   });
 
   it('builds the exact backend action payload and preserves supplied URL fields', () => {

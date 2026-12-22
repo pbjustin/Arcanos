@@ -74,6 +74,26 @@ export function capSegments<T extends { owner: number; text: string }>(items: T[
 /** The words of a text, folded to one spelling. Punctuation, spacing and case are immaterial. */
 export const semanticWords = (value: string): string[] => value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
+/**
+ * Every place where the words of a part stand in the words of a whole in the
+ * same order, each as the positions it takes. Other words may stand between
+ * them: "when does it open" stands in "when and where does it open". Places
+ * with the fewest words between come first.
+ */
+export function wordPlaces(whole: readonly string[], part: readonly string[]): number[][] {
+  if (!part.length) return [];
+  return whole.flatMap((first, start) => {
+    if (first !== part[0]) return [];
+    const place = [start];
+    for (const word of part.slice(1)) {
+      const next = whole.indexOf(word, place[place.length - 1] + 1);
+      if (next < 0) return [];
+      place.push(next);
+    }
+    return [place];
+  }).sort((left, right) => left[left.length - 1] - left[0] - (right[right.length - 1] - right[0]) || left[0] - right[0]);
+}
+
 /** Whether the words of a part stand together, in order, somewhere in the words of a whole. */
 export function holdsWordSequence(whole: readonly string[], part: readonly string[]): boolean {
   if (!part.length || part.length > whole.length) return false;

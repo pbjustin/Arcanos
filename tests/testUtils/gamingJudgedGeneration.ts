@@ -7,8 +7,8 @@
  * the pipeline does: the real evidence assessment and the real judge, with one
  * simulated model for each of the three requests. A refused answer comes back
  * as the pipeline reports one: withheld, with the parts of the question that
- * were found unanswered. A printed procedure needs the reading alone. A patch
- * report and the `legacy` mode need neither, so the draft comes back unchanged.
+ * were found unanswered. A printed procedure needs the reading alone. A printed
+ * patch report and the `legacy` mode need neither, so the draft comes back unchanged.
  *
  * Sources are imported when called, so the module mocks a suite registers are
  * in place first.
@@ -19,7 +19,7 @@ interface StubbedGeneration { data: { response: string; sources: ReadonlyArray<{
 interface StubbedPreparation {
   knowledge: unknown; actorScopeHash?: string; advisoryFreshnessAllowed?: boolean; requireRequestCoverage?: boolean;
   allowSourceScopedDelivery?: boolean; scopedNotice?: string; qualification?: string; semanticLane?: boolean;
-  gamingGameplaySelection?: { matchesDelivery(answer: string): boolean }; gamingPatchSelection?: unknown; reviewGamingClaim?: unknown;
+  gamingGameplaySelection?: { matchesDelivery(answer: string): boolean }; gamingPatchSelection?: unknown;
 }
 export interface JudgedGenerationOptions {
   /** How a careful reader judges the drafted answer. Omit only for an answer the fixture's own pages state. */
@@ -40,7 +40,7 @@ export async function judgeStubbedGamingAnswer<T extends StubbedGeneration>(inpu
   const { GAMING_PRESENTED_ANSWER, GAMING_UNSTATED_PARTS } = await import('../../src/shared/gaming/gamingPresentedAnswerBinding.js');
   const evidence = prepared as StubbedPreparation;
   const { response, sources } = generated.data;
-  if (gamingEvidenceValidationMode() === 'legacy' || evidence.gamingPatchSelection || evidence.reviewGamingClaim) return generated;
+  if (gamingEvidenceValidationMode() === 'legacy' || evidence.gamingPatchSelection) return generated;
   const assessment = assessGamingClearEvidence(input as never, evidence.knowledge as never, {
     actorScopeHash: evidence.actorScopeHash, allowAdvisoryFreshness: evidence.advisoryFreshnessAllowed,
     allowVersionScope: Boolean(evidence.scopedNotice) && !evidence.allowSourceScopedDelivery,

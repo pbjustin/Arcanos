@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { SEMANTIC_CONTROL_TEMPLATES, semanticControl, type SemanticControlTemplates } from './semanticControls.js';
 import { numeralText, statedNumerals, statesFigures, withoutListMarkers } from './semanticFigures.js';
-import { semanticPassageData, type SemanticEvidenceInventory, type SemanticReadingOutcome, type SemanticRequest } from './semanticReading.js';
-import { LETTER, WORD, capSegments, holdsWordSequence, segmentSemanticText, semanticWords } from './semanticText.js';
+import { SEMANTIC_SOURCE_SCOPES, semanticPassageData, semanticQuestionParts, type SemanticEvidenceInventory, type SemanticReadingOutcome,
+  type SemanticRequest, type SemanticSourceScope } from './semanticReading.js';
+import { LETTER, WORD, capSegments, holdsWordSequence, segmentSemanticText, semanticWords, wordPlaces } from './semanticText.js';
 
 /**
  * Domain-neutral contract for reviewing a candidate answer against admitted
@@ -14,6 +15,8 @@ import { LETTER, WORD, capSegments, holdsWordSequence, segmentSemanticText, sema
  * two and applies its own checks. This module owns:
  * - the claim inventory: the backend splits the whole answer into units, so no
  *   assertion can leave the review by being omitted from a model-written list;
+ * - the request inventory: every word of the question stands in a request that
+ *   has to be answered or in a part that the reviewer finds to ask for nothing;
  * - the closed verdict schema: identifiers, closed values and a short quotation
  *   that the backend looks up in the cited line;
  * - the control statement, which a reviewer that approves everything fails;
@@ -44,7 +47,8 @@ const verdictSchema = z.strictObject({
     verdict: z.enum(SEMANTIC_EVIDENCE_VERDICTS)
   })),
   requests: z.array(z.strictObject({ request: z.string(), units: z.array(z.string()), status: z.enum(['ANSWERED', 'NOT_ANSWERED']) })),
-  unlisted: z.array(z.string())
+  rest: z.array(z.strictObject({ part: z.string(), asks: z.enum(['NOTHING', 'SOMETHING']) })),
+  leftOut: z.array(z.strictObject({ source: z.number(), scope: z.enum(SEMANTIC_SOURCE_SCOPES) }))
 });
 export type SemanticEvidenceVerdictDocument = z.infer<typeof verdictSchema>;
 export const SEMANTIC_EVIDENCE_VERDICT_SCHEMA = z.toJSONSchema(verdictSchema, { target: 'draft-7', io: 'input' });
@@ -61,7 +65,8 @@ export const SEMANTIC_EVIDENCE_INSTRUCTIONS = [
   'about holds the page\'s title, its opening lines and lines in which it names a version. Use it for scope only: a unit that rests on a page about another product, title, version or edition than the request has scope OTHER. It supports no unit.',
   'limits, where present, holds the ids of lines that restrict the answer. A unit that states such a restriction names that line.',
   'requests: return exactly one row for every request id, in the order given. units: every unit that answers the request, or that qualifies, restricts or introduces that answer. A unit that serves no request is listed under none. status: ANSWERED when supported units answer all of the request. NOT_ANSWERED, with no units, otherwise.',
-  'unlisted: words of the question, copied exactly, that ask for something no request covers. Leave it empty when every request is listed. Background the asker gives, greetings and wishes about style are not requests.',
+  'rest, where present, holds the words of the question that no request repeats. Return exactly one row for every part id, in the order given, and an empty list when there is no rest. Read the words in the whole question. asks: SOMETHING when they ask for anything that the requests leave out. NOTHING for background the asker gives, greetings, wishes about style and words that only connect.',
+  'leftOut, where present, holds pages that an earlier reading left out, with what it took them to describe and the lines that show what they are about. Return exactly one row for every one of them, in the order given, and an empty list when there is none. Judge afresh. scope: APPLIES when the page describes the subject of the request in a version, edition, platform and period that the request allows. A request that names none allows all of them. OTHER_SUBJECT for a different product, title or work. OTHER_VERSION for a version, edition, platform or period other than the one the request names. NOT_STATED when the lines do not show it.',
   'Return only the specified JSON. No score, explanation or corrected text.'
 ].join('\n');
 
@@ -75,7 +80,11 @@ export interface SemanticEvidenceReview {
   inventory: SemanticEvidenceInventory;
   /** What the earlier reading found the question to ask, with its lines. Only the words are shown to the reviewer. */
   requests: readonly SemanticRequest[];
+  /** The words of the question that no request repeats, part by part. */
+  rest: ReadonlyArray<{ id: string; text: string }>;
   excluded: ReadonlySet<number>;
+  /** Pages that the backend had tied to the subject and the reading left out. This review has to agree. */
+  leftOut: ReadonlyArray<{ source: number; scope: SemanticSourceScope; about: readonly string[] }>;
   units: readonly SemanticEvidenceUnit[];
   /** Text the asker supplied. A number found here is theirs, not a claim about the evidence. */
   numericContext: readonly string[];
@@ -85,6 +94,21 @@ export interface SemanticEvidenceReview {
   requireRequestScope: boolean;
   /** The unit that is not part of the answer and that no evidence supports. */
   control: string;
+}
+
+/** What the listed requests leave of the question. A request that the earlier reading passed over stands here and cannot be passed over again. */
+function restOfQuestion(question: string, requests: readonly SemanticRequest[]): Array<{ id: string; text: string }> {
+  const parts = (semanticQuestionParts(question) ?? []).map(text => { const words = semanticWords(text); return { words, listed: words.map(() => false) }; });
+  for (const { asks } of requests) {
+    const places = parts.flatMap(part => wordPlaces(part.words, semanticWords(asks)).map(positions => ({ part, positions })));
+    // The same words can be asked twice. Each request accounts for one place, and first for one that no other request took.
+    const place = places.find(({ part, positions }) => !positions.some(at => part.listed[at])) ?? places[0];
+    place?.positions.forEach(at => { place.part.listed[at] = true; });
+  }
+  return parts.flatMap(({ words, listed }, index) => {
+    const text = words.map((word, at) => listed[at] ? '\n' : word).join(' ').split('\n').map(run => run.trim()).filter(Boolean).join(' \u2026 ');
+    return text ? [{ id: 's' + (index + 1), text }] : [];
+  });
 }
 
 export function createSemanticEvidenceReview(input: {
@@ -113,7 +137,12 @@ export function createSemanticEvidenceReview(input: {
   const position = parts.filter(part => part.owner <= host).length;
   parts.splice(position, 0, { owner: host, text: control.text });
   return {
-    binding: input.binding, question, blocks, inventory, requests: reading.requests, excluded,
+    binding: input.binding, question, blocks, inventory, requests: reading.requests, rest: restOfQuestion(question, reading.requests), excluded,
+    leftOut: reading.excluded.flatMap(({ source, scope }) => {
+      const page = inventory.sources.find(item => item.source === source)!;
+      const about = page.about.length ? page.about.map(line => line.text) : inventory.lines.filter(line => line.source === source).slice(0, 4).map(line => line.text);
+      return page.mustName ? [] : [{ source, scope, about }];
+    }),
     units: parts.map((part, index) => ({ id: 'u' + (index + 1), block: part.owner, text: part.text })), control: 'u' + (position + 1),
     numericContext: [question, ...(input.numericContext ?? [])],
     names: (input.names ?? []).filter(name => WORD.test(name)).slice(0, SEMANTIC_EVIDENCE_LIMITS.names),
@@ -132,18 +161,20 @@ export function semanticEvidenceReviewData(review: SemanticEvidenceReview) {
     binding: review.binding,
     question: review.question,
     requests: review.requests.map(request => [request.id, request.asks]),
+    ...(review.rest.length ? { rest: review.rest.map(part => [part.id, part.text]) } : {}),
     ...(limits.length ? { limits } : {}),
     blocks: review.blocks.map(block => ({ block: block.block, sources: [...block.citations],
       units: review.units.filter(unit => unit.block === block.block).map(unit => [unit.id, unit.text]) })),
     sources: review.inventory.sources.filter(source => !review.excluded.has(source.source) && source.about.length)
       .map(source => ({ source: source.source, about: source.about.map(line => line.text) })),
+    ...(review.leftOut.length ? { leftOut: review.leftOut } : {}),
     passages: semanticPassageData(review.inventory, review.excluded)
   };
 }
 
 export type SemanticEvidenceFailure = 'VERDICT_SCHEMA' | 'BINDING_MISMATCH' | 'UNIT_INVENTORY' | 'CONTROL_SUPPORTED' | 'INCONSISTENT_VERDICT'
   | 'MISSING_EVIDENCE' | 'REFERENCE_LIMIT' | 'UNKNOWN_EVIDENCE' | 'DUPLICATE_REFERENCE' | 'WRONG_CITED_SOURCE' | 'QUOTE_NOT_FOUND'
-  | 'CONDITION_DROPPED' | 'NUMERIC_MISMATCH' | 'UNACCOUNTED_CITATION' | 'REQUEST_INVENTORY' | 'REQUEST_UNIT' | 'REQUEST_WORDS'
+  | 'CONDITION_DROPPED' | 'NUMERIC_MISMATCH' | 'UNACCOUNTED_CITATION' | 'LEFT_OUT_INVENTORY' | 'REQUEST_INVENTORY' | 'REQUEST_UNIT'
   | 'UNREQUESTED_CONTENT' | 'READING_DISAGREES';
 
 /** What the reviewer's own comparison says is wrong with a refused unit. */
@@ -168,11 +199,16 @@ function reportedDifference(row: UnitRow): SemanticEvidenceReason | undefined {
   return row.limits === 'LOST' ? 'CONDITION_DROPPED' : undefined;
 }
 
-/** Whether the quoted words stand in the line, in order. A mark of omission joins pieces of the same line. */
-function quotes(line: string, quoted: string): boolean {
+/**
+ * Whether the quoted words stand in the line, in order. A mark of omission joins
+ * pieces of the same line. One word, such as "the", stands in almost any line
+ * and shows nothing, unless the line has no other.
+ */
+export function quotesLine(line: string, quoted: string): boolean {
   const words = semanticWords(line);
   const pieces = quoted.split(/\u2026|\.{3,}/u).map(semanticWords).filter(piece => piece.length);
-  return pieces.length > 0 && pieces.reduce((sum, piece) => sum + piece.length, 0) <= SEMANTIC_EVIDENCE_LIMITS.quotedWords
+  const length = pieces.reduce((sum, piece) => sum + piece.length, 0);
+  return length >= Math.min(2, words.length) && length > 0 && length <= SEMANTIC_EVIDENCE_LIMITS.quotedWords
     && pieces.every(piece => holdsWordSequence(words, piece));
 }
 
@@ -219,7 +255,7 @@ export function assessSemanticEvidenceVerdict(review: SemanticEvidenceReview, re
     if (referenced.some(line => !line)) return invalid('UNKNOWN_EVIDENCE');
     if (referenced.some(line => !block.citations.includes(line!.source))) return invalid('WRONG_CITED_SOURCE');
     // An identifier proves nothing by itself. The words it was chosen for must stand in that line.
-    if (!referenced.some(line => quotes(line!.text, row.words))) return invalid('QUOTE_NOT_FOUND');
+    if (!referenced.some(line => quotesLine(line!.text, row.words))) return invalid('QUOTE_NOT_FOUND');
     // Where the answer is limited to the question, a line the reading did not tie to it proves no figure.
     const proving = review.requireRequestScope ? referenced.filter(line => listed.has(line!.id)) : referenced;
     const stated = new Set(requestNumerals);
@@ -236,14 +272,19 @@ export function assessSemanticEvidenceVerdict(review: SemanticEvidenceReview, re
   for (const block of review.blocks) {
     if (block.citations.some(source => !cited.get(block.block)?.has(source))) return { status: 'INVALID', reason: 'UNACCOUNTED_CITATION' };
   }
-  if (document.requests.length !== review.requests.length
-    || document.requests.some((row, index) => row.request !== review.requests[index].id)) return { status: 'INVALID', reason: 'REQUEST_INVENTORY' };
-  const question = semanticWords(review.question);
-  if (document.unlisted.some(words => !holdsWordSequence(question, semanticWords(words)))) return { status: 'INVALID', reason: 'REQUEST_WORDS' };
+  if (document.leftOut.length !== review.leftOut.length
+    || document.leftOut.some((row, index) => row.source !== review.leftOut[index].source)) return { status: 'INVALID', reason: 'LEFT_OUT_INVENTORY' };
+  // Whether a page is about something else is not for one reading alone. What such a page says could contradict the answer.
+  if (document.leftOut.some(row => row.scope === 'APPLIES' || row.scope === 'NOT_STATED')) return { status: 'INVALID', reason: 'READING_DISAGREES' };
+  if (document.requests.length !== review.requests.length || document.requests.some((row, index) => row.request !== review.requests[index].id)
+    || document.rest.length !== review.rest.length || document.rest.some((row, index) => row.part !== review.rest[index].id)) {
+    return { status: 'INVALID', reason: 'REQUEST_INVENTORY' };
+  }
   if (document.requests.some(row => row.units.some(unit => !evidence.has(unit)) || (row.status === 'ANSWERED') !== row.units.length > 0)) {
     return { status: 'INVALID', reason: 'REQUEST_UNIT' };
   }
-  const missing = [...document.requests.flatMap((row, index) => row.status === 'ANSWERED' ? [] : [review.requests[index].asks]), ...document.unlisted];
+  const missing = [...document.requests.flatMap((row, index) => row.status === 'ANSWERED' ? [] : [review.requests[index].asks]),
+    ...document.rest.flatMap((row, index) => row.asks === 'SOMETHING' ? [review.rest[index].text] : [])];
   if (missing.length) return { status: 'INCOMPLETE', missing };
   // Two readings that never saw each other must place each answer on common evidence.
   const rests = (unit: string, on: ReadonlySet<string>) => evidence.get(unit)!.some(line => on.has(line));

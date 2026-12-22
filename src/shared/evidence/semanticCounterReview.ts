@@ -1,8 +1,7 @@
 import { z } from 'zod';
 import { SEMANTIC_CONTROL_TEMPLATES, semanticControl, type SemanticControlTemplates } from './semanticControls.js';
-import { SEMANTIC_EVIDENCE_LIMITS, type SemanticEvidenceReview } from './semanticEvidence.js';
+import { SEMANTIC_EVIDENCE_LIMITS, quotesLine, type SemanticEvidenceReview } from './semanticEvidence.js';
 import { semanticPassageData } from './semanticReading.js';
-import { holdsWordSequence, semanticWords } from './semanticText.js';
 
 /**
  * The denial of every statement, judged in a separate request beside the review
@@ -75,12 +74,18 @@ export function semanticCounterReviewData(counter: SemanticCounterReview) {
 export type SemanticCounterFailure = 'COUNTER_SCHEMA' | 'COUNTER_BINDING' | 'COUNTER_INVENTORY' | 'COUNTER_CONTROL' | 'COUNTER_REFERENCE';
 export type SemanticCounterOutcome =
   | { status: 'UPHELD' }
-  /** The evidence supports the denial of a statement, or says nothing about it. */
-  | { status: 'DISPUTED'; unit: string; reason: 'DENIAL_SUPPORTED' | 'NOT_STATED' }
+  /** The evidence supports the denial of a statement, or says nothing about it, or the two reviews found the statement in different places. */
+  | { status: 'DISPUTED'; unit: string; reason: 'DENIAL_SUPPORTED' | 'NOT_STATED' | 'OTHER_EVIDENCE' }
   | { status: 'INVALID'; reason: SemanticCounterFailure };
 
-/** Apply every deterministic check to a counter-review. The first disputed statement withholds the answer. */
-export function assessSemanticCounterReview(counter: SemanticCounterReview, response: unknown): SemanticCounterOutcome {
+/**
+ * Apply every deterministic check to a counter-review. The first disputed
+ * statement withholds the answer. `reviewed` holds the lines on which the review
+ * of the answer rested each statement. Two reviews that never saw each other
+ * must rest it on a common line.
+ */
+export function assessSemanticCounterReview(counter: SemanticCounterReview, response: unknown,
+  reviewed?: ReadonlyMap<string, readonly string[]>): SemanticCounterOutcome {
   const invalid = (reason: SemanticCounterFailure): SemanticCounterOutcome => ({ status: 'INVALID', reason });
   const parsed = counterSchema.safeParse(response);
   if (!parsed.success) return invalid('COUNTER_SCHEMA');
@@ -97,7 +102,8 @@ export function assessSemanticCounterReview(counter: SemanticCounterReview, resp
     if (row.verdict === 'NOT_STATED') return { status: 'DISPUTED', unit, reason: 'NOT_STATED' };
     const cited = row.lines.map(id => lines.get(id));
     if (!cited.length || cited.length > SEMANTIC_EVIDENCE_LIMITS.references || cited.some(line => !line || !sources.includes(line.source))
-      || !cited.some(line => holdsWordSequence(semanticWords(line!.text), semanticWords(row.words)))) return invalid('COUNTER_REFERENCE');
+      || !cited.some(line => quotesLine(line!.text, row.words))) return invalid('COUNTER_REFERENCE');
+    if (reviewed && !row.lines.some(id => reviewed.get(unit)?.includes(id))) return { status: 'DISPUTED', unit, reason: 'OTHER_EVIDENCE' };
   }
   return { status: 'UPHELD' };
 }
