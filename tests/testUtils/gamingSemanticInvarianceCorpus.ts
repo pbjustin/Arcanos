@@ -6,7 +6,8 @@ import { stardewValleyCases } from './semanticCorpus/stardewValley.js';
 import { swtorCases } from './semanticCorpus/swtor.js';
 import { swtorRegressionCases } from './semanticCorpus/swtorRegression.js';
 import { tidalArchiveCases } from './semanticCorpus/tidalArchive.js';
+import { wordingRuleCases } from './semanticCorpus/wordingRules.js';
 
 /** Every case of the semantic invariance corpus, in a stable order. */
 export const semanticInvarianceCorpus: SemanticCorpusCase[] = [...swtorCases, ...swtorRegressionCases, ...minecraftCases,
-  ...pathOfExile2Cases, ...stardewValleyCases, ...tidalArchiveCases, ...eldenRingBuildCases];
+  ...pathOfExile2Cases, ...stardewValleyCases, ...tidalArchiveCases, ...eldenRingBuildCases, ...wordingRuleCases];

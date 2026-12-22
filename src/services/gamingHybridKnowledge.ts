@@ -25,7 +25,7 @@ import { combineGamingCurrentnessEvidence, GAMING_CURRENTNESS_ADAPTER_VERSION } 
 import { resolveGamingHybridCandidateAttempt, resolveGamingHybridCurrentnessReason, projectGamingHybridCandidateRetention,
   projectGamingHybridCandidateEvidence, normalizeGamingHybridCandidateUrl, gamingHybridRequiredGuideUrls, gamingHybridCitationLinks,
   gamingHybridCitationTargets, projectGamingHybridSuppliedGuides, projectGamingGuideOutcome, gamingGuideSearchHint } from '@shared/gaming/gamingHybridPolicyCore.js';
-import { assessGamingClearEvidence, type GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
+import { assessGamingClearEvidence, gamingSourceSupportSettled, type GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import { assessGamingClaimCorroboration } from '@shared/gaming/gamingClaimCorroboration.js';
 import { GAMING_PRESENTED_ANSWER, GAMING_UNSTATED_PARTS, hasBoundGamingPresentedAnswer,
   type GamingPresentedAnswerCarrier, type GamingUnstatedPartsCarrier } from '@shared/gaming/gamingPresentedAnswerBinding.js';
@@ -663,10 +663,13 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       input.requestedVersion, GAMING_HYBRID_CONTRACT_VERSION]);
     const gameplayCandidates = acceptedCandidates.filter(item => !['current_index', 'live_status'].includes(item.freshness.currentness)
       && item.freshness.category !== 'official_updates' && item.freshness.category !== 'official_status');
-    const isGameplaySource = (source: GamingStoredKnowledgeContext['sources'][number]) => {
-      const metadata = candidateFreshness.find(item => item.url === source.url) ?? source.freshnessMetadata;
-      return metadata?.currentness !== 'current_index' && metadata?.category !== 'official_updates' && metadata?.category !== 'official_status';
-    };
+    const sourceMetadata = (source: GamingStoredKnowledgeContext['sources'][number]) =>
+      candidateFreshness.find(item => item.url === source.url) ?? source.freshnessMetadata;
+    // A release index and a status page prove what is current. They say nothing about the game that could be read.
+    const isReadableSource = (source: GamingStoredKnowledgeContext['sources'][number]) =>
+      !['current_index', 'live_status'].includes(String(sourceMetadata(source)?.currentness)) && sourceMetadata(source)?.category !== 'official_status';
+    const isGameplaySource = (source: GamingStoredKnowledgeContext['sources'][number]) =>
+      isReadableSource(source) && sourceMetadata(source)?.category !== 'official_updates';
     const gameplayIds = new Set(knowledge.sources.filter(isGameplaySource).map(source => source.sourceId));
     const hasGameplayEvidence = (knowledge.evidence ?? []).some(chunk => gameplayIds.has(chunk.sourceId));
     let body: GamingHybridResponse = { ...base(context, workflow), sourceKnown: knowledge.sourceKnown === true || knowledge.sources.length > 0 };
@@ -695,9 +698,10 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const evidence = [...(live?.evidence ?? []), ...(knowledge.evidence ?? []).filter(chunk => !acceptedIds.has(chunk.sourceId))]
         .filter(hasGamingFetchProvenance);
       const sources = [...(live?.sources ?? []), ...knowledge.sources.filter(source => !acceptedIds.has(source.sourceId))];
-      // The wording-based pass may have selected nothing from a source this pass reads whole.
-      const gameplay = new Set(sources.filter(isGameplaySource).map(source => source.sourceId));
-      if (!evidence.some(chunk => gameplay.has(chunk.sourceId) && !chunk.recordId.endsWith(':verification'))) {
+      // The wording-based pass may have selected nothing from a source this pass reads whole. An article of the publisher is
+      // read like any page. Whether it can support the kind of answer that is asked for is decided inside the lane.
+      const readable = new Set(sources.filter(isReadableSource).map(source => source.sourceId));
+      if (!evidence.some(chunk => readable.has(chunk.sourceId) && !chunk.recordId.endsWith(':verification'))) {
         // Nothing was acquired yet on a first query: that is not a lane decision.
         return sources.length ? void semanticLaneEvent('unavailable', 'NO_WHOLE_EVIDENCE') : undefined;
       }
@@ -820,8 +824,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     const sourceScopedEvidence = canUseScopedEvidence ? evidence.filter(item => {
       const source = knowledge.sources.find(entry => entry.sourceId === item.id && entry.url === item.url);
       const assessment = source?.clearSourceAssessment;
-      return assessment?.gates.identity === 'verified' && assessment.gates.claimSupport === 'verified'
-        && assessment.gates.provenance === 'verified' && assessment.gates.security === 'verified'
+      return gamingSourceSupportSettled(source, semanticLane)
+        && assessment?.gates.provenance === 'verified' && assessment.gates.security === 'verified'
         && (gameplayIds.has(item.id) || item.sourcePreview && item.category === 'official_updates')
         && gamingSourceScopedEvidenceEligible(item, workflow.pipeline, now);
     }) : [];

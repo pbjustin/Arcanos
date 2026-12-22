@@ -62,6 +62,16 @@ function chunkClaimText(chunk: NonNullable<GamingStoredKnowledgeContext['evidenc
 }
 
 /**
+ * Whether a source can carry an answer that is limited to what the source says about itself. Where the evidence is read, a page
+ * whose game or edition is still open can: the reading has to settle it on a line it cites, or the page supports nothing.
+ */
+export function gamingSourceSupportSettled(source: GamingStoredKnowledgeSource | undefined, evidenceReading: boolean): boolean {
+  const gates = source?.clearSourceAssessment?.gates;
+  return gates?.identity === 'verified' && gates.claimSupport === 'verified'
+    || evidenceReading && gates?.identity === 'unknown' && Boolean(source?.scopePending?.length);
+}
+
+/**
  * Assess the actual bounded, formatted set, after lexical selection and acquisition.
  * This is deterministic topic/constraint coverage; semantic claim support is checked
  * against the composed answer. Source count never stands in for corroboration.
@@ -134,7 +144,7 @@ export function assessGamingClearEvidence(
       const assessment = source.clearSourceAssessment;
       const item = relevantMetadata.find(entry => entry.id === source.sourceId && entry.url === source.url);
       return item && assessment && assessment.subjectId === source.sourceId
-        && assessment.gates.identity === 'verified' && assessment.gates.claimSupport === 'verified'
+        && gamingSourceSupportSettled(source, options.evidenceReading === true)
         && assessment.gates.provenance === 'verified' && assessment.gates.security === 'verified'
         && assessment.gates.compatibility !== 'conflict' && gamingSourceScopedEvidenceEligible(item, input, evaluatedNow);
     });
