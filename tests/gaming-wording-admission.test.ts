@@ -41,6 +41,8 @@ jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
   cancel() {}
 } }));
 const { createGamingHybridWorkflow } = await import('../src/services/gamingHybridKnowledge.js');
+const { evaluateGamingHybridCandidates, selectGamingHybridAcceptedEvidence } = await import('../src/services/gamingHybridCandidates.js');
+const { assessGamingClearEvidence } = await import('../src/shared/gaming/gamingClearEvidence.js');
 const { runGameplayPipeline } = await import('../src/services/gamingPipeline.js');
 const { aiLogger, logger } = await import('../src/platform/logging/structuredLogging.js');
 const { resetSafetyRuntimeStateForTests } = await import('../src/services/safety/runtimeState.js');
@@ -413,6 +415,106 @@ describe('words behind the name of the game', () => {
       expect(identity(text, title, false).status).not.toBe('verified');
       expect(identity(text, title, false).pending).toBeUndefined();
       expect(identity(text, title, true)).toMatchObject({ status: 'unknown', pending: true });
+    }
+  });
+});
+
+describe('sentences and rows about an expansion', () => {
+  const cape = { game: 'Elden Ring', question: 'Where is the moon cape?' };
+  const lies = 'The moon cape lies in the crypt below the chapel.';
+  const found = { text: 'It lies in the crypt below the chapel.', evidence: ['moon cape lies in the crypt below the chapel'] };
+  const capePage = (body: string, title = 'Elden Ring moon cape guide'): Page => ({ title, body: '<h1>' + title + '</h1><p>The moon cape is an item in Elden Ring.</p>' + body });
+  const dropped = (condition: string) => [{ ...found, conditions: [condition], conditionsPreserved: false, shownBy: [condition] }];
+  // Rooms of a long walk. Those of the first kind share no word with the question.
+  const walk = (rooms: number, word = '') => Array.from({ length: rooms }, (_, room) => '<p>Landing ' + (room + 1) + ' of the chapel is dark. A lamp marks the ' + word
+    + 'stairs, the banners hang still, and the guard sleeps on a bench by the wall until noon.</p>').join('');
+
+  it.each([
+    'The sun mask requires Shadow of the Erdtree.', 'A second quest is only available in the DLC.', 'If you want the sun mask as well, you need the expansion.',
+    'Neither ending requires the expansion.', "You won't need the DLC for this.", 'At no point will you need the DLC here.'
+  ])('are read and do not refuse the page: %s', async sentence => {
+    const { reasons, shown } = await delivers(cape, [capePage('<p>' + lies + '</p><p>' + sentence + '</p>')], [found]);
+    expect(reasons).toEqual([['EDITION_PENDING']]);
+    expect(shown.lines).toContain(sentence);
+  });
+
+  it('are read where the word is an ordinary one', async () => {
+    const villagers = { game: 'Timber Hollow', question: 'How do I house thirty villagers in the base game?' };
+    const build = 'Build four longhouses to house thirty villagers.';
+    await delivers(villagers, [{ title: 'Timber Hollow housing guide', body: '<h1>Housing</h1><p>Housing is a system in Timber Hollow.</p><p>' + build + '</p><p>A fifth longhouse needs an expansion of the village border.</p>' }],
+      [{ text: 'Build four longhouses.', evidence: [says(build)] }]);
+  });
+
+  it('reach the player when they restrict the answer', async () => {
+    const requires = 'The moon cape requires Shadow of the Erdtree.';
+    const page = capePage('<p>' + lies + '</p><p>' + requires + '</p>');
+    await delivers(cape, [page], [{ text: 'It lies in the crypt below the chapel and requires Shadow of the Erdtree.', evidence: [...found.evidence, says(requires)], conditions: [says(requires)] }]);
+    await withholds(cape, [page], dropped(says(requires)));
+    await withholds(cape, [capePage('<p>' + lies + '</p><p>It is only available in the DLC.</p>')], dropped('only available in the DLC'));
+  });
+
+  it('are shown with a fact that stands far from them', async () => {
+    const all = 'Everything we list here is only available in the DLC.';
+    const page = (sentence: string) => capePage(walk(16) + '<p>' + sentence + '</p>' + walk(8) + walk(100, 'moon ') + '<p>' + lies + '</p>');
+    const { shown } = await delivers(cape, [page('The sun mask requires Shadow of the Erdtree.')], [found]);
+    expect(shown.lines).toEqual(expect.arrayContaining([lies, 'The sun mask requires Shadow of the Erdtree.']));
+    await withholds(cape, [page(all)], dropped('only available in the DLC'));
+
+    // A selection without room for the sentence takes the page with it: no line can hold a name of an empty list.
+    pages = [{ url: 'https://guide-1.example.org/page', ...page(all) }];
+    const input = { mode: 'guide' as const, protocolVersion: 'gaming-hybrid-v2', game: cape.game, prompt: cape.question, candidates: [{ url: pages[0].url }] };
+    const context = { actorKey: 'restriction', workflowId: 'restriction', requestId: 'restriction', storagePolicy: 'transient_only' as const, evidenceReading: true };
+    const { accepted } = await evaluateGamingHybridCandidates(input as never, context);
+    const select = () => selectGamingHybridAcceptedEvidence({ ...input, semanticEvidence: true } as never, accepted, context);
+    const texts = ({ evidence }: ReturnType<typeof select>) => evidence!.map(chunk => chunk.text);
+    const whole = select();
+    expect(texts(whole)).toEqual([expect.any(String), expect.stringContaining(lies), all]);
+    expect(whole.sources.map(source => source.scopePending)).toEqual([[]]);
+    try {
+      writeRuntimeEnv('ARCANOS_GAMING_RAG_MAX_CHUNKS', '2');
+      const cut = select();
+      expect(texts(cut)).toEqual([expect.any(String), expect.stringContaining(lies)]);
+      expect(cut.sources.map(source => source.scopePending)).toEqual([[[]]]);
+    } finally { unsetRuntimeEnv('ARCANOS_GAMING_RAG_MAX_CHUNKS'); }
+    // A later selection can lose it as well. Nothing is read then.
+    const blocking = (knowledge: ReturnType<typeof select>) => assessGamingClearEvidence(input, knowledge, { requireRequestCoverage: true, evidenceReading: true }).blockingFindings.map(({ code }) => code);
+    expect(blocking(whole)).toEqual([]);
+    expect(blocking({ ...whole, evidence: whole.evidence!.slice(0, 2) })).toContain('APPLICABILITY_UNVERIFIED');
+  });
+
+  it.each([
+    ['its title', capePage('<p>' + lies + '</p>', 'Elden Ring Shadow of the Erdtree moon cape guide')],
+    ['a label', capePage('<p>Edition: Shadow of the Erdtree.</p><p>' + lies + '</p>')],
+    ['what it says of itself', capePage('<p>This guide requires the Shadow of the Erdtree expansion.</p><p>' + lies + '</p>')]
+  ])('still refuse a page that belongs to the expansion by %s', async (_label, page) => {
+    const { requests, reasons } = await ask(cape, [page], [found]);
+    expect([requests, reasons]).toEqual([0, [['EDITION_CONFLICT']]]);
+  });
+
+  it('decide for their own row of a table only', async () => {
+    const rows = (heads: string[], ...cells: string[][]) => capePage(table(heads, ...cells), 'Elden Ring capes guide');
+    const crypt = [{ ...found, evidence: ['Crypt below the chapel'] }];
+    await delivers(cape, [rows(['Item', 'Edition', 'Place', 'Notes'], ['Moon cape', 'Base game', 'Crypt below the chapel', 'Weighs two'], ['Sun mask', 'Base game', 'North tower', 'Its upgrade requires the DLC'])], crypt);
+    await delivers(cape, [rows(['Item', 'Place', 'Notes'], ['Moon cape', 'Crypt below the chapel', 'Weighs two'], ['Sun mask', 'North tower', 'Requires the DLC'])], crypt);
+    for (const edition of ['Shadow of the Erdtree', 'Base game'])
+      await delivers(cape, [capePage('<p>' + lies + '</p>' + table(['Item', 'Edition', 'Place'], ['Sun mask', edition, 'North tower'], ['Star hood', edition, 'South tower']))], [found]);
+    await withholds(cape, [rows(['Item', 'Place', 'Notes'], ['Moon cape', 'Crypt below the chapel', 'Requires the DLC'], ['Sun mask', 'North tower', 'Weighs two'])],
+      [{ ...crypt[0], conditions: ['Requires the DLC'], conditionsPreserved: false, shownBy: ['Requires the DLC'] }]);
+    // A row of the expansion is not shown for a question about the base game.
+    const other = [{ ...crypt[0], conditions: ['Edition: Shadow of the Erdtree'], conditionsPreserved: false, shownBy: ['Edition: Shadow of the Erdtree'] }];
+    const mixed = rows(['Item', 'Edition', 'Place'], ['Moon cape', 'Shadow of the Erdtree', 'Crypt below the chapel'], ['Sun mask', 'Base game', 'North tower']);
+    await withholds(cape, [mixed], other);
+    expect((await ask(cape, [mixed], other)).shown.lines.join('\n')).not.toContain('Shadow of the Erdtree');
+  });
+
+  it('refuse a page as before in every lane without a reading', () => {
+    const policy = assessGamingSourcePolicy('https://guide-1.example.org/page', 'Elden Ring');
+    const identity = (sentence: string, evidenceReading: boolean) => assessGamingClearSourceIdentity({ publicUrl: 'https://guide-1.example.org/page', metadata: { title: 'Elden Ring moon cape guide' },
+      text: 'In the game Elden Ring, the moon cape lies in the crypt below the chapel. ' + sentence }, { game: 'Elden Ring', prompt: cape.question, mode: 'guide' }, policy, true, evidenceReading);
+    for (const [sentence, reason] of [['The sun mask requires Shadow of the Erdtree.', 'EDITION_CONFLICT'], ['You will not need the DLC for this.', 'EDITION_UNVERIFIED']]) {
+      expect(identity(sentence, false).reasonCodes).toEqual([reason]);
+      expect(identity(sentence, false).pending).toBeUndefined();
+      expect(identity(sentence, true)).toMatchObject({ status: 'unknown', reasonCodes: ['EDITION_UNVERIFIED'], pending: true, restricted: true });
     }
   });
 });

@@ -236,21 +236,29 @@ function hasGamingRelatedRecordScopeConflict(unit: GamingEvidenceUnit, game: str
   return context.some(value => value !== undefined && subject.test(value.trim()));
 }
 
-/** Unknown signed requirements never become positive scope contradictions. */
-export function classifyGamingEditionRequirements(text: string, completeRecord = false, unverifiedMentions = false): 'clear' | 'unverified' | 'conflict' {
-  const inspected = gamingEditionConflictText(text, completeRecord);
+/** The clauses of a text that say what needs an expansion. `page` marks one in which the page speaks of itself: "This guide requires the expansion". */
+export function gamingEditionRequirements(text: string, completeRecord = false, unverifiedMentions = false):
+  Array<{ verdict: 'unverified' | 'conflict'; page: boolean }> {
   const expansion = gamingExpansionScopePattern();
-  let unverified = false;
+  const requirements: Array<{ verdict: 'unverified' | 'conflict'; page: boolean }> = [];
+  if (!new RegExp(`\\b(?:${expansion})\\b`, 'iu').test(text)) return requirements;
+  const inspected = gamingEditionConflictText(text, completeRecord);
   for (const match of inspected.matchAll(/[^.!?\n|;]+[.!?\n|;]?/gu)) {
     const clause = match[0];
+    const add = (verdict: 'unverified' | 'conflict') => requirements.push({ verdict, page: hasUnquotedPrimarySourceDeclaration(clause) });
     if (!new RegExp(`\\b(?:${expansion})\\b`, 'iu').test(clause)) continue;
     const requirement = new RegExp(`\\b(?:dlc|expansion)[ -]only\\b|\\b(?:requires?|needs?|exclusive to|(?:only\\s+available|available\\s+only)\\s+in)\\b[^.!?\\n]{0,60}\\b(?:${expansion})\\b|\\b(?:${expansion})\\s+(?:is|are|isn['’]t|aren['’]t|may|might|can|could|would|should|must)\\s+(?:not\\s+)?(?:be\\s+)?(?:required|needed|necessary)\\b`, 'iu');
-    if (!requirement.test(clause)) { unverified ||= unverifiedMentions; continue; }
+    if (!requirement.test(clause)) { if (unverifiedMentions) add('unverified'); continue; }
     const uncertain = /\?|\b(?:if|unless|except|when|until|whether|not|no|never|false|untrue|incorrect|deny|denies|denied|claim|claims|claimed|may|might|can|could|would|should|must)\b|\b(?:isn|aren|doesn|don)['’]t\b/iu;
-    if (uncertain.test(clause)) unverified = true;
-    else return 'conflict';
+    add(uncertain.test(clause) ? 'unverified' : 'conflict');
   }
-  return unverified ? 'unverified' : 'clear';
+  return requirements;
+}
+
+/** Unknown signed requirements never become positive scope contradictions. */
+export function classifyGamingEditionRequirements(text: string, completeRecord = false, unverifiedMentions = false): 'clear' | 'unverified' | 'conflict' {
+  const requirements = gamingEditionRequirements(text, completeRecord, unverifiedMentions);
+  return requirements.some(({ verdict }) => verdict === 'conflict') ? 'conflict' : requirements.length ? 'unverified' : 'clear';
 }
 
 /**
@@ -277,6 +285,7 @@ export function selectGamingEditionScopedEvidence(document: {
   if (!document.evidenceUnits?.length) return result('unverified');
   if (units.length !== document.evidenceUnits.length) return result('unverified', [], ['EDITION_SCOPE_NOT_INTACT']);
   const selected: GamingEvidenceUnit[] = [];
+  const others = new Set<GamingEvidenceUnit>();
   let scopedRecords = false;
   let uncertainBaseRecord = false;
   let uncertainBaseScope = false;
@@ -292,6 +301,15 @@ export function selectGamingEditionScopedEvidence(document: {
     const scopes = unit.fields.filter(field => ['edition', 'scope', 'applicability'].includes(leaf(field.label))
       && (!input.semanticEvidence || leaf(field.label) === 'edition' || namesEdition(field.value, input.game)))
       .map(field => normalizeGamingEditionIdentity(field.value));
+    // A named acquired heading/caption is independent edition context, not an
+    // uncertain requirement sentence. Negative notes cannot erase that label.
+    const contextEditionConflict = [unit.context.heading, unit.context.caption].some(value => value
+      && new RegExp(`^(?:${gamingExpansionScopePattern()})$`, 'iu').test(value.trim()));
+    // Where the evidence is read, a row is shown with its own labels and notes. One that belongs to another edition is left out and decides nothing else.
+    if (input.semanticEvidence && !metadataOnly) {
+      if (scopes.some(scope => scope !== 'base-game') || scopes.length && (contextEditionConflict || hasGamingRelatedRecordScopeConflict(unit, input.game))) others.add(unit);
+      continue;
+    }
     scopedRecords ||= !metadataOnly && scopes.length > 0;
     if (!scopes.includes('base-game')) {
       explicitOtherEdition ||= !metadataOnly && scopes.some(scope => new RegExp(`^(?:${gamingExpansionScopePattern()})$`, 'iu').test(scope));
@@ -303,11 +321,8 @@ export function selectGamingEditionScopedEvidence(document: {
       .join(gamingEditionConflictText(field.value, unit.integrity.status === 'complete')), unit.text);
     const scopeContext = [scopeText, unit.context.heading, unit.context.caption, ...(unit.context.qualifiers ?? [])]
       .filter(Boolean).join('\n');
-    // A named acquired heading/caption is independent edition context, not an
-    // uncertain requirement sentence. Negative notes cannot erase that label.
-    const contextEditionConflict = [unit.context.heading, unit.context.caption].some(value => value
-      && new RegExp(`^(?:${gamingExpansionScopePattern()})$`, 'iu').test(value.trim()));
-    const requirements = classifyGamingEditionRequirements(scopeContext, unit.integrity.status === 'complete', true);
+    // The note behind a label of a page that is read is a sentence like any other. The identity check leaves it to the reading.
+    const requirements = input.semanticEvidence ? 'clear' : classifyGamingEditionRequirements(scopeContext, unit.integrity.status === 'complete', true);
     if (scopes.some(scope => scope !== 'base-game')
       || contextEditionConflict || hasGamingRelatedRecordScopeConflict(unit, input.game) || requirements === 'conflict') {
       return result('conflict', [], ['CONFLICTING_EDITION_SCOPE']);
@@ -317,6 +332,8 @@ export function selectGamingEditionScopedEvidence(document: {
     if (unit.integrity.status !== 'complete') uncertainBaseRecord = true;
     else if (!metadataOnly) selected.push(unit);
   }
+  if (others.size) return { status: 'verified', units: units.filter(unit => !others.has(unit)), reasonCodes: ['OTHER_EDITION_RECORDS_EXCLUDED'],
+    text: [...others].reduce((text, unit) => text.split(unit.text).join(' '), document.text) };
   if (uncertainBaseRecord) return result('unverified', [], ['EDITION_SCOPE_NOT_INTACT']);
   if (uncertainBaseScope) return result('unverified', [], ['EDITION_SCOPE_UNVERIFIED']);
   return selected.length ? result('verified', selected, ['INTACT_BASE_GAME_SCOPE'])

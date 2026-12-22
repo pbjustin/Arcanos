@@ -36,7 +36,7 @@ import { GAMING_HYBRID_LIMITS } from '@shared/gaming/gamingHybridContract.js';
 import { pickGamingPlayerContext } from '@shared/gaming/gamingPlayerContext.js';
 import type { GamingFreshnessRequirement } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
 import { gamingPlatformEvidenceMatchesRequest, gamingPlatformNames } from '@shared/gaming/gamingPlatformIdentity.js';
-import { assessGamingStructuralUsability, selectGamingSourceEditionScopedEvidence, selectGamingGameScopedDocument, withWholeGamingRecords } from '@shared/gaming/gamingStructuralEvidence.js';
+import { assessGamingStructuralUsability, gamingEditionRequirements, selectGamingSourceEditionScopedEvidence, selectGamingGameScopedDocument, withWholeGamingRecords } from '@shared/gaming/gamingStructuralEvidence.js';
 import type { GamingStructureDiagnostics } from '@shared/gaming/gamingEvidenceUnits.js';
 import { GAMING_CURRENTNESS_ADAPTER_VERSION } from '@shared/gaming/gamingCurrentnessAdapters.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage, gamingSelectedEvidenceIds, type GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
@@ -463,7 +463,7 @@ export async function evaluateGamingHybridCandidates(
       };
       // The page names the requested game, and no rule confirms or states otherwise that it is about it. The label above the heading of an article
       // confirms its opening only, so the reading that is shown the rest has to settle the page as well.
-      const identityPending = acquiredIdentity.pending === true || evidenceReading && requiresArticleScope;
+      const identityPending = acquiredIdentity.pending === true && !acquiredIdentity.reasonCodes.includes('EDITION_UNVERIFIED') || evidenceReading && requiresArticleScope;
       // Its own game label passed those rules. What stays open is the subject of the page, not how the label is written.
       if (identityPending) freshness.game = input.game;
       // Labels that contradict each other, or that cannot be told apart, say nothing the backend could decide by. A page that
@@ -472,9 +472,10 @@ export async function evaluateGamingHybridCandidates(
       const labelsPending = labelsRead && (freshness.metadataConflict === true && !input.requestedVersion
         || freshness.metadataUnverified === true && (input.mode !== 'guide' || Boolean(input.edition || input.platform || input.region)));
       if (labelsPending) for (const label of PAGE_LABELS) delete freshness[label];
-      const editionPending = readable && acquiredIdentity.status !== 'conflict' && gamingClearEditionReadable(document, input, freshness.edition);
+      const editionNamed = readable && acquiredIdentity.status !== 'conflict' && gamingClearEditionReadable(document, input, freshness.edition);
+      const editionPending = editionNamed || acquiredIdentity.restricted === true;
       const scopePending = identityPending || editionPending || labelsPending ? [...(identityPending ? [gamingClearScopeNames(input.game)] : []),
-        ...(editionPending ? [gamingClearScopeNames(input.game, input.edition)] : []),
+        ...(editionNamed ? [gamingClearScopeNames(input.game, input.edition)] : []),
         // A page that carries no platform or region label restricts neither, whatever else is wrong with its labels.
         ...(labelsPending ? [...(input.platform && statesGamingScopeLabel(document, 'platform') ? [gamingPlatformNames(input.platform)] : []),
           ...(input.region && statesGamingScopeLabel(document, 'region') ? [[input.region]] : []),
@@ -624,12 +625,12 @@ export async function evaluateGamingHybridCandidates(
           ?? sourceAssessment.blockingFindings.find(finding => ['PATCH_MISMATCH', 'NOT_YET_EFFECTIVE', 'NO_LONGER_EFFECTIVE'].includes(finding.code))?.code
           ?? sourceAssessment.blockingFindings[0]?.code ?? 'GAMING_CLEAR_SOURCE_REJECTED'); continue;
       }
-      const applicableText = scoped.status === 'verified' ? scoped.text : intactText;
-      const applicableProse = openingOnly ? gamingClearIntactProseText(scoped.status === 'verified'
-        ? { ...evidenceDocument, text: scoped.text, evidenceUnits: scoped.units } : evidenceDocument) : undefined;
+      const applicableDocument = scoped.status === 'verified' ? { ...evidenceDocument, text: scoped.text, evidenceUnits: scoped.units } : evidenceDocument;
+      const applicableText = scoped.status !== 'verified' ? intactText : evidenceReading ? gamingClearIntactSourceText(applicableDocument, true) : scoped.text;
+      const applicableProse = openingOnly ? gamingClearIntactProseText(applicableDocument) : undefined;
       const chunks = await chunkGamingDocument(applicableProse === undefined ? applicableText
         : gamingClearScopedArticleText(document, applicableProse, input.game),
-        { signal, evidenceUnits: openingOnly ? [] : scoped.status === 'verified' ? scoped.units : evidenceDocument.evidenceUnits });
+        { signal, evidenceUnits: openingOnly ? [] : applicableDocument.evidenceUnits });
       callerSignal?.throwIfAborted();
       if (v2 && (acquisitionSignal?.aborted || Date.now() >= deadlineAt)) { reject('SOURCE_TIMEOUT'); continue; }
       // Use the original acquired headings before display metadata is redacted.
@@ -665,6 +666,11 @@ export async function evaluateGamingHybridCandidates(
       records = readsRecords ? records.map(record => ({ ...record, relevance: Math.max(record.relevance, MIN_READ_RELEVANCE) }))
         .sort((left, right) => right.relevance - left.relevance || left.normalized.chunk.ordinal - right.normalized.chunk.ordinal)
         .slice(0, MAX_READ_RECORDS) : records.filter(record => record.relevance >= 0.25);
+      if (acquiredIdentity.restricted) {
+        const restricted = keepRestrictingBlocks(records, chunks.text, block => gamingEditionRequirements(block, false, !input.edition).length > 0);
+        if (!restricted) { retainForInspection('EDITION_UNVERIFIED'); continue; }
+        ({ records, restrictedBy: freshness.restrictedBy } = restricted);
+      }
       if (suggested.length) for (const record of records)
         record.relevance = Math.min(1, record.relevance + 0.04 * gamingTermCoverage(record.searchText, suggested));
       // An official index/status page can verify applicability even when it does not cover the gameplay anchor.
@@ -748,7 +754,7 @@ export async function evaluateGamingHybridCandidates(
     requiredSourceIds: requiredGamingHybridSourceIds(input, accepted) } : selectionInput, limits, undefined, assessGamingRequestCoverage);
   const knowledge = formatStoredGamingEvidence(selected, input, limits);
   retainHybridJudgeSpans(knowledge.evidence, accepted, false, context.evidenceReading === true);
-  if (context.evidenceReading) retainHybridSourceScope(knowledge.sources, accepted);
+  if (context.evidenceReading) retainHybridSourceScope(knowledge.sources, accepted, knowledge.evidence);
   knowledge.context = knowledge.context.replaceAll('Origin: stored gaming knowledge;', 'Origin: backend-validated transient Gaming evidence;');
   const selectedIds = new Set(knowledge.sources.map(source => source.sourceId));
   for (const evaluation of evaluations) {
@@ -844,7 +850,8 @@ function retainHybridJudgeSpans(chunks: readonly GamingStoredEvidenceChunk[] | u
 
 /** What each page says it is about, and the names that a reading has to find there where the backend could not settle its
  * game or edition. Every lane needs both: without them a page of unresolved scope would pass for an established one. */
-function retainHybridSourceScope(sources: readonly GamingStoredKnowledgeSource[], accepted: readonly GamingHybridAcceptedCandidate[]) {
+function retainHybridSourceScope(sources: readonly GamingStoredKnowledgeSource[], accepted: readonly GamingHybridAcceptedCandidate[],
+  selected?: readonly GamingStoredEvidenceChunk[]) {
   for (const candidate of accepted) {
     const own = sources.filter(source => source.sourceId === candidate.candidateId);
     if (!own.length) continue;
@@ -852,7 +859,10 @@ function retainHybridSourceScope(sources: readonly GamingStoredKnowledgeSource[]
     const page = gamingGameScopedText(candidate.document, candidate.sourceContext.game, candidate.evidenceReading);
     const label = page.metadata.articleScope?.label;
     const scopeLines = [...(label ? gamingSourceScopeLines({ text: '', metadata: { title: label } }) : []), ...gamingSourceScopeLines(page)];
-    for (const source of own) Object.assign(source, { scopeLines }, candidate.scopePending ? { scopePending: candidate.scopePending } : {});
+    // Where a passage that restricts the page is not shown, no line can settle the page: an empty list of names is held by none.
+    const unseen = selected && candidate.freshness.restrictedBy?.some(id => !selected.some(chunk => chunk.recordId === id));
+    const scopePending = unseen ? [[]] : candidate.scopePending;
+    for (const source of own) Object.assign(source, { scopeLines }, scopePending ? { scopePending } : {});
   }
 }
 
@@ -876,6 +886,35 @@ const PAGE_LABELS = ['metadataConflict', 'metadataUnverified', 'edition', 'platf
 /** The rank of a record that shares no word with the question, and how many records of one source are kept to choose from. */
 const MIN_READ_RELEVANCE = 0.01;
 const MAX_READ_RECORDS = 96;
+
+/**
+ * A sentence about what needs an expansion can restrict any fact of its page. Every paragraph or row that holds one stays with the page: in a record that
+ * is kept, or as a record of its own. Beside them stand the best records that a reading surely has room for. Nothing of the page is used without them, and
+ * nothing is returned where one cannot be shown.
+ */
+function keepRestrictingBlocks<R extends { recordId: string; searchText: string; relevance: number; normalized: { text: string; evidenceUnits?: unknown;
+  chunk: { ordinal: number; totalChunks: number; startChar: number; endChar: number } } }>(records: readonly R[], text: string,
+  restricts: (block: string) => boolean): { records: R[]; restrictedBy: string[] } | undefined {
+  const blocks = [...text.matchAll(/[^\n]+/gu)].filter(block => restricts(block[0])).map(block => ({ start: block.index, end: block.index + block[0].length }));
+  // A restriction that runs across blocks would be lost.
+  if (!blocks.length || restricts(blocks.reduceRight((rest, { start, end }) => rest.slice(0, start) + '.' + rest.slice(end), text).replace(/\n+/gu, ' '))) return;
+  // Each passage is shown behind its address and labels. The last selection before the answer has room for them less the notices of the page.
+  const cost = (length: number) => length + 180;
+  let room = getGamingWebContextMaxChars() - FINAL_SELECTION_RESERVE_CHARS / 2 - blocks.reduce((sum, { start, end }) => sum + cost(end - start), 0);
+  if (room <= 0 || blocks.some(({ start, end }) => end - start > 2_000)) return;
+  const kept = records.filter(({ searchText }) => cost(searchText.length) <= room && (room -= cost(searchText.length)) >= 0).slice(0, Math.max(1, getGamingRagMaxChunks() - blocks.length));
+  const restrictedBy = blocks.map(({ start, end }, index) => {
+    const holds = ({ normalized: { chunk } }: R) => chunk.startChar <= start && end <= chunk.endChar;
+    const holder = kept.find(holds) ?? records.find(record => record.normalized.evidenceUnits && holds(record));
+    const ordinal = records.length + index;
+    const { evidenceUnits: _units, ...normalized } = records[0].normalized;
+    const record = holder ?? { ...records[0], recordId: records[0].recordId.replace(/\d+$/u, 'r' + index), searchText: text.slice(start, end),
+      normalized: { ...normalized, text: text.slice(start, end), chunk: { ordinal, totalChunks: ordinal + 1, startChar: start, endChar: end } } };
+    if (!kept.includes(record)) kept.push(record);
+    return record.recordId;
+  });
+  return { records: kept, restrictedBy };
+}
 
 function isGamingHybridRecordTextBound(record: GamingStoredEvidenceRecord,
   binding: ReturnType<typeof gamingHybridRecordTextBinding>): boolean {
@@ -936,7 +975,7 @@ export function selectGamingHybridAcceptedEvidence(input: GamingStoredKnowledgeI
   } else selected = selectStoredGamingEvidence(records, selectionInput, limits, undefined, assessGamingRequestCoverage);
   const knowledge = formatStoredGamingEvidence(selected, input, limits);
   if (!input.semanticEvidence) retainHybridJudgeSpans(knowledge.evidence, accepted, false, context.evidenceReading === true);
-  if (context.evidenceReading) retainHybridSourceScope(knowledge.sources, accepted);
+  if (context.evidenceReading) retainHybridSourceScope(knowledge.sources, accepted, knowledge.evidence);
   knowledge.materialConflict = hasGamingMaterialConflict(fullAssessment);
   knowledge.structuralConflictAssessmentUnavailable = fullAssessment.blockingFindings
     .some(finding => finding.code === 'STRUCTURAL_CONFLICT_ASSESSMENT_UNVERIFIED');

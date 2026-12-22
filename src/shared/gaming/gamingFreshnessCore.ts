@@ -134,6 +134,8 @@ export interface GamingFreshnessEvidence extends GamingSourcePolicyAssessment {
   mechanicValues?: Record<string, string>;
   metadataConflict?: boolean;
   metadataUnverified?: boolean;
+  /** Records of the page that say what needs an expansion. The page is used only together with all of them. */
+  restrictedBy?: string[];
   /** Acquired nonmaterial uncertainty; never a compatibility assertion. */
   metadataWarnings?: string[];
   /** Deterministic reviewed adapter output. Cached proof still expires at the normal freshness deadline. */

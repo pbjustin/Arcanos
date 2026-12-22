@@ -508,12 +508,16 @@ describe.each([false, true])('held-out SYNTHETIC full-path acceptance, backend d
     expect([401, 403]).toContain(denied.transportStatus);
     expect(searches).toEqual([]); expect(acquired).toEqual([]); expect(sdk).not.toHaveBeenCalled();
   });
-  it('keeps an ambiguous coordinated expansion requirement unverified instead of assuming base-game applicability', async () => {
+  it('leaves a coordinated sentence about an expansion to the reading instead of refusing the page for it', async () => {
     scenario = scenarios[1];
-    sourceSuffix = '<p>These Samurai recommendations require no expansion equipment or later-story rewards.</p>';
+    const sentence = 'These Samurai recommendations require no expansion equipment or later-story rewards.';
+    sourceSuffix = '<p>' + sentence + '</p>';
     const result = await harness(backend).complete();
-    expect(result.result.answer).toBeUndefined(); expect(stages).toEqual([]);
-    expect(evaluations.flatMap(value => value.decisions).some(value => value.reasonCodes.includes('EDITION_UNVERIFIED'))).toBe(true);
+    expect(evaluations.flatMap(value => value.decisions).some(value => value.reasonCodes.includes('EDITION_PENDING'))).toBe(true);
+    // The reading is shown the sentence. It restricts nothing here.
+    expect(stages).toEqual(ANSWER_STAGES);
+    expect(JSON.stringify(sdk.mock.calls[0])).toContain(sentence);
+    expect(result.result).toMatchObject({ state: 'answer_ready', answer: { provenance: 'arcanos-trinity' } });
   });
 });
 

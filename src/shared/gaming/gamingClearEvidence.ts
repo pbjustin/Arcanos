@@ -148,7 +148,10 @@ export function assessGamingClearEvidence(
         && assessment.gates.provenance === 'verified' && assessment.gates.security === 'verified'
         && assessment.gates.compatibility !== 'conflict' && gamingSourceScopedEvidenceEligible(item, input, evaluatedNow);
     });
-  const compatibilityUnknown = otherScopeUnknown || sourceScopedDelivery
+  // A later, smaller selection can lose the passage that restricts a page. A page that is already left out for that establishes nothing here either.
+  const restrictionUnseen = relevantMetadata.some(item => item.restrictedBy?.some(id => !chunks.some(chunk => chunk.recordId === id))
+    && !sources.find(source => source.sourceId === item.id)?.scopePending?.some(names => !names.length));
+  const compatibilityUnknown = otherScopeUnknown || sourceScopedDelivery || restrictionUnseen
     || relevantMetadata.some(item => item.metadataUnverified || item.sourcePreview);
   const identityVerified = !identityConflict && (options.identityVerified === true
     || (sources.length > 0 && sources.every(source => source.game && expected.has(normalizeGamingEvidenceGameIdentity(source.game)))));
