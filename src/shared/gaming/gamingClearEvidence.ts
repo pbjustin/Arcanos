@@ -169,7 +169,8 @@ export function assessGamingClearEvidence(
     const item = relevantMetadata.find(entry => entry.id === chunk.sourceId || entry.url === chunk.publicUrl);
     const role = source?.clearSourceAssessment?.sourceRole;
     if (chunk.recordId.endsWith(':verification') || role === 'currentness_index' || item?.currentness === 'current_index') return false;
-    if (isGamingDocumentOverviewOnly(chunk.text, { title: source?.title, headings: chunk.headingPath?.at(-1) }, input.game)) return false;
+    // A description of the page can be what the question asks for. A reading takes it for no gameplay fact.
+    if (!options.evidenceReading && isGamingDocumentOverviewOnly(chunk.text, { title: source?.title, headings: chunk.headingPath?.at(-1) }, input.game)) return false;
     return !advises || (role !== 'patch_authority' && source?.sourceType !== 'official_updates'
       && source?.sourceType !== 'patch_notes' && item?.category !== 'official_updates');
   });

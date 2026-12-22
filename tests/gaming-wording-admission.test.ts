@@ -666,3 +666,23 @@ describe('the kind of question', () => {
     expect([missing('guide', true), missing('guide', false), missing('build', true)]).toEqual([false, true, true]);
   });
 });
+
+describe('a page that only describes itself', () => {
+  const reach = { game: 'Lantern Reach' };
+  const covers = 'This guide covers the Sunken Crypt locations.';
+  const tower = 'This guide explains how to unlock the bell tower.';
+  const own = (title: string, sentence: string): Page => ({ title, body: '<h1>' + title + '</h1><p>' + sentence + '</p>' });
+
+  it.each([
+    ['Does this guide cover the Sunken Crypt?', own('Lantern Reach guide', covers), 'It covers the Sunken Crypt locations.', covers],
+    ['Is there a guide on how to unlock the bell tower?', own('Lantern Reach bell tower guide', tower), 'There is one that explains how to unlock the bell tower.', tower]
+  ])('answers a question about the page: %s', async (question, page, text, evidence) => {
+    await delivers({ ...reach, question }, [page], [{ text, evidence: [says(evidence)] }]);
+  });
+
+  it('answers no question about the game', async () => {
+    const no = { verdict: 'UNSUPPORTED' as const, reason: 'NOT_STATED' as const };
+    await withholds({ ...reach, question: 'Where is the Sunken Crypt?' }, [own('Lantern Reach guide', covers)], [{ text: 'It is under the lighthouse.', evidence: ['the Sunken Crypt locations'], ...no }]);
+    await withholds({ ...reach, question: 'How do I unlock the bell tower?' }, [own('Lantern Reach bell tower guide', tower)], [{ text: 'You unlock it with the brass key.', evidence: ['how to unlock the bell tower'], ...no }]);
+  });
+});
