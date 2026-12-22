@@ -686,3 +686,29 @@ describe('a page that only describes itself', () => {
     await withholds({ ...reach, question: 'How do I unlock the bell tower?' }, [own('Lantern Reach bell tower guide', tower)], [{ text: 'You unlock it with the brass key.', evidence: ['how to unlock the bell tower'], ...no }]);
   });
 });
+
+describe('an owner who wants to decide about storage', () => {
+  const asking = { request: { storagePolicy: 'ask_before_store' } };
+  const lock = 'Cast Alohomora on the lock to open the bell tower.';
+  const castle = (body: string, title = 'Hogwarts Legacy walkthrough'): Page => ({ title, body: '<h1>' + title + '</h1><p>In Hogwarts Legacy, the bell tower is part of the castle.</p>' + body });
+  const tower = { game: 'Hogwarts Legacy', question: 'How do I open the bell tower?', ...asking };
+  const opened = [{ text: 'Cast Alohomora on its lock.', evidence: [says(lock)] }];
+
+  it.each<[string, Asked, Page, Said[]]>([
+    ['a list of topics looks like another game', tower, castle('<p>This guide covers all boss fights and side quests.</p><p>' + lock + '</p>'), opened],
+    ['a sentence speaks of an expansion', { game: 'Elden Ring', question: 'Where is the moon cape?', ...asking }, { title: 'Elden Ring moon cape guide',
+      body: '<h1>Elden Ring moon cape guide</h1><p>The moon cape is an item in Elden Ring.</p><p>The moon cape lies in the crypt.</p><p>The sun mask requires Shadow of the Erdtree.</p>' },
+      [{ text: 'It lies in the crypt.', evidence: ['moon cape lies in the crypt'] }]]
+  ])('gets the answer of a page that is not offered for storage, also where %s', async (_label, asked, page, answer) => {
+    const { body } = await delivers(asked, [page], answer);
+    expect(body.candidates).toEqual([expect.objectContaining({ decision: 'accepted_transient' })]);
+  });
+
+  it('is still offered a page that the rules leave unverified, and gets nothing from a page about another game', async () => {
+    const open = await ask({ ...tower, game: 'Lantern Voyage', question: 'How do I open the gate?' }, [{ title: 'Lantern Voyage gate notes', body: '<h1>Lantern Voyage gate notes</h1><p>Turn the brass wheel until the bell rings.</p>' }],
+      [{ text: 'Turn the brass wheel until the bell rings.', evidence: ['Turn the brass wheel until the bell rings'] }]);
+    expect([open.body.answer, open.requests, open.body.candidates?.[0].decision]).toEqual([undefined, 0, 'requires_confirmation']);
+    const other = await ask(tower, [castle('<p>' + lock + '</p>', 'Fallout 4 walkthrough')], opened);
+    expect([other.body.answer, other.requests, other.reasons]).toEqual([undefined, 0, [['GAME_MISMATCH']]]);
+  });
+});

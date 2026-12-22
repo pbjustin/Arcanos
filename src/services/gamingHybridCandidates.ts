@@ -377,7 +377,10 @@ export async function evaluateGamingHybridCandidates(
       });
       // The reading sees the labels themselves. Only a reviewed publisher's labels are also authority. Their scan passes over unrelated wording
       // on the whole path, also on an index that proves a release and that no model reads.
-      const labelsRead = evidenceReading && context.retainUnverified !== true && reviewedPolicy.authority !== 'official';
+      // An owner who wants to decide about storage is offered a page that the rules leave unverified, and nothing is read from it. A page that the rules
+      // turn away is never offered. It is read for this request as under every other storage policy.
+      const offered = context.retainUnverified === true && assessGamingClearSourceIdentity(document, input, policy, v2).status !== 'conflict';
+      const labelsRead = evidenceReading && !offered && reviewedPolicy.authority !== 'official';
       const readLabels = (local: boolean, semanticEvidence: boolean) => (dependencies.extractFreshness ?? extractGamingFreshnessMetadata)(document,
         { ...input, semanticEvidence }, now(), undefined, local);
       const freshness = readLabels(labelsRead, readingPath);
@@ -406,7 +409,7 @@ export async function evaluateGamingHybridCandidates(
       };
       const contentHash = hashGamingApprovedDocument(document);
       // An owner who asked to decide about storage keeps that separate path for a page whose subject is open.
-      const readable = evidenceReading && context.retainUnverified !== true;
+      const readable = evidenceReading && !offered;
       // Inspect the original acquired source before narrower applicability exits.
       // Edition outcomes retain only explicit independent acquired game proof.
       const acquiredIdentity = assessGamingClearSourceIdentity(document, { ...input, semanticEvidence: readingPath }, policy, v2, readable);
