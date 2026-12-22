@@ -825,7 +825,8 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
     const prefix = text(children.slice(0, children.indexOf(anchor)).map(child => $(child).text()).join(''));
     const frameStart = prefix.length - framePrefix.length;
     if (!occurrence || frameStart < 0 || paragraphText.slice(frameStart, frameStart + frame.length) !== frame) continue;
-    const reference = { text: frame, paragraphText, paragraphOccurrence: occurrence.occurrence,
+    // What a reading is shown keeps the linked name, which says where or what. The name of the game is all that has to go.
+    const reference = { text: input.reading ? framePrefix.replace(/\s+[-–—]$/u, '') : frame, paragraphText, paragraphOccurrence: occurrence.occurrence,
       paragraphCount: occurrence.count, frameStart, gameHash: createHash('sha256')
       .update(normalizeGamingComparableIdentity(match[1].trim())).digest('hex') };
     localTopicReferences.push(reference);

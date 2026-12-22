@@ -18,6 +18,7 @@ const { chunkGamingDocument } = await import('../src/services/gamingDurableDocum
 const { hashGamingApprovedDocument } = await import('../src/services/gamingSourceIngestion.js');
 const { gamingClearIntactSourceText } = await import('../src/shared/gaming/gamingClearSource.js');
 const { buildGamingJudgeEvidence } = await import('../src/shared/gaming/gamingJudgeEvidence.js');
+const { selectGamingGameScopedDocument } = await import('../src/shared/gaming/gamingStructuralEvidence.js');
 
 const url = 'https://guides.example.org/page';
 const game = 'Lantern Reach';
@@ -228,5 +229,40 @@ describe('a list whose items are links', () => {
       expect(await admit(wiki(list), { game: 'Elden Ring' })).toEqual(['accepted_transient', ['GAME_IDENTITY_PENDING']]);
     for (const list of ['', links('Java Edition', 'Bedrock Edition')])
       expect(await admit(chambers(list), { game: 'Minecraft', edition: 'Bedrock' })).toEqual(['rejected', ['EDITION_UNVERIFIED']]);
+  });
+});
+
+describe('a name that is linked behind the name of the game', () => {
+  const warden = (sentence: string) => page(`<h1>Elden Ring Harbour Warden</h1><p>In Elden Ring, the Harbour Warden is a boss who carries a lantern.</p><p>${sentence}</p>`, 'Elden Ring Harbour Warden guide');
+  const evaluate = async (sentence: string, evidenceReading = true) => {
+    serve(warden(sentence));
+    const input = { game: 'Elden Ring', mode: 'guide' as const, prompt: 'Where does the Harbour Warden stand at night?', protocolVersion: 'gaming-hybrid-v2' as const };
+    const context = { ...actor, evidenceReading };
+    const { accepted, decisions } = await evaluateGamingHybridCandidates({ ...input, candidates: [{ url }] }, context);
+    return { reasons: decisions[0].reasonCodes, identity: accepted[0]?.sourceAssessment.gates.identity, text: accepted.flatMap(candidate => (candidate.evidenceRecords ?? []).map(record => record.searchText)).join('\n') };
+  };
+
+  it.each([
+    ['At night he stands watch in Elden Ring - <a href="/old-pier">Old Pier</a>.', 'At night he stands watch - Old Pier.'],
+    ['His second lantern hangs in Elden Ring \u2013 <a href="/w/crow">Crow Tower</a>.', 'His second lantern hangs \u2013 Crow Tower.']
+  ])('stays in the sentence, and the name of the game leaves it: %s', async (sentence, shown) => {
+    const read = await evaluate(sentence);
+    expect([read.reasons, read.identity]).toEqual([['VALIDATED_RELEVANT_CONTENT'], 'verified']);
+    expect(read.text.replace(/\s+/gu, ' ')).toContain(shown);
+  });
+
+  it('stays a statement about another game behind the name of one', async () => {
+    const sentence = 'At night he stands watch in Fallout 4 - <a href="/old-pier">Old Pier</a>.';
+    expect((await evaluate(sentence, false)).reasons).toEqual(['GAME_MISMATCH']);
+    // The reading must settle it first, with the sentence as it stands.
+    const read = await evaluate(sentence);
+    expect([read.reasons, read.identity]).toEqual([['GAME_IDENTITY_PENDING'], 'unknown']);
+    expect(read.text).toContain('stands watch in Fallout 4 - Old Pier.');
+  });
+
+  it('leaves with the name of the game on the direct route, as before', async () => {
+    serve(warden('At night he stands watch in Elden Ring - <a href="/old-pier">Old Pier</a>.'));
+    const document = await resolveGamingDocument(url);
+    expect(selectGamingGameScopedDocument(document, 'Elden Ring').document.text).not.toContain('Old Pier');
   });
 });
