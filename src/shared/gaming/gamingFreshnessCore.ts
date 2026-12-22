@@ -1,3 +1,4 @@
+import { GAMING_QUESTION_READ } from './gamingPlayerContext.js';
 import { classifyGamingQuestionFreshness, GAMING_HISTORICAL_SCOPE, isGamingPatchChangeQuestion, requiresGamingLiveCurrentness, type GamingFreshnessRequirement, type GamingQuestionFreshness } from './gamingQuestionFreshnessPolicy.js';
 import { gamingPlatformEvidenceMatchesRequest, gamingProsePlatformDeclarationPattern, normalizeGamingPlatformIdentity } from './gamingPlatformIdentity.js';
 import { gamingAcquiredGameDeclarationPattern } from './gamingGameDeclaration.js';
@@ -492,6 +493,7 @@ export function statesGamingScopeLabel(document: { text: string; evidenceUnits?:
 }
 
 export interface GamingFreshnessEvaluationInput {
+  [GAMING_QUESTION_READ]?: true;
   question: string;
   game: string;
   edition?: string;
@@ -560,7 +562,11 @@ export function evaluateGamingFreshness(input: GamingFreshnessEvaluationInput): 
   const seasonalPatchRequired = gamingSeasonalPatchRequired(input);
   const now = (input.now ?? new Date()).getTime();
   const live = requiresGamingLiveCurrentness({ ...input, prompt: input.question });
-  const historical = GAMING_HISTORICAL_SCOPE.test(input.question.replace(/https?:\/\/\S+/giu, ' ')) && !live;
+  // Where the evidence is read, a page whose own label ends the patch that the question names is evidence for that patch,
+  // in whatever words it is asked for.
+  const endedPatchNamed = Boolean(input[GAMING_QUESTION_READ] && input.requestedVersion) && input.evidence.some(item => same(item.patch, input.requestedVersion)
+    && timestamp(item.effectiveUntil) !== undefined && timestamp(item.effectiveUntil)! <= now);
+  const historical = (GAMING_HISTORICAL_SCOPE.test(input.question.replace(/https?:\/\/\S+/giu, ' ')) || endedPatchNamed) && !live;
   const documented = input.allowVersionScope && input.mode === 'guide' && input.requestedVersion
     && /^\d{1,3}\.\d{1,3}(?:\.\d{1,3})?$/u.test(input.requestedVersion)
     && classification === 'patch_sensitive' && !live && !historical;

@@ -293,6 +293,18 @@ describe('a release word that belongs to something else', () => {
     expect((await ask(row)).answer!.response).toMatch(/Compatibility with game version 1\.[26] has not been independently verified\./u);
   });
 
+  // The page says itself that its patch has ended.
+  const ended = { title: 'Lantern Reach harbour vendor guide', page: '<h1>Harbour vendor</h1><p>The harbour vendor is a merchant in Lantern Reach.</p><p>Patch: 1.2.</p><p>Effective until: 2024-06-01.</p>'
+    + '<p>The vendor restocks every morning and sells three lanterns a day.</p>', answer: 'The vendor restocked every morning and sold three lanterns a day.',
+    evidence: 'The vendor restocks every morning and sells three lanterns a day' };
+  it('answers from a page about the ended patch that the question names, in whatever words', () =>
+    expectDelivered({ ...ended, question: 'How did the vendor work back in patch 1.2?' }));
+  it.each(['How did the vendor work back in patch 1.3?', 'How does the vendor work in the current patch 1.2?', 'How does the vendor work?'])('leaves the page of an ended patch out of "%s"', async question => {
+    const body = await ask({ ...ended, question });
+    expect(body.answer).toBeUndefined();
+    expect(body.candidates!.flatMap(candidate => candidate.reasonCodes)).toContain('NO_LONGER_EFFECTIVE');
+  });
+
   it.each<[string, 'NOT_REQUIRED' | 'ADVISORY']>([
     ['How do I upgrade my current winter coat?', 'NOT_REQUIRED'], ['I currently carry the rusty axe. How do I sharpen it?', 'NOT_REQUIRED'],
     ['How do I clear the old patch of weeds behind the barn?', 'NOT_REQUIRED'], ['Why has the color of my last pumpkin patch changed?', 'ADVISORY'],

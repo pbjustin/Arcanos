@@ -1,3 +1,4 @@
+import { GAMING_QUESTION_READ } from './gamingPlayerContext.js';
 import { gamingApplicabilityScopeRequired } from './gamingGuideApplicability.js';
 import { gamingPassageAddressesRequest, hasGamingProseConflict } from './gamingMaterialClaims.js';
 import { gamingPlatformEvidenceMatchesRequest } from './gamingPlatformIdentity.js';
@@ -110,7 +111,7 @@ export function assessGamingClearEvidence(
     ? evaluateGamingFreshness({ question: input.prompt, game: input.game, mode: input.mode,
       freshnessRequirement: input.freshnessRequirement, allowVersionScope: options.allowVersionScope,
       requestedVersion: input.requestedVersion, edition: input.edition, platform: input.platform, region: input.region,
-      evidence: relevantMetadata, now: evaluatedNow }) : undefined);
+      evidence: relevantMetadata, now: evaluatedNow, ...(input[GAMING_QUESTION_READ] ? { [GAMING_QUESTION_READ]: true as const } : {}) }) : undefined);
   const freshnessCoversSet = freshness?.usable === true && sources.every(source =>
     freshness.selectedEvidenceIds.includes(source.sourceId)
       || relevantMetadata.some(item => item.url === source.url && freshness.selectedEvidenceIds.includes(item.id)));

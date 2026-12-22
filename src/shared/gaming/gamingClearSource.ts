@@ -3,6 +3,7 @@ import { detectGamingRegistryAlias, gamingRegistryAmbiguousScopeQualifier, gamin
   normalizeGamingRegistryEdition, readGamingRegistryEditionScope, resolveGamingRegistryGame, gamingApplicabilityAssertionContext,
   gamingRegistryLiteralPattern, type GamingRegistryGame } from './gamingGameRegistry.js';
 import { resolveGamingFreshnessDisposition } from './gamingFreshnessDisposition.js';
+import { GAMING_QUESTION_READ } from './gamingPlayerContext.js';
 import { classifyGamingDocumentQuality, detectGamingDocumentGame } from './gamingDocumentIngestionCore.js';
 import { normalizeGamingGameIdentity, normalizeGamingEditionIdentity, resolveGamingGuideIdentity } from './gamingGameIdentity.js';
 import { buildGamingRetrievalTerms, buildGamingRequestRequirements, hasGamingRelevantGuideContribution, gamingTermCoverage, gamingAttributableClaimText } from './gamingRetrievalPolicy.js';
@@ -238,12 +239,12 @@ export function gamingClearIntactSourceText(document: Pick<ResolvedGamingDocumen
 }
 
 /** Historical expiry exemptions require acquired patch evidence, never a requested label alone. */
-export function gamingClearHistoricalSourceVerified(input: Pick<GamingStoredKnowledgeInput, 'prompt' | 'game' | 'mode' | 'requestedVersion' | 'edition' | 'platform'> & { region?: string },
+export function gamingClearHistoricalSourceVerified(input: Pick<GamingStoredKnowledgeInput, 'prompt' | 'game' | 'mode' | 'requestedVersion' | 'edition' | 'platform'> & { region?: string; [GAMING_QUESTION_READ]?: true },
   freshness: GamingFreshnessEvidence, now: Date): boolean {
-  if (!/\b(?:historical|as of|old patch|previous patch)\b/iu.test(input.prompt) || !input.requestedVersion) return false;
+  if (!input.requestedVersion || !input[GAMING_QUESTION_READ] && !/\b(?:historical|as of|old patch|previous patch)\b/iu.test(input.prompt)) return false;
   const evaluated = evaluateGamingFreshness({ question: input.prompt, game: input.game, mode: input.mode,
     requestedVersion: input.requestedVersion, edition: input.edition, platform: input.platform, region: input.region,
-    evidence: [freshness], now });
+    evidence: [freshness], now, ...(input[GAMING_QUESTION_READ] ? { [GAMING_QUESTION_READ]: true as const } : {}) });
   return evaluated.usable && evaluated.reasons.includes('HISTORICAL_PATCH_APPLICABILITY_VERIFIED')
     && evaluated.selectedEvidenceIds.includes(freshness.id);
 }
