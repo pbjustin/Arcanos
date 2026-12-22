@@ -81,9 +81,12 @@ async function ask(asked: Asked, given: readonly Page[], answer: readonly Said[]
   const blocks = answer.map(({ text, page = 0 }) => ({ text, cites: [pages[page].url] }));
   /** What the reading was shown: the lines that say what each page is about, and the evidence lines. */
   const shown = { about: [] as string[], lines: [] as string[] };
+  /** What the reading and both reviews were sent. */
+  const prompts: string[] = [];
   const create = jest.fn(async (payload: any) => {
     const format = payload.text?.format?.name as string | undefined;
     const text = messageText(payload);
+    if ([SEMANTIC_READING_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_COUNTER_FORMAT].includes(format!)) prompts.push(text);
     const data = () => JSON.parse(payload.input.find((message: any) => message.role === 'user').content[0].text);
     const reply = () => {
       if (format === SEMANTIC_READING_FORMAT) {
@@ -120,7 +123,7 @@ async function ask(asked: Asked, given: readonly Page[], answer: readonly Said[]
   const { body } = await workflow.candidates({ contractVersion, workflowId: first.body.workflowId, expectedRevision: first.body.revision,
     idempotencyKey: 'wording-admission-pages', candidates: pages.map(({ url }) => ({ url })) }, context);
   expect(ingest).not.toHaveBeenCalled();
-  return { body, shown, answer: body.answer?.response, reasons: (body.candidates ?? []).map(candidate => candidate.reasonCodes), requests: create.mock.calls.length };
+  return { body, shown, prompts, answer: body.answer?.response, reasons: (body.candidates ?? []).map(candidate => candidate.reasonCodes), requests: create.mock.calls.length };
 }
 
 /** The complete answer arrives, with careful models. */
@@ -597,6 +600,45 @@ describe('sentences and titles about an edition', () => {
   });
 });
 
+describe('what the backend leaves out of a page, or leaves open', () => {
+  const gate = [{ text: 'It opens at dusk.', evidence: ['The harbour gate opens at dusk'] }];
+  const opens = '<p>The harbour gate opens at dusk.</p>';
+  // Long enough to push what follows out of the lines that a page opens with.
+  const opening = '<p>The harbour lies in the west. Every player passes it. Merchants wait there. Bring a torch. The road is long. A bridge leads to it. The tower stands beside it.</p>';
+  const harbour = (game: string, body: string): Page => ({ title: game + ' harbour gate guide', body: `<h1>${game} harbour gate</h1>${body}` });
+  const box = (...fields: string[][]) => '<dl>' + fields.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('') + '</dl>';
+  const asked = (game: string, request?: Record<string, unknown>): Asked => ({ game, question: 'When does the harbour gate open?', ...(request ? { request } : {}) });
+
+  it.each([
+    ['a box about another game', 'Elden Ring', box(['Game', 'Dark Souls II'], ['Location', 'Harbour']) + opens],
+    ['a box about a sibling game', 'Elden Ring', opening + '<h2>Harbour gate</h2>' + box(['Game', 'Elden Ring Nightreign'], ['Type', 'Gate'], ['Location', 'Limveld']) + opens],
+    ['a box with an author', 'Elden Ring', opening + box(['Game', 'Skyrim'], ['Author', 'Mara']) + opens],
+    ['a table of one row', 'Elden Ring', table(['Game', 'Place'], ['Dark Souls II', 'Harbour gate']) + '<p>There the harbour gate opens at dusk.</p>'],
+    ['a box about an expansion', 'Elden Ring', opening + '<h2>Harbour gate</h2>' + box(['Edition', 'Shadow of the Erdtree'], ['Region', 'Gravesite Plain'], ['Type', 'Gate']) + opens],
+    ['a label with a sequel', 'Lantern Reach', opening + opens + '<p>Game: Lantern Reach, Lantern Reach 2</p>'],
+    ['a label with an expansion', 'Elden Ring', opening + opens + '<p>Game: Elden Ring (Shadow of the Erdtree)</p>']
+  ])('refuses the text around %s', async (_label, game, body) => {
+    expect((await ask(asked(game), [harbour(game, body)], gate)).requests).toBe(0);
+  });
+
+  it('refuses a label with another edition than the one that is asked about', async () => {
+    const page: Page = { title: 'Minecraft Java harbour gate guide', body: '<h1>Minecraft Java harbour gate</h1>' + opening + opens + '<p>Game: Minecraft (Bedrock)</p>' };
+    expect((await ask(asked('Minecraft', { edition: 'Java' }), [page], gate)).requests).toBe(0);
+  });
+
+  it.each([
+    ['a label that leaves the game open', 'Lantern Reach', opening + opens + '<p>Game: Lantern Reach (Mobile)</p>', 'Game: Lantern Reach (Mobile)'],
+    ['the platform of the page', 'Lantern Reach', opening + opens + '<p>Platform: PlayStation 5.</p>', 'Platform: PlayStation 5'],
+    ['a row of another game', 'Elden Ring', opening + table(['Game', 'Place', 'Type'], ['Minecraft', 'The times below', 'Harbour'], ['Elden Ring', 'Tower', 'Keep']) + opens, 'Game: Minecraft'],
+    ['a reference to another game', 'Elden Ring', '<p>Every player passes the harbour. For comparison, in Minecraft there is a harbour too. There the harbour gate opens at dusk.</p>', 'in Minecraft there is a harbour too']
+  ])('tells every model of %s', async (_label, game, body, line) => {
+    const { requests, prompts } = await ask(asked(game), [harbour(game, body)], [{ ...gate[0], evidence: ['the harbour gate opens at dusk'] }]);
+    expect(requests).toBeGreaterThan(0);
+    expect(prompts.length).toBeGreaterThan(0);
+    for (const prompt of prompts) expect(prompt).toContain(line);
+  });
+});
+
 describe('a table row of another game', () => {
   const upgrade = { game: 'Elden Ring', question: 'What do I need to upgrade the Uchigatana?' };
   const stone = [{ text: 'You need a Smithing Stone.', evidence: ['Smithing Stone'] }];
@@ -629,9 +671,13 @@ describe('a table row of another game', () => {
   it('refuses the page as before in every lane without a reading', () => {
     const text = 'Game: Skyrim; Blade: Katana; Notes: -';
     const row: GamingEvidenceUnit = { id: 'row', kind: 'table_row', text, fields: [{ label: 'Game', value: 'Skyrim' }, { label: 'Blade', value: 'Katana' }, { label: 'Notes', value: '-' }],
-      context: { scope: 'table:0' }, provenance: { sourceUrl: 'https://guide-1.example.org/page', strategy: 'html_table', policyVersion: 'gaming-evidence-units/v1', locator: 'row', representation: 'html_dom' }, integrity: { status: 'ambiguous', reasons: ['ambiguous_field_mapping'] } };
-    const document = { publicUrl: 'https://guide-1.example.org/page', text: 'The Uchigatana needs a Smithing Stone.\n\n' + text, evidenceUnits: [row] };
+      context: { scope: 'table:0/row:1' }, provenance: { sourceUrl: 'https://guide-1.example.org/page', strategy: 'html_table', policyVersion: 'gaming-evidence-units/v1', locator: 'row', representation: 'html_dom' }, integrity: { status: 'ambiguous', reasons: ['ambiguous_field_mapping'] } };
+    const own: GamingEvidenceUnit = { ...row, id: 'own', text: 'Blade: Uchigatana; Notes: common', fields: [{ label: 'Blade', value: 'Uchigatana' }, { label: 'Notes', value: 'common' }], context: { scope: 'table:0/row:2' } };
+    const alone = { publicUrl: 'https://guide-1.example.org/page', text: 'The Uchigatana needs a Smithing Stone.\n\n' + text, evidenceUnits: [row] };
+    const document = { ...alone, text: alone.text + '\n\n' + own.text, evidenceUnits: [row, own] };
     expect(selectGamingGameScopedDocument(document, 'Elden Ring').status).toBe('unverified');
+    // A record that stands alone can speak for the text around it.
+    for (const reading of [undefined, 'evidence', 'identity'] as const) expect(selectGamingGameScopedDocument(alone, 'Elden Ring', reading).status).toBe('unverified');
     expect(selectGamingGameScopedDocument(document, 'Elden Ring', 'evidence')).toMatchObject({ status: 'projected', excludedUnitIds: ['row'] });
     expect(selectGamingGameScopedDocument(document, 'Elden Ring', 'evidence').document.text).not.toContain('Skyrim');
   });
@@ -834,10 +880,10 @@ describe('a sentence that refers to something else', () => {
     await withholds(asked, [giantPage(guards + '<p>For comparison, in Harbor Keeper the Rust Giant has 7000 health.</p>')],
       [{ text: 'It has 7000 health.', evidence: ['the Rust Giant has 7000 health'], verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT', shownBy: ['in Harbor Keeper'] }]);
     await withholds(asked, [giantPage(guards + '<p>' + hard + '</p>')], [{ text: 'It has 9000 health.', evidence: ['the Rust Giant has 9000 health'], conditions: ['in hard mode'], conditionsPreserved: false, shownBy: ['in hard mode'] }]);
-    // One that names another registered game is not shown at all.
+    // One that names another registered game is shown too, because a sentence behind it can depend on it.
     const { shown } = await delivers({ ...giant, question: 'Where is the Rust Giant?' }, [giantPage(guards + '<p>For comparison, in Fallout 4 the Rust Giant has 7000 health.</p>')],
       [{ text: 'It guards the northern bridge.', evidence: ['guards the northern bridge'] }]);
-    expect(shown.lines.join('\n')).not.toContain('Fallout');
+    expect(shown.lines.join('\n')).toContain('in Fallout 4 the Rust Giant has 7000 health');
   });
 
   it('is still no part of what the page says of itself, and stays out of every lane without a reading', () => {

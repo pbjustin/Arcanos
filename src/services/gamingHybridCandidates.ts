@@ -860,6 +860,17 @@ function retainHybridJudgeSpans(chunks: readonly GamingStoredEvidenceChunk[] | u
   }
 }
 
+/** The labels of a page that are no part of its evidence, and the rows that belong to something else, as the page prints them. */
+function scopeLabels({ document, sourceContext, evidenceReading, freshness }: GamingHybridAcceptedCandidate): string[] {
+  if (!evidenceReading || !document.evidenceUnits?.length) return [];
+  const scoped = selectGamingGameScopedDocument(document, sourceContext.game, 'evidence');
+  const edition = selectGamingSourceEditionScopedEvidence(scoped.document, { ...sourceContext, semanticEvidence: true }, freshness.edition);
+  const left = document.evidenceUnits.filter(unit => scoped.excludedUnitIds.includes(unit.id)
+    || edition.reasonCodes.includes('OTHER_EDITION_RECORDS_EXCLUDED') && !edition.units.some(kept => kept.id === unit.id));
+  return [...document.evidenceUnits.filter(isGamingDocumentMetadataUnit), ...left].map(unit => unit.text.replace(/\s+/gu, ' ').trim())
+    .filter(line => line && line.length <= 300).slice(0, 12);
+}
+
 /** What each page says it is about, and the names that a reading has to find there where the backend could not settle its
  * game or edition. Every lane needs both: without them a page of unresolved scope would pass for an established one. */
 function retainHybridSourceScope(sources: readonly GamingStoredKnowledgeSource[], accepted: readonly GamingHybridAcceptedCandidate[],
@@ -870,7 +881,9 @@ function retainHybridSourceScope(sources: readonly GamingStoredKnowledgeSource[]
     // Read a page once, however many of its records are offered.
     const page = gamingGameScopedText(candidate.document, candidate.sourceContext.game, candidate.evidenceReading);
     const label = page.metadata.articleScope?.label;
-    const scopeLines = [...(label ? gamingSourceScopeLines({ text: '', metadata: { title: label } }) : []), ...gamingSourceScopeLines(page)];
+    // A label by itself is no evidence, and a row of another game or edition is left out. Every model is told of both here.
+    const labels = scopeLabels(candidate);
+    const scopeLines = [...labels, ...(label ? gamingSourceScopeLines({ text: '', metadata: { title: label } }) : []), ...gamingSourceScopeLines(page)].filter((line, index, all) => all.indexOf(line) === index);
     // Where a passage that restricts the page is not shown, no line can settle the page: an empty list of names is held by none.
     const unseen = selected && candidate.freshness.restrictedBy?.some(id => !selected.some(chunk => chunk.recordId === id));
     const scopePending = unseen ? [[]] : candidate.scopePending;

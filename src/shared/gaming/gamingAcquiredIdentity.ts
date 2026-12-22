@@ -1,4 +1,4 @@
-import { detectGamingRegistryAlias, gamingRegistrySourceGameMatchesRequest, gamingRegistryDistinctScopeQualifier, gamingApplicabilityAssertionText, gamingRegistryEditionNames,
+import { detectGamingRegistryAlias, gamingRegistrySourceGameMatchesRequest, gamingRegistryDistinctScopeQualifier, gamingApplicabilityAssertionText, gamingRegistryEditionNames, gamingRegistryRecognizesEdition,
   gamingRegistryLiteralPattern, normalizeGamingComparableIdentity, normalizeGamingRegistryEdition, readGamingRegistryEditionScope, resolveGamingRegistryGame } from './gamingGameRegistry.js';
 import { isGamingAcquiredTopicTitle } from '@services/gamingGameDetection.js';
 
@@ -373,9 +373,12 @@ export function gamingNamePlaces(text: string, game: string): Array<{ start: num
 export const gamingNameThenSpeaks = (text: string, game: string) => gamingNamePlaces(text, game).some(({ start, rest }) => start === 0 && /^\s+\p{Ll}/u.test(rest));
 
 /** Whether the value of a "Game" label is a short form of the requested name, or begins with that name and goes on with something else than a name:
- * "Name (PC, PS5)", "Name, Boss: Giant". Such a value names no other game. Whether the page is about the requested one is left open. */
+ * "Name (PC, PS5)", "Name, Boss: Giant". Such a value names no other game. Whether the page is about the requested one is left open. One that
+ * repeats the name ("Name, Name 2") or lists an edition ("Name (Bedrock)") can name another release. */
 export function gamingLabelNamesGameFirst(value: string, game: string): boolean {
   const label = value.trim();
   const place = gamingNamePlaces(label, game).find(({ start }) => start === 0);
-  return place !== undefined && (/^\s*(?:$|[,(\[/|])/u.test(place.rest) || gamingNameThenSpeaks(label, game)) && !detectGamingRegistryAlias(label.slice(place.name.length));
+  return place !== undefined && (/^\s*(?:$|[,(\[/|])/u.test(place.rest) || gamingNameThenSpeaks(label, game)) && !detectGamingRegistryAlias(label.slice(place.name.length))
+    && gamingNamePlaces(label.slice(place.name.length), game).length === 0
+    && !label.slice(place.name.length).split(/[,()[\]/|]/u).some(part => part.trim() && gamingRegistryRecognizesEdition(game, part.trim()));
 }

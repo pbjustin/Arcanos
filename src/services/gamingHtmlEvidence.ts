@@ -6,8 +6,7 @@ import { detectGamingRegistryAlias, GAMING_GAME_REGISTRY, gamingApplicabilityAss
   normalizeGamingComparableIdentity, normalizeGamingRegistryIdentity, resolveGamingRegistryGame } from '@shared/gaming/gamingGameRegistry.js';
 import { readGamingAuthoredReleasePreview } from '@shared/gaming/gamingAcquiredIdentity.js';
 import { gamingAcquiredGameDeclarationPattern } from '@shared/gaming/gamingGameDeclaration.js';
-import { GAMING_STRUCTURAL_EVIDENCE_LIMITS, gamingPrimarySourceDeclarationPattern, isGamingReadableUnit,
-  selectGamingGameScopedDocument } from '@shared/gaming/gamingStructuralEvidence.js';
+import { GAMING_STRUCTURAL_EVIDENCE_LIMITS, gamingPrimarySourceDeclarationPattern, isGamingReadableUnit } from '@shared/gaming/gamingStructuralEvidence.js';
 import { gamingProsePlatformDeclarationPattern } from '@shared/gaming/gamingPlatformIdentity.js';
 import { gamingAttributableClaimText } from '@shared/gaming/gamingRetrievalPolicy.js';
 import type { GamingAcquiredSourceDates } from '@shared/gaming/gamingFreshnessCore.js';
