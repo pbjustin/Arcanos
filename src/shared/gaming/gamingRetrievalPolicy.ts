@@ -260,7 +260,8 @@ export function gamingSelectedPreference(options: string[], replies: string[], r
     labels.forEach((label, index) => {
       const initials = label.split(' ').map(word => word[0]).join('');
       if (excluded && normalize(excluded) === label) return;
-      if (key === label || (/^[A-Z]{2,}$/u.test(answer) && key === initials) || read && ` ${key} `.includes(` ${label} `)) selected.add(index);
+      if (key === label || (/^[A-Z]{2,}$/u.test(answer) && key === initials) || read && ` ${key} `.includes(` ${label} `)
+        && !/n['’]t\b|\b(?:but|except|neither|both|either|anything|hate|dislike|boring|bad|worse|worst|too|less|avoid|without)\b/iu.test(answer)) selected.add(index);
     });
   }
   return selected.size === 1;
@@ -726,7 +727,7 @@ export function hasGamingRelevantGuideContribution(text: string, input: GamingRe
   const anchors = buildGamingRetrievalTerms(input).focusTerms.filter(term => !generic.has(term));
   return anchors.length > 0 && gamingTermCoverage(text, anchors) > 0
     || input.mode === 'guide' && (EQUIPMENT_UPGRADE_WORD.test(input.prompt) || requestedDisembarkation(input) !== undefined
-      || isGamingPatchChangeQuestion(input.prompt))
+      || isGamingPatchChangeQuestion(input.prompt, input[GAMING_QUESTION_READ]))
       && (requirements ?? buildGamingRequestRequirements(input)).some(requirement => isGamingSemanticCoverageRequirement(requirement)
         && gamingRequirementSupported(text.split(/\n\s*\n/u).map(paragraph =>
           gamingAttributableClaimText(paragraph, input.game, { patchNotes: requirement.relation === 'patch' })).join('\n\n'), requirement, text));
@@ -2814,7 +2815,7 @@ function gamingRequestClauses(input: GamingRetrievalPolicyInput): { clauses: str
   const request = withoutGamingExperiencePreamble(gamingTopicalRequest(withoutGamingQuestionLabel(resolveGamingUserDecisionGap(input).prompt.slice(0, 8_000), input.game), true), input);
   // A release preamble or citation instruction qualifies the same fact.
   // Preserve independent questions and lists for the normal clause splitter.
-  const scoped = isGamingPatchChangeQuestion(request) ? request
+  const scoped = isGamingPatchChangeQuestion(request, input[GAMING_QUESTION_READ]) ? request
     .replace(/,\s*(?:according to|based on|as described in)\s+(?:the\s+)?official patch notes(?=\s*[?.!]|$)/giu, '')
     .replace(/\b((?:latest|current|newest|last)\b[^?!.,;\n]{0,80}\b(?:patch|hotfix|update)),\s*(?=(?:what|which|how|did|were|specifically|especially|about|including|in terms of|cite)\b)/giu, '$1 ')
     .replace(/,\s*(?=(?:(?:in|on|with|from)\s+(?:the\s+)?(?:latest|current|last|newest)\b|(?:specifically|especially)\s+|cite (?:the )?official patch notes))/giu, ' ') : request;
@@ -3152,7 +3153,7 @@ export function buildGamingRequestRequirements(input: GamingRetrievalPolicyInput
       const terms = gamingLexicalTokens(completionTitle).filter(term => !STOP_WORDS.has(term));
       if (terms.length) return { requirement: 'mission or quest completion', terms, completionTitle };
     }
-    const patch = gamingPatchChangeRequest(clause);
+    const patch = gamingPatchChangeRequest(clause, input[GAMING_QUESTION_READ]);
     if (patch) {
       const { balance, topic } = patch;
       const scopedTopic = input.platform?.trim() ? topic.replace(new RegExp(

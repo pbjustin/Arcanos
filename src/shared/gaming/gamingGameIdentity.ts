@@ -75,7 +75,7 @@ function withoutExcludedExpansionScope(question: string, names: readonly string[
   const expansionPattern = [genericExpansion, ...names.map(gamingRegistryLiteralPattern)].join('|');
   const qualifier = String.raw`\s+(?:(?:any|the)\s+)?`;
   const coordinated = String.raw`(?:\s+(?:and|or)${qualifier}(?:${genericExpansion})\b)*`;
-  const denied = read ? String.raw`(?:${NEGATED_CONTENT_ACTION}|(?:i|we)(?:['’]\p{L}+)?\s+(?:\p{L}+\s+)?(?:\p{L}+n['’]t|not|never)(?:\s+\p{L}+){1,2}?)${qualifier}(?:${expansionPattern})`
+  const denied = read ? String.raw`(?:${NEGATED_CONTENT_ACTION}|(?:i|we)(?:['’]\p{L}+)?\s+(?:\p{L}+\s+)?(?:\p{L}+n['’]t|not|never)(?:\s+(?:actually|really|currently|even|ever|yet))?\s+(?:own|have|buy|bought|get|got(?:\s+hold\s+of)?|gotten|purchased?|installed?|use|play(?:ed)?|want|include))${qualifier}(?:${expansionPattern})`
     : String.raw`${NEGATED_CONTENT_ACTION}${qualifier}(?:${genericExpansion})`;
   const negativeScope = new RegExp(String.raw`\b(?:(?:without|no|excluding)${qualifier}(?:${expansionPattern})|${denied})\b${coordinated}`, 'giu');
   return question.replace(negativeScope, (clause: string, offset: number) =>
@@ -83,7 +83,13 @@ function withoutExcludedExpansionScope(question: string, names: readonly string[
 }
 
 /** The question's own word for extra content that it does not name. */
-const unnamedExpansion = (question: string): string | undefined => /\bdlcs?\b/iu.test(question) ? 'DLC' : /\bexpansions?\b/iu.test(question) ? 'expansion' : undefined;
+function unnamedExpansion(question: string): string | undefined {
+  // A sentence that denies something about the DLC does not ask for it, unless the player is stuck inside it: "I can't find the DLC entrance".
+  const stuck = /\b(?:can(?:['’]t|not)|could(?:n['’]t|\s+not)|have(?:n['’]t|\s+not))\s+(?:find|found|beat(?:en)?|enter|reach(?:ed)?|open|finish(?:ed)?|completed?|kill(?:ed)?|defeat(?:ed)?|solved?|get\s+(?:into|past|through|to))\b/giu;
+  const sentences = question.split(/[.!?;\n]/u).filter(sentence => /\b(?:dlcs?|expansions?)\b/iu.test(sentence));
+  if (sentences.some(sentence => /n['’]t\b|\b(?:not|never|no|none|without|except|excluding|skip\p{L}*|lack\p{L}*|missing|neither|nor|avoid\p{L}*)\b/iu.test(sentence.replace(stuck, ' ')))) return;
+  return /\bdlcs?\b/iu.test(question) ? 'DLC' : /\bexpansions?\b/iu.test(question) ? 'expansion' : undefined;
+}
 export const isUnnamedGamingExpansion = (edition: string | undefined): boolean => edition === 'DLC' || edition === 'expansion';
 
 /**
@@ -186,7 +192,8 @@ export function canQualifyGamingUnrequestedEdition(input: GamingEditionRequestCo
   return !resolveGamingRequestEdition(input) && Boolean(input.game)
     && !gamingRequestTargetsExtraContent(input) && !namedEdition
     && !new RegExp(`\\b(?:${editionWord})\\b`, 'iu').test(scopePrompt)
-    && resolveGamingFreshnessDisposition({ prompt, mode: input.mode, requestedVersion: input.requestedVersion ?? input.version }) !== 'REQUIRED';
+    && resolveGamingFreshnessDisposition({ prompt, mode: input.mode, requestedVersion: input.requestedVersion ?? input.version,
+      ...(input[GAMING_QUESTION_READ] ? { [GAMING_QUESTION_READ]: true as const } : {}) }) !== 'REQUIRED';
 }
 
 /** Unknown ordinary base-game metadata is not an explicit edition contradiction. */

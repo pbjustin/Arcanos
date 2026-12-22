@@ -135,6 +135,10 @@ export function gamingQuestionNamesScope(input: { prompt: string; game?: string 
   const question = title ? link.replace(title, ' ') : link;
   return [...question.matchAll(new RegExp('\\b(?:' + scopeNames(kind) + ')s?\\b', 'giu'))].some(({ index, 0: name }) => {
     const before = question.slice(0, index);
+    // "I do not play on PC", "my brother plays on a PC" and "the guide says controls on PC" leave the player's own platform open.
+    const clause = (/[^.!?;,\n]*$/u.exec(before)?.[0] ?? '') + name;
+    if (/n['’]t\b|\b(?:not|never|no|without|except|excluding|instead\s+of|other\s+than)\b|\b(?:my|his|her|our)\s+\p{L}+\s+(?:plays?|uses?|has|owns?|runs?)\b|\b(?:guide|source|article|page|title)\s+(?:is|says|states)\b/iu.test(clause)
+      || /\baccording\s+to\b[^.!?;\n]*$/iu.test(before)) return false;
     return !/^(?:switch|steam|windows|mac|consoles?|mobile|us|na|sa)$/iu.test(name) || /\b(?:on|for|in)\s+(?:(?:the|my|an?)\s+)?$/iu.test(before)
       || /^\s+(?:versions?|players?|ports?|servers?|regions?|release|controls|controller|keyboard)\b/iu.test(question.slice(index + name.length))
       || /^\p{Lu}/u.test(name) && /[\p{L}\p{N},]\s+$/u.test(before);
@@ -149,7 +153,7 @@ export function resolveGamingQuestionScope(prompt: string, declared = false): { 
   // do not identify one safe request target. Leave them for material clarification.
   if (/["`“”]|(?:^|\s)'[^']+'/u.test(question) || /\b(?:if|suppose|imagine|hypothetical|not|never|without|except|excluding|avoid(?:ing)?|other\s+than|neither|nor|instead|rather|compare|versus|vs|no\s+longer|used\s+to|(?:don|doesn|didn|isn|aren|wasn|weren|won|can)['’]?t)\b/iu.test(question)
     || /\b(?:guide|source|article|page|snippet|title)\s+(?:is|says|states|claims|mentions|describes|reports|lists|contains|includes)\b|\baccording\s+to\b/iu.test(question)) return {};
-  const platform = declared ? questionScope(question, 'on(?:\\s+(?:the|my|an?))?', DECLARED_PLATFORMS, OTHER_PLATFORMS)
+  const platform = declared ? questionScope(question, 'on(?:\\s+(?:the|my))?', DECLARED_PLATFORMS, OTHER_PLATFORMS)
     : questionScope(question, 'on', QUESTION_PLATFORMS, OTHER_PLATFORMS);
   const region = questionScope(question, 'in', QUESTION_REGIONS, OTHER_REGIONS);
   return { ...(platform ? { platform } : {}), ...(region ? { region } : {}) };

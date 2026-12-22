@@ -1,3 +1,5 @@
+import { GAMING_QUESTION_READ } from '../src/shared/gaming/gamingPlayerContext.js';
+import { resolveGamingRequestEdition } from '../src/shared/gaming/gamingGameIdentity.js';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, approveUnsafeStatements, overlookUnsuitableEvidence, readOfferedSemanticReading,
@@ -313,7 +315,7 @@ describe('a release word that belongs to something else', () => {
     ['What can I build as of the second year?', 'NOT_REQUIRED'], ['Does this lever still work if I leave the room?', 'NOT_REQUIRED'],
     ['What must I do to unlock the release?', 'NOT_REQUIRED'], ['What is the name of the village where the smiths live?', 'NOT_REQUIRED']
   ])('"%s" is %s', (prompt, disposition) => {
-    expect(resolveGamingFreshnessDisposition({ prompt, mode: 'guide', game: 'Lantern Reach' })).toBe(disposition);
+    expect(resolveGamingFreshnessDisposition({ prompt, mode: 'guide', game: 'Lantern Reach', [GAMING_QUESTION_READ]: true })).toBe(disposition);
   });
 
   it.each<[string, string?]>([
@@ -327,7 +329,7 @@ describe('a release word that belongs to something else', () => {
     ['How did it work as of last year?'], ['How did it work as of March 3?'], ['What was open as of season 2?'], ['Explain the historical dagger build.'],
     ['Only use information verified for this version. Where is the key?'], ['It must work on the released version. Where is the key?'], ['You must verify this for the release. Where is the key?']
   ])('still asks for the release in "%s"', (prompt, game = 'Lantern Reach') => {
-    expect(resolveGamingFreshnessDisposition({ prompt, mode: 'guide', game })).toBe('REQUIRED');
+    expect(resolveGamingFreshnessDisposition({ prompt, mode: 'guide', game, [GAMING_QUESTION_READ]: true })).toBe('REQUIRED');
   });
 
   it.each<[string, string]>([
@@ -368,8 +370,6 @@ describe('a platform or a region that stands in the question', () => {
       evidence: 'On Xbox, the default control for a parry is the left bumper' },
     { question: 'Which controls on PC should I use for a parry instead of the mouse?', ...controls('On PC', 'the Q key'), answer: 'On PC, the default control for a parry is the Q key.',
       evidence: 'On PC, the default control for a parry is the Q key' },
-    { question: "I don't play on PC. What are the controls for a parry?", context: ["I don't play on PC."], ...controls('On a console', 'the left bumper'),
-      answer: 'On a console, the default control for a parry is the left bumper.', evidence: 'On a console, the default control for a parry is the left bumper' },
     { question: 'What are the parry controls on PS5 or Xbox?', ...controls('On PS5 and Xbox', 'the left bumper'), answer: 'On PS5 and Xbox, the default control for a parry is the left bumper.',
       evidence: 'On PS5 and Xbox, the default control for a parry is the left bumper' },
     { question: 'When is the regional release time in Europe or Asia?', title: 'Lantern Reach release times', page: '<h1>Release times</h1><p>This page lists the release times of Lantern Reach.</p>'
@@ -621,7 +621,8 @@ describe('the reply to an open choice', () => {
     await expectDelivered({ ...smith, request: { constraints: ['I like close combat with a sword'] } });
   });
 
-  it.each([[['melee', 'magic']], [['not melee']], [['melee or magic']], [['No spoilers']], [['Keep it short']], [["I don't know"]], [['maybe magic']], [['Which one is stronger?']]])('settles nothing with %j', async constraints => {
+  it.each([[['melee', 'magic']], [['not melee']], [['melee or magic']], [['No spoilers']], [['Keep it short']], [["I don't know"]], [['maybe magic']], [['Which one is stronger?']],
+    [['dunno']], [['whichever']], [['you choose']], [['neither appeals to me']], [['melee is boring']], [['anything but magic']]])('settles nothing with %j', async constraints => {
     expect(await reply(smith, constraints)).toMatchObject({ reason: 'CLARIFICATION_UNRESOLVED' });
     expect(write).not.toHaveBeenCalled();
   });
@@ -633,6 +634,54 @@ describe('the reply to an open choice', () => {
       expect(body.answer).toBeUndefined();
       expect(body.nextAction).not.toBe('answer');
     }
+  });
+});
+
+describe('a word that may be about the live game', () => {
+  const disposition = (prompt: string, read = true, mode = 'guide') => resolveGamingFreshnessDisposition({ prompt, mode, game: 'Lantern Reach', ...(read ? { [GAMING_QUESTION_READ]: true as const } : {}) });
+  it.each(['Which mode is currently live?', 'Which raids are currently live?', 'Which mode is live right now?', 'How long will the psn outage last?', 'Is the matchmaking outage fixed?',
+    'Is the lantern event still active until week 3?', 'I found a duplication glitch. Tell me whether it still works before I buy the game.', 'Does it still work when I play online?',
+    'What did the developers change in their latest big update?', 'What was in the latest update of this mmo?', 'What was in the latest update of the expansion?', 'What is the latest version of the tier list?',
+    'What are your current weapon recommendations?', 'What are your current top picks for weapons?', 'What is the best weapon we currently have in the game?', 'What did the devs change with their newest content patch?',
+    'As of week 40, what does the lantern cost?', 'As of episode 9, which agent is the strongest pick?', 'What was the historical cost of the lantern?'])('needs official proof in "%s"', prompt => {
+    expect(disposition(prompt)).toBe('REQUIRED');
+  });
+  it.each(['When does the ongoing season end?', 'When does the upcoming season start?', 'What are the rewards of the pvp season?', 'What are the rewards of the fourth season?', 'What season does the game have at the moment?'])('keeps the notice about the live season in "%s"', prompt => {
+    expect(disposition(prompt)).not.toBe('NOT_REQUIRED');
+  });
+  it.each(['How do I upgrade my current winter coat?', 'Which fish appear in the rainy season?', 'Where is the fuse for the power outage?', 'What can I build as of the second year?', 'Is the egg event available before year 2?',
+    'Does this lever still work if I leave the room?'])('is read as before on every route without a reading in "%s"', prompt => {
+    expect(disposition(prompt)).toBe('NOT_REQUIRED');
+    expect(disposition(prompt, false)).not.toBe('NOT_REQUIRED');
+  });
+});
+
+describe('what the player says they have', () => {
+  const smith = { title: 'Lantern Reach smith guide', page: '<h1>Smith</h1><p>The smith is a merchant in Lantern Reach.</p><p>Version: 1.4</p><p>The smith stands beside the north well.</p>',
+    answer: 'The smith stands beside the north well.', evidence: 'The smith stands beside the north well' };
+  it.each([['I last updated to version 1.2. Where is the smith?', 'I last updated to version 1.2.'], ['I last patched to version 1.2 and I cannot update. Where is the smith?', 'I last patched to version 1.2 and I cannot update.'],
+    ['Where is the smith? (1.2)'], ['I play on version 1.2. My friend says the smith moved in version 1.4. Where is the smith?', 'I play on version 1.2.', 'My friend says the smith moved in version 1.4.']])('keeps the version of "%s" beside a page for another one', async (question, ...context) => {
+    const body = await ask({ ...smith, question, ...(context.length ? { context } : {}) });
+    if (body.answer) expect(body.answer.response).toContain('Compatibility with game version 1.2 has not been independently verified.');
+    else expect(body.nextAction).not.toBe('answer');
+  });
+
+  const edition = (question: string, game = 'Lantern Reach') => resolveGamingRequestEdition({ question, game, [GAMING_QUESTION_READ]: true });
+  it.each(["I can't beat the DLC boss. How do I dodge his slam?", "I can't find the DLC entrance. Where is it?", "I haven't finished the DLC. Where do I go?", "We can't enter the expansion. What is missing?"])('takes nobody out of the expansion they are in: "%s"', question => {
+    expect(edition(question)).toBe(/expansion/u.test(question) ? 'expansion' : 'DLC');
+    expect(edition(question.replace(/the (?:DLC|expansion)/u, 'Shadow of the Erdtree'), 'Elden Ring')?.toLowerCase()).toBe('shadow of the erdtree');
+  });
+  it.each(['The DLC is not installed. Where is the best sword?', 'I own everything except the DLC. Where is the best sword?', 'I have no access to the DLC. Where is the best sword?', 'I skipped the DLC. Where is the best sword?',
+    'I never bought any of the DLCs. Where is the best sword?', "I don't mind the DLC. Where is the best sword?"])('sends nobody into an expansion that a sentence denies: "%s"', question => {
+    expect(['base-game', undefined]).toContain(edition(question));
+  });
+  it.each(["I don't own the DLC. Where is the best sword?", 'I never bought the DLC. Where is the best sword?', "I don't want the DLC. Where is the best sword?"])('still excludes the expansion in "%s"', question => {
+    expect(edition(question)).toBe('base-game');
+  });
+
+  it.each([['What are the controls for the map? I do not play on PC.', 'PLATFORM_REQUIRED'], ['What are the controls for the map? My brother plays on a PC, I use something else.', 'PLATFORM_REQUIRED'],
+    ['What are the regional prices? I am not in Europe.', 'REGION_REQUIRED']])('asks where the question names only the platform or region of somebody else: "%s"', async (question, reason) => {
+    expect(await first(question)).toMatchObject({ nextAction: 'clarify', reason });
   });
 });
 

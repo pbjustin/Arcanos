@@ -566,7 +566,7 @@ export function evaluateGamingFreshness(input: GamingFreshnessEvaluationInput): 
   // in whatever words it is asked for.
   const endedPatchNamed = Boolean(input[GAMING_QUESTION_READ] && input.requestedVersion) && input.evidence.some(item => same(item.patch, input.requestedVersion)
     && timestamp(item.effectiveUntil) !== undefined && timestamp(item.effectiveUntil)! <= now);
-  const historical = (GAMING_HISTORICAL_SCOPE.test(input.question.replace(/https?:\/\/\S+/giu, ' ')) || endedPatchNamed) && !live;
+  const historical = (GAMING_HISTORICAL_SCOPE.test(input.question.replace(/https?:\/\/\S+/giu, ' '), input[GAMING_QUESTION_READ]) || endedPatchNamed) && !live;
   const documented = input.allowVersionScope && input.mode === 'guide' && input.requestedVersion
     && /^\d{1,3}\.\d{1,3}(?:\.\d{1,3})?$/u.test(input.requestedVersion)
     && classification === 'patch_sensitive' && !live && !historical;

@@ -1,3 +1,4 @@
+import { GAMING_QUESTION_READ } from './gamingPlayerContext.js';
 import { redactString } from '@shared/redaction.js';
 import { GAMING_GAMEPLAY_EVIDENCE_MISSING } from './gamingClearEvidence.js';
 import { GAMING_CLEAR_DIMENSIONS, GAMING_CLEAR_THRESHOLDS, GAMING_CLEAR_WEIGHTS,
@@ -72,7 +73,7 @@ export function gamingSemanticLaneServes(input: GamingRetrievalPolicyInput): boo
  * inside the lane when the reading agrees with its choice.
  */
 export function gamingSemanticLaneEligible(input: GamingRetrievalPolicyInput): boolean {
-  return gamingSemanticLaneServes(input) && !isGamingPatchChangeQuestion(input.prompt);
+  return gamingSemanticLaneServes(input) && !isGamingPatchChangeQuestion(input.prompt, input[GAMING_QUESTION_READ]);
 }
 
 /** A question without one topic word, such as "How do I do it?", and without a word about it from the player. */
