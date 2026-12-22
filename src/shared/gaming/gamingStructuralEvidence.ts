@@ -6,7 +6,7 @@ import { resolveGamingAnswerPolicy } from './gamingAnswerPolicy.js';
 import { buildGamingRetrievalTerms, gamingObjectiveRowProcedure, gamingLexicalTokens, gamingSubjectNamePattern, gamingTermCoverage, isGamingQualifiedRecord } from './gamingRetrievalPolicy.js';
 import { GAMING_HYBRID_V2_LIMITS } from './gamingHybridContract.js';
 import { normalizeGamingEditionIdentity } from './gamingGameIdentity.js';
-import { isGamingAcquiredGameSurface, gamingLabelNamesGameFirst, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
+import { isGamingAcquiredGameSurface, gamingLabelNamesGameFirst, gamingNamePlaces, GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
 import { detectGamingRegistryAlias, gamingRegistryEditionKind, gamingRegistryExpansionNames, gamingRegistryLiteralPattern, gamingRegistryRelatedScopeNames,
   gamingRegistrySourceGameMatchesRequest, normalizeGamingComparableIdentity, resolveGamingRegistryGame, gamingRegistryRecognizesEdition } from './gamingGameRegistry.js';
 
@@ -104,8 +104,9 @@ function hasAdditionalGamingReferenceScope(reference: string): boolean {
 }
 
 /** Explicit sentence-local references cannot become primary identity or selected
- * gameplay evidence. Incomplete references and global scope claims stay intact. */
-function withoutBoundedGamingReferences(text: string, units: readonly GamingEvidenceUnit[] = []): {
+ * gameplay evidence. Incomplete references and global scope claims stay intact.
+ * `keeps`: a reference that stays in the text. It counts all the same. */
+function withoutBoundedGamingReferences(text: string, units: readonly GamingEvidenceUnit[] = [], keeps: (reference: string) => boolean = () => false): {
   text: string; excludedReferenceCount: number;
 } {
   let excludedReferenceCount = 0;
@@ -118,7 +119,7 @@ function withoutBoundedGamingReferences(text: string, units: readonly GamingEvid
       || /\bin\b.+\bin\b/iu.test(reference)
       || units.some(unit => unit.text.includes(reference.trim()))) return reference;
     excludedReferenceCount++;
-    return ' ';
+    return keeps(reference) ? reference : ' ';
   });
   // Removing an opening appearance leaves whitespace before the next sentence.
   const projected = withoutAppearances.replace(/(?:^\s*|(?<=[.!?])\s+)(?:(?:historically|previously)[,:]?\s+in(?:\s+the\s+game)?\s+|(?:for|by)\s+comparison\s*[,:]\s+in(?:\s+the\s+game)?\s+|(?:historical references?|related (?:articles?|guides?)|recommended(?:\s+(?:articles?|guides?|reading))?|read next|references?|see also)\s*:\s*)(?:(?![.!?](?=\s|$))[^\n]){1,512}[.!?](?=\s|$)/giu,
@@ -130,7 +131,7 @@ function withoutBoundedGamingReferences(text: string, units: readonly GamingEvid
         || /^\s*(?:for|by)\s+comparison\b/iu.test(reference) && hasAdditionalGamingReferenceScope(reference)
         || units.some(unit => unit.text.includes(reference.trim()))) return reference;
       excludedReferenceCount++;
-      return ' ';
+      return keeps(reference) ? reference : ' ';
     });
   return { text: projected, excludedReferenceCount };
 }
@@ -139,12 +140,15 @@ function withoutBoundedGamingReferences(text: string, units: readonly GamingEvid
  * An explicit Game field belongs to its complete gameplay record. Metadata-only
  * declarations and source-wide guide claims remain global assertions. Preserve
  * the acquired document for hashes/attestations; this is an evidence projection.
+ * `reading`: the evidence is read. The identity check then still sees none of the
+ * sentences that refer to something else, and the evidence keeps them for the
+ * reading, except one that names another registered game.
  */
 export function selectGamingGameScopedDocument<T extends {
   text: string; publicUrl: string; evidenceUnits?: readonly GamingEvidenceUnit[];
   metadata?: { title?: string; headings?: string;
     localTopicReferences?: readonly { start: number; length: number; contentHash: string; gameHash: string }[] };
-}>(document: T, game: string, evidenceReading = false): GamingGameScopedDocument<T> {
+}>(document: T, game: string, reading?: 'identity' | 'evidence'): GamingGameScopedDocument<T> {
   const suppliedReferences = document.metadata?.localTopicReferences ?? [];
   const boundedReferences = suppliedReferences.length <= 64 ? suppliedReferences : [];
   const registry = boundedReferences.length ? resolveGamingRegistryGame(game) : undefined;
@@ -163,7 +167,13 @@ export function selectGamingGameScopedDocument<T extends {
     index !== otherIndex && reference.start < other.start + other.length && other.start < reference.start + reference.length));
   const localText = [...localReferences].sort((left, right) => right.start - left.start)
     .reduce((value, reference) => `${value.slice(0, reference.start)} ${value.slice(reference.start + reference.length)}`, document.text);
-  const references = withoutBoundedGamingReferences(localText, document.evidenceUnits);
+  const namesOtherGame = (reference: string) => {
+    const named = detectGamingRegistryAlias(gamingNamePlaces(reference, game).reduceRight((rest, { start, name }) =>
+      rest.slice(0, start) + ' '.repeat(name.length) + rest.slice(start + name.length), reference));
+    return named !== undefined && !gamingRegistrySourceGameMatchesRequest(named.name, game);
+  };
+  const references = reading === 'evidence' ? withoutBoundedGamingReferences(document.text, document.evidenceUnits, reference => !namesOtherGame(reference))
+    : withoutBoundedGamingReferences(localText, document.evidenceUnits);
   references.excludedReferenceCount += localReferences.length;
   const result = (status: GamingGameScopedDocument<T>['status'], reasonCodes: string[] = [],
     excluded: GamingEvidenceUnit[] = []): GamingGameScopedDocument<T> => ({
@@ -178,13 +188,13 @@ export function selectGamingGameScopedDocument<T extends {
   const units = readGamingEvidenceUnits(document.evidenceUnits, document.publicUrl, document.text);
   if (units.length !== document.evidenceUnits.length) return result('unverified', ['LOCAL_GAME_SCOPE_NOT_INTACT']);
   const foreign: GamingEvidenceUnit[] = [];
-  const otherGame = (value: string) => !gamingRegistrySourceGameMatchesRequest(value, game) && !(evidenceReading && gamingLabelNamesGameFirst(value, game));
+  const otherGame = (value: string) => !gamingRegistrySourceGameMatchesRequest(value, game) && !(reading && gamingLabelNamesGameFirst(value, game));
   for (const unit of units) {
     const games = unit.fields.filter(field => normal(field.label.split(/\s+\/\s+/u).at(-1)!) === 'game');
     if (!games.some(field => otherGame(field.value))) continue;
     if (isGamingDocumentMetadataUnit(unit)) return result('conflict', ['GAME_MISMATCH']);
     // Where the evidence is read, a record of another game is left out whatever else it holds. One row decides nothing about the rest of the page.
-    if (evidenceReading && !hasUnquotedPrimarySourceDeclaration(unit.text)) { foreign.push(unit); continue; }
+    if (reading && !hasUnquotedPrimarySourceDeclaration(unit.text)) { foreign.push(unit); continue; }
     // A foreign game paired with the requested game's specifically registered
     // edition is internally contradictory, rather than an unrelated record.
     const foreignGame = games.find(field => otherGame(field.value))!.value;
@@ -276,7 +286,7 @@ export function selectGamingEditionScopedEvidence(document: {
   input = { ...input, edition: resolveGamingRequestEdition(input) };
   const result = (status: 'verified' | 'unverified' | 'conflict', units: GamingEvidenceUnit[] = [], reasonCodes: string[] = []) =>
     ({ status, units, text: units.map(unit => unit.text).join('\n\n'), reasonCodes });
-  const gameScoped = selectGamingGameScopedDocument(document, input.game, input.semanticEvidence);
+  const gameScoped = selectGamingGameScopedDocument(document, input.game, input.semanticEvidence ? 'evidence' : undefined);
   if (gameScoped.status === 'conflict') return result('conflict', [], gameScoped.reasonCodes);
   // Keep the existing edition selector's public reason contract. The independent
   // game-scope stage retains its more specific LOCAL_GAME_SCOPE_NOT_INTACT trace.

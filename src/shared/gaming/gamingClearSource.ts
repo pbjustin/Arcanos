@@ -318,7 +318,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     return result('unknown', 'GAME_IDENTITY_UNVERIFIED', 'gaming.identity.source_scope_scan_incomplete', 'body_scope');
   // A publisher's index is read by its adapter and by no model. Its labels are scanned like those of a page that is read.
   input = { ...input, edition: resolveGamingRequestEdition(input), semanticEvidence: evidenceReading || input.semanticEvidence };
-  const gameScoped = selectGamingGameScopedDocument(document, input.game, evidenceReading);
+  const gameScoped = selectGamingGameScopedDocument(document, input.game, evidenceReading ? 'identity' : undefined);
   if (gameScoped.status === 'conflict') return result('conflict', 'GAME_MISMATCH', 'gaming.identity.structured_game_conflict', 'structured_field');
   if (gameScoped.status === 'unverified') {
     const unsafeForeignScope = readGamingEvidenceUnits(document.evidenceUnits, document.publicUrl, document.text)
@@ -1174,7 +1174,7 @@ export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { re
   options.onIdentityAssessment?.(identity);
   const editionIssue = identity.reasonCodes.every(code => code.startsWith('EDITION_'));
   const gameIdentity = editionIssue ? identity.gameIdentityVerified === true ? 'verified' as const : 'unknown' as const : identity.status;
-  const gameScoped = selectGamingGameScopedDocument(document, input.game, options.evidenceReading);
+  const gameScoped = selectGamingGameScopedDocument(document, input.game, options.evidenceReading ? 'evidence' : undefined);
   const selectedDocument = gameScoped.status === 'projected' ? gameScoped.document : document;
   const scoped = selectGamingSourceEditionScopedEvidence(selectedDocument, input, options.freshness.edition);
   const qualifiedSourceEdition = !input.edition && options.freshness.edition

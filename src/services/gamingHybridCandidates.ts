@@ -345,7 +345,7 @@ export async function evaluateGamingHybridCandidates(
         completeRecords: extractionDiagnostic?.completeUnits, partialRecords: extractionDiagnostic?.partialUnits,
         ambiguousRecords: extractionDiagnostic?.ambiguousUnits
       });
-      const gameScoped = selectGamingGameScopedDocument(readablePage(document, evidenceReading), input.game, evidenceReading);
+      const gameScoped = selectGamingGameScopedDocument(readablePage(document, evidenceReading), input.game, evidenceReading ? 'evidence' : undefined);
       if (gameScoped.status === 'conflict') {
         identityDiagnostic = { ruleId: gameScoped.status === 'conflict' ? 'gaming.identity.structured_game_conflict' : 'gaming.identity.structured_game_scope_unverified', evidenceCategory: 'structured_field' };
         reject(gameScoped.status === 'conflict' ? 'GAME_MISMATCH' : 'GAME_IDENTITY_UNVERIFIED'); continue;
@@ -834,7 +834,7 @@ function gamingHybridRecordTextBinding(candidate: GamingHybridAcceptedCandidate)
   const articleScoped = candidate.evidenceReading !== true && candidate.sourceAssessment.dimensionScores.alignment.reasonCodes.includes('ACQUIRED_ARTICLE_SCOPE_IDENTITY');
   const { sourceContext, freshness } = candidate;
   const document = readablePage(candidate.document, candidate.evidenceReading === true);
-  const gameScoped = selectGamingGameScopedDocument(document, sourceContext.game, candidate.evidenceReading);
+  const gameScoped = selectGamingGameScopedDocument(document, sourceContext.game, candidate.evidenceReading ? 'evidence' : undefined);
   if (gameScoped.status === 'conflict' || gameScoped.status === 'unverified') return { text: '', articleScoped: true };
   const selected = gameScoped.status === 'projected' ? gameScoped.document : document;
   const scoped = selectGamingSourceEditionScopedEvidence(selected, { ...sourceContext, semanticEvidence: true }, freshness.edition);
@@ -1014,7 +1014,7 @@ function hybridReadingLimits(): ReturnType<typeof hybridEvidenceLimits> {
 
 /** The page as its evidence was taken from it: sentences that the identity check gave to another game are left out. */
 function gamingGameScopedText(document: ResolvedGamingDocument, game: string, evidenceReading?: boolean): ResolvedGamingDocument {
-  const scoped = selectGamingGameScopedDocument(document, game, evidenceReading);
+  const scoped = selectGamingGameScopedDocument(document, game, evidenceReading ? 'identity' : undefined);
   return scoped.status === 'projected' ? { ...document, text: scoped.document.text } : document;
 }
 

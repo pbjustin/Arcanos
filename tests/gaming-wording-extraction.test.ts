@@ -243,9 +243,9 @@ describe('a name that is linked behind the name of the game', () => {
   };
 
   it.each([
-    ['At night he stands watch in Elden Ring - <a href="/old-pier">Old Pier</a>.', 'At night he stands watch - Old Pier.'],
-    ['His second lantern hangs in Elden Ring \u2013 <a href="/w/crow">Crow Tower</a>.', 'His second lantern hangs \u2013 Crow Tower.']
-  ])('stays in the sentence, and the name of the game leaves it: %s', async (sentence, shown) => {
+    ['At night he stands watch in Elden Ring - <a href="/old-pier">Old Pier</a>.', 'At night he stands watch in Elden Ring - Old Pier.'],
+    ['His second lantern hangs in Elden Ring \u2013 <a href="/w/crow">Crow Tower</a>.', 'His second lantern hangs in Elden Ring \u2013 Crow Tower.']
+  ])('stays in the sentence as the page prints it, and the page keeps its game: %s', async (sentence, shown) => {
     const read = await evaluate(sentence);
     expect([read.reasons, read.identity]).toEqual([['VALIDATED_RELEVANT_CONTENT'], 'verified']);
     expect(read.text.replace(/\s+/gu, ' ')).toContain(shown);

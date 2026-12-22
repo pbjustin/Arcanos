@@ -254,7 +254,7 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
   // scoped records excluded from a transient request. Catalog identity belongs
   // to the source; it cannot turn a foreign gameplay row into requested evidence.
   const acquiredDocument = { text: documentText, publicUrl: record.publicUrl, evidenceUnits };
-  const gameScoped = selectGamingGameScopedDocument(acquiredDocument, input.game);
+  const gameScoped = selectGamingGameScopedDocument(acquiredDocument, input.game, input.semanticEvidence ? 'evidence' : undefined);
   if (gameScoped.status === 'conflict' || gameScoped.status === 'unverified') return null;
   const freshnessMetadata = provenance.hybridFreshness && typeof provenance.hybridFreshness === 'object'
     && !Array.isArray(provenance.hybridFreshness) ? provenance.hybridFreshness as Record<string, unknown> : undefined;

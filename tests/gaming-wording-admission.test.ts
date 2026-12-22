@@ -632,8 +632,8 @@ describe('a table row of another game', () => {
       context: { scope: 'table:0' }, provenance: { sourceUrl: 'https://guide-1.example.org/page', strategy: 'html_table', policyVersion: 'gaming-evidence-units/v1', locator: 'row', representation: 'html_dom' }, integrity: { status: 'ambiguous', reasons: ['ambiguous_field_mapping'] } };
     const document = { publicUrl: 'https://guide-1.example.org/page', text: 'The Uchigatana needs a Smithing Stone.\n\n' + text, evidenceUnits: [row] };
     expect(selectGamingGameScopedDocument(document, 'Elden Ring').status).toBe('unverified');
-    expect(selectGamingGameScopedDocument(document, 'Elden Ring', true)).toMatchObject({ status: 'projected', excludedUnitIds: ['row'] });
-    expect(selectGamingGameScopedDocument(document, 'Elden Ring', true).document.text).not.toContain('Skyrim');
+    expect(selectGamingGameScopedDocument(document, 'Elden Ring', 'evidence')).toMatchObject({ status: 'projected', excludedUnitIds: ['row'] });
+    expect(selectGamingGameScopedDocument(document, 'Elden Ring', 'evidence').document.text).not.toContain('Skyrim');
   });
 });
 
@@ -796,5 +796,41 @@ describe('the direct route, which reads its evidence too', () => {
     const covers = [{ text: 'This guide covers the Sunken Crypt locations.' }];
     expect(codes('Does this guide cover the Sunken Crypt locations?', covers, false)).toContain('QUESTION_COVERAGE_INSUFFICIENT');
     expect(codes('Does this guide cover the Sunken Crypt locations?', covers, true)).not.toContain(GAMING_GAMEPLAY_EVIDENCE_MISSING);
+  });
+});
+
+describe('a sentence that refers to something else', () => {
+  const giant = { game: 'Lantern Reach', question: 'How much health does the Rust Giant have in hard mode?' };
+  const hard = 'For comparison, in hard mode the Rust Giant has 9000 health.';
+  const giantPage = (body: string): Page => ({ title: 'Lantern Reach Rust Giant guide', body: '<h1>Lantern Reach Rust Giant guide</h1><p>The Rust Giant is a boss in Lantern Reach.</p>' + body });
+  const rooms = (from: number, count: number) => Array.from({ length: count }, (_, room) => '<p>Room ' + (from + room) + ' holds chest ' + (from + room) + '. Its key hangs on hook ' + (from + room) + '.</p>').join('');
+
+  it.each<[string, string, string, string]>([
+    ['How much health does the Rust Giant have in hard mode?', hard, 'It has 9000 health in hard mode.', 'in hard mode the Rust Giant has 9000 health'],
+    ['Who gives me the harbor key?', 'Previously in the game you met Mira at the dock, who gives you the harbor key.', 'Mira gives you the harbor key.', 'you met Mira at the dock, who gives you the harbor key'],
+    ['What level do I need for the Rust Giant?', 'Recommended: level 40 and a lightning weapon.', 'You need level 40.', 'Recommended: level 40'],
+    ['In which season was the Rust Giant added?', 'The character first appeared in Season 4.', 'It first appeared in Season 4.', 'first appeared in Season 4']
+  ])('reaches the reading: %s', async (question, sentence, text, evidence) => {
+    // It stands at the end of a short page and in the middle of a long passage.
+    for (const page of [giantPage('<p>The Rust Giant guards the northern bridge.</p><p>' + sentence + '</p>'), giantPage(rooms(1, 25) + '<p>' + sentence + '</p>' + rooms(26, 30))])
+      expect((await delivers({ ...giant, question }, [page], [{ text, evidence: [evidence] }])).shown.lines).toContain(sentence);
+  });
+
+  it('answers nothing where it is about another game, or without its condition', async () => {
+    const asked = { ...giant, question: 'How much health does the Rust Giant have?' };
+    const guards = '<p>The Rust Giant guards the northern bridge.</p>';
+    await withholds(asked, [giantPage(guards + '<p>For comparison, in Harbor Keeper the Rust Giant has 7000 health.</p>')],
+      [{ text: 'It has 7000 health.', evidence: ['the Rust Giant has 7000 health'], verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT', shownBy: ['in Harbor Keeper'] }]);
+    await withholds(asked, [giantPage(guards + '<p>' + hard + '</p>')], [{ text: 'It has 9000 health.', evidence: ['the Rust Giant has 9000 health'], conditions: ['in hard mode'], conditionsPreserved: false, shownBy: ['in hard mode'] }]);
+    // One that names another registered game is not shown at all.
+    const { shown } = await delivers({ ...giant, question: 'Where is the Rust Giant?' }, [giantPage(guards + '<p>For comparison, in Fallout 4 the Rust Giant has 7000 health.</p>')],
+      [{ text: 'It guards the northern bridge.', evidence: ['guards the northern bridge'] }]);
+    expect(shown.lines.join('\n')).not.toContain('Fallout');
+  });
+
+  it('is still no part of what the page says of itself, and stays out of every lane without a reading', () => {
+    const document = { publicUrl: 'https://guide-1.example.org/page', text: 'The Rust Giant guards the bridge. ' + hard };
+    for (const reading of [undefined, 'identity'] as const) expect(selectGamingGameScopedDocument(document, 'Lantern Reach', reading).document.text).not.toContain('9000');
+    expect(selectGamingGameScopedDocument(document, 'Lantern Reach', 'evidence')).toMatchObject({ status: 'projected', excludedReferenceCount: 1, document: { text: document.text } });
   });
 });
