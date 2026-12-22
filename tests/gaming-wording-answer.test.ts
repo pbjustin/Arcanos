@@ -39,6 +39,7 @@ jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
 } }));
 const { createGamingHybridWorkflow } = await import('../src/services/gamingHybridKnowledge.js');
 const { runGameplayPipeline } = await import('../src/services/gamingPipeline.js');
+const { gamingClaimsBeyondEvidence } = await import('../src/services/gamingAnswerIntegrity.js');
 const { aiLogger, logger } = await import('../src/platform/logging/structuredLogging.js');
 const { GAMING_PRESENTED_ANSWER } = await import('../src/shared/gaming/gamingPresentedAnswerBinding.js');
 /** Set by the one test that takes the proof of the reading off the generated answer. */
@@ -319,6 +320,48 @@ describe('a word such as "live", "latest" or "current" that the cited page print
     const { response, formats } = await ask({ ...row('brazier gate', gate, gate, live, { request: version }), pages: [guide(reach, 'brazier gate', 'Patch: 1.4', gate)] });
     expect(response).toBeUndefined();
     expect(formats.filter(format => SEMANTIC_AUDIT_FORMATS.includes(format))).toEqual([]);
+  });
+});
+
+describe('the work of comparing an answer with a page that says "I" on every line', () => {
+  const things = ['lantern', 'harbour', 'orchard', 'meadow', 'cellar', 'tower', 'bridge', 'garden'];
+  const knowledge = (lines: string[]) => {
+    // A source is shown up to 8,000 characters.
+    const parts = Array.from({ length: Math.ceil(lines.length / 70) }, (_, index) => lines.slice(index * 70, (index + 1) * 70));
+    const source = (index: number) => ({ sourceId: 'source-' + index, url: address(index) });
+    return { context: '', sources: parts.map((part, index) => ({ ...source(index), sourceType: 'guide', snippet: part[0] })),
+      evidence: parts.map((part, index) => ({ sourceId: source(index).sourceId, publicUrl: source(index).url, revisionId: 'r', recordId: 'record-' + index, recordType: 'guide', text: part.join('\n'),
+        lexicalScore: 1, combinedScore: 1, provenance: { fetchedAt: '2026-12-18T00:00:00.000Z' } })) } as never;
+  };
+  /** Whether the backend refuses the answer, and how many characters the rule had to read for that. */
+  const compare = (answer: string, lines: string[]) => {
+    let read = 0;
+    const refused = gamingClaimsBeyondEvidence(answer, knowledge(lines), text => { read += text.length; return /\bI (?:saved|check(?:ed)?)\b/u.test(text); });
+    return { refused, read };
+  };
+
+  it('grows with the page and not with every pair of a statement and a line', () => {
+    const lines = Array.from({ length: 70 }, (_, index) => `I saved the ${things[index % 8]} ${index} and checked the ${things[index * 3 % 8]} door.`);
+    const told = lines.slice(-8).map(line => line + ' [1]').join('\n\n');
+    expect(compare(told, lines).refused).toBe(false);
+    const invented = Array.from({ length: 40 }, (_, index) => `I saved the ${things[index % 8]} of the airship ${index} and checked the ${things[index % 8]} balloon. [1]`).join('\n\n');
+    const { refused, read } = compare(invented, lines);
+    expect(refused).toBe(true);
+    expect(read).toBeLessThan(500_000);
+  });
+
+  it('ends at a limit, and an answer beyond it is refused', () => {
+    // Each line has every word of the statements and says them of somebody else. Only the last line prints them.
+    const others = (count: number) => Array.from({ length: count }, (_, index) => `I saved the lantern ${index} while the elder checked the ${things[index % 8]} with the ${things[index * 3 % 8]} key near the old ${things[index * 5 % 8]} wall.`);
+    const beside = (count: number) => {
+      const lines = [...others(count), 'I checked the lantern.'];
+      const sources = Array.from({ length: Math.ceil(lines.length / 70) }, (_, index) => index + 1).join(', ');
+      return compare(`I checked the lantern. I check the lantern. [${sources}]`, lines);
+    };
+    expect(beside(20).refused).toBe(false);
+    const { refused, read } = beside(270);
+    expect(refused).toBe(true);
+    expect(read).toBeLessThan(1_001_000);
   });
 });
 

@@ -237,6 +237,8 @@ const FIRST_PERSON = /^(?:i|we)$/u;
 /** Who acts in a claim, by the names that Trinity's rule knows. */
 const ACTOR = /^(?:i|we|assistant|chat|chatbot|bot)$/u;
 const MAX_CLAIM_TOKENS = 120;
+/** How much text a rule is asked about for one answer. Three sentences from a page of 20,000 characters in the first person take a quarter. */
+const MAX_RULE_CHARS = 1_000_000;
 /** One spelling for the forms of a word: "saves", "saved" and "saving" name one action. */
 const wordForm = (word: string) => word.length > 3 ? word.replace(/(?:ing|ed|es|(?<!s)s|e)$/u, '') : word;
 /** The words of a text without its articles and possessives, and without what a contraction adds to a pronoun. Each is read by itself:
@@ -250,6 +252,8 @@ type Rule = (text: string) => boolean;
 /** A stretch of a statement and the places of the words that make it a claim. For a later action of the same actor, `after` holds the
  * words between the two actions. */
 interface RuleClaim { tokens: readonly string[]; places: readonly number[]; after?: readonly string[] }
+/** A line of a source, with its words in one spelling. */
+interface EvidenceLine { source: number; text: string; words: ReadonlySet<string> }
 
 /**
  * The claims that a rule finds in a statement, and what is left without them. A claim is the shortest run of words that the rule objects
@@ -266,7 +270,7 @@ function claimsIn(statement: string, objects: Rule): { claims: RuleClaim[]; rest
     while (end <= words.length && !says(words.slice(start, end))) end++;
     if (end > words.length) return;
     let from = end - 1;
-    while (!says(words.slice(from, end))) from--;
+    while (from > start && !says(words.slice(from, end))) from--;
     let places = words.slice(from, end).map((_, at) => from + at);
     for (const at of [...places].reverse()) {
       const rest = places.filter(other => other !== at);
@@ -309,27 +313,30 @@ function namesRelease({ tokens, places }: RuleClaim): boolean {
  * - The line names what the claim is about: "I saved the red key for the last door" does not print "I saved your settings for the last
  *   door", and "The gate is now live" does not print "This guide is now live".
  */
-function printsClaim({ tokens, places, after }: RuleClaim, statement: string, line: string, objects: Rule): boolean {
-  if (namesRelease({ tokens, places })) return false;
-  const printed = new Set(claimWords(line).map(wordForm));
-  const isPrinted = (word: string) => printed.has(wordForm(word));
+function printsClaim(claim: RuleClaim, statement: string, line: EvidenceLine, claimsOf: (text: string) => readonly RuleClaim[]): boolean {
+  const { tokens, places, after } = claim;
   const claimed = places.flatMap(at => claimWords(tokens[at]));
-  if (!claimed.every(isPrinted)) return false;
+  if (namesRelease(claim) || !claimed.every(word => line.words.has(wordForm(word))) || !namesTopic(claim, claimed, statement, line)) return false;
   const forms = new Map(places.flatMap(at => (tokens[at].match(/[\p{L}\p{N}]+/gu) ?? []).map(word => [wordForm(word.toLowerCase()), word])));
-  const plain = line.replace(/["\u201C\u201D]/gu, ' ');
-  const same = (claim: RuleClaim) => {
-    const words = new Set(claim.places.flatMap(at => claimWords(claim.tokens[at])).map(wordForm));
+  const plain = line.text.replace(/["\u201C\u201D]/gu, ' ');
+  const same = (other: RuleClaim) => {
+    const words = new Set(other.places.flatMap(at => claimWords(other.tokens[at])).map(wordForm));
     // Which of the small words belongs to a claim depends on the order of the sentence. It is enough that the line has them.
     return claimed.every(word => words.has(wordForm(word)) || word.length < 4 && !FIRST_PERSON.test(word))
-      && (!claim.after || after?.every(word => claim.after!.includes(word)));
+      && (!other.after || after?.every(word => other.after!.includes(word)));
   };
-  if (![plain, plain.replace(/[\p{L}\p{N}]+/gu, word => forms.get(wordForm(word.toLowerCase())) ?? word)].flatMap(text => [text, text.replace(DETERMINER, 'the')])
-    .some(text => claimsIn(text, objects)?.claims.some(same))) return false;
+  return [plain, plain.replace(/[\p{L}\p{N}]+/gu, word => forms.get(wordForm(word.toLowerCase())) ?? word)].flatMap(text => [text, text.replace(DETERMINER, 'the')])
+    .some(text => claimsOf(text).some(same));
+}
+
+/** Whether a line names what a claim is about. `claimed` holds the words of the claim itself. */
+function namesTopic({ tokens, places }: RuleClaim, claimed: readonly string[], statement: string, line: EvidenceLine): boolean {
+  const isPrinted = (word: string) => line.words.has(wordForm(word));
   let clause = 0;
   const clauses = tokens.map(token => CLAUSE_END.test(token) ? clause++ : clause);
   const beside = tokens.map((token, at) => ({ token, at })).filter(({ at }) => !places.includes(at) && places.some(place => clauses[place] === clauses[at]));
   // A narrator tells of his own play. A first person that turns to the player is this service, unless the line turns to its reader too.
-  if (claimed.some(word => FIRST_PERSON.test(word)) && beside.some(({ token }) => ADDRESSES_PLAYER.test(token)) && !ADDRESSES_PLAYER.test(line)) return false;
+  if (claimed.some(word => FIRST_PERSON.test(word)) && beside.some(({ token }) => ADDRESSES_PLAYER.test(token)) && !ADDRESSES_PLAYER.test(line.text)) return false;
   const naming = (within: (at: number) => boolean) => beside.filter(({ at }) => within(at)).flatMap(({ token }) => claimWords(token)).filter(namesSomething);
   const [before, behind] = [naming(at => at < places[0]), naming(at => at > places[places.length - 1])];
   // What is called current stands before the word for it.
@@ -349,18 +356,28 @@ function printsClaim({ tokens, places, after }: RuleClaim, statement: string, li
  */
 export function gamingClaimsBeyondEvidence(answer: string, knowledge: GamingStoredKnowledgeContext, objects: Rule): boolean {
   if (!objects(answer)) return false;
+  // A page can speak in the first person on every line. Each line is taken apart once, and an answer that takes too much work is refused.
+  let read = 0;
+  const rule: Rule = text => (read += text.length) <= MAX_RULE_CHARS && objects(text);
+  const known = new Map<string, readonly RuleClaim[]>();
+  const claimsOf = (text: string) => {
+    const claims = known.get(text) ?? claimsIn(text, rule)?.claims ?? [];
+    known.set(text, claims);
+    return claims;
+  };
   // A heading is a statement of its own.
   const statements = (text: string) => segmentSemanticText(text).flatMap(segment => segment.text.split('\n'));
-  const evidence = buildGamingJudgeEvidence(knowledge) ?? [];
+  const lines = (buildGamingJudgeEvidence(knowledge) ?? []).flatMap(({ sourceNumber, text }) => statements(text)
+    .map((line): EvidenceLine => ({ source: sourceNumber, text: line, words: new Set(claimWords(line).map(wordForm)) })));
   const rest = citedAnswerParts(answer).flatMap(({ text, citations }) => {
-    const lines = evidence.filter(passage => citations.includes(passage.sourceNumber)).flatMap(passage => statements(passage.text));
-    return !lines.length ? [text] : statements(text).map(statement => {
-      const found = objects(statement) ? claimsIn(statement, objects) : undefined;
-      return found?.claims.every(claim => lines.some(line => printsClaim(claim, statement, line, objects))) ? found.rest : statement;
+    const cited = lines.filter(line => citations.includes(line.source));
+    return !cited.length ? [text] : statements(text).map(statement => {
+      const found = rule(statement) ? claimsIn(statement, rule) : undefined;
+      return found?.claims.every(claim => cited.some(line => printsClaim(claim, statement, line, claimsOf))) ? found.rest : statement;
     });
   });
   // The rule is asked again about the whole answer without what its lines print. Nothing else that it recognizes escapes it.
-  return objects(rest.join('\n'));
+  return read > MAX_RULE_CHARS || objects(rest.join('\n'));
 }
 
 /** Whether a text that a wording rule recognizes is about something that a line it cites names, beside the words of the rule. */
