@@ -188,3 +188,45 @@ describe('text that extraction takes out of the prose', () => {
     expect(chunked.coverageStatus).toBe('partial');
   });
 });
+
+describe('a list whose items are links', () => {
+  const links = (...names: string[]) => `<ul>${names.map(name => `<li><a href="/wiki/${encodeURIComponent(name)}">${name}</a></li>`).join('')}</ul>`;
+
+  it.each<[string, string, string[]]>([
+    ['below a sentence', `<p>The tonic is brewed from:</p>${links('Kelp Root', 'Sea Glass')}`, ['The tonic is brewed from:', 'Kelp Root', 'Sea Glass']],
+    ['below a heading, with an amount in one item', '<h2>Ingredients</h2><ul><li><a href="/k">Kelp Root</a></li><li>3 <a href="/g">Sea Glass</a></li></ul>', ['Ingredients', 'Kelp Root', '3 Sea Glass']],
+    ['inside of a table cell', `<table><tr><th>Captain</th><th>Drops</th></tr><tr><td>Brannoch</td><td>${links('Tide Key', 'Salt Crown')}</td></tr></table>`, ['Captain: Brannoch; Drops: Tide Key, Salt Crown']],
+    ['below another item', `<ul><li>North harbour${links('Maddox')}</li><li>South harbour${links('Brannoch', 'Ysolde')}</li></ul>`, ['North harbour; Maddox', 'South harbour; Brannoch; Ysolde']],
+    ['behind a term', `<dl><dt>Sold at</dt><dd>${links('Pier', 'Night Market')}</dd></dl>`, ['Sold at: Pier, Night Market']],
+    ['below a whole record', `<ul><li>Drop chance: high${links('Tide Key', 'Salt Crown')}</li></ul>`, ['Drop chance: high; Tide Key; Salt Crown']]
+  ])('is content in the body of the article: %s', async (_label, body, expected) => {
+    expect((await read(page(intro + body))).lines).toEqual(expect.arrayContaining(expected));
+    // For the lanes that match words the names stay out, as before.
+    expect((await matched(page(intro + body))).text).not.toMatch(/Kelp Root|Tide Key|Maddox|Night Market/u);
+  });
+
+  it.each([
+    ['a navigation', `<nav>${links('Kelp Root')}</nav>`],
+    ['a block of related pages', `<div class="related-links">${links('Kelp Root')}</div>`],
+    ['an aside', `<aside>${links('Kelp Root')}</aside>`],
+    ['a table of contents', '<ul><li><a href="#one">Kelp Root</a></li><li><a href="#two">Sea Glass</a></li></ul>'],
+    ['a place outside of the article', `</article></main><div>${links('Kelp Root')}</div><main><article>`]
+  ])('stays navigation in %s', async (_label, body) => {
+    expect((await read(page(intro + body))).lines.join('\n')).not.toContain('Kelp Root');
+  });
+
+  it('never decides which game or edition a page is about', async () => {
+    const wiki = (list: string) => page('<h1>Uchigatana</h1><p>The Uchigatana is a katana. You find it in the catacombs.</p>' + list, 'Uchigatana | Elden Ring Wiki');
+    const chambers = (list: string) => page('<h1>Minecraft trial chambers</h1><p>In Minecraft, trial chambers hold breezes.</p>' + list, 'Minecraft trial chambers');
+    const admit = async (html: string, asked: { game: string; edition?: string }) => {
+      serve(html);
+      const { decisions } = await evaluateGamingHybridCandidates({ mode: 'guide', prompt: 'Where do I find it?', protocolVersion: 'gaming-hybrid-v2', candidates: [{ url }], ...asked },
+        { ...actor, evidenceReading: true });
+      return [decisions[0].decision, decisions[0].reasonCodes];
+    };
+    for (const list of ['', links('Elden Ring Nightreign', 'Dark Souls III'), links('Shadow of the Erdtree')])
+      expect(await admit(wiki(list), { game: 'Elden Ring' })).toEqual(['accepted_transient', ['GAME_IDENTITY_PENDING']]);
+    for (const list of ['', links('Java Edition', 'Bedrock Edition')])
+      expect(await admit(chambers(list), { game: 'Minecraft', edition: 'Bedrock' })).toEqual(['rejected', ['EDITION_UNVERIFIED']]);
+  });
+});

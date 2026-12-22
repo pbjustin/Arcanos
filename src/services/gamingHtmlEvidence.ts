@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { load } from 'cheerio';
 import { normalizeGamingDocumentTextBlocks, preservePrimaryContentSidebarLayouts, readGamingArticleOwner, readGamingArticleScope,
   type GamingArticleScope } from '@shared/gaming/gamingDocumentTextNormalization.js';
-import { detectGamingRegistryAlias, gamingApplicabilityAssertionText, normalizeGamingComparableIdentity,
-  resolveGamingRegistryGame } from '@shared/gaming/gamingGameRegistry.js';
+import { detectGamingRegistryAlias, GAMING_GAME_REGISTRY, gamingApplicabilityAssertionText, gamingRegistryExpansionNames,
+  normalizeGamingComparableIdentity, normalizeGamingRegistryIdentity, resolveGamingRegistryGame } from '@shared/gaming/gamingGameRegistry.js';
 import { readGamingAuthoredReleasePreview } from '@shared/gaming/gamingAcquiredIdentity.js';
 import { gamingAcquiredGameDeclarationPattern } from '@shared/gaming/gamingGameDeclaration.js';
 import { GAMING_STRUCTURAL_EVIDENCE_LIMITS, gamingPrimarySourceDeclarationPattern, isGamingReadableUnit,
@@ -436,6 +436,14 @@ function wholeText($: CheerioAPI, element: Element): string {
   return copy.text().split('\n').map(text).filter(Boolean)
     .reduce((line, part) => line + (!line ? '' : /[:;,.!?]$/u.test(line) ? ' ' : joint) + part, '');
 }
+/** Editions and expansions by the names that say so. One word alone ("Bedrock") can also be a thing in the game. */
+const RELEASE_IDENTITIES = [...gamingRegistryExpansionNames(), ...GAMING_GAME_REGISTRY.games.flatMap(game => game.editions.flatMap(edition => edition.aliases))]
+  .map(normalizeGamingRegistryIdentity);
+/** Whether a text names a registered game, edition or expansion. */
+function namesKnownRelease(value: string): boolean {
+  const identity = `-${normalizeGamingRegistryIdentity(value)}-`;
+  return detectGamingRegistryAlias(value) !== undefined || RELEASE_IDENTITIES.some(name => identity.includes(`-${name}-`));
+}
 function eligible($: CheerioAPI, element: Element): boolean {
   const node = $(element);
   if (node.closest(EXCLUDED).length || node.closest('blockquote').length) return false;
@@ -706,6 +714,24 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
     applicabilityLists.set(list, applicability);
     if (applicability?.exhausted) { result.applicabilityUnverified = true; fail('applicability_scope_unverified'); }
   }
+  // In the body of the article a list of linked names is content: ingredients, drops, places. Like every label-only link they leave
+  // the prose below, and they are laid out in their place with the other text that no whole record shows. A list that only leads to
+  // places on this page is its table of contents. One that names a known release is left out: a page is identified by its text.
+  const articleBody = gamingDocumentFetchOptions(input.sourceUrl).primaryContentSelectors!.join(',');
+  const contentRegion = $(articleBody).length ? articleBody : 'body';
+  const contentLists = new Map<Element, boolean>();
+  const isContentList = (list: Element): boolean => {
+    const known = contentLists.get(list);
+    if (known !== undefined) return known;
+    const content = eligible($, list) && $(list).closest(contentRegion).length > 0
+      && $(list).find('a[href]').toArray().some(anchor => !$(anchor).attr('href')!.startsWith('#')) && !namesKnownRelease(wholeText($, list));
+    contentLists.set(list, content);
+    return content;
+  };
+  /** The whole text of what held a name of such a list, and the items of the list, as they stood before the names left. */
+  const linkedTexts = new Map<Element, string>();
+  const linkedItems = new Map<Element, Element[]>();
+  const whole = (element: Element): string => linkedTexts.get(element) ?? wholeText($, element);
   // A label-only linked article is catalog navigation, not a source-wide game
   // declaration or a structured gameplay record. Inspect the complete response
   // above first; omission cannot erase source instructions or use restrictions.
@@ -733,7 +759,12 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
       || hasGamingActionableProse(label) || gamingAttributableClaimText(label)) continue;
     const remainder = node.clone();
     remainder.find('a[href]').remove();
-    if (/^[\s|/,:;.!?()[\]{}•–—-]*$/u.test(remainder.text())) node.remove();
+    if (!/^[\s|/,:;.!?()[\]{}•–—-]*$/u.test(remainder.text())) continue;
+    if (input.reading && isContentList(parentList)) {
+      if (!linkedItems.has(parentList)) linkedItems.set(parentList, $(parentList).children('li').toArray());
+      for (const holder of [item, ...node.parents('li,dt,dd,td,th').toArray()]) if (!linkedTexts.has(holder)) linkedTexts.set(holder, wholeText($, holder));
+    }
+    node.remove();
   }
   if (deadlineExpired()) return result;
   // Inspect the complete visible response above before omitting existing
@@ -1177,7 +1208,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
       }
       if (invalidSpan && expandedCells >= limit.expandedCells) break;
     }
-    const printed = (cell: Element | undefined) => cell && wholeText($, cell) || EMPTY_CELL;
+    const printed = (cell: Element | undefined) => cell && whole(cell) || EMPTY_CELL;
     const sideBySide = () => Array.from(grid, cells => ({ text: () => Array.from(cells ?? [], cell => printed(cell?.element)).join(' | ') }));
     if (invalidSpan || bare) {
       if (invalidSpan) fail('ambiguous_field_mapping');
@@ -1262,7 +1293,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
       for (const row of placed) row.shown = shown;
     }
     // A table of header cells alone has no record.
-    const titles = grid.slice(0, headerRows).flatMap(([cell]) => cell && cell.colSpan >= width && placed.length ? [wholeText($, cell.element)] : []);
+    const titles = grid.slice(0, headerRows).flatMap(([cell]) => cell && cell.colSpan >= width && placed.length ? [whole(cell.element)] : []);
     showInPlace(table, placed.length ? placed : sideBySide(), unitContext, 'html_table', [caption, ...titles].filter(Boolean).join(' > '), footerText);
   }
 
@@ -1313,7 +1344,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
         removedProseElements.add(list);
         for (const nestedList of $(list).find('ul,ol,dl').toArray()) consumedNestedLists.add(nestedList);
         // The label says what the page applies to only where the page means it so. "Regions" can also be places in the game.
-        showInPlace(list, $(list).children('li').toArray().map(item => ({ text: () => wholeText($, item) })), unitContext, 'html_list');
+        showInPlace(list, $(list).children('li').toArray().map(item => ({ text: () => whole(item) })), unitContext, 'html_list');
         continue;
       }
     }
@@ -1332,7 +1363,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
       const entries = $(list).find('dt,dd').toArray().filter((entry) => $(entry).closest('dl').get(0) === list);
       for (let index = 0; index < entries.length && index < limit.units * 2; index++) {
         const entry = entries[index];
-        if (!$(entry).is('dt')) { pairs.push({ text: () => wholeText($, entry), shown: false }); continue; }
+        if (!$(entry).is('dt')) { pairs.push({ text: () => whole(entry), shown: false }); continue; }
         const parent = $(entry).parent().get(0)!;
         // Explicit wrapper boundaries define separate records, even when their labels would form a tuple.
         if (recordParent && parent !== recordParent) flush();
@@ -1343,7 +1374,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
         const next = entries[index + 1];
         if (!next || !$(next).is('dd') || $(next).parent().get(0) !== parent) {
           fields.push({ label, value: '' }); reasons.push('ambiguous_field_mapping');
-          pairs.push({ text: () => `${wholeText($, entry)}:` });
+          pairs.push({ text: () => `${whole(entry)}:` });
           continue;
         }
         if (!closed(list) || !closed(parent) || !closed(entry) || !closed(next) || !intactTransportScope(list)) reasons.push('content_truncated');
@@ -1351,7 +1382,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
         if ($(entry).find('blockquote').length || $(next).find('blockquote').length) reasons.push('ambiguous_field_mapping', 'quoted_content_ambiguous');
         const values = [cleanElementText($, next)];
         const described = [next];
-        pairs.push({ text: () => `${wholeText($, entry)}: ${described.map(item => wholeText($, item)).join('; ')}` });
+        pairs.push({ text: () => `${whole(entry)}: ${described.map(whole).join('; ')}` });
         index++;
         while (entries[index + 1] && $(entries[index + 1]).is('dd') && $(entries[index + 1]).parent().get(0) === parent) {
           index++;
@@ -1369,11 +1400,11 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
     }
     // Each list item is its own record. Only an explicit nested field list inherits its parent item's fields.
     // The text of each item, and whether the prose or a whole record shows it.
-    const placed: PlacedRow[] = [];
+    const rowOf = new Map<Element, PlacedRow>();
     for (const [itemIndex, item] of $(list).children('li').toArray().slice(0, limit.units).entries()) {
       const ownText = listElementText($, item);
-      const row: PlacedRow = { text: () => wholeText($, item), shown: true };
-      placed.push(row);
+      const row: PlacedRow = { text: () => whole(item), shown: !linkedTexts.has(item) };
+      rowOf.set(item, row);
       let fields = parseFields(ownText);
       const nested = $(item).children('ul,ol').first();
       if (nested.length) {
@@ -1408,9 +1439,11 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
       }
       if ($(item).find('table,ul,ol,dl').length > (nested.length ? 1 : 0)) reasons.push('ambiguous_field_mapping', 'required_context_missing');
       if (nested.children('li').toArray().some((child) => !closed(child))) reasons.push('content_truncated');
-      row.shown = isShown(addUnit('list_item', fields, item, 'html_list', { ...unitContext, scope: `${scope}/item:${itemIndex}` }, reasons));
+      const record = addUnit('list_item', fields, item, 'html_list', { ...unitContext, scope: `${scope}/item:${itemIndex}` }, reasons);
+      row.shown &&= isShown(record);
     }
-    showInPlace(list, placed, unitContext, 'html_list');
+    const items = linkedItems.get(list) ?? $(list).children('li').toArray();
+    showInPlace(list, items.slice(0, limit.units).map(item => rowOf.get(item) ?? { text: () => whole(item) }), unitContext, 'html_list');
   }
   if (input.reading && blocks.length) result.readingUnits = placeGamingText(blocks, input.reading);
   for (const element of removedProseElements) $(element).remove();
