@@ -770,6 +770,9 @@ describe('semantic evidence verdict assessment', () => {
       // Ordinals, once and twice.
       ['Use slot 3.', 'Use the third slot.'],
       ['Open drawer 12 next.', 'Open the twelfth drawer next.'],
+      ['It opens on the 14th day.', 'It opens on the fourteenth day.'],
+      ['Clear floor 20 first.', 'Clear the twentieth floor first.'],
+      ['Read page 31.', 'Read the thirty-first page.'],
       ['Press the key 1 time.', 'Press the key once.'],
       ['Press the key 2 times.', 'Press the key twice.'],
       // Thousands separators.
