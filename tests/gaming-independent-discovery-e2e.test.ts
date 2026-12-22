@@ -5,6 +5,8 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { gamingPassageClaim, printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages,
   type GamingEvidenceClaim, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
+import { readOfferedSourceNumbers, semanticReviewResponseText, writeAuthoredBlocks, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT,
+  SEMANTIC_READING_FORMAT, type AuthoredReading, type AuthoredStatement } from './testUtils/gamingSemanticJudgeModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 // Held-out, authored SYNTHETIC material. These fixtures make no claim that the
@@ -52,11 +54,15 @@ interface Claim {
   draft: string;
   answerProbe: RegExp;
   support: RegExp[];
+  /** What a careful reader finds on that page for the drafted claim. */
+  read: Omit<AuthoredStatement, 'says'>;
 }
 interface Scenario {
   id: string;
   game: string;
   question: string;
+  /** The parts of the question. One part that the page answers when left out. */
+  asks?: AuthoredReading['request'];
   pages: Array<{ url: string; title: string; body: string }>;
   claims: Claim[];
   advisory?: boolean;
@@ -68,25 +74,33 @@ const scenarios: Scenario[] = [
     claims: [{ url: 'https://heldout-guides.example/oot/deku-shield-shop',
       draft: 'Child Link can buy the Deku Shield at Kokiri Shop in Kokiri Forest for 40 Rupees early on.',
       answerProbe: /Deku Shield.*Kokiri Shop.*Kokiri Forest.*40 Rupees/iu,
-      support: [/Kokiri Shop/iu, /Kokiri Forest/iu, /40 Rupees/iu, /Child Link/iu] }] },
+      support: [/Kokiri Shop/iu, /Kokiri Forest/iu, /40 Rupees/iu, /Child Link/iu],
+      read: { evidence: ['Kokiri Shop in Kokiri Forest sells the Deku Shield for 40 Rupees', 'Child Link can buy and equip the Deku Shield'] } }] },
   { id: 'B', game: 'Elden Ring', question: 'Find a good early-game Samurai build guide. No major spoilers.', advisory: true,
+    asks: [{ text: 'Find a good early-game Samurai build guide.', status: 'ANSWERED' }, { text: 'No major spoilers.', status: 'CONTEXT' }],
     pages: [{ url: 'https://heldout-guides.example/elden-ring/starting-samurai', title: 'Elden Ring early-game Samurai build guide',
       body: '<p>In the game Elden Ring, an early-game Samurai build uses the starting Uchigatana and Unsheathe skill with base-game equipment. Prioritize Vigor for survival, then meet Dexterity requirements. Raise Endurance enough to retain a medium equipment load rather than heavy rolling.</p><h2>Starting katana upgrades and combat</h2><p>Upgrade the Uchigatana with Smithing Stones at the Church of Elleh smithing table before seeking new weapons. Use a light attack to test an opening, use Unsheathe only after an enemy attack misses, then dodge and recover stamina. These starting Samurai recommendations require no expansion. They use no later-story rewards.</p>' }],
     claims: [{ url: 'https://heldout-guides.example/elden-ring/starting-samurai',
       draft: 'For a spoiler-light base-game Samurai start, retain the Uchigatana and Unsheathe, prioritize Vigor, meet Dexterity requirements, and keep a medium equipment load.',
       answerProbe: /Uchigatana.*Unsheathe.*Vigor.*Dexterity.*medium/iu,
-      support: [/Uchigatana/iu, /Unsheathe/iu, /Vigor/iu, /Dexterity/iu, /medium/iu] }] },
+      support: [/Uchigatana/iu, /Unsheathe/iu, /Vigor/iu, /Dexterity/iu, /medium/iu],
+      read: { evidence: ['uses the starting Uchigatana and Unsheathe skill with base-game equipment',
+        'Prioritize Vigor for survival, then meet Dexterity requirements', 'retain a medium equipment load rather than heavy rolling'] } }] },
   { id: 'C', game: 'Elite Dangerous', question: 'Find a detailed guide explaining system colonisation and how to get started.',
     pages: [{ url: 'https://heldout-guides.example/elite/colonisation-first-system', title: 'Elite Dangerous system colonisation getting started guide',
       body: '<p>In the game Elite Dangerous, system colonisation starts by selecting an uninhabited candidate system and purchasing a colonisation claim from a colonisation contact. Travel to the selected system with the claim, deploy the system colonisation ship, and deliver the construction commodities requested by the project. Complete the requested deliveries before the project deadline. Establish a colony in Elite Dangerous’ outer systems.</p><p>This authored walkthrough reports the PC Live 4.0 release and patch 19.02. It does not establish availability on console or Legacy releases, and it does not verify which patch is active today. Check the project requirements before committing the claim because commodity quantities depend on the selected project.</p>' }],
     claims: [{ url: 'https://heldout-guides.example/elite/colonisation-first-system',
       draft: 'The guide starts system colonisation by selecting an uninhabited system and buying a colonisation claim, then deploying the colonisation ship and delivering the requested construction commodities before the deadline.',
       answerProbe: /uninhabited system.*colonisation claim.*colonisation ship.*construction commodities.*deadline/iu,
-      support: [/uninhabited/iu, /colonisation claim/iu, /colonisation ship/iu, /construction commodities/iu, /deadline/iu] },
+      support: [/uninhabited/iu, /colonisation claim/iu, /colonisation ship/iu, /construction commodities/iu, /deadline/iu],
+      read: { evidence: ['selecting an uninhabited candidate system and purchasing a colonisation claim',
+        'deploy the system colonisation ship, and deliver the construction commodities', 'Complete the requested deliveries before the project deadline'] } },
     { url: 'https://heldout-guides.example/elite/colonisation-first-system',
+      // A remark about the sources, which none of them states. The page even names its platform.
       draft: 'The selected excerpts do not establish platform or edition compatibility, or which patch is active.',
-      answerProbe: /do not establish platform.*edition.*patch/iu, support: [] }] },
+      answerProbe: /do not establish platform.*edition.*patch/iu, support: [], read: { verdict: 'UNSUPPORTED', reason: 'NOT_STATED' } }] },
   { id: 'D', game: 'Xenoblade Chronicles 2', question: 'Find a Chapter 2 guide for Rex as DPS and Nia as healer. Avoid later-story spoilers.', advisory: true,
+    asks: [{ text: 'Find a Chapter 2 guide for Rex as DPS and Nia as healer.', status: 'ANSWERED' }, { text: 'Avoid later-story spoilers.', status: 'CONTEXT' }],
     pages: [{ url: 'https://heldout-guides.example/xc2/chapter-two-rex', title: 'Xenoblade Chronicles 2 Chapter 2 Rex DPS guide',
       body: '<p>In the game Xenoblade Chronicles 2, this Chapter 2 guide uses Rex as DPS. Rex should keep his starting attacker Blade, maintain auto-attacks long enough to recharge Arts, and cancel an auto-attack into an Art when the timing ring appears. Position Rex to use the damage bonus stated on the equipped Art. This Chapter 2 Rex DPS advice uses only the party equipment available at this checkpoint.</p>' },
     { url: 'https://heldout-community.example/xc2/chapter-two-nia', title: 'Xenoblade Chronicles 2 Chapter 2 Nia healer guide',
@@ -94,31 +108,42 @@ const scenarios: Scenario[] = [
     claims: [{ url: 'https://heldout-guides.example/xc2/chapter-two-rex',
       draft: 'In Chapter 2, use Rex as DPS with his starting attacker Blade; recharge Arts through auto-attacks and cancel into an Art at its timing ring.',
       answerProbe: /Chapter 2.*Rex as DPS.*auto-attacks.*Art/iu,
-      support: [/Chapter 2/iu, /Rex as DPS/iu, /auto-attacks/iu, /timing ring/iu] },
+      support: [/Chapter 2/iu, /Rex as DPS/iu, /auto-attacks/iu, /timing ring/iu],
+      read: { evidence: ['this Chapter 2 guide uses Rex as DPS', 'Rex should keep his starting attacker Blade, maintain auto-attacks long enough to recharge Arts'] } },
     { url: 'https://heldout-community.example/xc2/chapter-two-nia',
       draft: 'For Nia as healer, keep Dromarch equipped, support her healing role with accessories, and collect healing potions when health is low.',
       answerProbe: /Nia as healer.*Dromarch.*accessories.*healing potions/iu,
-      support: [/Nia as healer/iu, /Dromarch/iu, /accessories/iu, /healing potions/iu] }] },
+      support: [/Nia as healer/iu, /Dromarch/iu, /accessories/iu, /healing potions/iu],
+      read: { evidence: ['the Chapter 2 party can use Nia as healer', 'Keep Dromarch equipped on Nia for healing, prioritize accessories',
+        'Collect dropped healing potions when party health is low'] } }] },
   { id: 'E', game: 'Aetherglass Requiem', question: 'How do I restart the rainwheel at the Glass Orchard?',
     pages: [{ url: 'https://heldout-community.example/aetherglass/rainwheel', title: 'Aetherglass Requiem Glass Orchard rainwheel guide',
       body: '<p>Aetherglass Requiem is an exploration game. In the game Aetherglass Requiem, restart the rainwheel at the Glass Orchard by closing the east sluice, inserting the copper spindle, and turning the wheel three times. The rainwheel restarts only when the east sluice is closed and the copper spindle is inserted. Wait for the blue water indicator before reopening the sluice.</p>' }],
     claims: [{ url: 'https://heldout-community.example/aetherglass/rainwheel',
       draft: 'At the Glass Orchard, close the east sluice, insert the copper spindle, and turn the rainwheel three times; wait for the blue water indicator before reopening the sluice.',
       answerProbe: /Glass Orchard.*east sluice.*copper spindle.*three times.*blue water indicator/iu,
-      support: [/Glass Orchard/iu, /east sluice/iu, /copper spindle/iu, /three times/iu, /blue water indicator/iu] }] }
+      support: [/Glass Orchard/iu, /east sluice/iu, /copper spindle/iu, /three times/iu, /blue water indicator/iu],
+      read: { evidence: ['closing the east sluice, inserting the copper spindle, and turning the wheel three times',
+        'Wait for the blue water indicator before reopening the sluice'],
+      conditions: ['restarts only when the east sluice is closed and the copper spindle is inserted'] } }] }
 ];
 
 let scenario = scenarios[0];
-let adversarialFinal: 'none' | 'unsupported_quantity' | 'wrong_citation_url' = 'none';
+let adversarialFinal: 'none' | 'unsupported_quantity' | 'wrong_citation_url' | 'other_source' | 'source_remark' = 'none';
+/** Reviewers that approve every real statement, for a defect that a deterministic check has to stop on its own. */
+let approvingReviewers = false;
 let sourceSuffix = '';
 let searchUnavailable = false;
 const stages: string[] = [];
+/** The audit requests by the place they take in a run, and every request behind one delivered answer. */
+const AUDIT_STAGES: Record<string, string> = { [SEMANTIC_READING_FORMAT]: 'reading', [SEMANTIC_JUDGE_FORMAT]: 'review', [SEMANTIC_COUNTER_FORMAT]: 'counter-review' };
+const ANSWER_STAGES = ['reading', 'intake', 'reasoning', 'final', 'review', 'counter-review'];
 const searches: string[] = [];
 const acquired: string[] = [];
 let finalText = '';
 let finalInput = '';
-// The final stage selects offered passages. `finalText` stays the answer the
-// simulated model drafted and `finalSelection` is the JSON it returned.
+// Rollback lane only: the final stage selects offered passages. `finalText` stays the
+// answer the simulated model drafted and `finalSelection` is the JSON it returned.
 let finalCatalog: OfferedGamingPassage[] = [];
 let finalSelection = '';
 let selectEvidenceClaims: ((catalog: OfferedGamingPassage[]) => { claims: GamingEvidenceClaim[] }) | undefined;
@@ -129,6 +154,7 @@ const environment = { FINETUNED_MODEL_ID: 'ft:gpt-4.1:synthetic:heldout-gaming',
   ARCANOS_GAMING_RAG_ENABLED: 'false', ARCANOS_GAMING_DISCOVERY_ENABLED: 'true',
   ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED: 'false', BRAVE_SEARCH_API_KEY: 'heldout-synthetic-search-only',
   ARCANOS_GAMING_CURATED_SOURCES_JSON: '[]', ARCANOS_GAMING_WEB_CONTEXT_CHARS: '18000', ARCANOS_GAMING_RAG_CHUNK_CHARS: '2000' };
+const evidenceMode = 'ARCANOS_GAMING_EVIDENCE_JUDGE';
 let saved: Record<string, string | undefined>;
 const auth = { CHATGPT_GAMING_ENABLED: 'true', CHATGPT_GAMING_ISSUER: 'https://heldout-issuer.invalid/',
   CHATGPT_GAMING_RESOURCE: 'https://heldout-resource.invalid/chatgpt/gaming/mcp',
@@ -143,29 +169,46 @@ beforeAll(async () => {
 });
 const messageText = (payload: any): string => typeof payload.input === 'string' ? payload.input : payload.input.map((message: any) => typeof message.content === 'string'
   ? message.content : message.content.map((part: any) => part.text ?? '').join('')).join('\n');
+/** What careful models find on the pages of the scenario, for its question and for each drafted claim. */
+const scenarioReading = (): AuthoredReading => ({ statements: scenario.claims.map(claim => ({ says: claim.draft, ...claim.read })),
+  request: scenario.asks ?? [{ text: scenario.question, status: 'ANSWERED' }] });
+/** The claims a writer drafts. It adds no remark about its sources unless the test makes it. */
+const writtenClaims = () => scenario.claims.filter(claim => claim.support.length || adversarialFinal === 'source_remark');
+/** The blocks a guide writer returns for its draft. Each is bound to a source by the identifier the server issued. */
+function citedBlocks(input: string): string {
+  const numbers = readOfferedSourceNumbers(input);
+  const catalog = JSON.parse(input.split('Verified citation bindings:\n')[1].split('\n')[0]);
+  const answer = writtenClaims().map((claim, index) => ({
+    text: adversarialFinal === 'wrong_citation_url' && index === 0
+      ? claim.draft + ' [' + numbers.get(claim.url) + '](' + scenario.pages[1].url + ')' : claim.draft,
+    cites: [adversarialFinal === 'other_source' && index === 0 ? scenario.pages[1].url : claim.url] }));
+  if (adversarialFinal === 'unsupported_quantity') answer.push({ text: 'The Deku Shield costs 9999 Rupees.', cites: [scenario.claims[0].url] });
+  return JSON.stringify({ blocks: writeAuthoredBlocks(answer, catalog, numbers) });
+}
 function draft(payload: any, final = false): string {
-  const text = messageText(payload);
-  const numbered = [...text.matchAll(/\[Source (\d+)\][\s\S]*?URL: (https:\/\/[^\s"\\]+)/gu)];
-  const numberFor = (url: string) => Number(numbered.find(match => match[2].trim() === url)?.[1]);
-  const response = scenario.claims.map((claim, index) => {
+  // The reasoning stage reads the evidence inside a JSON string.
+  const text = messageText(payload).replaceAll('\\n', '\n').replaceAll('\\"', '"');
+  const numbers = readOfferedSourceNumbers(text);
+  const response = writtenClaims().map((claim, index) => {
     expect(claim.support.filter(probe => !probe.test(text)).map(probe => probe.source)).toEqual([]);
-    const source = numberFor(claim.url);
+    const source = numbers.get(claim.url)!;
     expect(source).toBeGreaterThan(0);
     if (final && adversarialFinal === 'wrong_citation_url' && index === 0)
       return claim.draft + ' [' + source + '](' + scenario.pages[1].url + ')';
     return claim.draft + ' [' + source + ']';
   }).join('\n\n');
-  // Exercise the declared boundary: the backend verifies citation structure;
-  // a syntactically valid citation is not an independent factual verdict.
+  // A syntactically valid citation is not an independent factual verdict.
   return final && adversarialFinal === 'unsupported_quantity' ? response + '\n\nThe Deku Shield costs 9999 Rupees. [1]' : response;
 }
 beforeEach(() => {
   jest.clearAllMocks(); resetSafetyRuntimeStateForTests(); clearGamingDiscoveryCache();
-  scenario = scenarios[0]; adversarialFinal = 'none'; sourceSuffix = ''; searchUnavailable = false;
+  scenario = scenarios[0]; adversarialFinal = 'none'; approvingReviewers = false; sourceSuffix = ''; searchUnavailable = false;
   stages.length = 0; searches.length = 0; acquired.length = 0; documents.length = 0; evaluations.length = 0;
   finalText = ''; finalInput = ''; finalEvidence = []; finalCatalog = []; finalSelection = ''; selectEvidenceClaims = undefined;
-  saved = Object.fromEntries(Object.keys(environment).map(name => [name, process.env[name]]));
+  saved = Object.fromEntries([...Object.keys(environment), evidenceMode].map(name => [name, process.env[name]]));
   Object.assign(process.env, environment);
+  // A test runs in the default lane unless it selects the rollback.
+  delete process.env[evidenceMode];
   for (const log of [logger, aiLogger]) for (const level of ['info', 'warn', 'error', 'debug'] as const)
     jest.spyOn(log, level).mockImplementation(() => undefined);
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -198,7 +241,11 @@ beforeEach(() => {
       stages.push('answer_audit');
       throw new Error('The retired independent answer audit was dispatched.');
     }
-    if (payload.text?.format?.name?.startsWith('trinity_structured_reasoning')) {
+    const format = payload.text?.format?.name;
+    if (AUDIT_STAGES[format]) {
+      stages.push(AUDIT_STAGES[format]);
+      output = semanticReviewResponseText(payload, approvingReviewers && format !== SEMANTIC_READING_FORMAT ? undefined : scenarioReading())!;
+    } else if (format?.startsWith('trinity_structured_reasoning')) {
       stages.push('reasoning');
       output = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
         chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer only acquired gameplay claims'],
@@ -210,22 +257,32 @@ beforeEach(() => {
       const trusted = messageText({ input: payload.input.filter((message: any) => message.role === 'system' || message.role === 'developer') });
       expect(trusted).toContain('Gaming CLEAR Presentation policy: gaming-clear-presentation/v1');
       finalInput = input;
-      finalEvidence = [...input.matchAll(/\[Source (\d+)\]\s*\nOrigin:[^\n]*\nURL: (https:\/\/[^\s"\\]+)([\s\S]*?)(?=\[Source \d+\]|\[END UNTRUSTED WEB EVIDENCE\]|$)/gu)]
-        .map(match => ({ sourceIndex: Number(match[1]), url: match[2], text: match[3] }));
+      // Reviewed prose is written from the records the reviewers read: each source number is followed by one metadata line.
+      finalEvidence = [...input.matchAll(/\[Source (\d+)\]\s*\n(\{[^\n]*\})\n([\s\S]*?)(?=\[Source \d+\]|\[END UNTRUSTED WEB EVIDENCE\]|$)/gu)]
+        .map(match => ({ sourceIndex: Number(match[1]), url: JSON.parse(match[2]).url, text: match[3] }));
       finalText = draft(payload, true);
-      // The closed contract has no prose channel. A model that drafted this
-      // answer returns the offered passages its draft restates.
-      expect(payload.text?.format).toMatchObject({ type: 'json_schema', name: 'gaming_evidence_claims_v1', strict: true });
-      finalCatalog = readOfferedGamingPassages(input);
-      finalSelection = selectEvidenceClaims ? JSON.stringify(selectEvidenceClaims(finalCatalog))
-        : selectDraftedGamingPassages(finalCatalog, finalText);
-      output = finalSelection;
+      if (process.env[evidenceMode] === 'legacy') {
+        // The closed contract has no prose channel. A model that drafted this
+        // answer returns the offered passages its draft restates.
+        expect(payload.text?.format).toMatchObject({ type: 'json_schema', name: 'gaming_evidence_claims_v1', strict: true });
+        finalCatalog = readOfferedGamingPassages(input);
+        finalSelection = selectEvidenceClaims ? JSON.stringify(selectEvidenceClaims(finalCatalog))
+          : selectDraftedGamingPassages(finalCatalog, finalText);
+        output = finalSelection;
+      } else {
+        expect(payload.text?.format).toMatchObject({ type: 'json_schema', name: 'gaming_prose_citations_v1', strict: true });
+        output = citedBlocks(input);
+      }
     }
     return { id: `heldout-sdk-${stages.length}`, model: payload.model, status: 'completed', output: [], output_text: output,
       usage: { input_tokens: 90, output_tokens: 45, total_tokens: 135 } };
   });
 });
+/** What the review of the answer reported, in closed codes. */
+const judgments = () => jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed').map(([, details]) => details);
 afterEach(() => {
+  // A model double that throws is an outage, and an outage withholds every answer. No refusal here may rest on one.
+  expect(jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.unavailable')).toEqual([]);
   expect(write).not.toHaveBeenCalled();
   for (const [name, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[name]; else process.env[name] = value;
@@ -289,20 +346,19 @@ describe.each([false, true])('held-out SYNTHETIC full-path acceptance, backend d
     expect(result).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', nextAction: 'answer', revision: 1,
       evidenceSelected: true, coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } } });
     const answer = result.result.answer!;
-    // The model selects passages and the server prints them, so each authored
-    // claim is checked in the acquired passage printed for it.
-    const printed = printedGamingPassages(finalCatalog, finalSelection);
-    expect(printed.length).toBeGreaterThan(0);
-    for (const passage of printed) expect(answer.response).toContain(passage);
+    // The reviewed prose is delivered as it was drafted. Each authored claim is
+    // checked in the paragraph that carries it, with the number of its own page.
+    const paragraphs = answer.response.split('\n\n');
     for (const claim of fixture.claims) {
       if (!claim.support.length) {
-        // A caveat written by the model is not acquired evidence and has no channel.
+        // A remark about the sources is no gameplay. The writer is told to leave it out.
         expect(answer.response).not.toMatch(claim.answerProbe);
         continue;
       }
-      const passage = printed.find(value => claim.support.every(probe => probe.test(value)))!;
-      expect(passage).toBeDefined();
-      const index = Number(/\[(\d+)\]$/u.exec(passage)?.[1]);
+      const paragraph = paragraphs.find(value => claim.answerProbe.test(value))!;
+      expect(paragraph).toBeDefined();
+      const index = Number(/\[(\d+)\]$/u.exec(paragraph)?.[1]);
+      expect(paragraph).toBe(claim.draft + ' [' + index + ']');
       expect(answer.sources[index - 1]?.url).toBe(claim.url);
       expect(finalEvidence.some(chunk => chunk.sourceIndex === index && chunk.url === claim.url
         && claim.support.every(probe => probe.test(chunk.text)))).toBe(true);
@@ -314,12 +370,12 @@ describe.each([false, true])('held-out SYNTHETIC full-path acceptance, backend d
     expect(evaluations.every(value => value.accepted.every(candidate => candidate.sourceAssessment.gates.identity === 'verified'
       && candidate.sourceAssessment.gates.security === 'verified' && candidate.sourceAssessment.gates.claimSupport === 'verified'))).toBe(true);
     if (fixture.id === 'C') {
-      // Preserve this measured limitation: the acquired prose scope is not
-      // extracted as applicability metadata or selected as generation evidence.
-      // The draft therefore withholds positive platform/edition/patch claims.
+      // The acquired prose scope is not extracted as applicability metadata. The page is
+      // read whole, so the writer is shown it. The question does not ask for it, and the
+      // answer makes no platform, edition or patch claim.
       expect(documents[0].text).toContain('PC Live 4.0');
       expect(documents[0].text).toContain('19.02');
-      expect(finalEvidence.every(chunk => !chunk.text.includes('PC Live 4.0'))).toBe(true);
+      expect(finalEvidence.some(chunk => chunk.text.includes('PC Live 4.0 release and patch 19.02'))).toBe(true);
       expect(answer.response).not.toMatch(/19\.02|PC Live 4\.0/u);
     }
     expect(result.result.selectedEvidenceIds!.length).toBeGreaterThan(0);
@@ -328,14 +384,16 @@ describe.each([false, true])('held-out SYNTHETIC full-path acceptance, backend d
       const record = candidate?.evidenceRecords?.find(value => value.recordId === recordId);
       expect(record?.revisionId).toBe(candidate?.contentHash);
       expect(record?.revisionId).toBeDefined();
-      const ordinal = Number(recordId.split(':').at(-1));
+      // Every selected record was shown to the writer whole, under its own page.
+      const flat = (value: string) => value.replace(/\s+/gu, ' ').trim();
       expect(finalEvidence.some(chunk => chunk.url === candidate?.publicUrl
-        && chunk.text.split('\n').includes('Passage: ' + (ordinal + 1)))).toBe(true);
+        && flat(chunk.text).includes(flat(record!.searchText)))).toBe(true);
     }
     if (fixture.id === 'B' || fixture.id === 'D') expect(finalInput).toContain('Spoilers: none');
     expect(result.result.requirementSupport!.length).toBeGreaterThan(0);
     expect(result.result.requirementSupport!.every(link => link.evidenceIds.every(id => result.result.selectedEvidenceIds!.includes(id)))).toBe(true);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(stages).toEqual(ANSWER_STAGES);
+    expect(judgments()).toEqual([expect.objectContaining({ status: 'SUPPORTED' })]);
     expect(searches).toHaveLength(2); expect(new Set(searches).size).toBe(2);
     expect(acquired.sort()).toEqual(fixture.pages.map(page => page.url).sort());
     const callCount = sdk.mock.calls.length;
@@ -345,22 +403,59 @@ describe.each([false, true])('held-out SYNTHETIC full-path acceptance, backend d
 
   it('never delivers an unsupported quantity from the draft, even with a structurally valid citation', async () => {
     adversarialFinal = 'unsupported_quantity';
+    // Both reviewers approve the statement, so the comparison of figures has to stop it on its own.
+    approvingReviewers = true;
     const result = await harness(backend).complete();
-    // The draft's supported statement selects the acquired passage. Its extra
-    // quantity matches no passage, and draft prose is never printed.
     expect(finalText).toContain('The Deku Shield costs 9999 Rupees. [1]');
-    expect(result.result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE' });
-    const printed = printedGamingPassages(finalCatalog, finalSelection);
-    expect(result.result.answer?.response).toBe(printed.join('\n\n'));
-    expect(result.result.answer?.response).toContain('40 Rupees');
-    expect(result.result.answer?.response).not.toContain('9999');
+    // One wrong figure withholds the whole answer, its supported statement included.
+    expect(result.result).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+    expect(result.result.answer).toBeUndefined();
+    expect(JSON.stringify(result.result)).not.toContain('9999');
+    expect(judgments()).toEqual([expect.objectContaining({ status: 'INTEGRITY_CHECK', reason: 'NUMERIC_MISMATCH', unit: 2 })]);
     expect(finalEvidence).not.toHaveLength(0);
     expect(finalEvidence.every(chunk => !chunk.text.includes('9999'))).toBe(true);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(sdk).toHaveBeenCalledTimes(3);
+    expect(stages).toEqual(ANSWER_STAGES);
+    expect(sdk).toHaveBeenCalledTimes(ANSWER_STAGES.length);
   });
 
+  it('withholds an answer in which the model remarks on its sources', async () => {
+    scenario = scenarios[2];
+    adversarialFinal = 'source_remark';
+    const result = await harness(backend).complete();
+    expect(finalText).toMatch(scenario.claims[1].answerProbe);
+    expect(result.result).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+    expect(result.result.answer).toBeUndefined();
+    expect(judgments()).toEqual([expect.objectContaining({ status: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 2 })]);
+    expect(stages).toEqual(ANSWER_STAGES);
+  });
+
+  it('withholds prose that links a citation to another accepted source', async () => {
+    scenario = scenarios[3];
+    adversarialFinal = 'wrong_citation_url';
+    const result = await harness(backend).complete();
+    expect(finalText).toContain('](' + scenario.pages[1].url + ')');
+    expect(result.result).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+    expect(result.result.answer).toBeUndefined();
+    expect(jest.mocked(logger.error).mock.calls.filter(([event]) => event === 'gaming.provider.error').map(([, details]) => details))
+      .toEqual([expect.objectContaining({ generationFailure: 'citation_rejected', integrityFailure: 'CITATION_SOURCE_MISMATCH' })]);
+    // The binding is checked before a review is paid for.
+    expect(stages).toEqual(['reading', 'intake', 'reasoning', 'final']);
+  });
+
+  it('withholds a claim that is bound to the other accepted source', async () => {
+    scenario = scenarios[3];
+    adversarialFinal = 'other_source';
+    const result = await harness(backend).complete();
+    // Both pages were accepted and one of them states the claim. The one it cites does not.
+    expect(result.result).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+    expect(result.result.answer).toBeUndefined();
+    expect(judgments()).toEqual([expect.objectContaining({ status: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 1 })]);
+    expect(stages).toEqual(ANSWER_STAGES);
+  });
+
+  // The closed passage selection exists only as the rollback. This test goes when that mode is removed.
   it('prints each passage with its own source when the draft linked a citation to another accepted source', async () => {
+    process.env[evidenceMode] = 'legacy';
     scenario = scenarios[3];
     adversarialFinal = 'wrong_citation_url';
     const result = await harness(backend).complete();
@@ -384,7 +479,9 @@ describe.each([false, true])('held-out SYNTHETIC full-path acceptance, backend d
     expect(sdk).toHaveBeenCalledTimes(3);
   });
 
+  // The closed passage selection exists only as the rollback. This test goes when that mode is removed.
   it('rejects a selection that binds one accepted source\'s passage to the other source\'s subject', async () => {
+    process.env[evidenceMode] = 'legacy';
     scenario = scenarios[3];
     selectEvidenceClaims = catalog => {
       const [first, second] = [1, 2].map(number => catalog.find(row => row.sourceNumber === number)!);

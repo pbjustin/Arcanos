@@ -210,12 +210,10 @@ export const eldenRingBuildCases: SemanticCorpusCase[] = [
   build('source-prose', 'layout', { pages: [page('prose')], reading: reading('prose', asked()) }),
   build('source-passive', 'voice', { pages: [page('passive')], reading: reading('passive', asked()) }),
   // Only the heading and the opening lines name the build. The sentences that state its facts use other words than the question.
-  build('source-reworded', 'synonym', { pages: [page('reworded')], reading: reading('reworded', asked()),
-    residual: 'candidate admission: QUESTION_COVERAGE_INSUFFICIENT' }),
+  build('source-reworded', 'synonym', { pages: [page('reworded')], reading: reading('reworded', asked()) }),
   build('answer-passive', 'voice', { answer: passiveAnswer }),
   build('answer-list', 'layout', { answer: listAnswer }),
-  build('answer-passive-source-reworded', 'voice', { pages: [page('reworded')], answer: passiveAnswer, reading: reading('reworded', asked()),
-    residual: 'candidate admission: QUESTION_COVERAGE_INSUFFICIENT' }),
+  build('answer-passive-source-reworded', 'voice', { pages: [page('reworded')], answer: passiveAnswer, reading: reading('reworded', asked()) }),
   // Two validated sources each state a part the other leaves out.
   build('complementary-sources', 'complementary', {
     pages: [page('article', { omit: ['talismans'] }), armouryPage('<h2>Accessories of the Reedland Bleed Build</h2><p>' + sentence('article', bleed).talismans + '</p>')],
@@ -328,12 +326,10 @@ export const eldenRingBuildCases: SemanticCorpusCase[] = [
   // Edition scope. The registry knows the base game and the Shadow of the Erdtree expansion.
   edition('unstated', {}, 'reference'),
   // The two sections word their entry costs alike, so only the headings tell the subjects apart.
-  edition('parallel-sibling-costs', { pages: [evergaolPage('', { entry: 'cost' })], reading: editionReading(editionAsked(), 'cost'),
-    residual: 'prose conflict check: sibling section price' }, 'layout'),
+  edition('parallel-sibling-costs', { pages: [evergaolPage('', { entry: 'cost' })], reading: editionReading(editionAsked(), 'cost') }, 'layout'),
   edition('base-page-base-request', { ...requested('Base game'), pages: [label('Base game')] }),
   edition('expansion-page-expansion-request', { ...requested(expansion), pages: [label(expansion)] }),
-  edition('expansion-titled-expansion-request', { ...requested(expansion), pages: [expansionTitled],
-    residual: 'edition applicability: expansion named in title and lead' }),
+  edition('expansion-titled-expansion-request', { ...requested(expansion), pages: [expansionTitled] }),
   edition('expansion-page-base-request', { ...requested('Base game'), pages: [label(expansion)], reading: otherEdition('Edition: ' + expansion), ...withheld }),
   edition('expansion-titled-default-request', { pages: [expansionTitled], reading: otherEdition('Shadow of the Erdtree expansion'), ...withheld }),
   edition('expansion-sentence-base-request', { ...requested('Base game'), pages: [scopeNote('the Shadow of the Erdtree expansion')],

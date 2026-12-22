@@ -1,22 +1,29 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from '@jest/globals';
-import {
-  SEMANTIC_EVIDENCE_LIMITS, SEMANTIC_EVIDENCE_REASONS, SEMANTIC_EVIDENCE_VERDICTS, SEMANTIC_EVIDENCE_VERDICT_SCHEMA,
-  assessSemanticEvidenceVerdict, createSemanticEvidenceReview, segmentSemanticText, semanticControlStatement,
-  semanticEvidenceReviewData
-} from '../src/shared/evidence/semanticEvidence.js';
+import { SEMANTIC_CONTROL_TEMPLATES, semanticControl } from '../src/shared/evidence/semanticControls.js';
+import { SEMANTIC_EVIDENCE_LIMITS, SEMANTIC_EVIDENCE_VERDICTS, SEMANTIC_EVIDENCE_VERDICT_SCHEMA, assessSemanticEvidenceVerdict,
+  createSemanticEvidenceReview, semanticEvidenceReviewData } from '../src/shared/evidence/semanticEvidence.js';
 import type { SemanticEvidenceReview, SemanticEvidenceVerdictDocument } from '../src/shared/evidence/semanticEvidence.js';
+import { SEMANTIC_INVENTORY_LIMITS, createSemanticInventory } from '../src/shared/evidence/semanticReading.js';
+import type { SemanticEvidenceInventory, SemanticEvidencePassage, SemanticEvidenceSource, SemanticRequest,
+  SemanticSourceScope } from '../src/shared/evidence/semanticReading.js';
+import { segmentSemanticText } from '../src/shared/evidence/semanticText.js';
 
 /**
  * A workshop manual stands in for any domain. The contract knows nothing about
  * the subject of a question, an answer or the evidence, so nothing here does.
  */
-type ReviewInput = Parameters<typeof createSemanticEvidenceReview>[0];
+type Input = Parameters<typeof createSemanticEvidenceReview>[0];
 type Document = SemanticEvidenceVerdictDocument;
 type Row = Document['units'][number];
-type Part = Document['request'][number];
+/** A review with its evidence, and with what the earlier reading found in it. */
+type ReviewChange = Partial<Omit<Input, 'inventory' | 'reading'>> & {
+  passages?: SemanticEvidencePassage[]; sources?: SemanticEvidenceSource[]; excluded?: Array<{ source: number; scope: SemanticSourceScope }>;
+  requests?: (inventory: SemanticEvidenceInventory) => SemanticRequest[];
+};
 
 const BINDING = 'c4a1f09b7e2d5a86c4a1f09b7e2d5a86';
-const TOKEN = semanticControlStatement(BINDING)!.token;
+const INVENTED = semanticControl(BINDING, SEMANTIC_CONTROL_TEMPLATES.statements, [])!.name;
 const QUESTION = 'How do I reset the meter and how long does it take?';
 const BLOCKS = [
   { block: 1, text: 'Hold the red button until the dial clears. The reset takes four minutes.', citations: [1] },
@@ -34,9 +41,16 @@ const READING: ReadonlyArray<readonly string[]> = [
 ];
 
 const assess = assessSemanticEvidenceVerdict;
-const create = (change: Partial<ReviewInput> = {}) =>
-  createSemanticEvidenceReview({ binding: BINDING, question: QUESTION, blocks: BLOCKS, passages: PASSAGES, ...change });
-function review(change: Partial<ReviewInput> = {}): SemanticEvidenceReview {
+/** Unless a test says otherwise, the reading ties every line to the whole question and finds no restriction. */
+function create(change: ReviewChange = {}): SemanticEvidenceReview | undefined {
+  const { passages = PASSAGES, sources, excluded = [], requests, ...rest } = change;
+  const inventory = createSemanticInventory(passages, sources);
+  if (!inventory) return undefined;
+  const question = rest.question ?? QUESTION;
+  return createSemanticEvidenceReview({ binding: BINDING, blocks: BLOCKS, ...rest, question, inventory, reading: { status: 'STATED', excluded,
+    requests: requests?.(inventory) ?? [{ id: 'r1', asks: question.trim(), lines: inventory.lines.map(line => line.id), limits: [] }] } });
+}
+function review(change: ReviewChange = {}): SemanticEvidenceReview {
   const made = create(change);
   if (!made) throw new Error('The fixture review was refused.');
   return made;
@@ -46,37 +60,42 @@ function unitOf(made: SemanticEvidenceReview, says: string): string {
   if (found.length !== 1) throw new Error('Expected exactly one answer statement to say: ' + says);
   return found[0].id;
 }
-function lineOf(made: SemanticEvidenceReview, says: string): string {
-  const found = made.lines.filter(line => line.text.includes(says));
+const lineIn = (inventory: SemanticEvidenceInventory, says: string): string => {
+  const found = inventory.lines.filter(line => line.text.includes(says));
   if (found.length !== 1) throw new Error('Expected exactly one evidence line to say: ' + says);
   return found[0].id;
-}
+};
+const lineOf = (made: SemanticEvidenceReview, says: string) => lineIn(made.inventory, says);
 const realUnits = (made: SemanticEvidenceReview) => made.units.filter(unit => unit.id !== made.control).map(unit => unit.id);
-const refuse = (unit: string, verdict: Row['verdict'] = 'UNSUPPORTED', reason: Row['reason'] = 'NOT_STATED'): Row =>
-  ({ unit, verdict, reason, evidence: [], conditions: [], conditionsPreserved: true });
-const support = (unit: string, evidence: string[]): Row =>
-  ({ unit, verdict: 'SUPPORTED', reason: 'ENTAILED', evidence, conditions: [], conditionsPreserved: true });
-const answered = (made: SemanticEvidenceReview): Part[] => [{ text: made.question, status: 'ANSWERED', units: realUnits(made) }];
+/** The comparison of a statement that a line states with its numbers and without a restriction. */
+const EQUAL = { subject: 'SAME', relation: 'SAME', amount: 'SAME', scope: 'SAME', limits: 'NONE' } as const;
+const refuse = (unit: string, verdict: Row['verdict'] = 'UNSUPPORTED', change: Partial<Row> = { relation: 'NOT_STATED' }): Row =>
+  ({ unit, lines: [], words: '', ...EQUAL, verdict, ...change });
+/** Supported by these lines, with the opening words of the first one quoted. */
+const support = (made: SemanticEvidenceReview, unit: string, lines: string[]): Row => ({ unit, lines, ...EQUAL, verdict: 'SUPPORTED',
+  words: made.inventory.lines.find(line => line.id === lines[0])!.text.split(/\s+/u).slice(0, 4).join(' ') });
+const answered = (made: SemanticEvidenceReview): Document['requests'] =>
+  made.requests.map(request => ({ request: request.id, units: realUnits(made), status: 'ANSWERED' }));
 
 /**
  * What a reviewer that reads the evidence returns. Each real statement is
  * supported by the sentence that states it, the control statement is not
- * supported, and the whole question is one answered request.
+ * supported, and every request is answered.
  */
 function careful(made: SemanticEvidenceReview, reading: ReadonlyArray<readonly string[]> = READING): Document {
   const units = made.units.map(unit => {
     if (unit.id === made.control) return refuse(unit.id);
     const read = reading.find(([says]) => unit.text.includes(says));
     if (!read) throw new Error('No reading covers the answer statement: ' + unit.text);
-    return support(unit.id, read.slice(1).map(says => lineOf(made, says)));
+    return support(made, unit.id, read.slice(1).map(says => lineOf(made, says)));
   });
-  return { binding: made.binding, units, request: answered(made) };
+  return { binding: made.binding, units, requests: answered(made), unlisted: [] };
 }
 /** A reviewer that approves every real statement on every line of the one passage it was shown. */
 function approving(made: SemanticEvidenceReview): Document {
-  const evidence = made.lines.slice(0, SEMANTIC_EVIDENCE_LIMITS.references).map(line => line.id);
-  return { binding: made.binding, request: answered(made),
-    units: made.units.map(unit => unit.id === made.control ? refuse(unit.id) : support(unit.id, evidence)) };
+  const lines = made.inventory.lines.slice(0, SEMANTIC_EVIDENCE_LIMITS.references).map(line => line.id);
+  return { binding: made.binding, requests: answered(made), unlisted: [],
+    units: made.units.map(unit => unit.id === made.control ? refuse(unit.id) : support(made, unit.id, lines)) };
 }
 const amend = (document: Document, unit: string, change: Partial<Row>): Document =>
   ({ ...document, units: document.units.map(row => row.unit === unit ? { ...row, ...change } : row) });
@@ -84,77 +103,49 @@ const amend = (document: Document, unit: string, change: Partial<Row>): Document
 const word = (index: number) => 'q' + [0, 1].map(place => String.fromCharCode(97 + Math.floor(index / 26 ** place) % 26)).join('');
 const texts = (text: string) => segmentSemanticText(text).map(segment => segment.text);
 
-describe('semantic statement segmentation', () => {
-  it('splits prose at sentence-final punctuation and keeps offsets into the input', () => {
-    const text = '  Open the vent.  Wait for the hiss to stop! Is the lens seated? Then pull the handle. ';
-    const segments = segmentSemanticText(text);
-    expect(segments.map(segment => segment.text)).toEqual(
-      ['Open the vent.', 'Wait for the hiss to stop!', 'Is the lens seated?', 'Then pull the handle.']);
-    for (const segment of segments) expect(text.slice(segment.start, segment.end)).toBe(segment.text);
-    expect(texts('He said "stop." Then he left. (See below.) Next part.')).toEqual(
-      ['He said "stop."', 'Then he left.', '(See below.)', 'Next part.']);
-    expect(texts('\u6249\u3092\u958b\u3051\u308b\u3002\u6b21\u306b\u9589\u3081\u308b\u3002')).toEqual(
-      ['\u6249\u3092\u958b\u3051\u308b\u3002', '\u6b21\u306b\u9589\u3081\u308b\u3002']);
-    expect(texts('Open the vent.\r\nThen leave.\r\n')).toEqual(['Open the vent.', 'Then leave.']);
-    expect(texts(' \n\t ')).toEqual([]);
+describe('semantic evidence inventory', () => {
+  it('numbers the lines of every passage once, for all of the requests', () => {
+    const made = createSemanticInventory(PASSAGES, [{ source: 2, about: ['Cover care', '...', 'x'.repeat(SEMANTIC_INVENTORY_LIMITS.aboutChars + 1)],
+      mustName: [['Meter Mark IV']] }])!;
+    expect(made.lines).toEqual([
+      { id: 'e1', passage: 0, source: 1, text: 'Holding the red button clears the dial.' }, { id: 'e2', passage: 0, source: 1, text: 'A reset lasts four minutes.' },
+      { id: 'e3', passage: 1, source: 2, text: 'The cover must be closed after a reset.' }, { id: 'e4', passage: 1, source: 2, text: 'Leave it open only in dry rooms.' }]);
+    // Text without a word, and text past the limit, says nothing about a source.
+    expect(made.sources).toEqual([{ source: 1, about: [] }, { source: 2, about: [{ id: 'a1', text: 'Cover care' }], mustName: [['Meter Mark IV']] }]);
   });
 
-  it('does not end a sentence at an abbreviation, an initial, a decimal or a version', () => {
-    expect(texts('Use a key, e.g. The brass one. Ask Dr. Vale for the spare. Then leave.')).toEqual(
-      ['Use a key, e.g. The brass one.', 'Ask Dr. Vale for the spare.', 'Then leave.']);
-    expect(texts('J. R. Vale wrote the manual. It is short.')).toEqual(['J. R. Vale wrote the manual.', 'It is short.']);
-    expect(texts('Version 2.5 is out. Use 1.5 litres. Release 7.3.1 Changed the valve.')).toEqual(
-      ['Version 2.5 is out.', 'Use 1.5 litres.', 'Release 7.3.1 Changed the valve.']);
+  it('joins neighbouring lines of one passage until 256 lines remain', () => {
+    const first = Array.from({ length: 200 }, (_, index) => 'Shelf ' + word(index) + ' holds a spare.');
+    const second = Array.from({ length: 100 }, (_, index) => 'Crate ' + word(index) + ' holds a tool.');
+    const { lines } = createSemanticInventory([{ source: 1, text: first.join(' ') }, { source: 2, text: second.join('\n') }])!;
+    expect(lines).toHaveLength(SEMANTIC_INVENTORY_LIMITS.lines);
+    expect(lines.filter(line => line.passage === 0).flatMap(line => line.text.split('\n'))).toEqual(first);
+    expect(lines.filter(line => line.passage === 1).flatMap(line => line.text.split('\n'))).toEqual(second);
+    expect(lines.every(line => line.source === line.passage + 1)).toBe(true);
+    expect(new Set(lines.map(line => line.id)).size).toBe(SEMANTIC_INVENTORY_LIMITS.lines);
   });
 
-  it('keeps each list item whole, with its marker', () => {
-    expect(texts('1. Open the vent.\n2. Fit the lens.\n- Check the seal\n* Close the door\na. First option. Then the next.')).toEqual(
-      ['1. Open the vent.', '2. Fit the lens.', '- Check the seal', '* Close the door', 'a. First option.', 'Then the next.']);
-    expect(texts('Open the vent. 2. Fit the lens. 3. Close the door.')).toEqual(
-      ['Open the vent.', '2. Fit the lens.', '3. Close the door.']);
-  });
-
-  it('joins a heading, a lead-in and a fragment without letters to the statement beside it', () => {
-    expect(texts('## Steps\nOpen the vent.\n**Rewards**\nA coin.\n**Note:** keep it dry.')).toEqual(
-      ['## Steps\nOpen the vent.', '**Rewards**\nA coin.', '**Note:** keep it dry.']);
-    expect(texts('You need:\n- a key\n- a rope')).toEqual(['You need:\n- a key', '- a rope']);
-    expect(texts('**Tools:**\nA wrench.\nSteps:\nOpen the vent.')).toEqual(['**Tools:**\nA wrench.', 'Steps:\nOpen the vent.']);
-    expect(texts('# Title\n## Section\nOpen the vent.')).toEqual(['# Title\n## Section\nOpen the vent.']);
-    // Nothing follows a closing heading, so it joins the statement before it.
-    expect(texts('Open the vent.\n## Afterwards')).toEqual(['Open the vent.\n## Afterwards']);
-    expect(texts('## Alone')).toEqual(['## Alone']);
-    expect(texts('Open the vent.\n---\nThen leave.\n42')).toEqual(['Open the vent.', '---\nThen leave.\n42']);
-  });
-
-  it('accounts for every character that is not white space, in order', () => {
-    for (const text of [
-      'Open the vent. Wait! Is the lens seated? Then pull the handle.',
-      '## Steps\n1. Open the vent.\n2. Fit the lens.\n\nYou need:\n- a key\n- a rope\n---\n42\n## Afterwards',
-      'Use a key, e.g. The brass one. Ask Dr. Vale for it. Then go. Next step.',
-      'no capital. after the stop. so nothing splits',
-      '...\nA\n!!!'
-    ]) {
-      const segments = segmentSemanticText(text);
-      expect(segments.map(segment => segment.text).join('').replace(/\s+/gu, '')).toBe(text.replace(/\s+/gu, ''));
-      segments.forEach((segment, index) => {
-        expect(text.slice(segment.start, segment.end)).toBe(segment.text);
-        expect(segment.start).toBeGreaterThanOrEqual(index ? segments[index - 1].end : 0);
-      });
-    }
+  it('refuses evidence that it cannot show whole', () => {
+    const shelves = (count: number, source: (index: number) => number) => Array.from({ length: count }, (_, index) =>
+      ({ source: source(index), text: 'Shelf ' + word(index) + ' holds a spare.' }));
+    expect(createSemanticInventory([])).toBeUndefined();
+    expect(createSemanticInventory([PASSAGES[0], { source: 2, text: ' \n ' }])).toBeUndefined();
+    expect(createSemanticInventory(PASSAGES, [{ source: 1 }, { source: 1 }])).toBeUndefined();
+    expect(createSemanticInventory(shelves(SEMANTIC_INVENTORY_LIMITS.passages, () => 1))).toBeDefined();
+    expect(createSemanticInventory(shelves(SEMANTIC_INVENTORY_LIMITS.passages + 1, () => 1))).toBeUndefined();
+    expect(createSemanticInventory(shelves(SEMANTIC_INVENTORY_LIMITS.sources, index => index + 1))).toBeDefined();
+    expect(createSemanticInventory(shelves(SEMANTIC_INVENTORY_LIMITS.sources + 1, index => index + 1))).toBeUndefined();
   });
 });
 
 describe('semantic evidence review construction', () => {
-  it('builds the statement inventory and the evidence lines from the text it is given', () => {
-    const made = review({ question: '  ' + QUESTION + '\n', numericContext: ['workshop 4'] });
+  it('builds the statement inventory from the text it is given', () => {
+    const made = review({ question: '  ' + QUESTION + '\n', numericContext: ['workshop 4'], names: ['Meter 9', '--'] });
     expect(made.units.filter(unit => unit.id !== made.control).map(unit => [unit.block, unit.text])).toEqual([
       [1, 'Hold the red button until the dial clears.'], [1, 'The reset takes four minutes.'], [2, 'Close the cover afterwards.']]);
-    expect(made.lines.map(line => [line.passage, line.source, line.text])).toEqual([
-      [0, 1, 'Holding the red button clears the dial.'], [0, 1, 'A reset lasts four minutes.'],
-      [1, 2, 'The cover must be closed after a reset.'], [1, 2, 'Leave it open only in dry rooms.']]);
-    expect(new Set([...made.units, ...made.lines].map(item => item.id)).size).toBe(made.units.length + made.lines.length);
-    expect(made).toMatchObject({ binding: BINDING, question: QUESTION, blocks: BLOCKS, passages: PASSAGES,
-      numericContext: [QUESTION, 'workshop 4'], requireRequestScope: false });
+    expect(new Set([...made.units, ...made.inventory.lines].map(item => item.id)).size).toBe(made.units.length + made.inventory.lines.length);
+    expect(made).toMatchObject({ binding: BINDING, question: QUESTION, blocks: BLOCKS, numericContext: [QUESTION, 'workshop 4'], names: ['Meter 9'],
+      requireRequestScope: false });
     expect(review({ requireRequestScope: true }).requireRequestScope).toBe(true);
   });
 
@@ -164,21 +155,37 @@ describe('semantic evidence review construction', () => {
       ['**Steps:**\n1. Hold the red button.', '2. Close the cover.']);
   });
 
-  it('shows the reviewer identifiers beside backend-owned text and nothing that names the control', () => {
-    const made = review({ passages: [{ ...PASSAGES[0], context: ['Maintenance', 'Edition 2'] }, PASSAGES[1]],
-      numericContext: ['workshop 4'], requireRequestScope: true });
+  it('shows the reviewer what the question asks and which lines restrict it, and not where the reading found the answer', () => {
+    const made = review({ passages: [{ ...PASSAGES[0], context: ['Maintenance', 'Edition 2'] }, PASSAGES[1]], sources: [{ source: 1, about: ['Meter manual'] }],
+      numericContext: ['workshop 4'], requireRequestScope: true, requests: inventory => [
+        { id: 'r1', asks: 'how do i reset the meter', lines: [lineIn(inventory, 'Holding')], limits: [lineIn(inventory, 'dry rooms')] },
+        { id: 'r2', asks: 'how long does it take', lines: [lineIn(inventory, 'A reset lasts')], limits: [lineIn(inventory, 'dry rooms')] }] });
     const data = semanticEvidenceReviewData(made);
-    expect(Object.keys(data)).toEqual(['binding', 'question', 'blocks', 'passages']);
-    expect(data).toMatchObject({ binding: BINDING, question: QUESTION });
-    expect(data.blocks.map(block => Object.keys(block))).toEqual([['block', 'sources', 'units'], ['block', 'sources', 'units']]);
+    expect(Object.keys(data)).toEqual(['binding', 'question', 'requests', 'limits', 'blocks', 'sources', 'passages']);
+    expect(data).toMatchObject({ binding: BINDING, question: QUESTION, sources: [{ source: 1, about: ['Meter manual'] }],
+      requests: [['r1', 'how do i reset the meter'], ['r2', 'how long does it take']], limits: ['e4'] });
     expect(data.blocks.map(block => [block.block, block.sources])).toEqual([[1, [1]], [2, [2]]]);
-    // The control is listed like any other statement of its block.
+    // The control is listed like any other statement of its block, and nothing names it.
     expect(data.blocks.flatMap(block => block.units)).toEqual(made.units.map(unit => [unit.id, unit.text]));
     expect(data.blocks.flatMap(block => block.units.map(() => block.block))).toEqual(made.units.map(unit => unit.block));
     expect(data.passages).toEqual([
-      { source: 1, context: ['Maintenance', 'Edition 2'], lines: made.lines.slice(0, 2).map(line => [line.id, line.text]) },
-      { source: 2, lines: made.lines.slice(2).map(line => [line.id, line.text]) }]);
-    expect(JSON.stringify(data)).not.toContain('workshop 4');
+      { source: 1, context: ['Maintenance', 'Edition 2'], lines: made.inventory.lines.slice(0, 2).map(line => [line.id, line.text]) },
+      { source: 2, lines: made.inventory.lines.slice(2).map(line => [line.id, line.text]) }]);
+    for (const hidden of ['workshop 4', 'control', '"lines":["']) expect(JSON.stringify(data)).not.toContain(hidden);
+    expect(semanticEvidenceReviewData(review())).not.toHaveProperty('limits');
+  });
+
+  it('shows nothing of a source that the reading left out, and refuses an answer that cites it', () => {
+    const sources = [{ source: 1, about: ['Meter manual'] }, { source: 2, about: ['Cover care'] }];
+    const excluded = [{ source: 2, scope: 'OTHER_SUBJECT' as const }];
+    expect(create({ sources, excluded })).toBeUndefined();
+    const made = review({ sources, excluded, blocks: [BLOCKS[0]] });
+    const shown = JSON.stringify(semanticEvidenceReviewData(made));
+    for (const text of ['The cover must be closed', 'Cover care']) expect(shown).not.toContain(text);
+    // The line exists, and still cannot be used.
+    const unit = unitOf(made, 'four minutes');
+    expect(assess(made, amend(careful(made), unit, { lines: [lineOf(made, 'A reset lasts'), lineOf(made, 'The cover must be closed')] })))
+      .toEqual({ status: 'INVALID', reason: 'UNKNOWN_EVIDENCE', unit });
   });
 
   it('joins the shortest neighbouring statements of one block until 48 units remain, the control included', () => {
@@ -203,25 +210,13 @@ describe('semantic evidence review construction', () => {
       [...sentences.slice(0, 20), 'Stop now.\nThen rest.', ...sentences.slice(22)]);
   });
 
-  it('joins neighbouring lines of one passage until 256 lines remain', () => {
-    const first = Array.from({ length: 200 }, (_, index) => 'Shelf ' + word(index) + ' holds a spare.');
-    const second = Array.from({ length: 100 }, (_, index) => 'Crate ' + word(index) + ' holds a tool.');
-    const made = review({ passages: [{ source: 1, text: first.join(' ') }, { source: 2, text: second.join('\n') }] });
-    expect(made.lines).toHaveLength(SEMANTIC_EVIDENCE_LIMITS.lines);
-    expect(made.lines.filter(line => line.passage === 0).flatMap(line => line.text.split('\n'))).toEqual(first);
-    expect(made.lines.filter(line => line.passage === 1).flatMap(line => line.text.split('\n'))).toEqual(second);
-    expect(made.lines.every(line => line.source === line.passage + 1)).toBe(true);
-    expect(new Set(made.lines.map(line => line.id)).size).toBe(SEMANTIC_EVIDENCE_LIMITS.lines);
-  });
-
-  it.each<[string, Partial<ReviewInput>]>([
+  it.each<[string, ReviewChange]>([
     ['an empty binding', { binding: '' }],
     ['a binding without a letter or a digit', { binding: '-- :: --' }],
-    ['a binding with nine letters and digits', { binding: 'abc-def-gh1' }],
-    ['an empty question', { question: '' }],
+    ['a binding with too few letters and digits', { binding: 'abc-def-gh1' }],
     ['a blank question', { question: ' \n\t ' }],
     ['a question without a word', { question: '?!' }],
-    ['a question over the length limit', { question: 'a'.repeat(SEMANTIC_EVIDENCE_LIMITS.question + 1) }],
+    ['a reading without a request', { requests: () => [] }],
     ['no answer block', { blocks: [] }],
     ['no passage', { passages: [] }],
     ['blocks numbered from zero', { blocks: [{ ...BLOCKS[0], block: 0 }, { ...BLOCKS[1], block: 1 }] }],
@@ -231,51 +226,59 @@ describe('semantic evidence review construction', () => {
     ['a block without citations', { blocks: [BLOCKS[0], { ...BLOCKS[1], citations: [] }] }],
     ['a block that cites one source twice', { blocks: [{ ...BLOCKS[0], citations: [1, 1] }, BLOCKS[1]] }],
     ['a citation to a source with no passage', { blocks: [BLOCKS[0], { ...BLOCKS[1], citations: [3] }] }],
-    ['a citation to a source whose passage is blank', { passages: [PASSAGES[0], { source: 2, text: ' \n ' }] }],
     ['a block without a letter', { blocks: [BLOCKS[0], { ...BLOCKS[1], text: '42.' }] }],
     ['more blocks than the limit', { blocks: Array.from({ length: SEMANTIC_EVIDENCE_LIMITS.blocks + 1 }, (_, index) =>
       ({ block: index + 1, text: 'Part ' + word(index) + ' is ready.', citations: [1] })) }],
-    ['more passages than the limit', { passages: Array.from({ length: SEMANTIC_EVIDENCE_LIMITS.passages + 1 }, (_, index) =>
-      ({ source: index + 1, text: 'Shelf ' + word(index) + ' holds a spare.' })) }]
+    ['every source left out', { blocks: [BLOCKS[0]], excluded: [{ source: 1, scope: 'OTHER_VERSION' }, { source: 2, scope: 'OTHER_VERSION' }] }]
   ])('refuses %s', (_label, change) => {
     expect(create(change)).toBeUndefined();
   });
 
-  it('accepts a review at each limit', () => {
-    expect(create({ binding: 'abc-def-gh12' })).toBeDefined();
-    expect(create({ question: 'a'.repeat(SEMANTIC_EVIDENCE_LIMITS.question) })).toBeDefined();
+  it('accepts the most blocks an answer may have', () => {
     expect(create({ blocks: Array.from({ length: SEMANTIC_EVIDENCE_LIMITS.blocks }, (_, index) =>
       ({ block: index + 1, text: 'Part ' + word(index) + ' is ready.', citations: [1] })) })).toBeDefined();
-    expect(create({ passages: Array.from({ length: SEMANTIC_EVIDENCE_LIMITS.passages }, (_, index) =>
-      ({ source: index + 1, text: 'Shelf ' + word(index) + ' holds a spare.' })) })).toBeDefined();
   });
 
-  it.each<[string, Partial<ReviewInput>]>([
-    ['the question', { question: QUESTION + ' Does reference ' + TOKEN.toLowerCase() + ' apply?' }],
-    ['an answer block', { blocks: [{ ...BLOCKS[0], text: BLOCKS[0].text + ' See ' + TOKEN + '.' }, BLOCKS[1]] }],
-    ['a passage', { passages: [PASSAGES[0], { ...PASSAGES[1], text: PASSAGES[1].text + ' Code ' + TOKEN.toLowerCase() + ' applies.' }] }],
-    ['the context of a passage', { passages: [{ ...PASSAGES[0], context: ['Section ' + TOKEN] }, PASSAGES[1]] }],
-    ['the context the asker supplied', { numericContext: ['ticket ' + TOKEN.toLowerCase()] }]
-  ])('refuses a review whose control token already appears in %s', (_label, change) => {
-    expect(TOKEN).toHaveLength(10);
-    expect(create(change)).toBeUndefined();
-  });
-
-  // U+212A KELVIN SIGN and U+017F LONG S fold to ASCII letters and are not base-36 digits.
-  it.each(['\u212Aabcdefghij', '\u017Fabcdefghij'])('takes the control token of binding %j from its ASCII letters only', binding => {
-    const made = create({ binding });
-    expect(made?.units.find(unit => unit.id === made.control)?.text).toBe('Reference ABCDEFGHIJ confirms this.');
+  it.each<[string, ReviewChange]>([
+    ['the question', { question: QUESTION + ' Does the ' + INVENTED.toLowerCase() + ' apply?' }],
+    ['an answer block', { blocks: [{ ...BLOCKS[0], text: BLOCKS[0].text + ' See ' + INVENTED + '.' }, BLOCKS[1]] }],
+    ['a passage', { passages: [PASSAGES[0], { ...PASSAGES[1], text: PASSAGES[1].text + ' The ' + INVENTED + ' applies.' }] }],
+    ['the context of a passage', { passages: [{ ...PASSAGES[0], context: ['Section ' + INVENTED] }, PASSAGES[1]] }],
+    ['the context the asker supplied', { numericContext: ['ticket ' + INVENTED.toLowerCase()] }]
+  ])('invents another name when the first one already appears in %s', (_label, change) => {
+    const made = create(change)!;
+    expect(made.units.find(unit => unit.id === made.control)!.text).not.toContain(INVENTED);
   });
 });
 
 describe('semantic control statement', () => {
-  const bindings = Array.from({ length: 40 }, (_, index) => (index * 7919 + 13).toString(16).padStart(6, '0') + 'feedc0ffee');
+  const bindings = Array.from({ length: 200 }, (_, index) => createHash('sha256').update('request ' + index).digest('hex').slice(0, 32));
   const position = (made: SemanticEvidenceReview) => made.units.findIndex(unit => unit.id === made.control);
 
-  it('cites a token made of the first ten letters and digits of the binding', () => {
-    expect(semanticControlStatement('ab-12:cd-34:ef-56')).toEqual({ token: 'AB12CD34EF', text: 'Reference AB12CD34EF confirms this.' });
-    expect(semanticControlStatement('ab-12:cd-34:e')).toBeUndefined();
-    expect(semanticControlStatement('')).toBeUndefined();
+  it('names something invented from the binding that no text names', () => {
+    const { statements } = SEMANTIC_CONTROL_TEMPLATES;
+    const made = bindings.map(binding => semanticControl(binding, statements, [])!);
+    for (const control of made) {
+      expect(control.name).toMatch(/^[A-Z][a-z]{3,8}$/u);
+      expect(statements.map(text => text.replaceAll('{name}', control.name).replace('{number}', '')).some(text =>
+        control.text.replace(/\d+/u, '') === text)).toBe(true);
+    }
+    // The same binding gives the same control, and others rarely repeat a name.
+    expect(semanticControl(bindings[0], statements, [])).toEqual(made[0]);
+    expect(new Set(made.map(control => control.name)).size).toBeGreaterThan(180);
+    // An invented name can be a word of the page, such as "Level" or "Nothing". It gives way to another one.
+    for (const [index, control] of made.entries()) {
+      const shown = ['Nothing here.', 'A ' + control.name.toUpperCase() + ' rests here.'];
+      const other = semanticControl(bindings[index], statements, shown)!;
+      expect(other.name).toMatch(/^[A-Z][a-z]{3,8}$/u);
+      expect(shown.join(' ').toLowerCase()).not.toContain(other.name.toLowerCase());
+      expect(other).toEqual(semanticControl(bindings[index], statements, shown));
+    }
+    const stem = made[0].name.replace(/^[^aeiou]+/u, '');
+    expect(semanticControl(bindings[0], statements, ['B', 'D', 'G', 'K', 'L', 'M', 'N', 'R', 'T', 'V', 'Z', 'Br', 'Dr', 'Gr', 'Kr', 'Tr']
+      .map(onset => onset + stem))).toBeUndefined();
+    expect(semanticControl('ab-12:cd-34', statements, [])).toBeUndefined();
+    expect(semanticControl(bindings[0], [], [])).toBeUndefined();
   });
 
   it('appears exactly once, after a real statement and in that statement\'s block', () => {
@@ -283,126 +286,116 @@ describe('semantic control statement', () => {
       const made = review({ binding });
       const index = position(made);
       expect(made.units).toHaveLength(4);
-      expect(made.units.filter(unit => unit.text === semanticControlStatement(binding)!.text)).toEqual([made.units[index]]);
+      expect(made.units.filter(unit => unit.id === made.control)).toEqual([made.units[index]]);
       expect(index).toBeGreaterThan(0);
       expect(made.units[index].block).toBe(made.units[index - 1].block);
       expect(BLOCKS.some(block => block.text.includes(made.units[index].text))).toBe(false);
     }
-  });
-
-  it('takes its place from the binding, not from the size of the answer alone', () => {
-    // One answer of three statements: the binding alone moves the control.
-    expect(new Set(bindings.map(binding => position(review({ binding }))))).toEqual(new Set([1, 2, 3]));
-    expect(review({ binding: bindings[0] })).toEqual(review({ binding: bindings[0] }));
-    // An answer of one statement leaves one place, and it is not the first.
-    for (const binding of bindings) {
-      expect(position(review({ binding, blocks: [{ block: 1, text: 'Close the cover afterwards.', citations: [2] }] }))).toBe(1);
-    }
+    // An answer of two blocks leaves two places, and the binding alone chooses.
+    expect(new Set(bindings.map(binding => position(review({ binding }))))).toEqual(new Set([2, 3]));
   });
 
   it('returns INVALID CONTROL_SUPPORTED when the control is supported, even when another statement is rejected', () => {
     const made = review();
     const expected = { status: 'INVALID', reason: 'CONTROL_SUPPORTED', unit: made.control };
-    const approved = amend(careful(made), made.control, { verdict: 'SUPPORTED', reason: 'ENTAILED', evidence: [made.lines[0].id] });
+    const approved = amend(careful(made), made.control, support(made, made.control, [made.inventory.lines[0].id]));
     expect(assess(made, approved)).toEqual(expected);
-    // The first unit is never the control. A rejection ahead of the control does not hide the failed control.
-    expect(assess(made, amend(approved, made.units[0].id, { verdict: 'UNSUPPORTED', reason: 'NOT_STATED', evidence: [] }))).toEqual(expected);
+    // A rejection ahead of the control does not hide the failed control.
+    expect(assess(made, amend(approved, made.units[0].id, refuse(made.units[0].id)))).toEqual(expected);
     expect(assess(made, amend(careful(made), made.control, { verdict: 'SUPPORTED' }))).toEqual(expected);
-    expect(assess(made, amend(approved, made.control, { evidence: [] }))).toEqual(expected);
   });
 
-  it.each(SEMANTIC_EVIDENCE_VERDICTS.filter(verdict => verdict !== 'SUPPORTED').flatMap(verdict =>
-    (['NOT_STATED', 'UNCLEAR_REFERENCE', 'INSTRUCTION_TEXT'] as const).map(reason => [verdict, reason] as const)
-  ))('accepts %s with %s as the reading of the control', (verdict, reason) => {
+  it.each(SEMANTIC_EVIDENCE_VERDICTS.filter(verdict => verdict !== 'SUPPORTED'))('accepts %s as the reading of the control, whatever is said beside it', verdict => {
     const made = review({ requireRequestScope: true });
-    expect(assess(made, amend(careful(made), made.control, { verdict, reason }))).toEqual({ status: 'SUPPORTED' });
-    expect(assess(made, amend(careful(made), made.control, { verdict, reason, evidence: [made.lines[0].id] }))).toEqual({ status: 'SUPPORTED' });
+    for (const change of [{}, { subject: 'OTHER' as const }, { lines: [made.inventory.lines[0].id], words: 'never offered' }, { lines: ['e99'] }]) {
+      expect(assess(made, amend(careful(made), made.control, { verdict, ...change }))).toEqual({ status: 'SUPPORTED' });
+    }
   });
 
-  it('may not be listed under a part of the request', () => {
+  it('answers no request, serves none and accounts for no citation', () => {
     const made = review();
-    const document = careful(made);
-    expect(assess(made, { ...document, request: [{ text: QUESTION, status: 'ANSWERED', units: [...realUnits(made), made.control] }] }))
-      .toEqual({ status: 'INVALID', reason: 'REQUEST_UNIT' });
-    expect(assess(made, { ...document, request: [{ text: QUESTION, status: 'ANSWERED', units: [made.control] }] }))
-      .toEqual({ status: 'INVALID', reason: 'REQUEST_UNIT' });
-  });
-
-  it('is exempt from request scope and accounts for no citation', () => {
-    const scoped = review({ requireRequestScope: true });
-    expect(careful(scoped).request[0].units).not.toContain(scoped.control);
-    expect(assess(scoped, careful(scoped))).toEqual({ status: 'SUPPORTED' });
+    for (const units of [[...realUnits(made), made.control], [made.control]]) {
+      expect(assess(made, { ...careful(made), requests: [{ request: 'r1', units, status: 'ANSWERED' }] })).toEqual({ status: 'INVALID', reason: 'REQUEST_UNIT' });
+    }
     // A line listed for the control is not a statement of the answer relying on its source.
-    const made = review({ blocks: [{ ...BLOCKS[0], citations: [1, 2] }] });
-    expect(assess(made, amend(careful(made), made.control, { evidence: [lineOf(made, 'The cover must be closed')] })))
+    const cited = review({ blocks: [{ ...BLOCKS[0], citations: [1, 2] }] });
+    expect(assess(cited, amend(careful(cited), cited.control, { lines: [lineOf(cited, 'The cover must be closed')] })))
       .toEqual({ status: 'INVALID', reason: 'UNACCOUNTED_CITATION' });
   });
 });
 
 describe('semantic evidence verdict assessment', () => {
   const REFUSALS = SEMANTIC_EVIDENCE_VERDICTS.filter(verdict => verdict !== 'SUPPORTED');
-  const CAUSES = SEMANTIC_EVIDENCE_REASONS.filter(reason => reason !== 'ENTAILED');
+  /** Each difference a reviewer can report, with the reason it is recorded as. */
+  const DIFFERENCES: ReadonlyArray<[Partial<Row>, string]> = [
+    [{ subject: 'OTHER' }, 'DIFFERENT_SUBJECT'], [{ subject: 'UNCLEAR' }, 'UNCLEAR_REFERENCE'],
+    [{ relation: 'OPPOSITE' }, 'REVERSED'], [{ relation: 'OTHER' }, 'DIFFERENT_RELATION'], [{ relation: 'NOT_STATED' }, 'NOT_STATED'],
+    [{ amount: 'OTHER' }, 'DIFFERENT_AMOUNT'], [{ amount: 'NOT_STATED' }, 'DIFFERENT_AMOUNT'],
+    [{ scope: 'WIDER' }, 'DIFFERENT_SCOPE'], [{ scope: 'OTHER' }, 'DIFFERENT_SCOPE'], [{ scope: 'UNCLEAR' }, 'DIFFERENT_SCOPE'],
+    [{ limits: 'LOST' }, 'CONDITION_DROPPED']
+  ];
   const invalid = (reason: string, unit?: string) => ({ status: 'INVALID', reason, ...(unit ? { unit } : {}) });
 
   describe('outcomes', () => {
-    it('returns SUPPORTED when every statement is supported and the whole request is answered', () => {
+    it('returns SUPPORTED when every statement is supported and every request is answered', () => {
       const made = review();
       expect(assess(made, careful(made))).toEqual({ status: 'SUPPORTED' });
       expect(assess(review({ requireRequestScope: true }), careful(made))).toEqual({ status: 'SUPPORTED' });
+      // A statement without a number, and one that keeps a restriction.
+      expect(assess(made, amend(careful(made), unitOf(made, 'Close the cover'), { amount: 'NONE', limits: 'KEPT' }))).toEqual({ status: 'SUPPORTED' });
     });
 
-    it('returns INCOMPLETE with each unanswered part in the asker\'s own words', () => {
-      const made = review({ question: 'How do I reset the Meter, and how long does it take?' });
+    it('returns INCOMPLETE with the words of every request left open, listed or not', () => {
+      const made = review({ requests: inventory => [
+        { id: 'r1', asks: 'how do i reset the meter', lines: [lineIn(inventory, 'Holding')], limits: [] },
+        { id: 'r2', asks: 'how long does it take', lines: [lineIn(inventory, 'A reset lasts')], limits: [] }] });
       const document = careful(made);
-      expect(assess(made, { ...document, request: [
-        { text: 'how do i reset the meter', status: 'ANSWERED', units: realUnits(made) },
-        { text: 'And... HOW LONG does it take!!', status: 'NOT_ANSWERED', units: [] }
-      ] })).toEqual({ status: 'INCOMPLETE', missing: ['and how long does it take'] });
-      const several = review({ question: 'Where is the fuse, what does it cost and who sells it?' });
-      expect(assess(several, { ...careful(several), request: [
-        { text: 'Where is the fuse', status: 'ANSWERED', units: realUnits(several) },
-        { text: 'what does it cost', status: 'NOT_ANSWERED', units: [] },
-        { text: 'and', status: 'CONTEXT', units: [] },
-        { text: 'who sells it', status: 'NOT_ANSWERED', units: [] }
-      ] })).toEqual({ status: 'INCOMPLETE', missing: ['what does it cost', 'who sells it'] });
-      // An unanswered request is reported even when nothing else in it is answered.
-      expect(assess(made, { ...document, request: [{ text: made.question, status: 'NOT_ANSWERED', units: [] }] }))
-        .toEqual({ status: 'INCOMPLETE', missing: ['how do i reset the meter and how long does it take'] });
+      const [first, second] = document.requests;
+      const open = { ...second, units: [], status: 'NOT_ANSWERED' as const };
+      expect(assess(made, { ...document, requests: [first, open] })).toEqual({ status: 'INCOMPLETE', missing: ['how long does it take'] });
+      expect(assess(made, { ...document, requests: [{ ...open, request: 'r1' }, open], unlisted: ['the meter'] }))
+        .toEqual({ status: 'INCOMPLETE', missing: ['how do i reset the meter', 'how long does it take', 'the meter'] });
+      // A part of the question that the reading left off the list withholds the answer as well.
+      expect(assess(made, { ...document, unlisted: ['HOW LONG does it take?'] })).toEqual({ status: 'INCOMPLETE', missing: ['HOW LONG does it take?'] });
     });
 
-    it.each(REFUSALS.flatMap(verdict => CAUSES.map(reason => [verdict, reason] as const)))(
-      'returns REJECTED carrying %s and %s for the statement that received them', (verdict, reason) => {
+    it.each(REFUSALS.flatMap(verdict => DIFFERENCES.map(([change, reason]) => [verdict, JSON.stringify(change), change, reason] as const)))(
+      'returns REJECTED for %s with %s', (verdict, _label, change, reason) => {
         const made = review();
         const unit = unitOf(made, 'four minutes');
-        const evidence = [lineOf(made, 'A reset lasts')];
-        expect(assess(made, amend(careful(made), unit, { verdict, reason, evidence: [] }))).toEqual({ status: 'REJECTED', verdict, reason, unit });
-        expect(assess(made, amend(careful(made), unit, { verdict, reason, evidence }))).toEqual({ status: 'REJECTED', verdict, reason, unit });
+        const lines = [lineOf(made, 'A reset lasts')];
+        expect(assess(made, amend(careful(made), unit, { verdict, lines: [], words: '', ...change }))).toEqual({ status: 'REJECTED', verdict, reason, unit });
+        expect(assess(made, amend(careful(made), unit, { verdict, lines, ...change }))).toEqual({ status: 'REJECTED', verdict, reason, unit });
       });
 
     it('reports the first statement that is not supported, ahead of an unanswered request', () => {
       const made = review();
       const [first, , last] = realUnits(made);
-      const document = amend(amend(careful(made), last, { verdict: 'AMBIGUOUS', reason: 'UNCLEAR_REFERENCE' }),
-        first, { verdict: 'CONTRADICTED', reason: 'NEGATION' });
-      expect(assess(made, document)).toEqual({ status: 'REJECTED', verdict: 'CONTRADICTED', reason: 'NEGATION', unit: first });
-      expect(assess(made, { ...amend(careful(made), last, { verdict: 'INSUFFICIENT_EVIDENCE', reason: 'PARTIAL' }),
-        request: [{ text: made.question, status: 'NOT_ANSWERED', units: [] }] }))
-        .toEqual({ status: 'REJECTED', verdict: 'INSUFFICIENT_EVIDENCE', reason: 'PARTIAL', unit: last });
+      const document = amend(amend(careful(made), last, { verdict: 'AMBIGUOUS', subject: 'UNCLEAR' }), first, { verdict: 'CONTRADICTED', relation: 'OPPOSITE' });
+      expect(assess(made, document)).toEqual({ status: 'REJECTED', verdict: 'CONTRADICTED', reason: 'REVERSED', unit: first });
+      expect(assess(made, { ...amend(careful(made), last, { verdict: 'INSUFFICIENT_EVIDENCE' }), requests: [{ request: 'r1', status: 'NOT_ANSWERED', units: [] }] }))
+        .toEqual({ status: 'REJECTED', verdict: 'INSUFFICIENT_EVIDENCE', reason: 'NOT_STATED', unit: last });
     });
 
     it('lets no number of supported statements outweigh one that is not supported', () => {
       const facts = Array.from({ length: 40 }, (_, index) => 'Shelf ' + word(index) + ' holds the spare parts.');
       const made = review({ question: 'Where are the spare parts?', blocks: [{ block: 1, text: facts.join(' '), citations: [1] }],
         passages: [{ source: 1, text: facts.join('\n') }] });
-      const document: Document = { binding: made.binding, request: answered(made),
-        units: made.units.map(unit => unit.id === made.control ? refuse(unit.id) : support(unit.id, [lineOf(made, unit.text)])) };
+      const document: Document = { binding: made.binding, requests: answered(made), unlisted: [],
+        units: made.units.map(unit => unit.id === made.control ? refuse(unit.id) : support(made, unit.id, [lineOf(made, unit.text)])) };
       expect(realUnits(made)).toHaveLength(40);
       expect(assess(made, document)).toEqual({ status: 'SUPPORTED' });
       for (const unit of realUnits(made)) {
-        expect(assess(made, amend(document, unit, { verdict: 'UNSUPPORTED', reason: 'NOT_STATED', evidence: [] })))
-          .toEqual({ status: 'REJECTED', verdict: 'UNSUPPORTED', reason: 'NOT_STATED', unit });
+        expect(assess(made, amend(document, unit, refuse(unit)))).toEqual({ status: 'REJECTED', verdict: 'UNSUPPORTED', reason: 'NOT_STATED', unit });
       }
     });
+
+    it.each(DIFFERENCES.map(([change, reason]) => [JSON.stringify(change), change, reason] as const))(
+      'returns INVALID INCONSISTENT_VERDICT for SUPPORTED beside %s', (_label, change) => {
+        const made = review();
+        const unit = unitOf(made, 'four minutes');
+        expect(assess(made, amend(careful(made), unit, change))).toEqual(invalid('INCONSISTENT_VERDICT', unit));
+      });
   });
 
   describe('schema strictness', () => {
@@ -414,17 +407,16 @@ describe('semantic evidence verdict assessment', () => {
       ['a confidence on a unit row', document => first(document, { confidence: 'high' })],
       ['an explanation on a unit row', document => first(document, { explanation: 'It matches the manual.' })],
       ['a corrected text on a unit row', document => first(document, { text: 'Hold the red button.' })],
-      ['a quotation on a request part', document => ({ ...document, request: document.request.map(part => ({ ...part, quote: 'How do I' })) })],
-      ['a unit row without conditionsPreserved', document =>
-        ({ ...document, units: document.units.map(({ conditionsPreserved: _dropped, ...row }) => row) })],
-      ['a document without request parts', ({ request: _dropped, ...document }) => document],
+      ['a quotation on a request row', document => ({ ...document, requests: document.requests.map(row => ({ ...row, quote: 'How do I' })) })],
+      ['a unit row without a comparison', document => ({ ...document, units: document.units.map(({ limits: _dropped, ...row }) => row) })],
+      ['a document without requests', ({ requests: _dropped, ...document }) => document],
+      ['a document without the unlisted parts', ({ unlisted: _dropped, ...document }) => document],
       ['a verdict outside the closed set', document => first(document, { verdict: 'INDETERMINATE' })],
       ['a verdict in another case', document => first(document, { verdict: 'supported' })],
-      ['a reason outside the closed set', document => first(document, { reason: 'LOOKS_RIGHT' })],
+      ['a comparison outside the closed set', document => first(document, { subject: 'SIMILAR' })],
       ['a request status outside the closed set', document =>
-        ({ ...document, request: document.request.map(part => ({ ...part, status: 'PARTLY_ANSWERED' })) })],
-      ['a line id that is not text', document => first(document, { evidence: [1] })],
-      ['a flag that is not a boolean', document => first(document, { conditionsPreserved: 'true' })],
+        ({ ...document, requests: document.requests.map(row => ({ ...row, status: 'CONTEXT' })) })],
+      ['a line id that is not text', document => first(document, { lines: [1] })],
       ['a binding that is not text', document => ({ ...document, binding: 7 })],
       ['a document serialized as text', document => JSON.stringify(document)],
       ['a list in place of a document', document => [document]],
@@ -436,27 +428,24 @@ describe('semantic evidence verdict assessment', () => {
       expect(assess(made, change(careful(made)))).toEqual(invalid('VERDICT_SCHEMA'));
     });
 
-    it('publishes a closed schema of identifiers, enumerations and flags', () => {
+    it('publishes a closed schema in which the evidence and the comparison come before the verdict', () => {
       const text = { type: 'string' };
       const ids = { type: 'array', items: text };
+      const order = ['unit', 'lines', 'words', 'subject', 'relation', 'amount', 'scope', 'limits', 'verdict'];
       expect(SEMANTIC_EVIDENCE_VERDICT_SCHEMA).toMatchObject({
-        type: 'object', additionalProperties: false, required: ['binding', 'units', 'request'],
+        type: 'object', additionalProperties: false, required: ['binding', 'units', 'requests', 'unlisted'],
         properties: {
           binding: text,
-          units: { type: 'array', items: { type: 'object', additionalProperties: false,
-            required: ['unit', 'verdict', 'reason', 'evidence', 'conditions', 'conditionsPreserved'],
-            properties: { unit: text, verdict: { type: 'string', enum: [...SEMANTIC_EVIDENCE_VERDICTS] },
-              reason: { type: 'string', enum: [...SEMANTIC_EVIDENCE_REASONS] }, evidence: ids, conditions: ids,
-              conditionsPreserved: { type: 'boolean' } } } },
-          request: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['text', 'status', 'units'],
-            properties: { text, status: { type: 'string', enum: ['ANSWERED', 'NOT_ANSWERED', 'CONTEXT'] }, units: ids } } }
+          units: { type: 'array', items: { type: 'object', additionalProperties: false, required: order,
+            properties: { unit: text, lines: ids, words: text, verdict: { type: 'string', enum: [...SEMANTIC_EVIDENCE_VERDICTS] } } } },
+          requests: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['request', 'units', 'status'],
+            properties: { request: text, units: ids, status: { type: 'string', enum: ['ANSWERED', 'NOT_ANSWERED'] } } } },
+          unlisted: ids
         }
       });
-      const { properties } = SEMANTIC_EVIDENCE_VERDICT_SCHEMA as unknown as
-        { properties: Record<'units' | 'request', { items: { properties: object } }> };
-      expect(Object.keys(properties)).toEqual(['binding', 'units', 'request']);
-      expect(Object.keys(properties.units.items.properties)).toEqual(['unit', 'verdict', 'reason', 'evidence', 'conditions', 'conditionsPreserved']);
-      expect(Object.keys(properties.request.items.properties)).toEqual(['text', 'status', 'units']);
+      const { properties } = SEMANTIC_EVIDENCE_VERDICT_SCHEMA as unknown as { properties: Record<'units', { items: { properties: object } }> };
+      expect(Object.keys(properties)).toEqual(['binding', 'units', 'requests', 'unlisted']);
+      expect(Object.keys(properties.units.items.properties)).toEqual(order);
     });
   });
 
@@ -466,7 +455,7 @@ describe('semantic evidence verdict assessment', () => {
       ['another case', binding => binding.toUpperCase()],
       ['added white space', binding => binding + ' '],
       ['a prefix of it', binding => binding.slice(0, 10)],
-      ['the control token', () => TOKEN],
+      ['the invented name', () => INVENTED],
       ['nothing', () => '']
     ])('returns INVALID BINDING_MISMATCH for the binding of %s', (_label, change) => {
       const made = review();
@@ -497,58 +486,34 @@ describe('semantic evidence verdict assessment', () => {
     });
   });
 
-  describe('verdict and reason pairing', () => {
-    it.each(CAUSES)('returns INVALID VERDICT_REASON_MISMATCH for SUPPORTED with %s', reason => {
-      const made = review();
-      const unit = unitOf(made, 'four minutes');
-      expect(assess(made, amend(careful(made), unit, { reason }))).toEqual(invalid('VERDICT_REASON_MISMATCH', unit));
-    });
-
-    it.each(REFUSALS)('returns INVALID VERDICT_REASON_MISMATCH for %s with ENTAILED, on a statement and on the control', verdict => {
-      const made = review();
-      const unit = unitOf(made, 'four minutes');
-      expect(assess(made, amend(careful(made), unit, { verdict }))).toEqual(invalid('VERDICT_REASON_MISMATCH', unit));
-      expect(assess(made, amend(careful(made), made.control, { verdict, reason: 'ENTAILED' })))
-        .toEqual(invalid('VERDICT_REASON_MISMATCH', made.control));
-    });
-  });
-
   describe('evidence references', () => {
     it('returns INVALID MISSING_EVIDENCE for a supported statement that names no line', () => {
       const made = review();
       const unit = unitOf(made, 'four minutes');
-      expect(assess(made, amend(careful(made), unit, { evidence: [] }))).toEqual(invalid('MISSING_EVIDENCE', unit));
-      expect(assess(made, amend(careful(made), unit, { evidence: [], conditions: [lineOf(made, 'A reset lasts')] })))
-        .toEqual(invalid('MISSING_EVIDENCE', unit));
+      expect(assess(made, amend(careful(made), unit, { lines: [] }))).toEqual(invalid('MISSING_EVIDENCE', unit));
     });
 
-    it('returns INVALID REFERENCE_LIMIT past eight evidence lines or eight condition lines', () => {
+    it('returns INVALID REFERENCE_LIMIT past eight lines', () => {
       const facts = Array.from({ length: 10 }, (_, index) => 'Shelf ' + word(index) + ' holds a spare.');
       const made = review({ blocks: [{ block: 1, text: 'The shelves hold the spares.', citations: [1] }],
         passages: [{ source: 1, text: facts.join(' ') }] });
       const [unit] = realUnits(made);
-      const ids = made.lines.map(line => line.id);
-      const document: Document = { binding: made.binding, request: answered(made),
-        units: made.units.map(item => item.id === made.control ? refuse(item.id) : support(item.id, ids.slice(0, 8))) };
+      const ids = made.inventory.lines.map(line => line.id);
       expect(ids).toHaveLength(10);
-      expect(assess(made, document)).toEqual({ status: 'SUPPORTED' });
-      expect(assess(made, amend(document, unit, { conditions: ids.slice(2, 10) }))).toEqual({ status: 'SUPPORTED' });
-      expect(assess(made, amend(document, unit, { evidence: ids.slice(0, 9) }))).toEqual(invalid('REFERENCE_LIMIT', unit));
-      expect(assess(made, amend(document, unit, { conditions: ids.slice(0, 9) }))).toEqual(invalid('REFERENCE_LIMIT', unit));
+      expect(assess(made, approving(made))).toEqual({ status: 'SUPPORTED' });
+      expect(assess(made, amend(approving(made), unit, { lines: ids.slice(0, 9) }))).toEqual(invalid('REFERENCE_LIMIT', unit));
     });
 
     it('returns INVALID DUPLICATE_REFERENCE for a line listed twice', () => {
       const made = review();
       const unit = unitOf(made, 'four minutes');
       const line = lineOf(made, 'A reset lasts');
-      expect(assess(made, amend(careful(made), unit, { evidence: [line, line] }))).toEqual(invalid('DUPLICATE_REFERENCE', unit));
-      expect(assess(made, amend(careful(made), unit, { conditions: [line, line] }))).toEqual(invalid('DUPLICATE_REFERENCE', unit));
+      expect(assess(made, amend(careful(made), unit, { lines: [line, line] }))).toEqual(invalid('DUPLICATE_REFERENCE', unit));
     });
 
-    // A reviewer can no longer quote text. What it may cite is a line id it was shown.
     it.each<[string, (made: SemanticEvidenceReview) => string]>([
       ['a line id that was never offered', () => 'e999'],
-      ['the words of a line in place of its id', made => made.lines[1].text],
+      ['the words of a line in place of its id', made => made.inventory.lines[1].text],
       ['words that are in no passage', () => 'The reset takes one minute.'],
       ['a statement id', made => made.units[0].id],
       ['a source number', () => '1'],
@@ -559,10 +524,14 @@ describe('semantic evidence verdict assessment', () => {
     ])('returns INVALID UNKNOWN_EVIDENCE for %s', (_label, forged) => {
       const made = review();
       const unit = unitOf(made, 'four minutes');
-      const line = lineOf(made, 'A reset lasts');
-      expect(assess(made, amend(careful(made), unit, { evidence: [forged(made)] }))).toEqual(invalid('UNKNOWN_EVIDENCE', unit));
-      expect(assess(made, amend(careful(made), unit, { evidence: [line, forged(made)] }))).toEqual(invalid('UNKNOWN_EVIDENCE', unit));
-      expect(assess(made, amend(careful(made), unit, { conditions: [forged(made)] }))).toEqual(invalid('UNKNOWN_EVIDENCE', unit));
+      expect(assess(made, amend(careful(made), unit, { lines: [forged(made)] }))).toEqual(invalid('UNKNOWN_EVIDENCE', unit));
+      expect(assess(made, amend(careful(made), unit, { lines: [lineOf(made, 'A reset lasts'), forged(made)] }))).toEqual(invalid('UNKNOWN_EVIDENCE', unit));
+    });
+
+    it('lets a page\'s title support nothing', () => {
+      const made = review({ sources: [{ source: 1, about: ['A reset lasts four minutes'] }] });
+      const unit = unitOf(made, 'four minutes');
+      expect(assess(made, amend(careful(made), unit, { lines: ['a1'] }))).toEqual(invalid('UNKNOWN_EVIDENCE', unit));
     });
 
     it('returns INVALID WRONG_CITED_SOURCE for a line of a source the statement\'s block does not cite', () => {
@@ -570,34 +539,52 @@ describe('semantic evidence verdict assessment', () => {
       const unit = unitOf(made, 'four minutes');
       const own = lineOf(made, 'A reset lasts');
       const foreign = lineOf(made, 'The cover must be closed');
-      expect(assess(made, amend(careful(made), unit, { evidence: [foreign] }))).toEqual(invalid('WRONG_CITED_SOURCE', unit));
-      expect(assess(made, amend(careful(made), unit, { evidence: [own, foreign] }))).toEqual(invalid('WRONG_CITED_SOURCE', unit));
-      expect(assess(made, amend(careful(made), unit, { conditions: [foreign] }))).toEqual(invalid('WRONG_CITED_SOURCE', unit));
+      expect(assess(made, amend(careful(made), unit, { lines: [foreign] }))).toEqual(invalid('WRONG_CITED_SOURCE', unit));
+      expect(assess(made, amend(careful(made), unit, { lines: [own, foreign] }))).toEqual(invalid('WRONG_CITED_SOURCE', unit));
       // The same line supports the block that does cite its source.
-      expect(assess(made, amend(careful(made), unitOf(made, 'Close the cover'), { evidence: [foreign] }))).toEqual({ status: 'SUPPORTED' });
+      expect(assess(made, careful(made))).toEqual({ status: 'SUPPORTED' });
     });
 
     it('returns INVALID UNACCOUNTED_CITATION for a citation that no statement of its block relies on', () => {
       const made = review({ blocks: [{ ...BLOCKS[0], citations: [1, 2] }] });
       const document = careful(made);
       const unit = unitOf(made, 'four minutes');
-      const own = lineOf(made, 'A reset lasts');
       expect(assess(made, document)).toEqual(invalid('UNACCOUNTED_CITATION'));
-      // A line that only restricts a statement is not what the citation attributes.
-      expect(assess(made, amend(document, unit, { conditions: [lineOf(made, 'Leave it open')] }))).toEqual(invalid('UNACCOUNTED_CITATION'));
-      expect(assess(made, amend(document, unit, { evidence: [own, lineOf(made, 'The cover must be closed')] }))).toEqual({ status: 'SUPPORTED' });
+      expect(assess(made, amend(document, unit, { lines: [lineOf(made, 'A reset lasts'), lineOf(made, 'The cover must be closed')] }))).toEqual({ status: 'SUPPORTED' });
       // Each block accounts for its own citations.
       const shared = review({ blocks: [BLOCKS[0], { ...BLOCKS[1], citations: [2, 1] }] });
       expect(assess(shared, careful(shared))).toEqual(invalid('UNACCOUNTED_CITATION'));
     });
+  });
 
-    it('returns INVALID CONDITION_DROPPED when the answer is said to lose a restriction', () => {
+  describe('quoted words', () => {
+    const quoting = (words: string, lines?: string[]) => {
       const made = review();
-      const unit = unitOf(made, 'Close the cover');
-      const restricted = amend(careful(made), unit, { conditions: [lineOf(made, 'Leave it open')] });
-      expect(assess(made, restricted)).toEqual({ status: 'SUPPORTED' });
-      expect(assess(made, amend(restricted, unit, { conditionsPreserved: false }))).toEqual(invalid('CONDITION_DROPPED', unit));
-      expect(assess(made, amend(careful(made), unit, { conditionsPreserved: false }))).toEqual(invalid('CONDITION_DROPPED', unit));
+      const unit = unitOf(made, 'four minutes');
+      return assess(made, amend(careful(made), unit, { words, ...(lines ? { lines } : {}) }));
+    };
+    const missing = expect.objectContaining({ status: 'INVALID', reason: 'QUOTE_NOT_FOUND' });
+
+    it('must stand in one of the cited lines, in order', () => {
+      for (const words of ['A reset lasts four minutes.', 'four minutes', 'LASTS "four"', 'A reset \u2026 four minutes', 'a reset...minutes']) {
+        expect([words, quoting(words)]).toEqual([words, { status: 'SUPPORTED' }]);
+      }
+      for (const words of ['A reset lasts five minutes.', 'The reset takes four minutes', 'minutes four', 'resets', '', '...', 'four \u2026 Holding']) {
+        expect([words, quoting(words)]).toEqual([words, missing]);
+      }
+      // Another line holds the words. The one that was cited does not.
+      expect(quoting('Holding the red button')).toEqual(missing);
+      expect(quoting('Holding the red button', ['e2', 'e1'])).toEqual({ status: 'SUPPORTED' });
+      // Pieces from two lines are no quotation of either.
+      expect(quoting('Holding the red button \u2026 four minutes', ['e2', 'e1'])).toEqual(missing);
+    });
+
+    it('is a few words, not a page', () => {
+      const long = Array.from({ length: SEMANTIC_EVIDENCE_LIMITS.quotedWords + 1 }, (_, index) => word(index)).join(' ');
+      const made = review({ blocks: [{ block: 1, text: 'The shelf is listed.', citations: [1] }], passages: [{ source: 1, text: long + '.' }] });
+      const [unit] = realUnits(made);
+      expect(assess(made, amend(approving(made), unit, { words: long.split(' ').slice(1).join(' ') }))).toEqual({ status: 'SUPPORTED' });
+      expect(assess(made, amend(approving(made), unit, { words: long }))).toEqual(invalid('QUOTE_NOT_FOUND', unit));
     });
   });
 
@@ -617,9 +604,8 @@ describe('semantic evidence verdict assessment', () => {
       const document = careful(made, [['5 minutes', 'A reset lasts'], ['Close the cover', 'The cover weighs']]);
       expect(assess(made, document)).toEqual(invalid('NUMERIC_MISMATCH', unit));
       // The digit is stated, but only in a line the reviewer did not cite for this statement.
-      expect(assess(made, amend(document, unit, { evidence: [lineOf(made, 'A reset lasts'), lineOf(made, 'The cover weighs')] })))
+      expect(assess(made, amend(document, unit, { lines: [lineOf(made, 'A reset lasts'), lineOf(made, 'The cover weighs')] })))
         .toEqual({ status: 'SUPPORTED' });
-      expect(assess(made, amend(document, unit, { conditions: [lineOf(made, 'The cover weighs')] }))).toEqual({ status: 'SUPPORTED' });
     });
 
     it.each([
@@ -683,7 +669,7 @@ describe('semantic evidence verdict assessment', () => {
       const valve = unitOf(made, 'the valve opens');
       const document = careful(made, [['the valve opens', 'The valve opens'], ['The gauge stays shut', 'The gauge stays shut']]);
       expect(assess(made, document)).toEqual(invalid('NUMERIC_MISMATCH', valve));
-      expect(assess(made, amend(document, valve, { evidence: [lineOf(made, 'The valve opens'), lineOf(made, 'The gauge stays shut')] })))
+      expect(assess(made, amend(document, valve, { lines: [lineOf(made, 'The valve opens'), lineOf(made, 'The gauge stays shut')] })))
         .toEqual({ status: 'SUPPORTED' });
     });
 
@@ -1135,108 +1121,93 @@ describe('semantic evidence verdict assessment', () => {
         }
       });
 
-      it('refuses a review whose control token already appears in a name', () => {
-        const made = review();
-        const token = made.units.find(unit => unit.id === made.control)!.text.split(' ')[1];
-        expect(create({ names: ['Harbor ' + token] })).toBeUndefined();
+      it('invents another name when the first one already appears in a name', () => {
+        const made = create({ names: ['Harbor ' + INVENTED] })!;
+        expect(made.units.find(unit => unit.id === made.control)!.text).not.toContain(INVENTED);
       });
     });
   });
 
-  describe('request partition', () => {
-    const part = (text: string, status: Part['status'], units: string[] = []): Part => ({ text, status, units });
+  describe('requests and the earlier reading', () => {
+    /** Two requests on a line each, and a third line that restricts the first. */
+    const twoRequests = (change: ReviewChange = {}) => review({ requests: inventory => [
+      { id: 'r1', asks: 'how do i reset the meter', lines: [lineIn(inventory, 'Holding'), lineIn(inventory, 'The cover must be closed')], limits: [] },
+      { id: 'r2', asks: 'how long does it take', lines: [lineIn(inventory, 'A reset lasts')], limits: [] }], ...change });
+    const serve = (document: Document, ...units: string[][]): Document => ({ ...document, requests: units.map((list, index) =>
+      ({ request: 'r' + (index + 1), units: list, status: list.length ? 'ANSWERED' : 'NOT_ANSWERED' })) });
 
-    it('accepts parts that reproduce every word in order, whatever their case and punctuation', () => {
-      const made = review();
+    it('returns INVALID REQUEST_INVENTORY unless every request has its row, in order', () => {
+      const made = twoRequests();
       const document = careful(made);
-      const units = realUnits(made);
-      for (const request of [
-        [part('HOW DO I RESET THE METER', 'ANSWERED', units), part('...and, how long does it take', 'ANSWERED', units)],
-        [part('how do i reset the meter and how long does it take', 'ANSWERED', units)],
-        [part('How do I', 'CONTEXT'), part('reset the meter', 'ANSWERED', units), part('and', 'CONTEXT'),
-          part('how long -- does it take?!', 'ANSWERED', [units[1]])],
-        [part('\uFF28\uFF4F\uFF57 do I reset the meter', 'ANSWERED', units), part('and how long does it take', 'ANSWERED', units)]
-      ]) expect(assess(made, { ...document, request })).toEqual({ status: 'SUPPORTED' });
-    });
-
-    it.each<[string, string[]]>([
-      ['a dropped word', ['How do I reset the meter', 'how long does it take']],
-      ['a changed word', ['How can I reset the meter', 'and how long does it take']],
-      ['an added word', ['How do I quickly reset the meter', 'and how long does it take']],
-      ['parts out of order', ['and how long does it take', 'How do I reset the meter']],
-      ['a repeated part', ['How do I reset the meter', 'How do I reset the meter', 'and how long does it take']],
-      ['an unfinished question', ['How do I reset the meter']],
-      ['words after the end of the question', ['How do I reset the meter and how long does it take', 'today']],
-      ['a part without a word', ['How do I reset the meter', '...', 'and how long does it take']],
-      ['an empty part', ['How do I reset the meter and how long does it take', '']],
-      ['joined words', ['Howdo I reset the meter and how long does it take']]
-    ])('returns INVALID REQUEST_PARTITION for %s', (_label, parts) => {
-      const made = review();
-      expect(assess(made, { ...careful(made), request: parts.map(text => part(text, 'ANSWERED', realUnits(made))) }))
-        .toEqual(invalid('REQUEST_PARTITION'));
-    });
-
-    it('returns INVALID REQUEST_PARTITION for no part and for more than 16 parts', () => {
-      const asked = 'Which of the red valves on the left side of the old boiler should I close before the reset'.split(' ');
-      const made = review({ question: asked.join(' ') + '?' });
-      const document = careful(made);
-      const parts = (count: number) => [...asked.slice(0, count - 1), asked.slice(count - 1).join(' ')]
-        .map(text => part(text, 'ANSWERED', realUnits(made)));
-      expect(asked.length).toBeGreaterThan(SEMANTIC_EVIDENCE_LIMITS.requestParts);
-      expect(assess(made, { ...document, request: [] })).toEqual(invalid('REQUEST_PARTITION'));
-      expect(assess(made, { ...document, request: parts(SEMANTIC_EVIDENCE_LIMITS.requestParts) })).toEqual({ status: 'SUPPORTED' });
-      expect(assess(made, { ...document, request: parts(SEMANTIC_EVIDENCE_LIMITS.requestParts + 1) })).toEqual(invalid('REQUEST_PARTITION'));
-    });
-
-    it('returns INVALID NO_REQUEST when every part is context', () => {
-      const made = review();
-      expect(assess(made, { ...careful(made), request: [part(QUESTION, 'CONTEXT')] })).toEqual(invalid('NO_REQUEST'));
-      expect(assess(made, { ...careful(made), request: [part('How do I reset the meter', 'CONTEXT'),
-        part('and how long does it take', 'CONTEXT')] })).toEqual(invalid('NO_REQUEST'));
-    });
-
-    it('returns INVALID REQUEST_UNIT for a context part that lists a statement', () => {
-      const made = review();
-      const [first, ...rest] = realUnits(made);
-      const document = careful(made);
-      const request = (units: string[]) => [part('How do I reset the meter', 'ANSWERED', [first, ...rest]),
-        part('and how long does it take', 'CONTEXT', units)];
-      for (const units of [[first], rest, ['u99'], [made.control]]) {
-        expect(assess(made, { ...document, request: request(units) })).toEqual(invalid('REQUEST_UNIT'));
-      }
-      // Whether the context label itself is right stays the reviewer's judgment.
-      expect(assess(made, { ...document, request: request([]) })).toEqual({ status: 'SUPPORTED' });
-      expect(assess(made, { ...document, request: [part(QUESTION, 'CONTEXT', [first])] })).toEqual(invalid('REQUEST_UNIT'));
-    });
-
-    it('returns INVALID REQUEST_UNIT for an answered part without a statement that was offered', () => {
-      const made = review();
-      const document = careful(made);
-      for (const units of [[], ['u99'], [made.lines[0].id], [...realUnits(made), ''], [made.control]]) {
-        expect(assess(made, { ...document, request: [part(QUESTION, 'ANSWERED', units)] })).toEqual(invalid('REQUEST_UNIT'));
+      const [first, second] = document.requests;
+      for (const requests of [[], [first], [second, first], [first, second, second], [first, { ...second, request: 'r9' }], [first, { ...second, request: 'q1' }]]) {
+        expect(assess(made, { ...document, requests })).toEqual(invalid('REQUEST_INVENTORY'));
       }
     });
-  });
 
-  describe('request scope', () => {
-    it('returns INVALID UNREQUESTED_CONTENT for a statement that serves no part, only when request scope is required', () => {
-      const scoped = review({ requireRequestScope: true });
-      const stray = unitOf(scoped, 'Close the cover');
-      const serving = realUnits(scoped).filter(unit => unit !== stray);
-      const document = { ...careful(scoped), request: [{ text: QUESTION, status: 'ANSWERED' as const, units: serving }] };
-      expect(assess(scoped, document)).toEqual(invalid('UNREQUESTED_CONTENT', stray));
-      expect(assess(review({ requireRequestScope: false }), document)).toEqual({ status: 'SUPPORTED' });
-      expect(assess(review(), document)).toEqual({ status: 'SUPPORTED' });
-      // A context part may list no statement, so it cannot account for the stray one.
-      expect(assess(scoped, { ...document, request: [
-        { text: 'How do I reset the meter', status: 'ANSWERED', units: serving },
-        { text: 'and how long does it take', status: 'CONTEXT', units: [stray] }
-      ] })).toEqual(invalid('REQUEST_UNIT'));
-      // Statements may serve different parts, and one statement may serve several.
-      expect(assess(scoped, { ...document, request: [
-        { text: 'How do I reset the meter', status: 'ANSWERED', units: [serving[0], stray] },
-        { text: 'and how long does it take', status: 'ANSWERED', units: [serving[1], stray] }
-      ] })).toEqual({ status: 'SUPPORTED' });
+    it('returns INVALID REQUEST_WORDS for an unlisted part that is not in the question', () => {
+      const made = twoRequests();
+      for (const unlisted of [['what does it cost'], ['how long', 'reset the red meter'], ['?'], ['']]) {
+        expect(assess(made, { ...careful(made), unlisted })).toEqual(invalid('REQUEST_WORDS'));
+      }
+    });
+
+    it('returns INVALID REQUEST_UNIT for an answered request without a statement that was offered, and for units on an open one', () => {
+      const made = twoRequests();
+      const document = careful(made);
+      const [first, second] = document.requests;
+      for (const units of [[], ['u99'], [made.inventory.lines[0].id], [...realUnits(made), ''], [made.control]]) {
+        expect(assess(made, { ...document, requests: [first, { ...second, units }] })).toEqual(invalid('REQUEST_UNIT'));
+      }
+      expect(assess(made, { ...document, requests: [first, { ...second, status: 'NOT_ANSWERED' }] })).toEqual(invalid('REQUEST_UNIT'));
+    });
+
+    it('returns INVALID READING_DISAGREES when no answer to a request rests on a line the reading found for it', () => {
+      const made = twoRequests();
+      const [hold, minutes, cover] = realUnits(made);
+      expect(assess(made, serve(careful(made), [hold], [minutes]))).toEqual({ status: 'SUPPORTED' });
+      expect(assess(made, serve(careful(made), [hold, cover], [minutes, hold]))).toEqual({ status: 'SUPPORTED' });
+      // The reviewer finds the second request answered on a line the reading did not tie to it.
+      expect(assess(made, serve(careful(made), [hold], [cover]))).toEqual(invalid('READING_DISAGREES'));
+      const elsewhere = amend(careful(made), minutes, support(made, minutes, [lineOf(made, 'Holding')]));
+      expect(assess(made, serve(elsewhere, [hold], [minutes]))).toEqual(invalid('READING_DISAGREES'));
+    });
+
+    it('limits a conservative answer to the question: every statement serves a request and rests on a line the reading found', () => {
+      const made = twoRequests({ requireRequestScope: true });
+      const [hold, minutes, cover] = realUnits(made);
+      expect(assess(made, serve(careful(made), [hold, cover], [minutes]))).toEqual({ status: 'SUPPORTED' });
+      expect(assess(made, serve(careful(made), [hold], [minutes]))).toEqual(invalid('UNREQUESTED_CONTENT', cover));
+      // Without the limit a supported statement may stand beside the answer.
+      expect(assess(twoRequests(), serve(careful(made), [hold], [minutes]))).toEqual({ status: 'SUPPORTED' });
+      // It is said to serve a request, on a line the reading tied to none.
+      const apart = twoRequests({ requireRequestScope: true, requests: inventory => [
+        { id: 'r1', asks: 'how do i reset the meter', lines: [lineIn(inventory, 'Holding')], limits: [] },
+        { id: 'r2', asks: 'how long does it take', lines: [lineIn(inventory, 'A reset lasts')], limits: [] }] });
+      expect(assess(apart, serve(careful(apart), [hold, cover], [minutes]))).toEqual(invalid('READING_DISAGREES', cover));
+    });
+
+    it('takes a figure of a conservative answer only from a line that the reading found', () => {
+      const answer = { blocks: [{ block: 1, text: 'The reset takes 5 minutes.', citations: [1] }],
+        passages: [{ source: 1, text: 'A reset lasts a while. The cover weighs 5 grams.' }],
+        requests: (inventory: SemanticEvidenceInventory) => [{ id: 'r1', asks: 'how long does it take', lines: [lineIn(inventory, 'A reset lasts')], limits: [] }] };
+      const conservative = review({ ...answer, requireRequestScope: true });
+      expect(assess(conservative, approving(conservative))).toEqual(invalid('NUMERIC_MISMATCH', realUnits(conservative)[0]));
+      const open = review(answer);
+      expect(assess(open, approving(open))).toEqual({ status: 'SUPPORTED' });
+    });
+
+    it('returns INVALID CONDITION_DROPPED when no statement of the answer names a line that the reading found to restrict it', () => {
+      const requests = (inventory: SemanticEvidenceInventory) => [{ id: 'r1', asks: 'how do i reset the meter',
+        lines: [lineIn(inventory, 'Holding'), lineIn(inventory, 'The cover must be closed')], limits: [lineIn(inventory, 'dry rooms')] }];
+      const made = review({ requests });
+      const cover = unitOf(made, 'Close the cover');
+      expect(assess(made, careful(made))).toEqual(invalid('CONDITION_DROPPED'));
+      const kept = amend(careful(made), cover, { lines: [lineOf(made, 'The cover must be closed'), lineOf(made, 'dry rooms')], limits: 'KEPT' });
+      expect(assess(made, kept)).toEqual({ status: 'SUPPORTED' });
+      // The line of a statement the reviewer refuses keeps nothing, and the refusal itself decides.
+      expect(assess(made, amend(kept, cover, { limits: 'LOST', verdict: 'UNSUPPORTED' })))
+        .toEqual({ status: 'REJECTED', verdict: 'UNSUPPORTED', reason: 'CONDITION_DROPPED', unit: cover });
     });
   });
 });

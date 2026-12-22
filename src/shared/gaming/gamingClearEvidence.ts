@@ -33,6 +33,10 @@ export interface GamingClearEvidenceOptions {
   allowVersionScope?: boolean;
   /** Backend-only opt-in; explicit request requirements apply on every route. */
   requireRequestCoverage?: boolean;
+  /** Backend-only: a reading of the whole evidence also decides whether passages contradict each other. Values and
+   * instructions that contradict each other word for word still block, within one section or between two pages. The
+   * comparison of recipes and of unassigned scopes is left to the reading. Conflicting typed records still block. */
+  evidenceReading?: boolean;
 }
 
 function sourceMetadata(source: GamingStoredKnowledgeSource): GamingFreshnessEvidence | undefined {
@@ -121,6 +125,8 @@ export function assessGamingClearEvidence(
     || [item.effectiveFrom, item.effectiveUntil, item.publishedAt].some(value => value && !Number.isFinite(Date.parse(value))))
     || sources.some(source => !input.edition && source.edition && !gamingEditionEvidenceMatchesRequest(source.edition, undefined, input))
     || Boolean(input.edition && input.edition !== 'base-game' && sources.some(source => !source.edition
+      // The reading of the evidence settles an edition that the page names without a label.
+      && !(options.evidenceReading && source.scopePending)
       && !relevantMetadata.some(item => (item.id === source.sourceId || item.url === source.url) && gamingEditionIdentitiesMatch(item.edition, input.edition))
       && normalizeGamingEvidenceGameIdentity(source.game ?? '') !== normalizeGamingEvidenceGameIdentity(resolveGamingGuideIdentity(input.game, input.edition))));
   const sourceScopedDelivery = options.allowSourceScopedDelivery === true && allowsGamingSourceScopedDelivery(input)
@@ -191,10 +197,12 @@ export function assessGamingClearEvidence(
   const prose = chunks.filter(chunk => !chunk.recordId.endsWith(':verification') && !chunk.evidenceUnits?.length);
   // A passage and its enclosing context are two views of the same record.
   // Either view may expose a conflict, but they are not independent reports.
-  let contradictory = fullStructuralConflict === true || requestCoverage?.materialConflict === true
-    || knowledge.materialConflict === true || hasGamingProseConflict(input, prose.map(chunk => chunk.text), true)
+  const sections = options.evidenceReading ? prose.map(chunk => ({ source: chunk.sourceId,
+    heading: [...(chunk.judgeSpan?.headingPath ?? chunk.headingPath ?? [])].join('\n') })) : undefined;
+  let contradictory = fullStructuralConflict === true || requestCoverage?.materialConflict === true && !options.evidenceReading
+    || knowledge.materialConflict === true || hasGamingProseConflict(input, prose.map(chunk => chunk.text), true, sections)
     || prose.some(chunk => chunk.judgeSpan && chunk.judgeSpan.text !== chunk.text)
-      && hasGamingProseConflict(input, prose.map(chunk => chunk.judgeSpan?.text ?? chunk.text), true);
+      && hasGamingProseConflict(input, prose.map(chunk => chunk.judgeSpan?.text ?? chunk.text), true, sections);
   for (const item of relevantMetadata) for (const [key, value] of Object.entries(item.mechanicValues ?? {}).slice(0, 16)) {
     if (claims.has(key) && claims.get(key) !== value) contradictory = true;
     claims.set(key, value);

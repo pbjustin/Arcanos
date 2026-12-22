@@ -9,7 +9,7 @@ import { getTokenParameter } from '@shared/tokenParameterHelper.js';
 
 /** One stateless audit request. The caller validates the returned object and binds every verdict to evidence. */
 export async function requestGamingJudge(client: OpenAI, input: {
-  instructions: string; data: string; schema: Record<string, unknown>; format: string; timeoutMs: number; signal?: AbortSignal;
+  instructions: string; data: string; schema: Record<string, unknown>; format: string; maxOutputTokens: number; timeoutMs: number; signal?: AbortSignal;
 }): Promise<unknown> {
   throwIfRequestAborted();
   input.signal?.throwIfAborted();
@@ -17,7 +17,7 @@ export async function requestGamingJudge(client: OpenAI, input: {
   const timeoutMs = Math.floor(Math.min(input.timeoutMs, getRequestRemainingMs() ?? input.timeoutMs));
   const unavailable = (reason: 'no_budget' | 'timeout' | 'invalid_response' | 'provider_error') => {
     logger.info('gaming.evidence_judge.unavailable', {
-      module: 'ARCANOS:GAMING', reason, elapsedMs: Date.now() - started
+      module: 'ARCANOS:GAMING', request: input.format, reason, elapsedMs: Date.now() - started
     });
     return undefined;
   };
@@ -28,7 +28,7 @@ export async function requestGamingJudge(client: OpenAI, input: {
   try {
     const model = getClearAuditModel();
     const response = await createSingleChatCompletion(client, {
-      model, ...getTokenParameter(model, 2_048),
+      model, ...getTokenParameter(model, input.maxOutputTokens),
       reasoning_effort: normalizeOpenAIModelReasoningEffort(model, 'none'),
       messages: [{ role: 'system', content: input.instructions }, { role: 'user', content: input.data }],
       responsesTextFormat: { type: 'json_schema', name: input.format, strict: true, schema: input.schema },

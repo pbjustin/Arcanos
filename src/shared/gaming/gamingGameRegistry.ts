@@ -157,6 +157,11 @@ export function gamingRegistryEditionKind(game: string, value?: string, registry
 export function gamingRegistryEditionChoices(game: string, registry = GAMING_GAME_REGISTRY): readonly string[] {
   return resolveGamingRegistryGame(game, registry)?.editions.filter(edition => edition.kind === 'edition').map(edition => edition.name) ?? [];
 }
+/** Every registered name of the game's editions, without the word "Edition" itself. */
+export function gamingRegistryEditionNames(game: string, registry = GAMING_GAME_REGISTRY): readonly string[] {
+  return [...new Set(resolveGamingRegistryGame(game, registry)?.editions.filter(edition => edition.kind === 'edition')
+    .flatMap(edition => [edition.name, ...edition.aliases]).map(name => name.replace(/\s+edition$/iu, '')) ?? [])];
+}
 export function gamingRegistryExpansionNames(game?: string, registry = GAMING_GAME_REGISTRY): readonly string[] {
   return [...new Set((game ? [resolveGamingRegistryGame(game, registry)].filter((entry): entry is GamingRegistryGame => Boolean(entry))
     : registry.games).flatMap(entry => entry.editions.filter(edition => ['expansion', 'dlc'].includes(edition.kind))

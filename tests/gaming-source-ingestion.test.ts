@@ -1051,6 +1051,19 @@ describe('gaming source ingestion', () => {
     }));
   });
 
+  it('refuses a page whose name may be that of a separate release, which storage cannot ask a reader about', async () => {
+    const title = 'SWTOR Classic and Expert Ventures explained';
+    const text = 'Pick the expert version at the terminal. It takes about an hour and pays twice the tokens. '.repeat(6).trim();
+    resolveGamingDocumentMock.mockResolvedValueOnce(resolvedDocument('https://example.com/ventures', text, { metadata: { title, headings: title } }));
+    const result = await executeQueuedGamingSourceIngestion('019fe3cd-8c01-7f01-8d2d-caa951bc4b9b', {
+      action: 'ingest', schemaVersion: '1', submittedCount: 1, rejectedSources: [],
+      sources: [{ submittedIndex: 0, canonicalUrl: 'https://example.com/ventures', game: 'Star Wars: The Old Republic', gameKey: 'star-wars-the-old-republic', origin: 'user_supplied' }]
+    });
+    expect(result.output.sources[0]).toMatchObject({ status: 'rejected', error: { code: 'GAME_IDENTITY_UNVERIFIED' } });
+    expect(ingestGamingBuildResourceMock).not.toHaveBeenCalled();
+    expect(persistGamingSourceRevisionMock).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])('retains acquired guide prose with release eligibility (preview=%s)', async preview => {
     const url = 'https://example.com/guide';
     const text = 'In Borderlands 4, cross the canyon and activate the tower to open the eastern route. '.repeat(6).trim();

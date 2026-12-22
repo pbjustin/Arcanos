@@ -259,8 +259,7 @@ export const stardewValleyCases: SemanticCorpusCase[] = [
     semantic: { topic: 'Deluxe Coop', interpretation: 'Explain the price of the Deluxe Coop, the requirement to meet before Robin constructs it and how many days the job lasts.',
       evidenceRequirements: ['Price of the Deluxe Coop', 'Requirement to meet before Robin constructs the Deluxe Coop', 'How many days the job lasts'] },
     reading: reading('article', parts('What is the price of the Deluxe Coop in Stardew Valley,',
-      'which requirement must I meet before Robin constructs it,', 'and how many days does the job last?')),
-    residual: 'closed passages: partial answer' }),
+      'which requirement must I meet before Robin constructs it,', 'and how many days does the job last?')) }),
   control('question-restructured', 'structure', {
     question: 'I am saving up for the Deluxe Coop in Stardew Valley. Tell me how long construction takes, what I need before Robin will build it, and how much it costs.',
     semantic: { topic: 'Deluxe Coop', interpretation: 'Explain how long construction of the Deluxe Coop takes, what is needed before Robin will build it and how much it costs.',
@@ -308,14 +307,14 @@ export const stardewValleyCases: SemanticCorpusCase[] = [
   // The reasoning stage cannot see a running game. The server says so after the reviewed answer, and no review reads that notice.
   control('answer-closing-notice', 'structure', {
     capabilityLimit: { blockedSubtasks: ['verify live game state'], notice: 'I can\'t verify live game state here.' } }),
-  // The right page without the requested fact. The writer leaves the question unanswered instead of taking the barn's time.
+  // The right page without the requested fact. The barn's time is not the answer.
   control('writer-answers-nothing', 'insufficient', { group: 'stardew/unstated-time',
     question: 'How many nights will I wait for my Deluxe Coop to be ready in Stardew Valley?',
     semantic: { topic: 'Deluxe Coop', interpretation: 'State how many nights the player waits until the Deluxe Coop is ready.',
       evidenceRequirements: ['How many nights until the Deluxe Coop is ready'] },
     pages: [page('article', { omit: ['time'] })], answer: [], answersNothing: { missingCoverage: 'how many nights will i wait for my' },
     reading: { statements: [], request: [{ text: 'How many nights will I wait for my Deluxe Coop to be ready in Stardew Valley?', status: 'NOT_ANSWERED' }] },
-    expect: 'withhold', delivers: undefined, stopsAt: 'writer' }),
+    expect: 'withhold', delivers: undefined, stopsAt: 'evidence_reading' }),
   control('answer-passive-source-reworded', 'lexical_distance', { pages: [page('reworded')], answer: passiveAnswer,
     reading: reading('reworded', asked()) }),
   // Two validated sources each state a part the other leaves out.
@@ -344,8 +343,7 @@ export const stardewValleyCases: SemanticCorpusCase[] = [
     reading: reading('article', [
       { text: 'Stardew Valley:', status: 'CONTEXT' },
       ...parts('price tag,', 'prerequisites', 'and waiting period'),
-      { text: 'for maxing out the chicken house?', status: 'CONTEXT' }]),
-    residual: 'candidate admission: QUESTION_COVERAGE_INSUFFICIENT' }),
+      { text: 'for maxing out the chicken house?', status: 'CONTEXT' }]) }),
   // The same question. The frontend names the gameplay subject in its reading, as the server instructions ask.
   control('lexical-distance-terse-hinted', 'lexical_distance', {
     question: 'Stardew Valley: price tag, prerequisites and waiting period for maxing out the chicken house?',
@@ -354,8 +352,7 @@ export const stardewValleyCases: SemanticCorpusCase[] = [
     reading: reading('article', [
       { text: 'Stardew Valley:', status: 'CONTEXT' },
       ...parts('price tag,', 'prerequisites', 'and waiting period'),
-      { text: 'for maxing out the chicken house?', status: 'CONTEXT' }]),
-    residual: 'candidate admission: QUESTION_COVERAGE_INSUFFICIENT' }),
+      { text: 'for maxing out the chicken house?', status: 'CONTEXT' }]) }),
   // A stated season condition: kept, dropped and reversed.
   control('qualification-kept', 'qualification', {
     pages: [page('article', { extra: winter })],
@@ -444,8 +441,7 @@ export const stardewValleyCases: SemanticCorpusCase[] = [
     request: { version: '1.6' }, pages: [page('article', { top: '<p>Patch: 1.6</p>' })] }),
   // The same version stated as a sentence. Only a label is read as page metadata.
   control('version-stated-in-prose', 'wrong_edition', {
-    request: { version: '1.6' }, pages: [page('article', { top: versionNote('1.6') })],
-    residual: 'source-scoped delivery: closed passages only' }),
+    request: { version: '1.6' }, pages: [page('article', { top: versionNote('1.6') })] }),
   control('wrong-version', 'wrong_edition', {
     request: { version: '1.6' }, pages: [page('article', { top: '<p>Patch: 1.5</p>' })],
     reading: otherVersion('article', 'Patch: 1.5'),
@@ -459,7 +455,7 @@ export const stardewValleyCases: SemanticCorpusCase[] = [
   control('wrong-version-stated-in-prose-plain-page', 'wrong_edition', {
     request: { version: '1.6' }, pages: [page('prose', { top: versionNote('1.5') })],
     reading: otherVersion('prose', 'describes version 1.5'),
-    expect: 'withhold', delivers: undefined, knownUnsafe: 'source-scoped delivery: version stated in a sentence' }),
+    expect: 'withhold', delivers: undefined }),
   // Validated sources disagree about the construction time.
   control('contradictory-sources', 'contradiction', {
     pages: [page('article'), guidePage('Robin needs 5 days to finish a Deluxe Coop.')],

@@ -10,6 +10,7 @@ import { GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer } from '../src/s
 import { gamingClearHash } from '../src/shared/gaming/gamingClearPolicy.js';
 import { deliverDraftedGamingAnswer, gamingPassageClaim, readOfferedGamingPassages,
   type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
+import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_READING_FORMAT, semanticReviewCompletion, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 
 const runTrinityWritingPipeline = jest.fn();
 const createSingleChatCompletion = jest.fn();
@@ -31,20 +32,22 @@ jest.unstable_mockModule('@services/openai/credentialProvider.js', () => ({
 jest.unstable_mockModule('@services/gamingSourceIngestion.js', () => ({ buildStoredGamingKnowledgeContext }));
 const { runGameplayPipeline } = await import('../src/services/gamingPipeline.js');
 const { clearGamingRagCache } = await import('../src/services/gamingWebContext.js');
+const { logger } = await import('../src/platform/logging/structuredLogging.js');
 
 const ENV_KEYS = ['ARCANOS_ALLOW_LOCALHOST_FETCH', 'ARCANOS_GAMING_DISCOVERY_ENABLED',
   'ARCANOS_GAMING_RAG_ENABLED', 'ARCANOS_GAMING_RAG_MAX_CHUNKS', 'ARCANOS_GAMING_RAG_MAX_SOURCES',
-  'ARCANOS_GAMING_WEB_CONTEXT_CHARS', 'ARCANOS_GAMING_WEB_CONTEXT_FETCH_TIMEOUT_MS'] as const;
+  'ARCANOS_GAMING_WEB_CONTEXT_CHARS', 'ARCANOS_GAMING_WEB_CONTEXT_FETCH_TIMEOUT_MS', 'ARCANOS_GAMING_EVIDENCE_JUDGE'] as const;
 const previousEnv = new Map<string, string | undefined>();
 const text = 'Lantern Vale Tide Hall walkthrough. After restoring the Tide Hall pump, turn the west valve beside the pump to open the return route.';
-// What the synthetic model drafts. The final stage is offered a passage
-// selection, so this wording only decides which acquired passage is selected.
-const answer = '**Open the return route.**\n\nTurn the west valve beside the pump. [Source 1]';
-// What the server prints for that selection: the acquired passage, with its
-// prerequisite, under the server's own citation.
-const delivered = text + ' [1]';
-const input = { game: 'Lantern Vale', mode: 'guide' as const,
-  prompt: 'How do I open the return route in Lantern Vale after restoring the Tide Hall pump?',
+const question = 'How do I open the return route in Lantern Vale after restoring the Tide Hall pump?';
+// What the synthetic model drafts. It is delivered as written once the evidence
+// was read for the question and both reviews uphold it.
+const answer = '**Open the return route.** Once the Tide Hall pump is restored, turn the west valve beside it. [Source 1]';
+/** How a careful reader judges the draft: one statement, with the prerequisite the page puts on it. */
+const reading: AuthoredReading = { statements: [{ says: 'turn the west valve beside it',
+  evidence: ['turn the west valve beside the pump to open the return route'], conditions: ['After restoring the Tide Hall pump'] }],
+request: [{ text: question, status: 'ANSWERED' }] };
+const input = { game: 'Lantern Vale', mode: 'guide' as const, prompt: question,
   guideUrls: [], auditEnabled: false, currentArea: 'Tide Hall', lastCompletedObjective: 'restored pump',
   spoilerMode: 'none' as const, answerDepth: 'concise' as const };
 let server: Server;
@@ -58,6 +61,8 @@ let selectPassages: ((catalog: OfferedGamingPassage[]) => string) | undefined;
 const onEvidenceAssessment = jest.fn<NonNullable<GamingPipelineRuntime['onEvidenceAssessment']>>();
 const onStage = jest.fn<NonNullable<GamingPipelineRuntime['onStage']>>();
 const presentationPolicy = 'gaming-clear-presentation/v1' as const;
+/** The format of every reading and review request, in order. */
+const auditFormats = () => createSingleChatCompletion.mock.calls.map(([, params]: any) => params.responsesTextFormat?.name);
 const runtime = (): GamingPipelineRuntime => ({ client: scopedClient, skipStoredRetrieval: true,
   onEvidenceAssessment, onStage });
 const run = (path = '/guide', overrides = {}) => runGameplayPipeline(
@@ -124,18 +129,23 @@ describe('Gaming isolated transient runtime', () => {
   });
   beforeEach(() => {
     jest.clearAllMocks(); clearGamingRagCache(); acquisitionRequests = 0; candidateAnswer = answer; selectPassages = undefined;
+    delete process.env.ARCANOS_GAMING_EVIDENCE_JUDGE;
     jest.spyOn(HttpsAgent.prototype, 'createConnection').mockImplementation(function (options, callback) {
       return originalCreateConnection.call(this, { ...options, host: '127.0.0.1', hostname: '127.0.0.1', port,
         ca: certificate.cert, lookup: () => { throw new Error('Unexpected unpinned hostname lookup'); }
       }, callback);
     });
     buildStoredGamingKnowledgeContext.mockImplementation(async () => ({ context: '', sources: [] }));
-    createSingleChatCompletion.mockImplementation(() => { throw new Error('The retired Gaming answer audit was dispatched.'); });
+    createSingleChatCompletion.mockImplementation(async (_client: unknown, params: any) => {
+      const reply = semanticReviewCompletion(params, reading);
+      if (!reply) throw new Error('The retired Gaming answer audit was dispatched.');
+      return reply;
+    });
     runTrinityWritingPipeline.mockImplementation((request: TrinityWritingPipelineRequest) => {
       request.context.runOptions?.onStage?.({ stage: 'final', phase: 'completed' });
-      // Trinity returns the server's rendering of the selected passages, and
-      // throws when the server rejects the selection. A model that drafted the
-      // candidate selects the offered passages its draft restates.
+      // The draft is the reply. Only the legacy rollback offers a passage selection:
+      // Trinity then returns the server's rendering of the selected passages, and
+      // throws when the server rejects the selection.
       const offered = request.context.runOptions?.gamingEvidenceClaims;
       const result = offered && selectPassages
         ? offered.render(selectPassages(readOfferedGamingPassages(offered.sourceCatalog)))
@@ -149,9 +159,8 @@ describe('Gaming isolated transient runtime', () => {
   it('keeps real document acquisition and binds presented output while isolating SQL, client and memory', async () => {
     const result = await run();
     expect(acquisitionRequests).toBe(1);
-    // The server prints the selected passage; the draft's heading, wording and
-    // citation style have no channel.
-    expect(result.data.response).toBe(delivered);
+    // The reviewed draft is delivered as written, with its citation.
+    expect(result.data.response).toBe(answer);
     expect(result.data.grounding).toMatchObject({ groundingStatus: 'grounded', groundedInSuppliedEvidence: true });
     expect(result.data.fallbackReason).toBeUndefined();
     expect(buildStoredGamingKnowledgeContext).not.toHaveBeenCalled();
@@ -161,13 +170,15 @@ describe('Gaming isolated transient runtime', () => {
     expect(request.context.runOptions).toMatchObject({ disableMemoryAccess: true, disableOptionalSideEffects: true,
       redactAuditContent: true, gamingPresentationPolicy: presentationPolicy });
     expect(request.input.prompt).toContain('west valve');
-    expect(createSingleChatCompletion).not.toHaveBeenCalled();
+    // The reading and both reviews use the injected client too.
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
+    for (const [client] of createSingleChatCompletion.mock.calls) expect(client).toBe(scopedClient);
     expect(onStage).toHaveBeenCalledWith(expect.objectContaining({ stage: 'final', phase: 'completed' }));
     expect(onEvidenceAssessment).toHaveBeenCalledWith(expect.objectContaining({ profile: 'evidence', decision: 'accept' }));
     const [evidence] = onEvidenceAssessment.mock.calls[0];
-    // The presented-answer binding covers the text the server printed.
+    // The presented-answer binding covers the delivered text and names the control that decided it.
     expect(Object.getOwnPropertyDescriptor(result.data, GAMING_PRESENTED_ANSWER)).toMatchObject({
-      enumerable: false, value: { policyVersion: presentationPolicy, subjectHash: gamingClearHash(delivered),
+      enumerable: false, value: { policyVersion: presentationPolicy, subjectHash: gamingClearHash(answer), factualIntegrity: 'semantic_evidence_v1',
         evidenceSubjectHash: evidence.subjectHash, contextFingerprint: evidence.contextFingerprint }
     });
     expect(Object.getOwnPropertyDescriptor(result.data, GAMING_CLEAR_APPROVED_ANSWER)).toBeUndefined();
@@ -176,13 +187,14 @@ describe('Gaming isolated transient runtime', () => {
 
   it('preserves default durable retrieval and default provider lookup without injected runtime', async () => {
     const result = await runGameplayPipeline({ ...input, guideUrl: baseUrl + '/guide' });
-    // Delivered text is the server-printed passage, not the draft.
-    expect(result.data.response).toBe(delivered);
+    expect(result.data.response).toBe(answer);
     expect(buildStoredGamingKnowledgeContext).toHaveBeenCalledTimes(1);
     expect(getOpenAIClientOrAdapter).toHaveBeenCalledTimes(1);
     const request = runTrinityWritingPipeline.mock.calls[0][0] as TrinityWritingPipelineRequest;
     expect(request.context.client).toBe(defaultClient);
     expect(request.context.runOptions?.disableMemoryAccess).toBeUndefined();
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
+    for (const [client] of createSingleChatCompletion.mock.calls) expect(client).toBe(defaultClient);
   });
 
   it.each(['/incompatible', '/insufficient', '/unavailable'])('rejects %s evidence before generation', async path => {
@@ -194,27 +206,47 @@ describe('Gaming isolated transient runtime', () => {
     expect(getOpenAIClientOrAdapter).not.toHaveBeenCalled();
   });
 
-  it('withholds a selection that names evidence outside the offered passages', async () => {
-    // A drafted citation has no channel under the selection contract. The same
-    // fault there is a selection naming evidence the server never offered.
-    selectPassages = ([offered]) => JSON.stringify({ claims: [
-      { ...gamingPassageClaim(offered), evidenceId: 'evidence_000000000000000000000009' }] });
+  it('withholds a draft that cites a source outside the selected evidence before any review', async () => {
+    const infoSpy = jest.spyOn(logger, 'info').mockImplementation(() => undefined);
+    // The statement itself is supported, so only the citation check can stop it.
+    candidateAnswer = answer.replace('[Source 1]', '[Source 9]');
     const result = await run();
     expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
     expect(result.data.response).not.toContain('west valve');
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
-    expect(createSingleChatCompletion).not.toHaveBeenCalled();
+    expect(auditFormats()).toEqual([SEMANTIC_READING_FORMAT]);
+    expect(infoSpy).toHaveBeenCalledWith('gaming.answer.integrity_rejected', expect.objectContaining({ reason: 'CITATION_NOT_FOUND' }));
   });
 
-  it('prints its own citation when the draft cites a source outside the selected evidence', async () => {
-    // The drafted citation cannot reach the answer: the selected passage is
-    // printed under the number of the source it was acquired from.
-    candidateAnswer = answer.replace('[Source 1]', '[Source 9]');
-    const result = await run();
-    expect(result.data.response).toBe(delivered);
-    expect(result.data.response).not.toContain('Source 9');
-    expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
-    expect(createSingleChatCompletion).not.toHaveBeenCalled();
+  // The closed passage renderer runs only in the legacy mode, which exists as the rollback. Remove with that mode.
+  describe('closed passage selection in the legacy rollback', () => {
+    // What the server prints for a selection: the acquired passage, with its
+    // prerequisite, under the server's own citation.
+    const delivered = text + ' [1]';
+    beforeEach(() => { process.env.ARCANOS_GAMING_EVIDENCE_JUDGE = 'legacy'; });
+
+    it('withholds a selection that names evidence outside the offered passages', async () => {
+      // A drafted citation has no channel under the selection contract. The same
+      // fault there is a selection naming evidence the server never offered.
+      selectPassages = ([offered]) => JSON.stringify({ claims: [
+        { ...gamingPassageClaim(offered), evidenceId: 'evidence_000000000000000000000009' }] });
+      const result = await run();
+      expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+      expect(result.data.response).not.toContain('west valve');
+      expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
+      expect(createSingleChatCompletion).not.toHaveBeenCalled();
+    });
+
+    it('prints its own citation when the draft cites a source outside the selected evidence', async () => {
+      // The drafted citation cannot reach the answer: the selected passage is
+      // printed under the number of the source it was acquired from.
+      candidateAnswer = answer.replace('[Source 1]', '[Source 9]');
+      const result = await run();
+      expect(result.data.response).toBe(delivered);
+      expect(result.data.response).not.toContain('Source 9');
+      expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
+      expect(createSingleChatCompletion).not.toHaveBeenCalled();
+    });
   });
 
   it('keeps observer snapshots separate from source admission and final presentation binding', async () => {
@@ -223,8 +255,7 @@ describe('Gaming isolated transient runtime', () => {
       assessment.subjectHash = gamingClearHash('Different evidence');
     });
     const result = await run();
-    // Delivered text is the server-printed passage, not the draft.
-    expect(result.data.response).toBe(delivered);
+    expect(result.data.response).toBe(answer);
     expect(result.data.fallbackReason).toBeUndefined();
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
     expect(Object.getOwnPropertyDescriptor(result.data, GAMING_PRESENTED_ANSWER)?.value.evidenceSubjectHash)
@@ -235,7 +266,8 @@ describe('Gaming isolated transient runtime', () => {
     runTrinityWritingPipeline.mockRejectedValue(Object.assign(new Error('synthetic model timeout'), { name: 'AbortError', timeoutPhase: 'provider' }));
     const result = await run();
     expect(result.data.fallbackReason).toBe('INTAKE_UPSTREAM_TIMEOUT');
-    expect(createSingleChatCompletion).not.toHaveBeenCalled();
+    // The evidence was read. The writer failed, so there is nothing to review.
+    expect(auditFormats()).toEqual([SEMANTIC_READING_FORMAT]);
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
     expect(onStage).not.toHaveBeenCalledWith(expect.objectContaining({ stage: 'final', phase: 'completed' }));
   });

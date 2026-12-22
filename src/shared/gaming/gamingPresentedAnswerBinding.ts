@@ -16,16 +16,22 @@ export interface GamingPresentedAnswer {
   factualIntegrity?: 'evidence_claims_v1' | 'semantic_evidence_v1' | 'gameplay_selection_v1';
   /** Opaque, request-local approval checked against the same response and ordered evidence. */
   judgeProof?: object;
+  /** Opaque, request-local reading of the same evidence, made before the answer existed. */
+  evidenceReading?: { readonly excludedSources: ReadonlySet<number>; readonly statingSources: ReadonlySet<number> };
   claimDelivery?: GamingClaimDelivery;
   typedCoverageDeferred?: true;
 }
 export type GamingPresentedAnswerCarrier = { [GAMING_PRESENTED_ANSWER]?: GamingPresentedAnswer };
 
-/** Server-only report that the final selection found parts of the request
- * unstated in the selected evidence. A notice means the other parts were
- * delivered with it. No notice means nothing was delivered. */
+/** Server-only report that parts of the request were found unstated in the
+ * selected evidence, or that the evidence contradicts itself on them. A notice
+ * means the other parts were delivered with it. No notice means nothing was. */
 export const GAMING_UNSTATED_PARTS = Symbol('gaming.unstated-parts/v1');
-export interface GamingUnstatedParts { parts: readonly string[]; notice?: string }
+export interface GamingUnstatedParts { parts: readonly string[]; notice?: string; conflict?: true;
+  /** No selected source is about what the question asks for. */
+  outOfScope?: true;
+  /** A guide the player supplied is about something else. */
+  suppliedGuideOutOfScope?: true }
 export type GamingUnstatedPartsCarrier = { [GAMING_UNSTATED_PARTS]?: GamingUnstatedParts };
 export function hasBoundGamingPresentedAnswer(data: GamingPresentedAnswerCarrier & { response: string }): boolean {
   const binding = data[GAMING_PRESENTED_ANSWER];

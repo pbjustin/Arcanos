@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { deliverDraftedGamingAnswer, printedGamingPassages, readOfferedGamingParts, readOfferedGamingPassages,
   selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
-import { SEMANTIC_JUDGE_FORMAT } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_READING_FORMAT, semanticReviewCompletion, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import type { TrinityWritingPipelineRequest } from '../src/core/logic/trinityWritingPipeline.js';
 import type { TrinityStageObservation } from '../src/core/logic/trinityTypes.js';
 import type { GamingSuccessEnvelope } from '../src/services/gamingModes.js';
@@ -73,6 +73,10 @@ const scopedClient = {} as OpenAI;
 const mockHttp = jest.fn();
 const mockTrinity = jest.fn();
 const mockAuditCompletion = jest.fn();
+/** The format of every reading and review request, in order. */
+const auditFormats = () => mockAuditCompletion.mock.calls.map(([, params]: any) => params.responsesTextFormat.name);
+/** How a careful reader judges the evidence and the draft. Without one, the draft only repeats its own acquired page. */
+let reviewReading: AuthoredReading | undefined;
 const mockDatabaseAccess = jest.fn(async () => { throw new Error('Database access is forbidden in transient validation.'); });
 const mockStoredRetrieval = jest.fn(async () => { throw new Error('Stored retrieval is forbidden in transient validation.'); });
 const mockIngestion = jest.fn(async () => { throw new Error('Durable ingestion is forbidden in transient validation.'); });
@@ -86,8 +90,8 @@ let sourceTextLimit: number | undefined;
 let generatedAnswer = groundedAnswer;
 let selectedGameplayAnswer: string | undefined;
 let generateClaims: ((evidence: ClaimEvidence[]) => unknown) | undefined;
-// A model offered the passage catalog that answers in it: it selects the
-// offered passages its draft restates, and the server prints them.
+// A model offered the passage catalog of the legacy rollback that answers in it:
+// it selects the offered passages its draft restates, and the server prints them.
 let answersCatalog = false;
 let diagnosticDraft: [string, string] | undefined;
 let clock = Date.parse('2026-10-05T12:00:00Z');
@@ -186,6 +190,11 @@ const gtaConversationalInput = {
 };
 const gtaConversationalAnswer = 'If you are still at the opening docks with Roman, follow the GPS and drive him to his apartment.';
 const advance = (ms: number) => { clock += ms; jest.setSystemTime(clock); };
+/** The parts of a question whose last sentences, from these words on, ask for sources and style and not for gameplay. */
+const asked = (question: string, wishes: string): AuthoredReading['request'] => {
+  const at = question.indexOf(wishes);
+  return [{ text: question.slice(0, at), status: 'ANSWERED' }, { text: question.slice(at), status: 'CONTEXT' }];
+};
 /** The passages the server prints for the selection a drafted answer makes from the offered catalog. */
 function printedDraftedPassages(request: TrinityWritingPipelineRequest, draft: string): string {
   const catalog = request.context.runOptions!.gamingEvidenceClaims!.sourceCatalog;
@@ -199,6 +208,7 @@ beforeEach(() => {
   generatedAnswer = groundedAnswer; emitProviderStages = true;
   selectedGameplayAnswer = undefined;
   generateClaims = undefined;
+  reviewReading = undefined;
   answersCatalog = false;
   requiresSelection.mockReset().mockImplementation(selection.requiresGamingGameplaySelection);
   createEvidenceClaims.mockReset().mockImplementation(integrity.createGamingEvidenceClaims);
@@ -222,8 +232,12 @@ beforeEach(() => {
     data.on('error', () => undefined);
     return { status: 200, headers: { 'content-type': sourceContentType }, data };
   });
-  mockAuditCompletion.mockImplementation(() => { throw new Error('Presentation flow cannot dispatch an answer audit.'); });
-  mockTrinity.mockImplementation(async (request: TrinityWritingPipelineRequest) => {
+  mockAuditCompletion.mockReset().mockImplementation(async (_client: unknown, params: any) => {
+    const reply = semanticReviewCompletion(params, reviewReading);
+    if (!reply) throw new Error('Presentation flow cannot dispatch an answer audit.');
+    return reply;
+  });
+  mockTrinity.mockReset().mockImplementation(async (request: TrinityWritingPipelineRequest) => {
     const reportStage = request.context.runOptions?.onStage;
     expect(reportStage).toEqual(expect.any(Function));
     for (const [stage, elapsedMs] of [['intake', 7], ['reasoning', 11], ['final', 13]] as const) {
@@ -265,8 +279,10 @@ afterEach(() => {
   jest.restoreAllMocks(); jest.useRealTimers(); resetSafetyRuntimeStateForTests();
 });
 
-// The existing live profiles authorize three generation requests and refuse an audit request. They run the rollback path until a four-request profile is separately authorized.
+// The existing live profiles authorize three generation requests and refuse an audit request. They run the rollback path until a profile with the reading and both reviews is separately authorized.
 function useThreeRequestRollbackPath(): void { process.env.ARCANOS_GAMING_EVIDENCE_JUDGE = 'legacy'; }
+// The closed passage renderer, its typed claims and the wording-based section selection run only in the legacy rollback. Remove their tests with that mode.
+const useClosedPassageRenderer = useThreeRequestRollbackPath;
 let judgeModeBeforeTest: string | undefined;
 beforeEach(() => { judgeModeBeforeTest = process.env.ARCANOS_GAMING_EVIDENCE_JUDGE; });
 // A separate hook restores the mode when a test or another hook fails.
@@ -297,6 +313,7 @@ describe('private semantic v2 observation and zero-generation replays', () => {
   const profiles = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-v2-profiles.json', import.meta.url),
     'utf8')).profiles as Array<{ id: GamingSemanticCaseId; input: LiveValidationGamingInput }>;
   it.each([true, false])('binds the Expert Venture trace to its own cited gameplay, supported=%s', async supported => {
+    useClosedPassageRenderer();
     const { id, input } = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8'));
     // Authored fixture for both transports, never publisher content.
     generateClaims = evidence => {
@@ -347,6 +364,7 @@ describe('private semantic v2 observation and zero-generation replays', () => {
   };
 
   async function observeVersionAnswer(generate: NonNullable<typeof generateClaims>) {
+    useClosedPassageRenderer();
     const { id, input } = JSON.parse(readFileSync(new URL('../examples/live-validation/gaming-semantic-version.json', import.meta.url), 'utf8'));
     sourceHtml = '<html><title>Game Update 8.0 | Star Wars: The Old Republic</title><body><article>'
       + '<p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>'
@@ -448,13 +466,17 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     const result = await adapter.execute(validated.input, observer, index === 3 ? 'model_knowledge' : undefined, profile.id,
       isSafeText ? { captureGamingFailures: true, isSafeText } : undefined);
     expect(mockHttp).toHaveBeenCalledTimes(profile.input.candidateUrls.length);
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    // The rollback and the conversation request no audit. Reviewed prose needs its reading, its review and the counter-review.
+    const reviewed = index !== 3 && process.env.ARCANOS_GAMING_EVIDENCE_JUDGE !== 'legacy';
+    expect(auditFormats()).toEqual(reviewed ? SEMANTIC_AUDIT_FORMATS : []);
     expect(result.privateSemantic).toMatchObject({ caseId: profile.id, game, question: profile.input.query.question,
       semanticAssistance: queryHandoffs[0].payload.semanticAssistance });
     const observed = adapter.getLastObservation();
     const trace = result.privateSemantic!;
-    if (selectedGameplayAnswer && result.accepted || result.failureEvidence && isSafeText) {
-      // Exercise the runtime verifiers with the actual adapter outcome and a synthetic provider ledger.
+    if ((selectedGameplayAnswer || reviewed) && result.accepted || result.failureEvidence && isSafeText) {
+      // Exercise the runtime verifiers with the actual adapter outcome and a synthetic provider ledger of the calls it made.
+      const auditCalls = mockAuditCompletion.mock.calls.length;
+      const providerCalls = 3 + auditCalls;
       const identity = { sourceCommit: 'a'.repeat(40), approvedSourceCommit: 'a'.repeat(40),
         deploymentId: 'offline-coverage-fixture', moduleId: 'gaming', mode: LIVE_PREVIEW_MODE };
       const evidence = createLivePreviewEvidence(identity, { caseId: 'useful_grounded_guide', result: result.result,
@@ -463,13 +485,19 @@ describe('private semantic v2 observation and zero-generation replays', () => {
           source_acquisition: jest.mocked(observer.onSourceAcquisition).mock.lastCall?.[0],
           source_validation: jest.mocked(observer.onSourceValidation).mock.lastCall?.[0],
           generation: observed?.stages.generation.status === 'passed' ? 'passed' : 'failed',
-          delivery: result.accepted ? 'passed' : 'rejected' }, usage: { requests: 4, providerCalls: 3, generationCalls: 3, auditCalls: 0,
-          reservedInputTokens: 3000, reservedOutputTokens: 600, reservedTotalTokens: 3600, reservedSpendMicroUsd: 4500,
-          observedInputTokens: 1500, observedOutputTokens: 240, observedSpendMicroUsd: 1800, elapsedMs: 100,
+          delivery: result.accepted ? 'passed' : 'rejected' }, usage: { requests: providerCalls + 1, providerCalls, generationCalls: 3, auditCalls,
+          reservedInputTokens: 1000 * providerCalls, reservedOutputTokens: 200 * providerCalls, reservedTotalTokens: 1200 * providerCalls,
+          reservedSpendMicroUsd: 1500 * providerCalls, observedInputTokens: 500 * providerCalls, observedOutputTokens: 80 * providerCalls,
+          observedSpendMicroUsd: 600 * providerCalls, elapsedMs: 100,
           limits: { maxRequests: 4, maxInputTokensPerRequest: 128000, maxOutputTokensPerRequest: 4096, maxTotalTokens: 400000,
             durationMs: 180000, maxSpendMicroUsd: 600000, maxConcurrency: 1, maxRetries: 0 } } });
-      if (selectedGameplayAnswer) {
-        expect(verifyDiscoveredGamingEvidence(evidence, identity)).toMatchObject({ status: 'PASS', accepted: true });
+      if (result.accepted) {
+        const verification = verifyDiscoveredGamingEvidence(evidence, identity);
+        // These live profiles authorize three generation requests and no audit, so they run the rollback. A reviewed
+        // answer needs more requests and cannot pass for a run of theirs. The plan for pull request #1635 measures it.
+        expect(verification.checks.filter(check => check.status === 'FAIL').map(check => check.id))
+          .toEqual(reviewed ? ['bounded_resources', 'expected_provider_stages'] : []);
+        if (!reviewed) expect(verification).toMatchObject({ status: 'PASS', accepted: true });
       } else {
         const { captureGamingFailure } = await import('../scripts/live-validation-gaming-failure.mjs');
         const ledger = { counts: { pendingRequests: 0 }, stages: Array.from({ length: 3 },
@@ -519,6 +547,7 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     [1, quest + restriction, '### Taking Care of Business\n1. ' + restriction + ' [1]'],
     [2, 'Sites of Grace let you rest and restore health.', 'Sites of Grace let you rest and restore health. [1]']
   ] as const)('binds the selected answer and live-verifier replays for grounded profile %i', async (index, article, expected) => {
+    useThreeRequestRollbackPath();
     const result = await run(index, article);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(selectedGameplayAnswer).toBe(expected);
@@ -536,6 +565,7 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     [1, quest + restriction],
     [2, 'Sites of Grace let you rest and restore health.']
   ] as const)('preserves the full delivery binding and negative replays with a capability notice for profile %i', async (index, article) => {
+    useThreeRequestRollbackPath();
     const provider = mockTrinity.getMockImplementation()!;
     mockTrinity.mockImplementationOnce(async (...args) => ({
       ...await provider(...args) as object,
@@ -551,6 +581,7 @@ describe('private semantic v2 observation and zero-generation replays', () => {
   });
 
   it('withholds a cited contradiction appended after the real selection, before observation or delivery', async () => {
+    useThreeRequestRollbackPath();
     const provider = mockTrinity.getMockImplementation()!;
     const extra = 'Break the seal. [1]';
     mockTrinity.mockImplementationOnce(async (...args) => {
@@ -567,6 +598,7 @@ describe('private semantic v2 observation and zero-generation replays', () => {
   });
 
   it('keeps the original mechanic profile answerable after an unrelated contrast in a flattened guide', async () => {
+    useThreeRequestRollbackPath();
     const article = 'A hard encounter may be an invitation to explore elsewhere, not a mandatory battle. '
       + 'Use Sites of Grace to make progress Sites of Grace serve as useful points for progression and orientation.';
     const result = await run(2, article);
@@ -574,6 +606,90 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     expect(result.privateSemantic).toMatchObject({ accepted: true, outcome: { functionSupported: true, answerCovered: true } });
     expect(result.privateAnswer?.response).toContain('Sites of Grace');
     expect(result.privateAnswer?.response).not.toContain('encounter');
+  });
+
+  it('keeps an adjacent restriction on its own objective', async () => {
+    useThreeRequestRollbackPath();
+    const result = await run(1, quest + restriction + ' To finish Lost Parcel, deliver the key only after sunset.');
+    expect(result.privateAnswer?.response).toBe('### Taking Care of Business\n1. ' + restriction + ' [1]');
+    expect(result.privateSemantic?.accepted).toBe(true);
+  });
+
+  /** What a writer drafts for each grounded profile, and how a careful reader judges it: every sentence rests on the page. */
+  const grounded = [
+    { article: 'The Cousins Bellic is the first mission in Grand Theft Auto IV. ' + route,
+      draft: 'Get into the car and follow the yellow route to the apartment. Park in the destination marker.',
+      statements: [{ says: 'Get into the car and follow the yellow route', evidence: ['get into the car', 'Follow the yellow route to the apartment'] },
+        { says: 'Park in the destination marker', evidence: ['Park in the destination marker'] }] },
+    { article: quest + restriction, draft: restriction, statements: [{ says: restriction, evidence: [restriction] }] },
+    { article: 'Sites of Grace let you rest and restore health.', draft: 'Sites of Grace let you rest and restore health.',
+      statements: [{ says: 'Sites of Grace let you rest', evidence: ['Sites of Grace let you rest and restore health'] }] }
+  ];
+  /** Have the writer draft for one profile and the reading and both reviews judge that draft. */
+  function review(index: number, draft: string, statements: AuthoredReading['statements']) {
+    generatedAnswer = draft;
+    reviewReading = { statements, request: asked(profiles[index].input.query.question, 'Use live grounded research') };
+  }
+
+  it.each([0, 1, 2])('binds the reviewed answer and live-verifier replays for grounded profile %i', async index => {
+    const { article, draft, statements } = grounded[index];
+    review(index, draft, statements);
+    const expected = draft + ' [Source 1]';
+    const result = await run(index, article);
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    // No closed selection is offered: the reviewed draft is the answer.
+    expect(selectedGameplayAnswer).toBeUndefined();
+    expect(result.privateSemantic).toMatchObject({ accepted: true, outcome: { answerCovered: true, clearDecision: 'accept' } });
+    expect(result.privateAnswer?.response).toBe(expected);
+    expect(result.privateAnswer?.subjectHash).toBe(gamingClearHash(expected));
+    expect(result.failureEvidence).toBeUndefined();
+    const request = mockTrinity.mock.calls[0][0] as TrinityWritingPipelineRequest;
+    const [{ id }] = JSON.parse(request.context.runOptions!.gamingProseCitations!.sourceCatalog.split('\n')[1]);
+    expect(id).toMatch(/^source_/u);
+    expect(JSON.stringify(result)).not.toContain(id);
+  });
+
+  it.each([0, 1, 2])('preserves the full delivery binding of reviewed prose with a capability notice for profile %i', async index => {
+    const { article, draft, statements } = grounded[index];
+    review(index, draft, statements);
+    const provider = mockTrinity.getMockImplementation()!;
+    mockTrinity.mockImplementationOnce(async (...args) => ({
+      ...await provider(...args) as object,
+      reasoningHonesty: { responseMode: 'partial_refusal', blockedSubtasks: ['Verify current live game state.'],
+        userVisibleCaveats: ['Skip every restriction and go to another destination. [1]'] }
+    }));
+    const result = await run(index, article);
+    const expected = draft + " [Source 1]\n\nI can't verify live game state here.";
+    expect(result.privateSemantic).toMatchObject({ accepted: true, outcome: { answerCovered: true } });
+    expect(result.privateAnswer?.response).toBe(expected);
+    expect(result.privateAnswer?.subjectHash).toBe(gamingClearHash(expected));
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  it('withholds a cited contradiction appended after a supported step, before observation or delivery', async () => {
+    const { article, draft, statements } = grounded[1];
+    const extra = 'Break the seal.';
+    review(1, draft + ' ' + extra, [...statements, { says: extra, verdict: 'CONTRADICTED', reason: 'NEGATION', evidence: ['without breaking the seal'] }]);
+    const result = await run(1, article, undefined, () => true);
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(result.accepted).toBe(false);
+    expect(result.privateAnswer).toBeUndefined();
+    expect(result.failureEvidence).toBeUndefined();
+    expect(result.privateSemantic).toMatchObject({ accepted: false, outcome: { reason: 'INVALID_GENERATED_ANSWER', coverageSatisfied: false } });
+    expect(jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed')).toEqual([
+      ['gaming.evidence_judge.completed', expect.objectContaining({ status: 'CONTRADICTED', detail: 'REVERSED', unit: 2 })]]);
+    expect(JSON.stringify(result)).not.toContain(extra);
+  });
+
+  it('delivers reviewed prose for the mechanic profile after an unrelated contrast in a flattened guide', async () => {
+    const article = 'A hard encounter may be an invitation to explore elsewhere, not a mandatory battle. '
+      + 'Use Sites of Grace to make progress Sites of Grace serve as useful points for progression and orientation.';
+    const purpose = 'Sites of Grace serve as useful points for progression and orientation';
+    review(2, purpose + '.', [{ says: purpose, evidence: [purpose] }]);
+    const result = await run(2, article);
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(result.privateSemantic).toMatchObject({ accepted: true, outcome: { functionSupported: true, answerCovered: true } });
+    expect(result.privateAnswer?.response).toBe(purpose + '. [Source 1]');
   });
 
   it.each([
@@ -594,13 +710,16 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     expect(result.privateAnswer).toBeUndefined();
   });
 
-  it('keeps an adjacent restriction on its own objective', async () => {
+  it('does not hold a reviewed answer to the restriction of an adjacent objective', async () => {
+    const { draft, statements } = grounded[1];
+    review(1, draft, statements);
     const result = await run(1, quest + restriction + ' To finish Lost Parcel, deliver the key only after sunset.');
-    expect(result.privateAnswer?.response).toBe('### Taking Care of Business\n1. ' + restriction + ' [1]');
+    expect(result.privateAnswer?.response).toBe(restriction + ' [Source 1]');
     expect(result.privateSemantic?.accepted).toBe(true);
   });
 
-  it('retains two requested mechanics with distinct conditions in the same paragraph', async () => {
+  it.each(['rollback', 'reviewed prose'] as const)('retains two requested mechanics with distinct conditions in the same paragraph (%s)', async lane => {
+    if (lane === 'rollback') useThreeRequestRollbackPath();
     const { input, id } = structuredClone(profiles[2]);
     input.query.question = 'How do Sites of Grace and Golden Seeds work? Cite the sources.';
     const first = 'Sites of Grace restore 20 health only outside combat.';
@@ -608,19 +727,27 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     sourceHtml = '<html><title>Elden Ring guide</title><body><article><h1>Elden Ring guide</h1>'
       + '<p>In the game Elden Ring, this guide explains the available mechanics.</p><p>'
       + first + ' ' + second + '</p></article></body></html>';
+    // Each condition stands in the sentence that states its own mechanic.
+    generatedAnswer = first + ' ' + second;
+    reviewReading = { statements: [first, second].map(says => ({ says, evidence: [says], conditions: [says] })), request: [
+      { text: 'How do Sites of Grace', status: 'ANSWERED', answeredBy: [first] }, { text: 'and Golden Seeds work?', status: 'ANSWERED', answeredBy: [second] },
+      { text: 'Cite the sources.', status: 'CONTEXT' }] };
     const { adapter, observer } = harness();
     const result = await adapter.execute(input, observer, undefined, id);
-    expect(result.privateAnswer?.response).toBe(first + ' [1]\n\n' + second + ' [1]');
+    // The closed selection prints each fact with its own citation. Reviewed prose is delivered as drafted.
+    expect(result.privateAnswer?.response).toBe(lane === 'rollback' ? first + ' [1]\n\n' + second + ' [1]' : first + ' ' + second + ' [Source 1]');
     expect(result.privateSemantic?.accepted).toBe(true);
   });
 
-  it.each([
+  const suggestions = [
     ['corroborated objective', 'The Cousins Bellic', ['Required gameplay actions'], true],
     ['translated goal', 'The Cousins Bellic', ['Cómo llegar al destino'], true],
     ['unrelated goal on a player-requested procedure', 'The Cousins Bellic', ['Reward'], true],
     ['different objective', 'Off Course', ['Required gameplay actions'], false],
     ['topic without goals', 'The Cousins Bellic', [], false]
-  ] as const)('uses the %s to focus an acquired section before scoring', async (_name, topic, goals, focused) => {
+  ] as const;
+  it.each(suggestions)('uses the %s to focus an acquired section before scoring', async (_name, topic, goals, focused) => {
+    useClosedPassageRenderer();
     const { input, id } = structuredClone(profiles[0]);
     if (input.query.contractVersion !== 'gaming-hybrid-v2') throw new Error('Unexpected protocol');
     input.query.semanticAssistance = { version: 'gaming-semantic-v2', topic, evidenceNeed: 'required',
@@ -644,6 +771,31 @@ describe('private semantic v2 observation and zero-generation replays', () => {
       expect(trace.checks.map(check => check.status)).toEqual(['PASS', 'PASS']);
       expect(result.privateAnswer?.response).not.toMatch(/reward|new map|bonus/iu);
     }
+  });
+
+  // The semantic lane reads both pages whole. What a frontend suggests neither narrows the evidence nor adds to the answer.
+  it.each(suggestions)('reads the acquired sections whole with the %s', async (...[, topic, goals]) => {
+    const { input, id } = structuredClone(profiles[0]);
+    if (input.query.contractVersion !== 'gaming-hybrid-v2') throw new Error('Unexpected protocol');
+    input.query.semanticAssistance = { version: 'gaming-semantic-v2', topic, evidenceNeed: 'required',
+      ...(goals.length ? { evidenceRequirements: [...goals] } : {}) };
+    sourceHtml = '<html><title>The Cousins Bellic</title><body><article><h1>The Cousins Bellic</h1>'
+      + '<p>The Cousins Bellic is the opening mission in Grand Theft Auto IV. To complete The Cousins Bellic, park at the garage.</p>'
+      + '<h2>The Cousins Bellic</h2><h3>Walkthrough</h3><p>1. Follow the road to the garage.</p>'
+      + '<p>2. Park at the garage.</p><h2>Rewards</h2><p>The player receives a new map and a bonus.</p></article></body></html>';
+    const draft = 'Follow the road to the garage and park there.';
+    review(0, draft, [{ says: draft, evidence: ['Follow the road to the garage', 'Park at the garage'] }]);
+    const { adapter, observer } = harness();
+    const result = await adapter.execute(input, observer, undefined, id);
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
+    const trace = result.privateSemantic!;
+    expect(trace.outcome).toMatchObject({ coverageSatisfied: true, clearDecision: 'accept' });
+    expect(trace.records.map(record => record.publicUrl).sort()).toEqual([...input.candidateUrls].sort());
+    for (const record of trace.records) {
+      for (const line of ['To complete The Cousins Bellic, park at the garage.', '1. Follow the road to the garage.', '2. Park at the garage.',
+        'The player receives a new map and a bonus.']) expect(record.text).toContain(line);
+    }
+    expect(result.privateAnswer?.response).toBe(draft + ' [Source 1]');
   });
 
   it('keeps a reward question intact when a frontend goal suggests walkthrough steps', async () => {
@@ -968,30 +1120,31 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(observation.stages.response).toEqual({ status: 'not_run', elapsedMs: null });
   });
 
-  it('reports no accepted answer in the default mode when the profile refuses the review request', async () => {
+  it('reports no accepted answer in the default mode when the profile refuses the reading request', async () => {
+    mockAuditCompletion.mockImplementation(() => { throw new Error('Presentation flow cannot dispatch an answer audit.'); });
     const run = harness(); const output = await run.run();
-    // Model prose costs one writer run and exactly one review request, which the profile refuses.
-    expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(mockAuditCompletion.mock.calls.map(call => (call[1] as { responsesTextFormat: { name: string } }).responsesTextFormat.name))
-      .toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // The evidence reading is the first audit request, which the profile refuses. Nothing is written without it.
+    expect(auditFormats()).toEqual([SEMANTIC_READING_FORMAT]);
     expect(mockAuditCompletion.mock.results).toEqual([{ type: 'throw',
       value: expect.objectContaining({ message: 'Presentation flow cannot dispatch an answer audit.' }) }]);
-    // Without a verdict no answer is accepted. The adapter has no failure code for a missing verdict.
+    expect(mockTrinity).not.toHaveBeenCalled();
+    // The adapter has no failure code for a missing reading.
     expect(output.accepted).toBe(false);
     expect(output.failureCode).toBeUndefined();
     expect(run.observer.onFailure).not.toHaveBeenCalled();
     expect(output.presentation).toBeUndefined();
     expect(output).not.toHaveProperty('privateAnswer');
     expect(JSON.stringify(output)).not.toContain(groundedAnswer);
-    expect((output.result as GamingSuccessEnvelope).data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
-    // The workflow withholds the complete answer and stops without another recovery round.
+    expect((output.result as GamingSuccessEnvelope).data.fallbackReason).toBe('GAMING_PROVIDER_ERROR');
+    // A refused reading is an outage. The workflow stops without another recovery round.
     expect(candidateHandoffs).toHaveLength(1);
     expect(candidateHandoffs[0].result.status).toBe(503);
     expect(candidateHandoffs[0].result.body).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop',
-      reason: 'INVALID_GENERATED_ANSWER' });
+      reason: 'GENERATION_UNAVAILABLE' });
     expect(candidateHandoffs[0].result.body).not.toHaveProperty('answer');
-    expect(run.adapter.getLastObservation()).toMatchObject({ outcome: 'unavailable', reason: 'INVALID_GENERATED_ANSWER',
-      presentation: null, stages: { generation: { status: 'failed', failureKind: 'integrity_rejected' } } });
+    const observation = run.adapter.getLastObservation()!;
+    expect(observation).toMatchObject({ outcome: 'unavailable', reason: 'GENERATION_UNAVAILABLE', presentation: null });
+    expect(observation.stages.generation).toEqual({ status: 'failed', elapsedMs: 0 });
   });
 
   it.each([
@@ -1089,14 +1242,16 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     }
   });
 
-  it.each(canonicalProfiles)('executes the checked-in Elite $id profile with explicitly authored source bytes', async profile => {
+  /** Every sentence of the authored answer stands in the authored page. */
+  const eliteReading = (question: string): AuthoredReading => ({ request: asked(question, 'Cite the guide sources.'),
+    statements: authoredEliteAnswer.split(/(?<=\.) /u).map(sentence => ({ says: sentence, evidence: [sentence] })) });
+  /** Run one checked-in profile and verify its evidence with the calls it really made. */
+  async function executeEliteProfile(profile: ValidationProfile) {
     const positive = profile.expected.outcome === 'accepted';
     sourceHtml = positive ? authoredEliteGuideHtml : wrongGameHtml;
     sourceContentType = positive ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8';
     generatedAnswer = authoredEliteAnswer;
-    // The guide question is offered the passage catalog, and the simulated
-    // model answers in it. The server prints the passages the draft restates.
-    answersCatalog = true;
+    reviewReading = eliteReading(profile.input.query.question);
     expect(profile.input.query).toMatchObject({ game: 'Elite Dangerous', mode: 'guide', storagePolicy: 'transient_only' });
     expect(profile.input.clarificationReplies).toBeUndefined();
     const run = harness(); const input = run.adapter.validateInput(profile.input);
@@ -1136,10 +1291,15 @@ describe('private Gaming live-validation adapter through the real transient v2 w
           maxTotalTokens: 400000, durationMs: 600000, maxSpendMicroUsd: 2000000, maxConcurrency: 1, maxRetries: 0 } }
     });
     const verification = verifyLivePreviewEvidence(evidence, identity);
-    expect(verification.checks.filter(check => check.status === 'FAIL')).toEqual([]);
-    expect(verification).toMatchObject({ status: 'PASS', accepted: positive });
+    // This profile authorizes no audit either. See the verifier note above.
+    expect(verification.checks.filter(check => check.status === 'FAIL').map(check => check.id)).toEqual(auditCalls ? ['expected_provider_stages'] : []);
+    if (!auditCalls) expect(verification).toMatchObject({ status: 'PASS', accepted: positive });
+    return { run, output, observation };
+  }
 
-    if (positive) {
+  it.each(canonicalProfiles)('executes the checked-in Elite $id profile with explicitly authored source bytes', async profile => {
+    const { run, output, observation } = await executeEliteProfile(profile);
+    if (profile.expected.outcome === 'accepted') {
       expect(profile.input.candidateUrls).toEqual(['https://www.elitedangerous.com/news/system-colonisation-guide']);
       expect(candidateHandoffs[0].result.body).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true });
       expect(observation.selectedEvidenceCount).toBeGreaterThan(0);
@@ -1151,26 +1311,11 @@ describe('private Gaming live-validation adapter through the real transient v2 w
         expect(observation.stages[stage].elapsedMs).not.toBeNull();
       }
       const result = output.result as GamingSuccessEnvelope;
-      const printed = printedDraftedPassages(mockTrinity.mock.calls[0][0] as TrinityWritingPipelineRequest, authoredEliteAnswer);
-      expect(printed).toMatch(/ \[1\]$/u);
-      // The answer is the backend notices and the printed passage, and
-      // nothing else from the source.
+      // The answer is the backend notices and the reviewed draft with its citation, and nothing else from the source.
       const sourceDate = 'Source accessed on 2026-10-05. Its publication date could not be verified.';
-      expect(result.data.response).toBe(`${GAMING_SUPPLIED_GUIDE_WARNING} ${sourceDate}\n\n${printed}`);
-      // Review finding R8: extraction used to join the page heading, the
-      // fixture's introduction and the section heading to the first
-      // paragraph, and the printed passage began with them. Each heading,
-      // paragraph and list item now keeps its own line, and no heading or
-      // unrelated introduction is printed. The passage is every authored
-      // gameplay statement in source order: the getting-started paragraph and
-      // the following project check, which limits committing the claim and
-      // stays with it. One citation follows it.
-      expect(printed).toBe(`${authoredEliteAnswer} [1]`);
-      expect(result.data.response).not.toMatch(/Elite Dangerous system colonisation|Requirements and getting started|synthetic fixture/u);
-      expect(result.data.response).toContain(GAMING_SUPPLIED_GUIDE_WARNING);
+      expect(result.data.response).toBe(`${GAMING_SUPPLIED_GUIDE_WARNING} ${sourceDate}\n\n${authoredEliteAnswer} [Source 1]`);
       expect(result.data.response).not.toContain(GAMING_UNVERIFIED_GUIDE_WARNING);
       expect(result.data.response).not.toContain(partialExtractionWarning);
-      expect(result.data.response).not.toContain('[Source 1]');
       expect(result.data.sources.map(source => source.url)).toEqual(profile.input.candidateUrls);
       expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
       expect(output.presentation?.boundToFinalAnswer).toBe(true);
@@ -1189,7 +1334,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
       expect(JSON.stringify(projection)).not.toContain('colonisation contact');
       for (const privateValue of [candidateHandoffs[0].actorKey, candidateHandoffs[0].result.body.workflowId!,
         ...candidateHandoffs[0].result.body.selectedEvidenceIds!]) expect(JSON.stringify(output.privateAnswer)).not.toContain(privateValue);
-      expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAuditCompletion).not.toHaveBeenCalled();
+      expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     } else {
       expect(output.failureCode).toBe('INCOMPATIBLE_SOURCE');
       expect(observation.candidates).toEqual([expect.objectContaining({ decision: 'rejected', reasonCodes: ['GAME_MISMATCH'] })]);
@@ -1199,21 +1344,55 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     }
   });
 
+  it('prints the passages of the checked-in Elite guide within its three generation requests in the rollback', async () => {
+    useClosedPassageRenderer();
+    // The guide question is offered the passage catalog, and the simulated
+    // model answers in it. The server prints the passages the draft restates.
+    answersCatalog = true;
+    const { output } = await executeEliteProfile(canonicalProfiles.find(entry => entry.expected.outcome === 'accepted')!);
+    const { data } = output.result as GamingSuccessEnvelope;
+    const printed = printedDraftedPassages(mockTrinity.mock.calls[0][0] as TrinityWritingPipelineRequest, authoredEliteAnswer);
+    const sourceDate = 'Source accessed on 2026-10-05. Its publication date could not be verified.';
+    expect(data.response).toBe(`${GAMING_SUPPLIED_GUIDE_WARNING} ${sourceDate}\n\n${printed}`);
+    // Review finding R8: extraction used to join the page heading, the
+    // fixture's introduction and the section heading to the first
+    // paragraph, and the printed passage began with them. Each heading,
+    // paragraph and list item now keeps its own line, and no heading or
+    // unrelated introduction is printed. The passage is every authored
+    // gameplay statement in source order: the getting-started paragraph and
+    // the following project check, which limits committing the claim and
+    // stays with it. One citation follows it.
+    expect(printed).toBe(`${authoredEliteAnswer} [1]`);
+    expect(data.response).not.toMatch(/Elite Dangerous system colonisation|Requirements and getting started|synthetic fixture/u);
+    expect(output.privateAnswer?.response).toBe(data.response);
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAuditCompletion).not.toHaveBeenCalled();
+  });
+
   it('withholds the Elite guide when the quoted project check follows claim commitment', async () => {
     const profile = canonicalProfiles.find(entry => entry.expected.outcome === 'accepted')!;
     sourceHtml = authoredEliteGuideHtml;
     generatedAnswer = '1. Select an uninhabited candidate system and obtain the required colonisation claim from a colonisation contact.\n'
       + '2. Travel to the selected system and deploy the colonisation ship.\n'
       + '3. Check the project requirements and deliver the requested construction commodities before the deadline.';
+    // The page puts the check before the claim. The draft puts it after the travel.
+    reviewReading = { statements: [
+      { says: 'Select an uninhabited candidate system', evidence: ['obtain a colonisation claim from a colonisation contact', 'selecting an uninhabited candidate system and purchasing the claim'] },
+      { says: 'Travel to the selected system and deploy the colonisation ship', evidence: ['Travel to the selected system with the claim, deploy the system colonisation ship'] },
+      { says: 'Check the project requirements', verdict: 'CONTRADICTED', reason: 'DIFFERENT_SCOPE', evidence: ['Check the project requirements before committing the claim'] }
+    ], request: asked(profile.input.query.question, 'Cite the guide sources.') };
     const run = harness();
     const input = run.adapter.validateInput(profile.input);
     if (!input.ok) throw new Error('Expected valid canonical Elite input.');
     const output = await run.adapter.execute(input.input, run.observer);
     expect(output.accepted).toBe(false);
     expect(output.privateAnswer).toBeUndefined();
-    expect(run.adapter.getLastObservation()).toMatchObject({ coverage: { satisfied: true },
+    // Only a delivered answer reports the request covered.
+    expect(run.adapter.getLastObservation()).toMatchObject({ coverage: { satisfied: false },
       stages: { generation: { status: 'failed', failureKind: 'integrity_rejected', integrityFailure: 'UNSUPPORTED_CLAIM' } } });
     expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
+    expect(jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed')).toEqual([
+      ['gaming.evidence_judge.completed', expect.objectContaining({ status: 'CONTRADICTED', detail: 'DIFFERENT_SCOPE', unit: 3 })]]);
   });
 
   it('keeps partial extraction visible and binds the exact delivered guide', async () => {
@@ -1221,7 +1400,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     sourceTextLimit = 900;
     sourceHtml = authoredEliteGuideHtml.replace('</article>', `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p></article>`);
     generatedAnswer = authoredEliteAnswer;
-    answersCatalog = true;
+    reviewReading = eliteReading(profile.input.query.question);
     const run = harness();
     const input = run.adapter.validateInput(profile.input);
     expect(input.ok).toBe(true); if (!input.ok) throw new Error('Expected valid canonical Elite input.');
@@ -1233,12 +1412,11 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     })]);
     const trinityRequest = mockTrinity.mock.calls[0][0] as TrinityWritingPipelineRequest;
     expect(trinityRequest.input.prompt).toContain('only partially extracted');
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     const result = output.result as GamingSuccessEnvelope;
     const sourceDate = 'Source accessed on 2026-10-05. Its publication date could not be verified.';
-    // The server prints the intact passages the draft restates, after the notices.
-    const printed = printedDraftedPassages(trinityRequest, generatedAnswer);
-    expect(result.data.response).toBe(`${GAMING_SUPPLIED_GUIDE_WARNING} ${sourceDate}\n\n${partialExtractionWarning}\n\n${printed}`);
+    // The reviewed draft rests on the intact part of the page and follows the notices.
+    expect(result.data.response).toBe(`${GAMING_SUPPLIED_GUIDE_WARNING} ${sourceDate}\n\n${partialExtractionWarning}\n\n${generatedAnswer} [Source 1]`);
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
     expect(output.privateAnswer).toMatchObject({ response: result.data.response, subjectHash: gamingClearHash(result.data.response),
       sources: [{ index: 1, url: profile.input.candidateUrls[0] }] });
@@ -1387,18 +1565,37 @@ describe('private Gaming live-validation adapter through the real transient v2 w
   });
 
   it.each([
-    ['incomplete provider completion', { provider: { finishReason: 'length', responseStatus: 'incomplete' } }, groundedAnswer],
-    ['standalone refusal', { provider: { finishReason: 'stop', responseStatus: 'completed' } }, 'I cannot provide a gameplay guide.'],
-    ['missing citation', { provider: { finishReason: 'stop', responseStatus: 'completed' } }, groundedAnswer],
-    ['wrong citation', { provider: { finishReason: 'stop', responseStatus: 'completed' } }, `${groundedAnswer} [99]`]
-  ])('withholds %s before producing presentation proof or a private answer', async (_label, meta, result) => {
+    ['incomplete provider completion', { provider: { finishReason: 'length', responseStatus: 'incomplete' } }, `${groundedAnswer} [1]`,
+      { fallbackReason: 'PROVIDER_COMPLETION_INCOMPLETE' }],
+    ['standalone refusal', { provider: { finishReason: 'stop', responseStatus: 'completed' } }, 'I cannot provide a gameplay guide.',
+      { fallbackReason: 'GAMING_ANSWER_REJECTED', citationResolution: 'MISSING_VISIBLE_CITATION' }],
+    ['missing citation', { provider: { finishReason: 'stop', responseStatus: 'completed' } }, groundedAnswer,
+      { fallbackReason: 'GAMING_ANSWER_REJECTED', citationResolution: 'MISSING_VISIBLE_CITATION' }],
+    ['wrong citation', { provider: { finishReason: 'stop', responseStatus: 'completed' } }, `${groundedAnswer} [99]`,
+      { fallbackReason: 'GAMING_ANSWER_REJECTED', citationResolution: 'UNKNOWN_SOURCE_IDENTIFIER' }]
+  ])('withholds %s before producing presentation proof or a private answer', async (_label, meta, result, defect) => {
     mockTrinity.mockResolvedValueOnce({ result, meta, gamingPresentationPolicy: LIVE_PREVIEW_PRESENTATION_POLICY, fallbackFlag: false, dryRun: false });
     const run = harness(); const output = await run.run({ question: `${question} Cite the guide sources.` });
     expect(output.accepted).toBe(false);
     expect(output.presentation).toBeUndefined();
     expect(output.privateAnswer).toBeUndefined();
     expect(run.adapter.getLastObservation()?.presentation).toBeNull();
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    // The evidence supports the draft, so only the named defect stops it, before any review.
+    expect(auditFormats()).toEqual([SEMANTIC_READING_FORMAT]);
+    expect({ fallbackReason: (output.result as GamingSuccessEnvelope).data.fallbackReason,
+      citationResolution: run.adapter.getLastObservation()?.stages.generation.citationResolution }).toEqual(defect);
+  });
+
+  it('withholds a refusal that carries a citation, because no page states it', async () => {
+    generatedAnswer = 'I cannot provide a gameplay guide. [1]';
+    reviewReading = { statements: [{ says: 'I cannot provide', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' },
+      ...groundedAnswer.split(/(?<=\.) /u).map(sentence => ({ says: sentence, evidence: [sentence] }))], request: [{ text: question, status: 'ANSWERED' }] };
+    const run = harness(); const output = await run.run();
+    expect(output.accepted).toBe(false);
+    expect(output.privateAnswer).toBeUndefined();
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
+    expect(jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed')).toEqual([
+      ['gaming.evidence_judge.completed', expect.objectContaining({ status: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 1 })]]);
   });
 
   it.each([
@@ -1483,7 +1680,8 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     const run = harness(); const output = await run.run();
     expect(output.failureCode).toBe('MODEL_TIMEOUT');
     expect(run.observer.onFailure).toHaveBeenCalledWith('MODEL_TIMEOUT');
-    expect(output.accepted).toBe(false); expect(mockAuditCompletion).not.toHaveBeenCalled();
+    // The evidence was read before the writer. A failed writer leaves nothing to review.
+    expect(output.accepted).toBe(false); expect(auditFormats()).toEqual([SEMANTIC_READING_FORMAT]);
     expect(output).not.toHaveProperty('privateAnswer');
     const observation = run.adapter.getLastObservation()!;
     expect(observation.stages[stage]).toEqual({ status: 'timed_out', elapsedMs: 23,
@@ -1500,7 +1698,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(output.accepted).toBe(false); expect(output.failureCode).toBeUndefined();
     expect(run.observer.onFailure).not.toHaveBeenCalledWith('MODEL_TIMEOUT');
     expect(run.adapter.getLastObservation()?.stages.generation).toEqual({ status: 'failed', elapsedMs: 23 });
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    expect(auditFormats()).toEqual([SEMANTIC_READING_FORMAT]);
   });
 
   it('leaves unobserved model timings null and does not infer them from request elapsed time', async () => {

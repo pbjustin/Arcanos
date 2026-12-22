@@ -9,7 +9,8 @@ import { GamingResolvedSourceHarness } from './testUtils/gamingResolvedSourceHar
 import { deliverDraftedGamingAnswer, gamingPassageClaim, readOfferedGamingPassages,
   type GamingEvidenceClaim, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import { createGamingLifecycleDrain } from './testUtils/gamingLifecycleDrain.js';
-import { SEMANTIC_JUDGE_FORMAT, readOfferedSemanticReview, readOfferedSourceNumbers, semanticReviewCompletion } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, readOfferedSemanticReview, readOfferedSourceNumbers,
+  semanticReviewCompletion, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import { gamingClearHash } from '../src/shared/gaming/gamingClearPolicy.js';
 import type { GamingHybridResult } from '../src/services/gamingHybridKnowledge.js';
 
@@ -21,15 +22,20 @@ const mockTrinity = jest.fn();
 const mockAuditCompletion = jest.fn();
 /** The text format of every audit-lane request, in order. */
 const auditFormats = () => mockAuditCompletion.mock.calls.map(([, params]: any) => params?.responsesTextFormat?.name);
+/** What one of those requests showed its model. */
+const audited = (format: string) => String((mockAuditCompletion.mock.calls.find(([, params]: any) => params.responsesTextFormat.name === format)![1] as any)
+  .messages[1].content);
+/** How a careful reader judges the evidence and the draft. Without one, the draft only repeats its own acquired page. */
+let reviewReading: AuthoredReading | undefined;
 
 function presentationResult(result: string) {
   return { result, gamingPresentationPolicy: 'gaming-clear-presentation/v1' as const,
     meta: { provider: { finishReason: 'stop', responseStatus: 'completed' } } };
 }
-/** What a mocked Trinity run returns for the answer a model drafted. Offered
- * the closed evidence contract, the model sends no prose: it returns the
- * offered passages its draft restates and Trinity returns the server's
- * rendering of them. Without the contract the draft is the answer. */
+/** What a mocked Trinity run returns for the answer a model drafted: the draft.
+ * Only the legacy rollback offers the closed evidence contract. The model then
+ * sends no prose: it returns the offered passages its draft restates and
+ * Trinity returns the server's rendering of them. */
 function draftedAnswer(providerRequest: any, draft: string) {
   const runOptions = providerRequest?.context?.runOptions;
   return presentationResult(runOptions?.gamingEvidenceClaims
@@ -289,8 +295,8 @@ describe('Gaming hybrid durable lifecycle', () => {
     const noUrl = await createGamingHybridWorkflow().query({ contractVersion, idempotencyKey: 'redirect-stored-query-1',
       game: SOURCE_GAME, question: input.prompt }, context);
     expect(noUrl.body.answer?.sources[0].url).toBe('https://guides.example.org/observatory-v1');
-    // The server prints the stored passage and cites that final URL as its source.
-    expect(noUrl.body.answer?.response).toBe(`${PASSAGE} [1]`);
+    // The reviewed draft cites that final URL as its source.
+    expect(noUrl.body.answer?.response).toBe(`${PASSAGE} [Source 1]`);
     expect(mockHttp).toHaveBeenCalledTimes(4);
     const priorHttp = mockHttp.getMockImplementation()!;
     mockHttp.mockImplementation(async (url: string, options: any) => new globalThis.URL(url).pathname === '/amber-vault'
@@ -444,15 +450,15 @@ describe('Gaming hybrid durable lifecycle', () => {
     jest.clearAllMocks();
     // A failed earlier assertion must not leak an unconsumed one-shot transport
     // or provider response into a different lifecycle scenario.
-    mockHttp.mockReset(); mockTrinity.mockReset(); mockAuditCompletion.mockReset();
+    mockHttp.mockReset(); mockTrinity.mockReset(); mockAuditCompletion.mockReset(); reviewReading = undefined;
     prior = Object.fromEntries(Object.keys(environment).map(key => [key, process.env[key]]));
     Object.assign(process.env, environment);
     jest.spyOn(logger, 'info').mockImplementation(() => undefined);
     jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
     jest.spyOn(logger, 'error').mockImplementation(() => undefined);
     mockAuditCompletion.mockImplementation((_client: unknown, params: any) => {
-      // Every reviewed answer in this suite repeats its own acquired guide word for word, so its review is supported.
-      const review = semanticReviewCompletion(params);
+      // The reviewed answers of this suite repeat their own acquired guide word for word, so its reading and review support them.
+      const review = semanticReviewCompletion(params, reviewReading);
       if (review) return review;
       throw new Error('The retired Gaming answer audit was dispatched.');
     });
@@ -538,8 +544,8 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(result.body.effectivePatch).toBeUndefined();
     expect(mockHttp).toHaveBeenCalledTimes(1);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    // Model-written build prose gets exactly one semantic review and no other audit request.
-    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // One reading of the evidence, one review of the prose with its counter-review, and no other audit request.
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(result.body.answer?.response).toContain(result.body.qualification);
     expect(mockTrinity).toHaveBeenCalledWith(expect.objectContaining({
       context: expect.objectContaining({ runOptions: expect.objectContaining({ gamingPresentationPolicy: 'gaming-clear-presentation/v1' }) })
@@ -682,8 +688,8 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(verified.body.answer?.response).toContain('[Source 1]');
     expect(verified.body.answer?.sources.map(source => source.url)).toEqual([guideUrl]);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    // Model-written build prose gets exactly one semantic review and no other audit request.
-    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // One reading of the evidence, one review of the prose with its counter-review, and no other audit request.
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.currentness.operation_started')).toHaveLength(1);
     expect((await workflow.candidates(officialRequest, context)).body.answer).toEqual(verified.body.answer);
     expect((await workflow.candidates({ ...officialRequest, idempotencyKey: 'failed-index-extra-round' }, context)).status).toBe(409);
@@ -722,8 +728,8 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect((await workflow.candidates({ ...officialRequest, idempotencyKey: 'registry-extra-round' }, context)).status).toBe(409);
     expect(mockHttp).toHaveBeenCalledTimes(5);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    // One answer gets one semantic review. Replays of it request none.
-    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // One answer gets one reading and one review. Replays of it request none.
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     const lifecycle = jest.mocked(logger.info).mock.calls;
     expect(lifecycle.filter(([event]) => event === 'gaming.currentness.operation_started')).toHaveLength(1);
     expect(lifecycle.filter(([event]) => event === 'gaming.currentness.exhausted')).toHaveLength(0);
@@ -844,11 +850,11 @@ describe('Gaming hybrid durable lifecycle', () => {
           // applicability: it stays a listed source and decides the status above, and is evidence for no statement.
           const offered = readOfferedSourceNumbers(String((mockTrinity.mock.calls[0][0] as any).input.prompt));
           expect([...offered]).toEqual([[guideUrl, guideSourceNumber]]);
-          const review = readOfferedSemanticReview(String((mockAuditCompletion.mock.calls[0][1] as any).messages[1].content));
+          const review = readOfferedSemanticReview(audited(SEMANTIC_JUDGE_FORMAT));
           expect(review.passages.length).toBeGreaterThan(0);
           expect(review.passages.every(passage => passage.source === guideSourceNumber)).toBe(true);
           expect(review.blocks.flatMap(block => block.sources)).toEqual([guideSourceNumber]);
-          for (const text of [providerInput, JSON.stringify(review)]) {
+          for (const text of [providerInput, ...SEMANTIC_AUDIT_FORMATS.map(audited)]) {
             for (const indexText of [indexUrl, freshMarker, backendAttestation]) expect(text).not.toContain(indexText);
           }
         }
@@ -867,8 +873,8 @@ describe('Gaming hybrid durable lifecycle', () => {
       expect((await workflow.candidates({ ...gameplayRequest, idempotencyKey: 'same-url-refresh-extra-gameplay' }, context)).status).toBe(409);
       expect(acquisitionPaths).toEqual(['/swtor-healer-talents', '/patchnotes', '/patchnotes']);
       expect(mockTrinity).toHaveBeenCalledTimes(conflict ? 0 : 1);
-      // The written answer gets one semantic review. A currentness conflict stops before any provider request.
-      expect(auditFormats()).toEqual(conflict || prose === 'legacy' ? [] : [SEMANTIC_JUDGE_FORMAT]);
+      // The written answer gets one reading and one review. A currentness conflict stops before any provider request.
+      expect(auditFormats()).toEqual(conflict || prose === 'legacy' ? [] : SEMANTIC_AUDIT_FORMATS);
       expect(database.queries).toHaveLength(sqlReads);
       expect(database.queries.some(sql => /^(?:INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/iu.test(sql))).toBe(false);
       expect(database.source).toBeUndefined();
@@ -928,8 +934,8 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(verified.body.answer?.response).toContain('[Source 1]');
     expect(verified.body.answer?.sources.map(source => source.url)).toEqual(expect.arrayContaining([guideUrl, indexUrl]));
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    // Model-written build prose gets exactly one semantic review and no other audit request.
-    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // One reading of the evidence, one review of the prose with its counter-review, and no other audit request.
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(mockTrinity.mock.calls[0][0]).toMatchObject({ input: { body: { platform: 'PC', region: 'EU', mode: 'build' } } });
     const official = { contractVersion, workflowId: missing.body.workflowId, idempotencyKey: 'mage-official-fixture',
       discoveryType: 'currentness_verification', candidates: [{ url: indexUrl }, { url: articleUrl }] };
@@ -941,7 +947,7 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(mockHttp).toHaveBeenCalledTimes(5);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
     // Replays and a refused second operation request no further review.
-    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(jobs.size).toBe(0);
     expect(database.queries.some(sql => /^(?:INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/iu.test(sql))).toBe(false);
   });
@@ -997,8 +1003,8 @@ describe('Gaming hybrid durable lifecycle', () => {
     }
     expect(mockHttp).toHaveBeenCalledTimes(5);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    // One answer gets one semantic review. Replays of it request none.
-    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // One answer gets one reading and one review. Replays of it request none.
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(jobs.size).toBe(0);
     expect(database.records).toHaveLength(0);
     expect(database.revisions).toHaveLength(0);
@@ -1062,8 +1068,8 @@ describe('Gaming hybrid durable lifecycle', () => {
     }
     expect(mockHttp).toHaveBeenCalledTimes(5);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    // Build prose gets one semantic review. The guide prints acquired passages and gets none.
-    expect(auditFormats()).toEqual(expected.mode === 'guide' ? [] : [SEMANTIC_JUDGE_FORMAT]);
+    // The refused replay reads and reviews nothing.
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(database.queries).toHaveLength(sqlCalls);
     expect(jobs.size).toBe(0);
     expect(database.queries.some(sql => /^(?:INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/iu.test(sql))).toBe(false);
@@ -1251,9 +1257,8 @@ describe('Gaming hybrid durable lifecycle', () => {
     const candidateRequest = { contractVersion, workflowId: first.body.workflowId, idempotencyKey: 'discovery-operation-1', candidates: [{ url: URL, claimedCategory: 'official', claimedPublisher: 'untrusted publisher' }] };
     const discovered = await workflow.candidates(candidateRequest, context);
     expect(discovered.body).toMatchObject({ state: 'answer_ready', evidenceSelected: true, freshnessStatus: 'current' });
-    // The answer is the acquired passage printed by the server with its own
-    // citation, not the draft with its [Source 1] marker.
-    expect(discovered.body.answer?.response).toBe(`${PASSAGE} [1]`);
+    // The reviewed draft is delivered as written, with its own citation.
+    expect(discovered.body.answer?.response).toBe(`${PASSAGE} [Source 1]`);
     expect(discovered.body.answer?.sources.map(source => source.url)).toEqual([URL]);
     expect(discovered.body.answer?.provenance).toBe('arcanos-trinity');
     expect(discovered.body.candidates?.[0]).toMatchObject({ decision: 'eligible_for_ingestion', sourceCategory: 'unreviewed' });
@@ -1275,8 +1280,10 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(status.payload).toMatchObject({ status: 'completed', sources: [{ status: 'stored' }] });
     const later = await workflow.query({ ...query, idempotencyKey: 'query-operation-2' }, context);
     expect(later.body).toMatchObject({ state: 'answer_ready', sourceKnown: true, evidenceSelected: true, freshnessStatus: 'current' });
-    expect(later.body.answer?.response).toBe(`${PASSAGE} [1]`);
+    expect(later.body.answer?.response).toBe(`${PASSAGE} [Source 1]`);
     expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(2);
+    // The stored evidence is read and its answer reviewed anew. Neither the reading nor the verdict on the acquired page is reused.
+    expect(auditFormats()).toEqual([...SEMANTIC_AUDIT_FORMATS, ...SEMANTIC_AUDIT_FORMATS]);
     const logged = JSON.stringify((logger.info as jest.Mock).mock.calls);
     expect(logged).not.toContain(PASSAGE); expect(logged).not.toContain(context.actorKey);
   });
@@ -1332,9 +1339,12 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(evaluated.accepted[0].sourceAssessment.dimensionScores.clarity.reasonCodes).toContain('INTELLIGIBLE_HEADER_VALUE_RELATIONSHIPS');
     expect(evaluated.knowledge.evidence?.[0].evidenceUnits?.[0].provenance).toMatchObject({ sourceUrl: URL, strategy: 'html_table' });
     mockHttp.mockClear();
+    const draft = 'This source reports TEST-ORION-01 → B 2 → PML 7 → Platinum. [Source 1]';
+    reviewReading = { statements: [{ says: 'TEST-ORION-01 → B 2 → PML 7 → Platinum',
+      evidence: ['System: TEST-ORION-01', 'Body: B 2', 'Site: PML 7', 'Resource: Platinum'] }], request: [{ text: locationQuestion, status: 'ANSWERED' }] };
     mockTrinity.mockImplementation((request: any) => {
       expect(JSON.stringify(request)).toContain('TEST-ORION-01');
-      return draftedAnswer(request, 'This source reports TEST-ORION-01 → B 2 → PML 7 → Platinum. Current applicability is unverified. [Source 1]');
+      return draftedAnswer(request, draft);
     });
     const workflow = createGamingHybridWorkflow();
     const query = { contractVersion, idempotencyKey: 'structured-query-1', game: SOURCE_GAME,
@@ -1344,16 +1354,8 @@ describe('Gaming hybrid durable lifecycle', () => {
     const found = await workflow.candidates({ contractVersion, workflowId: first.body.workflowId,
       idempotencyKey: 'structured-candidates-1', candidates: [{ url: URL }] }, context);
     expect(found.body).toMatchObject({ state: 'answer_ready', evidenceSelected: true, freshnessStatus: 'unverified' });
-    expect(found.body.answer?.response).toContain('PML 7');
-    // The server prints the acquired record with its own citation. The draft's
-    // arrow layout and its caveat have no channel: applicability is stated by
-    // the server-owned qualification.
-    for (const field of ['System: TEST-ORION-01', 'Body: B 2', 'Site: PML 7', 'Resource: Platinum']) {
-      expect(found.body.answer?.response).toContain(field);
-    }
-    expect(found.body.answer?.response).toMatch(/ \[1\]$/u);
-    expect(found.body.answer?.response).not.toContain('→');
-    expect(found.body.answer?.response).not.toContain('Current applicability is unverified');
+    // The draft's own layout of the acquired record is delivered. Applicability is stated by the server-owned qualification.
+    expect(found.body.answer?.response).toBe(draft);
     expect(found.body.answer?.sources[0].url).toBe(URL);
     expect(found.body.qualification).toContain('Current in-game applicability is unverified');
     const queued = await workflow.ingest({ contractVersion, workflowId: first.body.workflowId,
@@ -1365,7 +1367,6 @@ describe('Gaming hybrid durable lifecycle', () => {
     const later = await workflow.query({ ...query, idempotencyKey: 'structured-query-2' }, context);
     expect(later.body).toMatchObject({ state: 'answer_ready', sourceKnown: true, evidenceSelected: true, freshnessStatus: 'unverified' });
     expect(later.body.answer?.response).toBe(found.body.answer?.response);
-    expect(later.body.answer?.response).toContain('PML 7');
     expect(later.body.answer?.sources[0].url).toBe(URL);
     expect(mockHttp).toHaveBeenCalledTimes(2);
     expect(mockTrinity).toHaveBeenCalledTimes(2);
@@ -1622,24 +1623,20 @@ describe('Gaming hybrid durable lifecycle', () => {
       timeoutPhase: 'reasoning', sourceKnown: true, evidenceSelected: true
     })]);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    // The evidence was read. The writer failed, so there is nothing to review.
+    expect(auditFormats()).toEqual([SEMANTIC_READING_FORMAT]);
     expect(jobs.size).toBe(0);
   });
 
-  // The closed evidence contract gives a draft's citation markers and links no
-  // channel, so the answer check is exercised with what can still reach it:
-  // evidence that was not offered, a URL carried in a claim field, and prose
-  // returned in place of the server's rendering. Each row names its reason.
+  // Every draft repeats the acquired passage, so the models support it and only the named control can stop it.
   it.each([
-    ['no presentation provenance', 'GENERATION_UNAVAILABLE',
+    ['no presentation provenance', 'GENERATION_UNAVAILABLE', undefined,
       () => ({ result: PASSAGE + ' [Source 1]', meta: { provider: { finishReason: 'stop', responseStatus: 'completed' } } })],
-    ['a selection of evidence that was not offered', 'INVALID_GENERATED_ANSWER', (providerRequest: any) =>
-      selectedAnswer(providerRequest, ([row]) => [{ ...gamingPassageClaim(row), evidenceId: 'evidence_not_offered' }])],
-    ['an unselected URL carried in a claim field', 'INVALID_GENERATED_ANSWER', (providerRequest: any) =>
-      selectedAnswer(providerRequest, ([row]) => [{ ...gamingPassageClaim(row), value: 'https://not-selected.example/guide' }])],
-    ['prose citing an out-of-range source in place of the selection', 'INVALID_GENERATED_ANSWER',
-      () => presentationResult(PASSAGE + ' [Source 9]')]
-  ])('withholds v2 answer_ready after generation with %s', async (_failure, reason, generate) => {
+    ['an out-of-range citation', 'INVALID_GENERATED_ANSWER', 'CITATION_NOT_FOUND', () => presentationResult(PASSAGE + ' [Source 9]')],
+    ['an unselected citation URL', 'INVALID_GENERATED_ANSWER', 'CITATION_SOURCE_MISMATCH',
+      () => presentationResult(PASSAGE + ' [1](https://not-selected.example/guide)')],
+    ['no citation', 'INVALID_GENERATED_ANSWER', 'CITATION_NOT_FOUND', () => presentationResult(PASSAGE)]
+  ])('withholds a v2 draft with %s before any review of it', async (_failure, reason, integrity, generate) => {
     mockTrinity.mockImplementationOnce(generate);
     const workflow = createGamingHybridWorkflow();
     const queried = await workflow.query({ contractVersion: 'gaming-hybrid-v2', idempotencyKey: 'v2-integrity-failure-query',
@@ -1651,36 +1648,82 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(result).toMatchObject({ status: 503, body: { state: 'temporarily_unavailable',
       frontendOutcome: 'temporarily_unavailable', nextAction: 'stop', reason, sourceKnown: true, evidenceSelected: true } });
     expect(result.body.answer).toBeUndefined();
-    expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    expect(jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.answer.integrity_rejected')
+      .map(([, fields]) => fields?.reason)).toEqual(integrity ? [integrity] : []);
+    expect(auditFormats()).toEqual([SEMANTIC_READING_FORMAT]);
     expect(await workflow.candidates(submission, context)).toEqual(result);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    expect(auditFormats()).toEqual([SEMANTIC_READING_FORMAT]);
     expect(jobs.size).toBe(0);
   });
 
-  // A drafted citation marker or link is not part of a selection. The server
-  // prints the selected passage with its own source, so the draft's reference
-  // cannot reach the answer and no longer withholds it.
-  it.each([
-    ['an out-of-range citation', ' [Source 9]'],
-    ['an unselected citation URL', ' [1](https://not-selected.example/guide)']
-  ])('prints the selected v2 passage with its own source when the draft carried %s', async (_reference, reference) => {
-    mockTrinity.mockImplementationOnce((providerRequest: any) => draftedAnswer(providerRequest, PASSAGE + reference));
-    const workflow = createGamingHybridWorkflow();
-    const queried = await workflow.query({ contractVersion: 'gaming-hybrid-v2', idempotencyKey: 'v2-draft-reference-query',
-      game: input.game, mode: 'guide', question: input.prompt, currentArea: 'obsidian observatory',
-      spoilerTolerance: 'none', storagePolicy: 'transient_only' }, context);
-    const result = await workflow.candidates({ contractVersion: 'gaming-hybrid-v2', workflowId: queried.body.workflowId,
-      expectedRevision: queried.body.revision, idempotencyKey: 'v2-draft-reference-candidate', candidates: [{ url: URL }] }, context);
-    expect(result).toMatchObject({ status: 200, body: { state: 'answer_ready', nextAction: 'answer',
-      reason: 'ACCEPTED_EVIDENCE', sourceKnown: true, evidenceSelected: true, coverageSatisfied: true } });
-    expect(result.body.answer?.response).toBe(`${PASSAGE} [1]`);
-    expect(result.body.answer?.sources.map(source => source.url)).toEqual([URL]);
-    expect(result.body.answer?.response).not.toContain('[Source 9]');
-    expect(result.body.answer?.response).not.toContain('not-selected.example');
-    expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+  // The closed passage renderer runs only in the legacy mode, which exists as the rollback. Remove with that mode.
+  describe('the closed passage renderer of the legacy rollback', () => {
+    let savedMode: string | undefined;
+    beforeEach(() => {
+      savedMode = process.env.ARCANOS_GAMING_EVIDENCE_JUDGE;
+      process.env.ARCANOS_GAMING_EVIDENCE_JUDGE = 'legacy';
+    });
+    afterEach(() => {
+      if (savedMode === undefined) delete process.env.ARCANOS_GAMING_EVIDENCE_JUDGE; else process.env.ARCANOS_GAMING_EVIDENCE_JUDGE = savedMode;
+    });
+
+    // The closed evidence contract gives a draft's citation markers and links no
+    // channel, so the answer check is exercised with what can still reach it:
+    // evidence that was not offered, a URL carried in a claim field, and prose
+    // returned in place of the server's rendering. Each row names its reason.
+    it.each([
+      ['no presentation provenance', 'GENERATION_UNAVAILABLE',
+        () => ({ result: PASSAGE + ' [Source 1]', meta: { provider: { finishReason: 'stop', responseStatus: 'completed' } } })],
+      ['a selection of evidence that was not offered', 'INVALID_GENERATED_ANSWER', (providerRequest: any) =>
+        selectedAnswer(providerRequest, ([row]) => [{ ...gamingPassageClaim(row), evidenceId: 'evidence_not_offered' }])],
+      ['an unselected URL carried in a claim field', 'INVALID_GENERATED_ANSWER', (providerRequest: any) =>
+        selectedAnswer(providerRequest, ([row]) => [{ ...gamingPassageClaim(row), value: 'https://not-selected.example/guide' }])],
+      ['prose citing an out-of-range source in place of the selection', 'INVALID_GENERATED_ANSWER',
+        () => presentationResult(PASSAGE + ' [Source 9]')]
+    ])('withholds v2 answer_ready after generation with %s', async (_failure, reason, generate) => {
+      mockTrinity.mockImplementationOnce(generate);
+      const workflow = createGamingHybridWorkflow();
+      const queried = await workflow.query({ contractVersion: 'gaming-hybrid-v2', idempotencyKey: 'v2-integrity-failure-query',
+        game: input.game, mode: 'guide', question: input.prompt, currentArea: 'obsidian observatory',
+        spoilerTolerance: 'none', storagePolicy: 'transient_only' }, context);
+      const submission = { contractVersion: 'gaming-hybrid-v2', workflowId: queried.body.workflowId,
+        expectedRevision: queried.body.revision, idempotencyKey: 'v2-integrity-failure-candidate', candidates: [{ url: URL }] };
+      const result = await workflow.candidates(submission, context);
+      expect(result).toMatchObject({ status: 503, body: { state: 'temporarily_unavailable',
+        frontendOutcome: 'temporarily_unavailable', nextAction: 'stop', reason, sourceKnown: true, evidenceSelected: true } });
+      expect(result.body.answer).toBeUndefined();
+      expect(mockTrinity).toHaveBeenCalledTimes(1);
+      expect(mockAuditCompletion).not.toHaveBeenCalled();
+      expect(await workflow.candidates(submission, context)).toEqual(result);
+      expect(mockTrinity).toHaveBeenCalledTimes(1);
+      expect(mockAuditCompletion).not.toHaveBeenCalled();
+      expect(jobs.size).toBe(0);
+    });
+
+    // A drafted citation marker or link is not part of a selection. The server
+    // prints the selected passage with its own source, so the draft's reference
+    // cannot reach the answer and no longer withholds it.
+    it.each([
+      ['an out-of-range citation', ' [Source 9]'],
+      ['an unselected citation URL', ' [1](https://not-selected.example/guide)']
+    ])('prints the selected v2 passage with its own source when the draft carried %s', async (_reference, reference) => {
+      mockTrinity.mockImplementationOnce((providerRequest: any) => draftedAnswer(providerRequest, PASSAGE + reference));
+      const workflow = createGamingHybridWorkflow();
+      const queried = await workflow.query({ contractVersion: 'gaming-hybrid-v2', idempotencyKey: 'v2-draft-reference-query',
+        game: input.game, mode: 'guide', question: input.prompt, currentArea: 'obsidian observatory',
+        spoilerTolerance: 'none', storagePolicy: 'transient_only' }, context);
+      const result = await workflow.candidates({ contractVersion: 'gaming-hybrid-v2', workflowId: queried.body.workflowId,
+        expectedRevision: queried.body.revision, idempotencyKey: 'v2-draft-reference-candidate', candidates: [{ url: URL }] }, context);
+      expect(result).toMatchObject({ status: 200, body: { state: 'answer_ready', nextAction: 'answer',
+        reason: 'ACCEPTED_EVIDENCE', sourceKnown: true, evidenceSelected: true, coverageSatisfied: true } });
+      expect(result.body.answer?.response).toBe(`${PASSAGE} [1]`);
+      expect(result.body.answer?.sources.map(source => source.url)).toEqual([URL]);
+      expect(result.body.answer?.response).not.toContain('[Source 9]');
+      expect(result.body.answer?.response).not.toContain('not-selected.example');
+      expect(mockTrinity).toHaveBeenCalledTimes(1);
+      expect(mockAuditCompletion).not.toHaveBeenCalled();
+    });
   });
 
   it('preserves an independently grounded answer when enqueue fails and safely retries the same storage operation', async () => {

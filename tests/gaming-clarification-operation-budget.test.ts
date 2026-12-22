@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { SEMANTIC_JUDGE_FORMAT, semanticReviewCompletion, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_AUDIT_FORMATS, isControlQuestion, semanticReviewCompletion, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import { GAMING_CLEAR_DIMENSIONS } from '../src/shared/gaming/gamingClearPolicy.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 import type { GamingHybridDependencies } from '../src/services/gamingHybridKnowledge.js';
@@ -65,9 +65,13 @@ beforeEach(() => {
   jest.spyOn(logger, 'error').mockImplementation(() => undefined);
   mockHttp.mockImplementation(async () => ({ status: 200, headers: { 'content-type': 'text/html' }, data: guideHtml }));
   mockAudit.mockImplementation(async (_client: unknown, params: any) => {
-    const review = params.responsesTextFormat?.name === SEMANTIC_JUDGE_FORMAT
-      && semanticReviewCompletion(params, reviewedBuild(JSON.parse(params.messages[1].content).question));
-    if (review) return review;
+    if (params.responsesTextFormat) {
+      // The evidence reading gets the question in segments, with one the backend invented. The two reviews get it whole.
+      const { question } = JSON.parse(params.messages[1].content) as { question: string | Array<[string, string]> };
+      const review = semanticReviewCompletion(params, reviewedBuild(typeof question === 'string' ? question
+        : question.map(([, text]) => text).filter(text => !isControlQuestion(text)).join(' ')));
+      if (review) return review;
+    }
     const refs = JSON.parse(params.messages[1].content).evidence.map((item: any) => item.chunkId);
     return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
       dimensions: Object.fromEntries(GAMING_CLEAR_DIMENSIONS.map(name => [name, {
@@ -157,8 +161,8 @@ describe('Gaming clarification operations preserve acquisition and storage allow
     expect(ingest.mock.calls[0][1]).toMatchObject({ canStore: true });
     expect(run.retrieve).toHaveBeenCalledTimes(1); expect(run.evaluateCandidates).toHaveBeenCalledTimes(2);
     expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(1);
-    // The build is model prose: it is delivered on exactly one semantic review.
-    expect(reviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // The build is model prose: it is delivered on one reading, one review and one counter-review.
+    expect(reviewFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect((await run.submit(stored.body, 'after-storage')).body.reason).toBe('WORKFLOW_CLOSED');
   });
 
@@ -215,8 +219,8 @@ describe('Gaming clarification operations preserve acquisition and storage allow
     expect(denied).toMatchObject({ status: 429, body: { reason: 'SUBMISSION_LIMIT_REACHED' } });
     expect(await run.workflow.ingest({ ...storage, idempotencyKey: 'clarify:other-bound-store-1' }, { ...actor, canStore: true })).toEqual(first);
     expect(ingest).toHaveBeenCalledTimes(5); expect(run.evaluateCandidates).toHaveBeenCalledTimes(1); expect(mockHttp).toHaveBeenCalledTimes(1);
-    // The v2 answer costs one writer run and one review. The v1 currentness handoff costs neither.
+    // The v2 answer costs one writer run and its three audit requests. The v1 currentness handoff costs neither.
     expect(mockTrinity).toHaveBeenCalledTimes(version === contractVersion ? 1 : 0);
-    expect(reviewFormats()).toEqual(version === contractVersion ? [SEMANTIC_JUDGE_FORMAT] : []);
+    expect(reviewFormats()).toEqual(version === contractVersion ? SEMANTIC_AUDIT_FORMATS : []);
   });
 });

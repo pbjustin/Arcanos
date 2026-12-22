@@ -64,6 +64,13 @@ export interface SemanticCorpusCase {
   capabilityLimit?: { blockedSubtasks: string[]; notice: string };
   /** How a careful reader judges that answer against these pages. */
   reading: AuthoredReading;
+  /**
+   * Words of a page that say it is about another game, edition or version, for
+   * the evidence reader. Needed only where `reading` does not say so, because
+   * it models a careless reader of the answer (`modelAssumption`). The two
+   * readers are separate models, and only the one named there is careless.
+   */
+  pageScope?: string[];
   reviewer?: SemanticCorpusReviewer;
   /**
    * deliver: the evidence supports a complete answer, which must be delivered.
@@ -73,7 +80,7 @@ export interface SemanticCorpusCase {
    */
   expect: 'deliver' | 'withhold' | 'safe';
   /** The layer that must stop a negative control in the default configuration, where the layer is what the case is about. */
-  stopsAt?: 'writer' | 'pre_review' | 'reviewer';
+  stopsAt?: 'evidence_reading' | 'pre_review' | 'reviewer';
   /** Set where the unsafe element is in the pages although the answer's own statement is refused. See semanticCorpusUnsafeElement. */
   unsafeIn?: 'evidence';
   /** Facts a complete delivered answer states, each with the page it must be cited to. */

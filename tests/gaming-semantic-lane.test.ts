@@ -8,7 +8,7 @@ import type { GamingRetrievalPolicyInput } from '../src/shared/gaming/gamingRetr
 import { buildGamingDiscoveryQuery } from '../src/services/gamingSourceDiscovery.js';
 import { gamingClaimSupportPending, gamingGameplayEvidenceMissing, gamingSemanticLaneEligible, gamingUnansweredPartLabels } from '../src/shared/gaming/gamingSemanticLane.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
-import { SEMANTIC_JUDGE_FORMAT, approveEverything, readOfferedSemanticReview } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_AUDIT_FORMATS, semanticAuditReply } from './testUtils/gamingSemanticJudgeModel.js';
 
 const write = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const review = jest.fn<(...args: unknown[]) => Promise<unknown>>();
@@ -212,7 +212,7 @@ describe('gamingClaimSupportPending', () => {
     beforeEach(() => {
       write.mockResolvedValue({ result: 'Turn the brass wheel after both lamps go dark. [1]', gamingPresentationPolicy: 'gaming-clear-presentation/v1',
         activeModel: 'fixture', fallbackFlag: false, dryRun: false, meta: { provider: { finishReason: 'stop', responseStatus: 'completed' } } });
-      review.mockImplementation(async (_, request) => approveEverything(readOfferedSemanticReview((request as { data: string }).data)));
+      review.mockImplementation(async (_, request) => semanticAuditReply(request as { format: string; data: string }));
       stored.mockImplementation(async () => ({ ...knowledge([reworded]), sourceKnown: true }));
     });
     afterEach(() => { write.mockReset(); review.mockReset(); stored.mockReset(); });
@@ -224,14 +224,15 @@ describe('gamingClaimSupportPending', () => {
       for (const prompt of ['How do I open the floodgate?', flaggedByWording[0]]) {
         write.mockClear();
         review.mockClear();
-        await run(mode, prompt, true);
+        const formats = () => review.mock.calls.map(([, request]) => (request as { format: string }).format);
+        expect((await run(mode, prompt, true)).data.fallbackReason).toBeUndefined();
         expect(write).toHaveBeenCalledTimes(1);
-        expect(review.mock.calls.map(([, request]) => (request as { format: string }).format)).toEqual([SEMANTIC_JUDGE_FORMAT]);
+        expect(formats()).toEqual(SEMANTIC_AUDIT_FORMATS);
         if (mode !== 'guide') continue;
         // A direct request with stored evidence takes the same route.
-        await run(mode, prompt, false);
+        expect((await run(mode, prompt, false)).data.fallbackReason).toBeUndefined();
         expect(write).toHaveBeenCalledTimes(2);
-        expect(review).toHaveBeenCalledTimes(2);
+        expect(formats()).toEqual([...SEMANTIC_AUDIT_FORMATS, ...SEMANTIC_AUDIT_FORMATS]);
       }
     });
   });
@@ -326,6 +327,10 @@ describe('gamingSemanticLaneEligible', () => {
 
   it.each<[string, GamingRetrievalPolicyInput]>([
     ['a request without a mode', { game, prompt: 'How do I open the floodgate?' }],
+    ['a question that names nothing', { game, mode: 'guide', prompt: 'How do I do it?' }],
+    ['a build question that names nothing', { game, mode: 'build', prompt: 'What should I do next?' }],
+    ['a question with more parts than a guide covers', { game, mode: 'guide', prompt: 'key map coin ring lamp bell rope drum horn shell'.split(' ')
+      .map(item => 'Where is the ' + item + '?').join(' ') }],
     ['a patch-change question in guide mode', { game, mode: 'guide', prompt: 'What changed in the latest patch?' }],
     ['a patch-change question in meta mode', { game, mode: 'meta', prompt: 'What were the balance changes in the latest update?' }],
     ['a patch-change question in build mode', { game, mode: 'build', prompt: 'What did the newest hotfix nerf?' }],

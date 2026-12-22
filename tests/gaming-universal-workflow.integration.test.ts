@@ -5,10 +5,8 @@ import { gamingUniversalIdentityFixtures, gamingUniversalIdentityHtml } from './
 import { gamingIndependentWorkflowFixtures } from './fixtures/gaming-independent-workflow.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/gamingPromptCore.js';
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
-import { printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages,
-  type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
-import { readOfferedSourceNumbers, semanticReviewResponseText, writeAuthoredBlocks,
-  type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
+import { isControlQuestion, readOfferedSemanticReading, readOfferedSourceNumbers, semanticReviewResponseText, writeAuthoredBlocks,
+  SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import { resolveGamingRegistryGame } from '../src/shared/gaming/gamingGameRegistry.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
@@ -18,17 +16,16 @@ const forbiddenWrite = jest.fn(async () => { throw new Error('Persistent writes 
 const forbiddenDatabase = jest.fn(async () => { throw new Error('Database access is forbidden in this synthetic fixture.'); });
 const mockMemory = jest.fn(() => ({ relevantEntries: [], contextSummary: '', accessLog: [] }));
 const stages: string[] = [];
+/** The audit requests by the place they take in a run, and every request behind one delivered answer. */
+const AUDIT_STAGES: Record<string, string> = { [SEMANTIC_READING_FORMAT]: 'reading', [SEMANTIC_JUDGE_FORMAT]: 'review', [SEMANTIC_COUNTER_FORMAT]: 'counter-review' };
+const ANSWER_STAGES = ['reading', 'intake', 'reasoning', 'final', 'review', 'counter-review'];
 const finalRequests: ReturnType<typeof inspectGamingFinalRequest>[] = [];
 let answerSentences: readonly string[] = [];
 let expectedQuestion = '';
-// How a careful reviewer judges the drafted answer against the acquired page.
+// What a careful reader finds on the acquired page for each part of the question and for each drafted statement.
 let reviewReading: AuthoredReading = { statements: [], request: [] };
 let currentHtml = '';
 let invalidCitation = false;
-// Set when the final stage is offered the closed evidence contract: the
-// passages it was shown and the selection the simulated model returned.
-let finalCatalog: OfferedGamingPassage[] = [];
-let finalSelection = '';
 let clock = Date.parse('2026-10-14T12:00:00.000Z');
 
 // These are synthetic acquisition/provider transports and empty corpus/memory
@@ -76,6 +73,7 @@ const env = {
   ARCANOS_GAMING_WEB_CONTEXT_FETCH_TIMEOUT_MS: '5000', ARCANOS_GAMING_RAG_CHUNK_CHARS: '1200',
   FINETUNED_MODEL_ID: 'ft:gpt-4.1:synthetic:universal-workflow-authority'
 };
+const evidenceMode = 'ARCANOS_GAMING_EVIDENCE_JUDGE';
 let previousEnv: Record<string, string | undefined>;
 
 function providerInputText(payload: any): string {
@@ -118,11 +116,12 @@ function pageReading(sentences: readonly string[], answered: string, unanswered?
 beforeEach(() => {
   reviewReading = { statements: [], request: [] };
   jest.clearAllMocks(); stages.length = 0; finalRequests.length = 0; invalidCitation = false;
-  finalCatalog = []; finalSelection = '';
   mockHttp.mockReset(); mockProvider.mockReset();
   resetSafetyRuntimeStateForTests(); resetTrinitySelfHealingStateForTests();
-  previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  previousEnv = Object.fromEntries([...Object.keys(env), evidenceMode].map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
+  // The suite is about the default lane, whatever the environment selects.
+  delete process.env[evidenceMode];
   clock = Date.parse('2026-10-14T12:00:00.000Z');
   jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate',
     'clearImmediate', 'nextTick', 'hrtime', 'performance', 'queueMicrotask'] });
@@ -143,14 +142,18 @@ beforeEach(() => {
     const input = providerInputText(payload);
     const answer = `${answerSentences.join(' ')} [Source 1]`;
     let text: string;
-    const selectsEvidence = payload.text?.format?.name === 'gaming_evidence_claims_v1';
     const citesBlocks = payload.text?.format?.name === 'gaming_prose_citations_v1';
     const review = semanticReviewResponseText(payload, reviewReading);
     if (review !== undefined) {
-      stages.push('review');
-      expect(input).toContain(expectedQuestion);
+      const stage = AUDIT_STAGES[payload.text.format.name];
+      stages.push(stage);
+      if (stage === 'reading') {
+        // The evidence reader sees the whole question in its own parts, and no answer.
+        const offered = readOfferedSemanticReading(providerInputText({ input: payload.input.filter((message: any) => message.role === 'user') }));
+        expect(offered.question.map(([, words]) => words).filter(words => !isControlQuestion(words)).join(' ')).toBe(expectedQuestion);
+      } else expect(input).toContain(expectedQuestion);
       text = review;
-    } else if (payload.text?.format?.type === 'json_schema' && !selectsEvidence && !citesBlocks) {
+    } else if (payload.text?.format?.type === 'json_schema' && !citesBlocks) {
       stages.push('reasoning');
       expect(input).toContain(expectedQuestion);
       for (const sentence of answerSentences) expect(input).toContain(sentence);
@@ -158,8 +161,8 @@ beforeEach(() => {
         alternatives_considered: [], chosen_path_justification: '', response_mode: 'answer',
         achievable_subtasks: ['answer using acquired synthetic passages'], blocked_subtasks: [], user_visible_caveats: [],
         claim_tags: [], final_answer: answer });
-    } else if (stages.length === 0 || stages.at(-1) === 'review') {
-      // The review ends a run, so the request after it opens the next one.
+    } else if (stages.at(-1) === 'reading') {
+      // A writer is asked only after the evidence was read.
       stages.push('intake');
       expect(input).toContain(expectedQuestion);
       text = 'Task: answer the requested mechanic using Source 1 and retain its scope and qualifications.';
@@ -173,12 +176,7 @@ beforeEach(() => {
       expect(input).toContain(expectedQuestion);
       for (const sentence of answerSentences) expect(input).toContain(sentence);
       text = invalidCitation ? answer.replace('[Source 1]', '[Source 99]') : answer;
-      if (selectsEvidence) {
-        // The closed contract has no prose channel. A model that drafted this
-        // answer returns the offered passages its draft restates.
-        finalCatalog = readOfferedGamingPassages(input);
-        text = finalSelection = selectDraftedGamingPassages(finalCatalog, text);
-      } else if (citesBlocks) {
+      if (citesBlocks) {
         // The cited-block contract binds the same draft to its source by identifier.
         text = JSON.stringify({ blocks: writeAuthoredBlocks([{ text: answerSentences.join(' '), cites: [url] }],
           offeredCitations(input), readOfferedSourceNumbers(input)) });
@@ -189,7 +187,11 @@ beforeEach(() => {
       usage: { input_tokens: 400, output_tokens: 150, total_tokens: 550 } };
   });
 });
+/** What the pipeline reported about a reply it did not deliver. */
+const providerFailures = () => jest.mocked(logger.error).mock.calls.filter(([event]) => event === 'gaming.provider.error').map(([, details]) => details);
 afterEach(() => {
+  // A model double that throws is an outage, and an outage withholds every answer. No refusal here may rest on one.
+  expect(jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.unavailable')).toEqual([]);
   expect(forbiddenWrite).not.toHaveBeenCalled(); expect(forbiddenDatabase).not.toHaveBeenCalled();
   for (const [key, value] of Object.entries(previousEnv)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
@@ -220,8 +222,7 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
   it.each(reviewedFixtures)('answers $game / $genre from its novel generic topic without a class or registry override', async fixture => {
     currentHtml = reviewedHtml(fixture, { furniture: true,
       ...(gamingIndependentWorkflowFixtures.includes(fixture) ? { title: `${fixture.topic} guide` } : {}) });
-    // Guide excerpt selection is conservative: answer the requested mechanic
-    // from the independently selected first passage, not every article section.
+    // A guide answers the requested mechanic, not every section of the article.
     answerSentences = fixture.mode === 'guide' ? fixture.sentences.slice(0, 1) : fixture.sentences;
     expectedQuestion = fixture.question;
     reviewReading = pageReading(answerSentences, fixture.question);
@@ -232,33 +233,46 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
     const final = await run.submit(initial.body);
     expect(final.body).toMatchObject({ contractVersion, revision: 1, nextAction: 'answer', state: 'answer_ready',
       coverageSatisfied: true, evidenceSelected: true, missingCoverage: [], answer: { provenance: 'arcanos-trinity' } });
-    if (fixture.mode === 'guide') {
-      // A guide answer is the acquired passage the model selected, printed by
-      // the server with its own source number. The draft's marker is not delivered.
-      expect(final.body.answer!.response).toBe(printedGamingPassages(finalCatalog, finalSelection).join('\n\n'));
-      expect(final.body.answer!.response).toMatch(/ \[1\]$/u);
-      expect(final.body.answer!.response).not.toContain('[Source 1]');
-    } else expect(final.body.answer!.response).toContain('[Source 1]');
+    // A guide is written in blocks, which the server prints with the number of their source. Build advice carries the draft's own marker.
+    if (fixture.mode === 'guide') expect(final.body.answer!.response).toBe(`${answerSentences.join(' ')} [1]`);
+    else expect(final.body.answer!.response).toContain(`${answerSentences.join(' ')} [Source 1]`);
     for (const sentence of answerSentences) expect(final.body.answer!.response).toContain(sentence);
     expect(final.body.answer!.sources).toEqual([expect.objectContaining({ url, sourceId: final.body.selectedCandidateIds![0] })]);
-    // The guide prints acquired passages without a review. Build advice is model prose with exactly one review.
-    const expectedStages = fixture.mode === 'guide' ? ['intake', 'reasoning', 'final'] : ['intake', 'reasoning', 'final', 'review'];
-    expect(stages).toEqual(expectedStages);
+    expect(stages).toEqual(ANSWER_STAGES);
     expect(finalRequests[0].original).toContain(fixture.game);
     expect(finalRequests[0].original).not.toContain('"class":');
     expect(finalRequests[0].original).not.toContain('"role":');
     expect(finalRequests[0].evidence.every(chunk => final.body.answer!.sources.some(source => source.url === chunk.url))).toBe(true);
     expect(JSON.stringify(finalRequests[0].evidence)).not.toMatch(/FURNITURE_ONLY/u);
     expect(JSON.stringify(finalRequests[0].evidence)).not.toContain(`In the game ${fixture.unrelatedGame},`);
+    // The article is read whole, its unrelated section included. The answer holds none of it.
+    expect(JSON.stringify(finalRequests[0].evidence)).toContain('UNRELATED_ARTICLE_SECTION');
     expect(final.body.answer!.response).not.toContain('UNRELATED_ARTICLE_SECTION');
-    if (fixture.mode === 'guide') expect(JSON.stringify(finalRequests[0].evidence)).not.toContain('UNRELATED_ARTICLE_SECTION');
     expect(mockHttp).toHaveBeenCalledTimes(1);
-    expect(mockProvider).toHaveBeenCalledTimes(expectedStages.length);
+    expect(mockProvider).toHaveBeenCalledTimes(ANSWER_STAGES.length);
     expect(await run.submit(initial.body)).toEqual(final);
     expect((await run.submit(initial.body, 'new-operation-after-answer')).body.reason).toBe('WORKFLOW_CLOSED');
     expect((await run.submit(initial.body, 'universal-submit-001', `${url}-changed`)).body.reason).toBe('IDEMPOTENCY_CONFLICT');
     expect((await run.submit(final.body, 'other-actor', url, { actorKey: 'different-universal-actor' })).body.reason).toBe('WORKFLOW_UNAVAILABLE');
-    expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockProvider).toHaveBeenCalledTimes(expectedStages.length);
+    expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockProvider).toHaveBeenCalledTimes(ANSWER_STAGES.length);
+  });
+
+  it.each(gamingUniversalIdentityFixtures.filter(fixture => fixture.mode === 'guide'))
+  ('withholds a $game guide that adds a statement of the page which the question does not ask for', async fixture => {
+    currentHtml = reviewedHtml(fixture);
+    const [requested] = fixture.sentences;
+    answerSentences = [requested, 'The desk ledger lists stationery deliveries and archive shelf labels.'];
+    expectedQuestion = fixture.question;
+    // The page states both, and only the first one answers the question.
+    reviewReading = { ...pageReading(answerSentences, ''), request: [{ text: fixture.question, status: 'ANSWERED', answeredBy: [requested] }] };
+    const run = harness({ game: fixture.game, question: fixture.question, mode: fixture.mode });
+    const initial = await run.start();
+    const final = await run.submit(initial.body);
+    expect(final.body).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+    expect(final.body.answer).toBeUndefined();
+    expect(jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed').map(([, details]) => details))
+      .toEqual([expect.objectContaining({ status: 'INTEGRITY_CHECK', reason: 'UNREQUESTED_CONTENT', unit: 2 })]);
+    expect(stages).toEqual(ANSWER_STAGES);
   });
 
   it.each(gamingUniversalIdentityFixtures.flatMap(fixture => ['missing', 'comparison'].map(scope => ({ fixture, scope }))))
@@ -290,10 +304,10 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
     expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).not.toHaveBeenCalled();
   });
 
-  it.each(reviewedFixtures)('withholds the $game answer when the review finds a part of the question unanswered', async fixture => {
+  it.each(reviewedFixtures)('withholds the $game answer when the evidence leaves a part of the question unanswered', async fixture => {
     currentHtml = reviewedHtml(fixture);
     const question = `${fixture.question} Explain luminescent cartography.`;
-    // The writer restates only the acquired page. The review reports the part the page does not answer.
+    // The page answers the first part and says nothing about the second.
     answerSentences = fixture.sentences; expectedQuestion = question;
     reviewReading = pageReading(answerSentences, fixture.question, 'Explain luminescent cartography.');
     const run = harness({ game: fixture.game, question, mode: fixture.mode });
@@ -303,8 +317,8 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
       evidenceSelected: true, discovery: { recoveryRemaining: 1 }, reason: 'QUESTION_COVERAGE_INSUFFICIENT',
       missingCoverage: ['explain luminescent cartography'] });
     expect(first.body.answer).toBeUndefined();
-    // The withheld answer costs one writer run and one review.
-    expect(stages).toEqual(['intake', 'reasoning', 'final', 'review']);
+    // The reading finds the gap, and no writer is asked.
+    expect(stages).toEqual(['reading']);
     expect(['accepted_transient', 'eligible_for_ingestion']).toContain(first.body.candidates![0].decision);
     expect((await run.submit(initial.body, 'stale-during-recovery')).body.reason).toBe('STALE_WORKFLOW_REVISION');
     const final = await run.submit(first.body, 'insufficient-recovery', `${url}-replacement`);
@@ -314,9 +328,9 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
     // The recovery round names the same unanswered part and has no further round.
     expect(final.body.missingCoverage).toEqual(['explain luminescent cartography']);
     expect((await run.submit(final.body, 'third-round', `${url}-third`)).body.reason).toBe('WORKFLOW_CLOSED');
-    // Each of the two rounds runs the writer once and the review once. Refused submissions request nothing.
-    expect(stages).toEqual(['intake', 'reasoning', 'final', 'review', 'intake', 'reasoning', 'final', 'review']);
-    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).toHaveBeenCalledTimes(8);
+    // Each of the two rounds costs one reading. Refused submissions request nothing.
+    expect(stages).toEqual(['reading', 'reading']);
+    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).toHaveBeenCalledTimes(2);
   });
 
   it.each(gamingUniversalIdentityFixtures)('does not promote an ambiguous foreign bare scope as $game', async fixture => {
@@ -334,15 +348,19 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
   ('withholds the $game answer when the final completion cites a nonexistent source', async fixture => {
     currentHtml = gamingUniversalIdentityHtml(fixture);
     answerSentences = fixture.sentences; expectedQuestion = fixture.question; invalidCitation = true;
+    // The page states the answer, so only the citation can withhold it.
+    reviewReading = pageReading(answerSentences, fixture.question);
     const run = harness({ game: fixture.game, question: fixture.question, mode: fixture.mode });
     const initial = await run.start();
     const final = await run.submit(initial.body);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(final.body.state).not.toBe('answer_ready');
+    // The citation is checked before a review is paid for.
+    expect(stages).toEqual(['reading', 'intake', 'reasoning', 'final']);
+    expect(final.body).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+    expect(providerFailures()).toEqual([expect.objectContaining({ generationFailure: 'citation_rejected' })]);
     expect(final.body.answer).toBeUndefined();
-    expect(mockProvider).toHaveBeenCalledTimes(3);
+    expect(mockProvider).toHaveBeenCalledTimes(4);
     expect(await run.submit(initial.body)).toEqual(final);
-    expect(mockProvider).toHaveBeenCalledTimes(3);
+    expect(mockProvider).toHaveBeenCalledTimes(4);
   });
 
   it.each([
@@ -420,6 +438,7 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
       return syntheticTransport(target, options);
     });
     answerSentences = fixture.sentences.slice(0, 1); expectedQuestion = fixture.question;
+    reviewReading = pageReading(answerSentences, fixture.question);
     const run = harness({ game: fixture.game, question: fixture.question, mode: fixture.mode });
     const initial = await run.start();
     const final = await run.workflow.candidates({ contractVersion, workflowId: initial.body.workflowId,
@@ -429,12 +448,12 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
     expect(final.body.candidates![1]).toMatchObject({ decision: 'rejected', reasonCodes: ['GAME_MISMATCH'] });
     expect(final.body.selectedCandidateIds).toEqual([final.body.candidates![0].candidateId]);
     expect(final.body.answer!.sources).toEqual([expect.objectContaining({ url })]);
-    // The answer is only the selected passage acquired from the accepted source.
-    expect(final.body.answer!.response).toBe(printedGamingPassages(finalCatalog, finalSelection).join('\n\n'));
+    // The answer rests on the accepted source alone and cites it.
+    expect(final.body.answer!.response).toBe(`${answerSentences.join(' ')} [1]`);
     expect(final.body.answer!.response).not.toContain(fixture.unrelatedGame);
     expect(JSON.stringify(finalRequests[0].evidence)).not.toContain(fixture.unrelatedGame);
     expect(finalRequests[0].evidence.every(chunk => chunk.url === url)).toBe(true);
-    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).toHaveBeenCalledTimes(3);
+    expect(mockHttp).toHaveBeenCalledTimes(2); expect(stages).toEqual(ANSWER_STAGES);
   });
 
   it('withholds mixed acquired identities despite misleading URL and frontend claims', async () => {

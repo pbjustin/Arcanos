@@ -8,11 +8,19 @@ import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { deliverDraftedGamingAnswer, gamingPassageClaim, readOfferedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
-import { readOfferedSourceNumbers, SEMANTIC_JUDGE_FORMAT, semanticReviewCompletion, writeAuthoredProse } from './testUtils/gamingSemanticJudgeModel.js';
+import { readOfferedSourceNumbers, SEMANTIC_AUDIT_FORMATS, SEMANTIC_READING_FORMAT, semanticReviewCompletion, writeAuthoredBlocks,
+  type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 const guideUrl = 'https://guides.example.org/elden-ring/equipment-load';
 const question = 'How do I avoid heavy rolling in Elden Ring?';
+/** What a careful reader finds for that question. A page without this sentence does not answer it. */
+const equipmentReading: AuthoredReading = {
+  statements: [{ says: 'Keep equipped weight below 70 percent of maximum equipment load to avoid heavy rolling',
+    evidence: ['keep your equipped weight below 70 percent of your maximum equipment load'] }],
+  request: [{ text: question, status: 'ANSWERED' }]
+};
+let reading = equipmentReading;
 const mockHttp = jest.fn();
 const mockTrinity = jest.fn();
 const mockAuditCompletion = jest.fn();
@@ -69,6 +77,7 @@ const env = {
   ARCANOS_GAMING_CURATED_SOURCES_JSON: '[]', ARCANOS_GAMING_WEB_CONTEXT_CHARS: '12000',
   ARCANOS_GAMING_WEB_CONTEXT_FETCH_TIMEOUT_MS: '5000', ARCANOS_GAMING_RAG_CHUNK_CHARS: '1200'
 };
+const evidenceMode = 'ARCANOS_GAMING_EVIDENCE_JUDGE';
 const authEnv: Record<string, string> = {
   CHATGPT_GAMING_ENABLED: 'true', CHATGPT_GAMING_ISSUER: 'https://fixture-issuer.invalid/',
   CHATGPT_GAMING_RESOURCE: 'https://fixture-resource.invalid/chatgpt/gaming/mcp',
@@ -101,8 +110,10 @@ beforeAll(async () => {
 afterAll(async () => new Promise<void>((resolve, reject) => publisher.close(error => error ? reject(error) : resolve())));
 beforeEach(() => {
   privateDns = false; pages.clear(); publisherRequests.length = 0; jest.clearAllMocks(); resetSafetyRuntimeStateForTests();
-  previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  previousEnv = Object.fromEntries([...Object.keys(env), evidenceMode].map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
+  // A test runs in the default lane unless it selects the rollback.
+  delete process.env[evidenceMode];
   previousByteLimit = process.env.WEB_FETCH_MAX_BYTES;
   delete process.env.WEB_FETCH_MAX_BYTES;
   clock = Date.parse('2026-10-12T12:00:00Z');
@@ -134,21 +145,14 @@ beforeEach(() => {
       outgoing.end();
     });
   });
-  mockTrinity.mockImplementation(async (providerRequest: any) => {
-    const blocks = String(providerRequest.input.prompt).split(/(?=^\[Source \d+\])/mu);
-    const result = blocks.flatMap(block => {
-      const number = /^\[Source (\d+)\]/u.exec(block)?.[1];
-      const url = /^URL: (.+)$/mu.exec(block)?.[1];
-      const answer = url && pages.get(url)?.answer;
-      return answer && number ? [`${answer} [Source ${number}]`] : [];
-    }).join('\n\n');
-    // Where passage selection is offered the drafted text is not the reply: the
-    // run returns the server's rendering of the passages the draft restates.
-    return { result: deliverDraftedGamingAnswer(providerRequest.context.runOptions, result),
-      gamingPresentationPolicy: providerRequest.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
-  });
+  reading = equipmentReading;
+  mockAuditCompletion.mockImplementation(async (_client: unknown, params: any) => semanticReviewCompletion(params, reading));
+  // The writer restates the drafted answer of each offered page in a block that cites it.
+  mockTrinity.mockImplementation(async (providerRequest: any) => completed(providerRequest, citedBlocks(providerRequest)));
 });
 afterEach(() => {
+  // A model double that throws is an outage, and an outage withholds every answer. No refusal here may rest on one.
+  expect((logger.info as jest.Mock).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.unavailable')).toEqual([]);
   expect(mockIngest).not.toHaveBeenCalled();
   expect(mockDatabaseAccess).not.toHaveBeenCalled();
   expect(mockBackendSearch).not.toHaveBeenCalled();
@@ -207,6 +211,21 @@ function equipmentPage(url = guideUrl, extras: Partial<{ html: string; answer: s
   pages.set(url, { html: fixture('equipment-load'),
     answer: 'Keep equipped weight below 70 percent of maximum equipment load to avoid heavy rolling.', ...extras });
 }
+/** The audit requests so far, in order. */
+const auditFormats = () => mockAuditCompletion.mock.calls.map(([, params]: any) => params.responsesTextFormat?.name);
+/** The drafted answer of every offered page, each bound to its page by the identifier the server issued. */
+function citedBlocks(providerRequest: any) {
+  const numbers = readOfferedSourceNumbers(String(providerRequest.input.prompt));
+  const catalog = JSON.parse(providerRequest.context.runOptions.gamingProseCitations.sourceCatalog.split('\n')[1]);
+  return writeAuthoredBlocks([...numbers.keys()].flatMap(url => pages.get(url)?.answer ? [{ text: pages.get(url)!.answer!, cites: [url] }] : []),
+    catalog, numbers);
+}
+/** What Trinity returns for a writer's blocks: the server's own rendering of them. */
+function completed(providerRequest: any, blocks: ReturnType<typeof citedBlocks>) {
+  const { runOptions } = providerRequest.context;
+  return { result: runOptions.gamingProseCitations.render(JSON.stringify({ blocks })),
+    gamingPresentationPolicy: runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
+}
 function assertNoAnswer(state: GamingHybridResponse) {
   expect(state.state).not.toBe('answer_ready');
   expect(state.answer).toBeUndefined();
@@ -251,28 +270,23 @@ describe('ordinary Gaming negative controls through authenticated served MCP', (
       result: final.result, acquisitionCalls: mockHttp.mock.calls.length, generationCalls: mockTrinity.mock.calls.length,
       answerAuditCalls: mockAuditCompletion.mock.calls.length }, null, 2));
     assertNoAnswer(final.result);
+    // The page is about Elden Ring and states nothing about rolling. The evidence reading finds that, so no writer is asked.
     expect(mockTrinity).not.toHaveBeenCalled();
-    expect(final.result.coverageSatisfied).toBe(false);
-    expect(final.result.selectedEvidenceIds).toEqual([]);
+    expect(auditFormats()).toEqual([SEMANTIC_READING_FORMAT]);
+    expect(final.result).toMatchObject({ state: 'discovery_required', nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT',
+      coverageSatisfied: false, gapAssessmentStatus: 'assessed', missingCoverage: ['how do i avoid heavy rolling in elden'] });
+    // What was selected is what the reading was shown. It supports no answer.
+    expect(final.result.selectedEvidenceIds).toEqual([`${final.result.candidates![0].candidateId}:0`]);
     expect(mockHttp).toHaveBeenCalledTimes(1);
   });
 
   it('withholds multi-part generation when equipment load is supported but weapon improvement is absent', async () => {
     equipmentPage(); const run = harness();
-    // A faithful writer restates the equipment-load rule under its source and adds nothing about weapons.
-    mockTrinity.mockImplementation(async (providerRequest: any) => ({
-      result: writeAuthoredProse([{ text: pages.get(guideUrl)!.answer!, cites: [guideUrl] }],
-        readOfferedSourceNumbers(String(providerRequest.input.prompt))),
-      gamingPresentationPolicy: providerRequest.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } }
-    }));
-    // The page states that rule and says nothing about where to improve a weapon.
-    mockAuditCompletion.mockImplementationOnce(async (_client: unknown, params: any) => semanticReviewCompletion(params, {
-      statements: [{ says: 'Keep equipped weight below 70 percent of maximum equipment load to avoid heavy rolling',
-        evidence: ['keep your equipped weight below 70 percent of your maximum equipment load'] }],
+    // The page states the equipment-load rule and says nothing about where to improve a weapon.
+    reading = { statements: equipmentReading.statements,
       request: [{ text: 'Explain how to avoid heavy rolling', status: 'ANSWERED' },
         { text: 'and where to improve my weapon', status: 'NOT_ANSWERED' },
-        { text: 'in early Elden Ring.', status: 'CONTEXT' }]
-    }));
+        { text: 'in early Elden Ring.', status: 'CONTEXT' }] };
     const initial = await run.query({ question: 'Explain how to avoid heavy rolling and where to improve my weapon in early Elden Ring.' });
     const final = await run.submit(initial.result, guideUrl);
     // An unanswered part of the question withholds the whole answer and starts bounded discovery.
@@ -280,13 +294,13 @@ describe('ordinary Gaming negative controls through authenticated served MCP', (
       reason: 'QUESTION_COVERAGE_INSUFFICIENT', gapAssessmentStatus: 'assessed' });
     // The handoff names only the unanswered part, in the player's own words.
     expect(final.result.missingCoverage).toEqual(['and where to improve my weapon']);
-    // The review reports no per-topic word-overlap support. The equipment-load page stays the only selected evidence.
+    // No per-topic word-overlap support is reported. The equipment-load page stays the only selected evidence.
     expect(final.result.requirementSupport).toEqual([]);
     expect(final.result.selectedCandidateIds).toEqual([final.result.candidates![0].candidateId]);
     expect(final.result.selectedEvidenceIds).toEqual([`${final.result.candidates![0].candidateId}:0`]);
-    // The refusal costs exactly one writer run and one review request.
-    assertNoAnswer(final.result); expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(mockAuditCompletion.mock.calls.map(([, params]: any) => params.responsesTextFormat?.name)).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // The reading finds the gap before an answer exists. The refusal costs that one request and no writer run.
+    assertNoAnswer(final.result); expect(mockTrinity).not.toHaveBeenCalled();
+    expect(auditFormats()).toEqual([SEMANTIC_READING_FORMAT]);
   });
 
   it('cannot present a patch-sensitive claim as current without official currentness evidence', async () => {
@@ -316,17 +330,26 @@ describe('ordinary Gaming negative controls through authenticated served MCP', (
         provenance: complete ? { fetchedAt: new Date(clock).toISOString() } : {} }] }));
     const workflow = createGamingHybridWorkflow({ retrieve: retrieve as never, ingest: mockIngest as never, now: () => clock });
     equipmentPage();
+    // The saved passage words the rule in its own way.
+    reading = { ...equipmentReading, statements: [{ ...equipmentReading.statements[0],
+      evidence: ['keeping equipped weight below 70 percent of maximum equipment load'] }] };
     const run = harness(workflow); const final = await run.query();
     const evidencePath = process.env.GAMING_NEGATIVE_PROVENANCE_EVIDENCE;
     if (evidencePath) writeFileSync(evidencePath, JSON.stringify({ scope: 'synthetic cached evidence through served MCP',
       result: final.result, generationCalls: mockTrinity.mock.calls.length }, null, 2));
     if (complete) {
       expect(final.result.state).toBe('answer_ready'); expect(mockTrinity).toHaveBeenCalledTimes(1);
+      expect(final.result.answer!.response).toBe(`${pages.get(guideUrl)!.answer} [1]`);
+      expect(final.result.answer!.sources.map(source => source.url)).toEqual([guideUrl]);
+      expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     } else {
       assertNoAnswer(final.result); expect(mockTrinity).not.toHaveBeenCalled();
       expect(final.result.selectedEvidenceIds).toEqual([]);
+      // Evidence without the time it was fetched is not even read.
+      expect(auditFormats()).toEqual([]);
     }
-    expect(mockHttp).not.toHaveBeenCalled(); expect(retrieve).toHaveBeenCalledTimes(complete ? 5 : 2);
+    // The semantic lane checks the authority of the saved source once more when it takes the request.
+    expect(mockHttp).not.toHaveBeenCalled(); expect(retrieve).toHaveBeenCalledTimes(complete ? 6 : 2);
   });
 
   it.each([
@@ -401,7 +424,9 @@ describe('ordinary Gaming negative controls through authenticated served MCP', (
     expect(final.result.state).toBe('answer_ready');
     expect(final.result.selectedCandidateIds).toHaveLength(1);
     expect(final.result.answer!.sources.map(source => source.url)).toEqual([guideUrl]);
+    expect(final.result.answer!.response).toBe(`${pages.get(guideUrl)!.answer} [1]`);
     expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
   });
 
   it('rejects a stale workflow revision before source acquisition', async () => {
@@ -416,12 +441,15 @@ describe('ordinary Gaming negative controls through authenticated served MCP', (
     const final = await run.submit(initial.result, guideUrl);
     // The replay is compared against a delivered answer, not against a withheld one.
     expect(final.result.state).toBe('answer_ready');
+    expect(final.result.answer!.response).toBe(`${pages.get(guideUrl)!.answer} [1]`);
     const replay = await run.submit(initial.result, guideUrl);
     expect(replay.result.answer).toEqual(final.result.answer);
     expect(replay.result.selectedEvidenceIds).toEqual(final.result.selectedEvidenceIds);
     const changed = await run.submit(initial.result, `${guideUrl}?different=content`);
     expect(changed).toMatchObject({ statusCode: 409, result: { reason: 'IDEMPOTENCY_CONFLICT' } });
     assertNoAnswer(changed.result); expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    // Neither the replay nor the refused change costs another audit request.
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
   });
 
   it('rejects a changed question under an already used query idempotency key', async () => {
@@ -468,8 +496,35 @@ describe('ordinary Gaming negative controls through authenticated served MCP', (
     expect(mockHttp).not.toHaveBeenCalled(); expect(mockTrinity).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['unknown evidence', 'INVALID_GENERATED_ANSWER', { generationFailure: 'citation_rejected' }],
+    ['a printed source that was never offered', 'INVALID_GENERATED_ANSWER', { generationFailure: 'citation_rejected' }],
+    ['missing presentation binding', 'GENERATION_UNAVAILABLE', { generationFailure: 'unusable_response', generationResponseCheck: 'primary_response' }],
+    ['standalone refusal', 'GENERATION_UNAVAILABLE', { generationFailure: 'unusable_response', generationResponseCheck: 'gameplay_content' }]
+  ] as const)('withholds reviewed prose after %s rather than repairing or returning it', async (kind, reason, cause) => {
+    equipmentPage();
+    // Each reply has one defect. The evidence states the answer, so nothing else can withhold it.
+    mockTrinity.mockImplementation(async (providerRequest: any) => {
+      const [block] = citedBlocks(providerRequest);
+      const defective = kind === 'unknown evidence' ? { ...block, sourceIds: ['source_' + '0'.repeat(24)] }
+        : kind === 'a printed source that was never offered' ? { ...block, text: `${block.text} [Source 99]` }
+          : kind === 'standalone refusal' ? { ...block, text: 'I cannot provide that information.' } : block;
+      return { ...completed(providerRequest, [defective]), ...(kind === 'missing presentation binding' ? { gamingPresentationPolicy: undefined } : {}) };
+    });
+    const run = harness(); const initial = await run.query({ spoilerTolerance: 'none' });
+    const final = await run.submit(initial.result, guideUrl);
+    assertNoAnswer(final.result); expect(final.result).toMatchObject({ nextAction: 'stop', reason });
+    expect((logger.error as jest.Mock).mock.calls.filter(([event]) => event === 'gaming.provider.error').map(([, details]) => details))
+      .toEqual([expect.objectContaining(cause)]);
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    // The evidence was read first. A defective reply is refused before a review is paid for.
+    expect(auditFormats()).toEqual([SEMANTIC_READING_FORMAT]);
+  });
+
+  // The closed passage selection exists only as the rollback. This test goes when that mode is removed.
   it.each(['unknown evidence', 'missing presentation binding', 'standalone refusal'] as const)
   ('withholds generated text after %s rather than repairing or returning it', async kind => {
+    process.env[evidenceMode] = 'legacy';
     equipmentPage();
     // Each reply has one defect: a selection naming evidence that was never offered, a valid
     // selection returned without the presentation binding, or a refusal that selects no passage.
@@ -493,7 +548,9 @@ describe('ordinary Gaming negative controls through authenticated served MCP', (
     expect(mockAuditCompletion).not.toHaveBeenCalled();
   });
 
+  // The closed passage selection exists only as the rollback. This test goes when that mode is removed.
   it('prints the selected passage with its own citation when the draft cited a source that was never offered', async () => {
+    process.env[evidenceMode] = 'legacy';
     equipmentPage();
     mockTrinity.mockImplementation(async (providerRequest: any) => ({
       result: deliverDraftedGamingAnswer(providerRequest.context.runOptions, 'Keep equipment load below 70 percent. [Source 99]'),

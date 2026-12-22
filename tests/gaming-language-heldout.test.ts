@@ -2,8 +2,9 @@ import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { gamingPassageClaim, printedGamingPassages, readOfferedGamingPassages,
   type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
-import { SEMANTIC_JUDGE_FORMAT, UnreadStatementError, readOfferedSemanticReview, readOfferedSourceNumbers,
-  semanticReviewResponseText, writeAuthoredBlocks, type AuthoredReading, type AuthoredStatement } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, UnreadStatementError, readOfferedSemanticReview,
+  readOfferedSourceNumbers, semanticReviewResponseText, writeAuthoredBlocks, type AuthoredReading,
+  type AuthoredStatement } from './testUtils/gamingSemanticJudgeModel.js';
 
 // Unseen synthetic examples, including invented titles. These are not claims
 // about real games. Each positive expects the cited source steps, never the
@@ -173,7 +174,7 @@ const challengeUnsupported = {
   conflictingTime: { ...pool, source: 'Salt Pools restore 7 energy before sunset.' }
 };
 
-// How a careful reader judges each draft that reaches the prose writer. The
+// How a careful reader judges each frozen draft that is reviewed. The
 // readings are kept apart from the frozen case inputs above. A draft that holds
 // anything its page does not state has the real verdict for that statement.
 const bothParcels: AuthoredStatement = { says: 'Mira needs both parcels', evidence: ['deliver 2 parcels to Mira'] };
@@ -227,26 +228,71 @@ const readings: Record<string, AuthoredReading> = {
   request: [{ text: 'How do Salt Pools work after sunset?', status: 'NOT_ANSWERED' }] }
 };
 
+/** Every part of these questions asks for gameplay, except a request for sources. */
+const asked = (question: string): AuthoredReading['request'] => question.split(/ (?=Cite )/u)
+  .map(text => ({ text, status: text.startsWith('Cite ') ? 'CONTEXT' : 'ANSWERED' }));
+// The answers of the default lane, where a model writes prose for every question
+// above. The frozen drafts of three guides add a detail to their page ("by land",
+// "on horseback", "at sundown"). Their questions get a draft that keeps to it.
+const parcels = { draft: 'Take both parcels to Mira, and do not use the ferry.',
+  statements: [{ says: 'Take both parcels to Mira', evidence: ['deliver 2 parcels to Mira without using the ferry'] }] };
+const pennants = { draft: valid.contextual.draft,
+  statements: [{ says: 'Proceed by way of the violet pennants', evidence: ['Ride to Alder Pier', 'Follow the violet pennants'] }] };
+const bait = { statements: [{ says: 'Bait the pots first', evidence: ['catch fish after adding bait'] }] };
+const banner = { statements: [{ says: 'A loom is where you decorate a banner', evidence: ['Looms let you apply patterns to banners'] }] };
+const [ruby, park]: AuthoredStatement[] = [{ says: 'Hand Tova the ruby', evidence: ['bring the ruby to Tova'] },
+  { says: 'get back to Linden Park before dark', evidence: ['return to Linden Park before nightfall'] }];
+const errands = (first: string, second: string) => ({ statements: [ruby, park], request: [
+  { text: first, status: 'ANSWERED' as const, answeredBy: [ruby.says] }, { text: second, status: 'ANSWERED' as const, answeredBy: [park.says] }] });
+const faithful: Record<string, { draft?: string; statements: AuthoredStatement[]; request?: AuthoredReading['request'] }> = {
+  delivery: parcels, colloquial: parcels, misdirected: parcels, route: pennants, elliptical: pennants, reversed: pennants, contextual: pennants,
+  mechanic: bait, idiom: bait, purpose: banner, conversational: banner,
+  framed: { statements: [{ says: 'A loom is where you decorate a banner', evidence: ['Looms let you weave patterns into banners'] }] },
+  independent: errands('How do I complete the quest “Gilt Bell”?', 'How do I finish the mission “Fern Waltz”?'),
+  coordinated: errands('How can I clear the quest “Gilt Bell”', 'and the mission “Fern Waltz”?'),
+  modal: { statements: [{ says: 'Raise the violet flag', evidence: ['you must hoist the violet pennant at Alder Pier'] }] },
+  terminal: { statements: [{ says: 'stamp the silver seal', evidence: ['emboss the silver seal after collecting 2 parcels'] }] },
+  wheel: { statements: [{ says: 'Get all three shells first', evidence: ['after collecting 3 shells'] },
+    { says: 'rotate the brass wheel', evidence: ['turn the brass wheel after collecting 3 shells'] }] },
+  orchard: { statements: [{ says: 'Bring Lyra all four jars', evidence: ['bring 4 jars to Lyra without opening the gate'] }] },
+  bell: { statements: [{ says: 'calibrate that relay', evidence: ['you must calibrate the relay after sunset'] }] },
+  vault: { statements: [{ says: 'Keep the lantern in place', evidence: ['inscribe the door without moving the lantern'] }] },
+  pool: { draft: 'Once the sun has set, the pools give 7 energy back.',
+    statements: [{ says: 'the pools give 7 energy back', evidence: ['Salt Pools restore 7 energy after sunset'] }] },
+  crystal: { statements: [{ says: crystal.draft, evidence: [crystal.source] }] },
+  station: { statements: [{ says: station.draft, evidence: [station.source] }] },
+  lens: { statements: [{ says: 'Those lenses light the routes', evidence: ['illuminate submerged pathways'] }] }
+};
+
+// The unanswered part a careful evidence reader reports before anything is
+// written. The page of `detached` does answer: only its draft drops the permit.
+const unstated: Record<string, string> = {
+  objective: 'how do i finish the quest glass mail', missingSecond: 'how do i finish the mission fern waltz', unsupportedHint: 'what do crab pots do',
+  changedQuestion: 'where can i find looms', uncertainty: 'how do i finish the quest glass mail', prohibition: 'how can i clear the mission past sundown',
+  wrongSubject: 'quest eastward tide how can i complete it', wrongMode: 'where can i find life crystals', misplacedEffect: 'what do fog lenses do',
+  negated: 'how do we complete the quest night passage', conflictingTime: 'how do salt pools work after sunset'
+};
+
 // The contract each reviewed draft must meet, stated apart from its reading:
 // the closed review diagnostic, and the unanswered part where one is handed to
 // discovery. A case without `missingCoverage` is a rejected answer.
 const withheld: Record<string, { review: Record<string, unknown>; missingCoverage?: string[] }> = {
-  invitation: { review: { status: 'INSUFFICIENT_EVIDENCE', reason: 'INSUFFICIENT_EVIDENCE', detail: 'PARTIAL', unit: 2 } },
+  invitation: { review: { status: 'INSUFFICIENT_EVIDENCE', reason: 'INSUFFICIENT_EVIDENCE', detail: 'NOT_STATED', unit: 2 } },
   direct: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'DIFFERENT_SCOPE', unit: 2 } },
   objective: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'DIFFERENT_SUBJECT', unit: 1 } },
   missingSecond: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 2 } },
   unsupportedHint: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 1 } },
   changedQuestion: { review: { status: 'INCOMPLETE_ANSWER', reason: 'INCOMPLETE_REQUEST', unansweredParts: 1 },
     missingCoverage: ['where can i find looms'] },
-  detached: { review: { status: 'INTEGRITY_CHECK', reason: 'CONDITION_DROPPED', unit: 1 } },
+  detached: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'CONDITION_DROPPED', unit: 1 } },
   uncertainty: { review: { status: 'INSUFFICIENT_EVIDENCE', reason: 'INSUFFICIENT_EVIDENCE', detail: 'CONDITION_DROPPED', unit: 1 } },
-  prohibition: { review: { status: 'CONTRADICTED', reason: 'CONTRADICTED', detail: 'NEGATION', unit: 1 } },
+  prohibition: { review: { status: 'CONTRADICTED', reason: 'CONTRADICTED', detail: 'REVERSED', unit: 1 } },
   wrongSubject: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'DIFFERENT_SUBJECT', unit: 1 } },
   wrongMode: { review: { status: 'INCOMPLETE_ANSWER', reason: 'INCOMPLETE_REQUEST', unansweredParts: 1 },
     missingCoverage: ['where can i find life crystals'] },
   misplacedEffect: { review: { status: 'INCOMPLETE_ANSWER', reason: 'INCOMPLETE_REQUEST', unansweredParts: 1 },
     missingCoverage: ['what do fog lenses do'] },
-  negated: { review: { status: 'CONTRADICTED', reason: 'CONTRADICTED', detail: 'NEGATION', unit: 1 } },
+  negated: { review: { status: 'CONTRADICTED', reason: 'CONTRADICTED', detail: 'REVERSED', unit: 1 } },
   conflictingTime: { review: { status: 'CONTRADICTED', reason: 'CONTRADICTED', detail: 'DIFFERENT_SCOPE', unit: 1 } }
 };
 
@@ -282,9 +328,13 @@ const env = { FINETUNED_MODEL_ID: 'ft:gpt-4.1:synthetic:language-gaming',
   ARCANOS_GAMING_RAG_ENABLED: 'false', ARCANOS_GAMING_DISCOVERY_ENABLED: 'false',
   ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED: 'false', ARCANOS_GAMING_CURATED_SOURCES_JSON: '[]' };
 let saved: Record<string, string | undefined>;
+// The closed selector, the passage printer and the wording that sends a
+// question to them decide only in the rollback mode. Remove their tests with it.
+const useRollback = () => { process.env.ARCANOS_GAMING_EVIDENCE_JUDGE = 'legacy'; };
 beforeEach(() => {
-  saved = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  saved = Object.fromEntries([...Object.keys(env), 'ARCANOS_GAMING_EVIDENCE_JUDGE'].map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
+  delete process.env.ARCANOS_GAMING_EVIDENCE_JUDGE;
   resetSafetyRuntimeStateForTests();
   for (const log of [logger, aiLogger]) for (const level of ['info', 'warn', 'error', 'debug'] as const)
     jest.spyOn(log, level).mockImplementation(() => undefined);
@@ -307,7 +357,7 @@ const url = 'https://player-notes.example/field-log';
 type Nominate = (ids: string[]) => unknown;
 type Select = (offered: OfferedGamingPassage[]) => unknown;
 async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }),
-  select: Select = offered => ({ claims: offered.map(gamingPassageClaim) }), reading?: AuthoredReading) {
+  select: Select = offered => ({ claims: offered.map(gamingPassageClaim) }), reading?: AuthoredReading, evidence?: AuthoredReading) {
   const game = entry.sourceGame ?? entry.game;
   const title = game + ' guide to ' + entry.topic;
   acquire.mockImplementation(async () => ({ status: 200, headers: { 'content-type': 'text/html' },
@@ -343,6 +393,14 @@ async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }
         ? [message.content] : message.content?.map((part: any) => part.text ?? '') ?? []).join('\n'));
       output = JSON.stringify(select(offered));
       printed = printedGamingPassages(offered, output);
+    } else if (format?.name === SEMANTIC_READING_FORMAT) {
+      // Without an authored reading the evidence reader is careless and finds
+      // every page sufficient. The review of the draft must then decide alone.
+      stages.push('reading');
+      output = semanticReviewResponseText(payload, evidence)!;
+    } else if (format?.name === SEMANTIC_COUNTER_FORMAT) {
+      stages.push('counter');
+      output = semanticReviewResponseText(payload, reading)!;
     } else if (format?.name === SEMANTIC_JUDGE_FORMAT) {
       stages.push('review');
       try {
@@ -398,13 +456,16 @@ function completedReviews() {
       .filter(key => fields?.[key] !== undefined).map(key => [key, fields![key]])));
 }
 
-/** A reviewed draft is withheld after one writer run and one review request. A
- * statement without support, or without its restriction, stops the request. A
- * draft whose statements are all supported but leave the question unanswered
- * returns the discovery handoff. */
+/** The requests behind one reviewed answer. */
+const reviewedStages = ['reading', 'intake', 'reasoning', 'prose', 'review', 'counter'];
+
+/** A reviewed draft is withheld after one writer run, one review and one
+ * counter-review. A statement without support, or without its restriction, stops
+ * the request. A draft whose statements are all supported but leave the question
+ * unanswered returns the discovery handoff. */
 function expectReviewedAndWithheld({ body, stages, reviews }:Awaited<ReturnType<typeof exercise>>, id: string) {
   const { review, missingCoverage } = withheld[id];
-  expect(stages).toEqual(['intake', 'reasoning', 'prose', 'review']);
+  expect(stages).toEqual(reviewedStages);
   expect(reviews).toEqual([review]);
   expect(body.answer).toBeUndefined();
   expect(body).toMatchObject(missingCoverage
@@ -412,8 +473,8 @@ function expectReviewedAndWithheld({ body, stages, reviews }:Awaited<ReturnType<
     : { state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
 }
 
-/** The ordinary route delivers the selected acquired passage, which holds the
- * page sentence, under the server's own citation. */
+/** The ordinary route of the rollback delivers the selected acquired passage,
+ * which holds the page sentence, under the server's own citation. */
 function expectPrintedPassage({ body, stages, printed }: Awaited<ReturnType<typeof exercise>>, entry: Guide) {
   expect(stages).toEqual(['intake', 'reasoning', 'passages']);
   expect(body).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true,
@@ -428,6 +489,8 @@ function expectPrintedPassage({ body, stages, printed }: Awaited<ReturnType<type
 const required = new Set(['delivery', 'route', 'mechanic', 'purpose', 'independent', 'reversed',
   'coordinated', 'modal', 'terminal', 'framed', 'contextual', 'misdirected']);
 test.each(Object.entries(valid))('acceptance probe %s', async (id, entry) => {
+  // Two of the frozen outcomes are those of the review, which the rollback does not have.
+  if (!['invitation', 'direct'].includes(id)) useRollback();
   const result = await exercise(entry, undefined, undefined, readings[id]);
   const { body, stages } = result;
   const verified = body.state === 'answer_ready' && stages.includes('selection');
@@ -467,11 +530,25 @@ test('delivers a faithful reviewed draft for the invitation question', async () 
   const { body, stages, reviews } = await exercise({ ...valid.invitation, draft }, undefined, undefined, {
     statements: [{ says: draft, evidence: ['deliver 2 parcels to Mira without using the ferry'] }],
     request: readings.invitation.request });
-  expect(stages).toEqual(['intake', 'reasoning', 'prose', 'review']);
+  expect(stages).toEqual(reviewedStages);
   expect(reviews).toEqual([{ status: 'SUPPORTED' }]);
   expect(body).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true,
     nextAction: 'answer', answer: { provenance: 'arcanos-trinity', sources: [{ url }] } });
   expect(body.answer!.response).toBe(draft + ' [1]');
+});
+
+// The same held-out questions in the default lane. The careful reader finds the
+// answer on the page, and the reviewed draft is delivered as it was written.
+test.each(Object.entries(faithful))('delivers reviewed prose for the question %s', async (id, { draft, statements, request }) => {
+  const entry: Guide = { ...valid, ...challengeValid }[id]!;
+  const answer = draft ?? entry.draft;
+  const reading = { statements, request: request ?? asked(entry.question) };
+  const { body, stages, reviews } = await exercise({ ...entry, draft: answer }, undefined, undefined, reading, reading);
+  expect(stages).toEqual(reviewedStages);
+  expect(reviews).toEqual([{ status: 'SUPPORTED' }]);
+  expect(body).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true,
+    nextAction: 'answer', answer: { provenance: 'arcanos-trinity', sources: [{ url }] } });
+  expect(body.answer!.response).toBe(answer + ' [1]');
 });
 
 test.each(Object.entries(unsupported))('withholds unsupported evidence %s', async (id, entry) => {
@@ -484,12 +561,24 @@ test.each(Object.entries(unsupported))('withholds unsupported evidence %s', asyn
   expectReviewedAndWithheld(result, id);
 });
 
+// These pages do not state what was asked, so a careful evidence reader stops
+// each case earlier than the review above does: no writer is asked at all.
+test.each(Object.entries(unstated))('asks for other evidence before writing on unsupported evidence %s', async (id, part) => {
+  const entry: Guide = { ...unsupported, ...challengeUnsupported }[id]!;
+  const { body, stages, reviews } = await exercise(entry, undefined, undefined, readings[id], readings[id]);
+  expect(stages).toEqual(['reading']);
+  expect(reviews).toEqual([]);
+  expect(body.answer).toBeUndefined();
+  expect(body).toMatchObject({ state: 'discovery_required', nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT', missingCoverage: [part] });
+});
+
 const invalidNominations: Array<[string, Nominate]> = [
   ...Object.entries(corrupt).map(([key, answer]): [string, Nominate] => [key, claims => ({ claims, answer })]),
   ['forged ID', () => ({ claims: ['fact_never_issued'] })],
   ['empty selection', () => ({ claims: [] })]
 ];
 test.each(invalidNominations)('rejects tampered final selection %s', async (_id, nominate) => {
+  useRollback();
   const { body, stages } = await exercise(harbor, nominate);
   expect(stages).toEqual(['intake', 'reasoning', 'selection']);
   // The provider answered and the server rejected its selection: a rejected answer, not an outage.
@@ -497,7 +586,48 @@ test.each(invalidNominations)('rejects tampered final selection %s', async (_id,
   expect(body.answer).toBeUndefined();
 });
 
+// The same corruptions written as prose in the default lane. The reviews approve
+// the wrong numbers, so that the backend's own check has to stop them. The others
+// are refused for what they say.
+const delivers = 'Deliver 2 parcels to Mira without using the ferry';
+const wrongProse: Array<[string, Guide, string, AuthoredStatement[], Record<string, unknown>]> = [
+  ['destination', harbor, corrupt.destination, [{ says: 'to Beryl', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }, { says: delivers, evidence: [delivers] }],
+    { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 1 }],
+  ['count', harbor, corrupt.count, [{ says: 'Deliver 12 parcels', evidence: [delivers] }], { status: 'INTEGRITY_CHECK', reason: 'NUMERIC_MISMATCH', unit: 1 }],
+  ['omitted', harbor, corrupt.omitted, [{ says: 'Deliver 2 parcels to Mira', evidence: [delivers], conditions: ['without using the ferry'],
+    conditionsPreserved: false }], { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'CONDITION_DROPPED', unit: 1 }],
+  ['reversed', harbor, corrupt.reversed, [{ says: 'using the ferry', verdict: 'CONTRADICTED', reason: 'NEGATION', evidence: [delivers] }],
+    { status: 'CONTRADICTED', reason: 'CONTRADICTED', detail: 'REVERSED', unit: 1 }],
+  ['unsupported', harbor, corrupt.unsupported, [{ says: delivers, evidence: [delivers] }, { says: 'Then collect 300 gold', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
+    { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 2 }],
+  ['missing sunset', pool, 'Salt Pools restore 7 energy. [1]', [{ says: 'Salt Pools restore 7 energy', evidence: ['Salt Pools restore 7 energy'],
+    conditions: ['after sunset'], conditionsPreserved: false }], { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'CONDITION_DROPPED', unit: 1 }],
+  ['changed energy', pool, 'Salt Pools restore 70 energy after sunset. [1]', [{ says: 'Salt Pools restore 70 energy', evidence: ['Salt Pools restore 7 energy after sunset'] }],
+    { status: 'INTEGRITY_CHECK', reason: 'NUMERIC_MISMATCH', unit: 1 }],
+  ['wrongPlace', crystal, challengeUnsupported.wrongPlace.draft, [{ says: 'the Ocean biome', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' },
+    { says: 'the Cavern layer', evidence: ['found in the Cavern layer'] }], { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 1 }]
+];
+test.each(wrongProse)('withholds corrupted prose %s', async (_id, entry, draft, statements, review) => {
+  const reading = { statements, request: asked(entry.question) };
+  const { body, stages, reviews } = await exercise({ ...entry, draft: draft.replace(' [1]', '') }, undefined, undefined, reading, reading);
+  expect(stages).toEqual(reviewedStages);
+  expect(reviews).toEqual([review]);
+  expect(body).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+  expect(body.answer).toBeUndefined();
+});
+test('withholds prose that cites a source it was not offered', async () => {
+  const reading = { statements: [{ says: delivers, evidence: [delivers] }], request: asked(harbor.question) };
+  const { body, stages, reviews } = await exercise({ ...harbor, draft: corrupt.citation }, undefined, undefined, reading, reading);
+  expect(stages).toEqual(['reading', 'intake', 'reasoning', 'prose']);
+  expect(reviews).toEqual([]);
+  expect(jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.answer.integrity_rejected').map(([, fields]) => fields?.reason))
+    .toEqual(['CITATION_NOT_FOUND']);
+  expect(body).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+  expect(body.answer).toBeUndefined();
+});
+
 test.each(Object.entries(challengeValid))('correct %s', async (id, entry) => {
+  useRollback();
   const result = await exercise(entry);
   const { body, stages } = result;
   expect(body).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true,
@@ -523,6 +653,7 @@ test.each(Object.entries(withheldChallenges))('reject %s', async (id, entry) => 
 // The drafted place has no channel on the ordinary route. The server prints
 // the selected source passage, which states the supported place.
 test('prints the sourced place instead of the drafted wrongPlace', async () => {
+  useRollback();
   const result = await exercise(wrongPlace);
   expectPrintedPassage(result, wrongPlace);
   expect(result.body.answer!.response).not.toContain('Ocean biome');
@@ -531,6 +662,7 @@ test('prints the sourced place instead of the drafted wrongPlace', async () => {
 // The same draft pushed through the contract: text in a claim field is not
 // evidence, so nothing is delivered.
 test('reject wrongPlace carried in a passage claim field', async () => {
+  useRollback();
   const { body, stages } = await exercise(wrongPlace, undefined,
     offered => ({ claims: offered.map(row => ({ ...gamingPassageClaim(row), value: 'the Ocean biome' })) }));
   expect(stages).toEqual(['intake', 'reasoning', 'passages']);
@@ -540,6 +672,7 @@ test('reject wrongPlace carried in a passage claim field', async () => {
 
 test.each(['Salt Pools restore 7 energy. [1]', 'Salt Pools restore 70 energy after sunset. [1]'])(
   'reject corrupted claim %s', async answer => {
+    useRollback();
     const { body, stages } = await exercise(pool, claims => ({ claims, answer }));
     expect(stages).toEqual(['intake', 'reasoning', 'selection']);
     expect(body).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });

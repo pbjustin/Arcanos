@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { judgeStubbedGamingAnswer } from './testUtils/gamingJudgedGeneration.js';
+import { SEMANTIC_AUDIT_FORMATS } from './testUtils/gamingSemanticJudgeModel.js';
 import { GAMING_HYBRID_CONTRACT_VERSION as contractVersion } from '../src/shared/gaming/gamingHybridContract.js';
 import { extractGamingFreshnessMetadata, GAMING_SOURCE_POLICY_VERSION } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { GAMING_CURRENTNESS_ADAPTER_VERSION } from '../src/shared/gaming/gamingCurrentnessAdapters.js';
@@ -119,8 +120,8 @@ describe('bounded official currentness corroboration', () => {
     expect(await workflow.candidates(official, context)).toEqual(verified);
     expect(evaluateCandidates).toHaveBeenCalledTimes(2);
     expect(generate).toHaveBeenCalledTimes(1);
-    // One draft is written and reviewed once. The replay repeats neither.
-    expect(review).toHaveBeenCalledTimes(1);
+    // One draft is written, with one reading, review and counter-review. The replay repeats none of them.
+    expect(review).toHaveBeenCalledTimes(SEMANTIC_AUDIT_FORMATS.length);
     expect(verified.body.answer?.response).toMatch(/^Invest in intelligence and vigor, and carry a sorcery staff with a light backup weapon\. \[\d\]$/u);
     expect(ingest).not.toHaveBeenCalled();
     expect(JSON.stringify(verified.body)).not.toContain('INTERNAL_PAGE_CONTENT');
@@ -352,7 +353,7 @@ describe('bounded official currentness corroboration', () => {
     expect(withheld).toMatchObject({ status: 503, body: { nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } });
     expect(withheld.body.answer).toBeUndefined();
     expect(test.generate).toHaveBeenCalledTimes(1);
-    expect(test.review).toHaveBeenCalledTimes(1);
+    expect(test.review).toHaveBeenCalledTimes(SEMANTIC_AUDIT_FORMATS.length);
     // The review itself supports the draft, so the missing notice alone withholds it.
     expect((await test.generate.mock.results[0].value as any).data.fallbackReason).toBeUndefined();
   });
@@ -528,8 +529,8 @@ describe('bounded official currentness corroboration', () => {
     expect(staleAdapter.body).toMatchObject({ state: 'discovery_required', nextAction: 'verify_currentness', freshnessStatus: 'unverified' });
     expect(staleAdapter.body.answer).toBeUndefined();
     expect(test.generate).toHaveBeenCalledTimes(3);
-    // Each of the three delivered drafts is reviewed exactly once.
-    expect(test.review).toHaveBeenCalledTimes(3);
+    // Each of the three delivered drafts has one reading, review and counter-review.
+    expect(test.review).toHaveBeenCalledTimes(3 * SEMANTIC_AUDIT_FORMATS.length);
     expect(test.evaluateCandidates).toHaveBeenCalledTimes(2);
   });
 });

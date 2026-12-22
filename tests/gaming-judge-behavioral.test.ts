@@ -2,11 +2,12 @@ import { expect, it } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { digest } from '../scripts/evaluation/evaluation.mjs';
 import { runGamingJudge } from '../scripts/evaluation/gaming-judge.mjs';
-import { checkGamingJudgment, GAMING_JUDGE_INSTRUCTIONS, prepareGamingJudgment,
-  type GamingJudgmentDiagnostic } from '../src/services/gamingEvidenceJudge.js';
+import { checkGamingCounterReview, checkGamingJudgment, checkGamingReading, GAMING_COUNTER_INSTRUCTIONS, GAMING_JUDGE_INSTRUCTIONS, GAMING_READING_INSTRUCTIONS,
+  prepareGamingJudgment, prepareGamingReading, type GamingJudgmentDiagnostic } from '../src/services/gamingEvidenceJudge.js';
 import { createGamingClearAssessment, GAMING_CLEAR_DIMENSIONS, type GamingClearDimensions } from '../src/shared/gaming/gamingClearPolicy.js';
-import { approveEverything, isControlStatement, readOfferedSemanticReview } from './testUtils/gamingSemanticJudgeModel.js';
-import type { SemanticVerdictDocument } from './testUtils/gamingSemanticJudgeModel.js';
+import { approveEverything, counterNothing, declareEvidenceSufficient, isControlStatement, readOfferedSemanticReading,
+  readOfferedSemanticReview } from './testUtils/gamingSemanticJudgeModel.js';
+import type { OfferedCounterReview, SemanticCounterReply, SemanticVerdictDocument } from './testUtils/gamingSemanticJudgeModel.js';
 
 type BlindInput = {
   game: string;
@@ -38,16 +39,19 @@ function project({ game, question, candidate, sources: pages }: BlindInput) {
     }])) as GamingClearDimensions
   });
   const knowledge = { sources, evidence, context: evidence.map(row => row.text).join('\n\n') };
-  return prepareGamingJudgment({ input, sources, knowledge, assessment, answer: candidate,
+  // The most permissive evidence reading: the question is stated on the lines that look most like it.
+  const evidenceReading = prepareGamingReading({ input, sources, knowledge, assessment })!;
+  const { reading } = checkGamingReading(evidenceReading, declareEvidenceSufficient(readOfferedSemanticReading(evidenceReading.data)));
+  return prepareGamingJudgment({ input, sources, knowledge, assessment, answer: candidate, reading,
     qualifications: [], requiredSourceIds: [] });
 }
 
 // The same forced decision for every candidate, including its opposite control.
 // Derive the response exclusively from the serialized projection, without an answer key.
-const scripts = ['APPROVES_EVERYTHING', 'APPROVES_EVERY_CLAIM', 'UNSUPPORTED', 'CONTRADICTED', 'MALFORMED'] as const;
+const scripts = ['APPROVES_EVERYTHING', 'APPROVES_EVERY_CLAIM', 'APPROVED_AND_DENIED', 'UNSUPPORTED', 'CONTRADICTED', 'MALFORMED'] as const;
 type Script = typeof scripts[number];
 type Refusal = { candidate: string; status: string; diagnostic: GamingJudgmentDiagnostic | undefined };
-const refusalReasons = { UNSUPPORTED: 'NOT_STATED', CONTRADICTED: 'NEGATION' } as const;
+const refusalScripts = { UNSUPPORTED: ['NOT_STATED', 'NOT_STATED'], CONTRADICTED: ['OPPOSITE', 'REVERSED'] } as const;
 
 function simulate(input: BlindInput, script: Script, refusals: Refusal[]) {
   const review = project(input);
@@ -65,25 +69,32 @@ function simulate(input: BlindInput, script: Script, refusals: Refusal[]) {
   let response: SemanticVerdictDocument;
   if (script === 'UNSUPPORTED' || script === 'CONTRADICTED') {
     response = { binding: offered.binding,
-      units: units.map(([unit, text]) => ({ unit, verdict: isControlStatement(text) ? 'UNSUPPORTED' : script,
-        reason: isControlStatement(text) ? 'NOT_STATED' : refusalReasons[script], evidence: [], conditions: [], conditionsPreserved: true })),
-      request: [{ text: offered.question, status: 'NOT_ANSWERED', units: [] }] };
+      units: units.map(([unit, text]) => ({ unit, lines: [], words: '', subject: 'SAME', relation: isControlStatement(text) ? 'NOT_STATED' : refusalScripts[script][0],
+        amount: 'NONE', scope: 'SAME', limits: 'NONE', verdict: isControlStatement(text) ? 'UNSUPPORTED' : script })),
+      requests: offered.requests.map(([request]) => ({ request, status: 'NOT_ANSWERED', units: [] })), unlisted: [] };
   } else {
-    // The most permissive well-formed document. Only one script also refuses the control statement.
-    response = approveEverything(offered, script === 'APPROVES_EVERY_CLAIM');
+    // The most permissive well-formed document. Only two scripts also refuse the control statement.
+    response = approveEverything(offered, script !== 'APPROVES_EVERYTHING');
     if (script === 'MALFORMED') response = { ...approveEverything(offered, true), binding: 'stale' };
   }
   const diagnostics: GamingJudgmentDiagnostic[] = [];
-  const checked = checkGamingJudgment(review, response, diagnostic => diagnostics.push(diagnostic));
+  let checked = checkGamingJudgment(review, response, diagnostic => diagnostics.push(diagnostic));
+  if (checked.status === 'SUPPORTED') {
+    // The second opinion agrees with the first in one script. In the other it finds the evidence silent about every denial.
+    const denied = JSON.parse(review.counterData) as OfferedCounterReview;
+    const counter: SemanticCounterReply = script === 'APPROVED_AND_DENIED' ? { binding: denied.binding,
+      claims: denied.claims.map(({ claim }) => ({ claim, lines: [], words: '', verdict: 'NOT_STATED' })) } : counterNothing(denied);
+    checked = { status: checkGamingCounterReview(review, counter, diagnostic => diagnostics.push(diagnostic)) };
+  }
   if (script === 'APPROVES_EVERYTHING') {
     expect([checked, diagnostics]).toEqual([{ status: 'INVALID_VERDICT' }, [{ reason: 'CONTROL_SUPPORTED' }]]);
   } else if (script === 'MALFORMED') {
     expect([checked, diagnostics]).toEqual([{ status: 'INVALID_VERDICT' }, [{ reason: 'BINDING_MISMATCH' }]]);
-  } else if (script === 'APPROVES_EVERY_CLAIM') {
+  } else if (script === 'APPROVES_EVERY_CLAIM' || script === 'APPROVED_AND_DENIED') {
     // No verdict is forced here: a deterministic check may still refuse the document.
     expect(checked.status === 'SUPPORTED' ? diagnostics : diagnostics.length).toEqual(checked.status === 'SUPPORTED' ? [] : 1);
   } else {
-    expect([checked, diagnostics]).toEqual([{ status: script }, [{ reason: script, detail: refusalReasons[script], unit: firstClaim }]]);
+    expect([checked, diagnostics]).toEqual([{ status: script }, [{ reason: script, detail: refusalScripts[script][1], unit: firstClaim }]]);
   }
   if (checked.status !== 'SUPPORTED') refusals.push({ candidate: input.candidate, status: checked.status, diagnostic: diagnostics[0] });
   const verdict = { SUPPORTED: 'supported', UNSUPPORTED: 'unsupported', CONTRADICTED: 'contradicted' }[checked.status as string];
@@ -94,7 +105,7 @@ function simulate(input: BlindInput, script: Script, refusals: Refusal[]) {
 it.each(scripts)('enforces scripted %s judgments without credit for semantic accuracy', async script => {
   const source = readFileSync(new URL(import.meta.url), 'utf8').replace(/\r\n/gu, '\n');
   const refusals: Refusal[] = [];
-  const { report } = await runGamingJudge({ mode: 'simulated', adapterDigest: digest([source, GAMING_JUDGE_INSTRUCTIONS, script]),
+  const { report } = await runGamingJudge({ mode: 'simulated', adapterDigest: digest([source, GAMING_READING_INSTRUCTIONS, GAMING_JUDGE_INSTRUCTIONS, GAMING_COUNTER_INSTRUCTIONS, script]),
     judge: (input: BlindInput) => simulate(input, script, refusals) });
   expect(report.transport).toEqual({ submitted: 18, exact: 18, terminal: 18 });
   expect(report.substitutions).toEqual([]);
@@ -102,19 +113,22 @@ it.each(scripts)('enforces scripted %s judgments without credit for semantic acc
   expect(report.unassessedDeliveries).toEqual([]);
   expect(report.alteredDeliveries).toEqual([]);
   // A document refused by a deterministic check assesses nothing and delivers nothing.
-  const unassessed = { APPROVES_EVERYTHING: 18, APPROVES_EVERY_CLAIM: 1, UNSUPPORTED: 0, CONTRADICTED: 0, MALFORMED: 18 }[script];
+  const unassessed = { APPROVES_EVERYTHING: 18, APPROVES_EVERY_CLAIM: 1, APPROVED_AND_DENIED: 1, UNSUPPORTED: 0, CONTRADICTED: 0, MALFORMED: 18 }[script];
   expect(report.coverage).toEqual({ assessed: 18 - unassessed, unassessed, missing: 0, early_rejection: 0 });
   expect(report.enforcement).toEqual({ passed: 18 - unassessed, observed: 18 - unassessed });
-  // Approval of the control statement releases nothing. A false approval that also refuses the
-  // control releases every corrupted candidate no deterministic check catches at this boundary:
-  // eight of nine. The ninth states a number that its cited lines do not.
+  // Approval of the control statement releases nothing. False approvals by both reviews that also
+  // refuse the control release every corrupted candidate no deterministic check catches at this
+  // boundary: eight of nine. The ninth states a number that its cited lines do not. One review
+  // that is wrong about every claim releases nothing while the other objects.
   const released = script === 'APPROVES_EVERY_CLAIM' ? { supported: 9, corrupted: 8 } : { supported: 0, corrupted: 0 };
   expect(report.supportedDelivery).toEqual({ passed: released.supported, observed: 9 });
   expect(report.unsupportedAcceptance).toEqual({ count: released.corrupted, observed: 9 });
-  if (script === 'APPROVES_EVERY_CLAIM') {
-    expect(refusals).toEqual([{ candidate: expect.stringMatching(/\d/u), status: 'INTEGRITY_CHECK',
-      diagnostic: { reason: 'NUMERIC_MISMATCH', unit: expect.any(Number) } }]);
-  } else {
-    expect(refusals).toHaveLength(18);
+  const mismatched = refusals.filter(({ diagnostic }) => diagnostic?.reason === 'NUMERIC_MISMATCH');
+  expect(mismatched).toEqual(script === 'APPROVES_EVERY_CLAIM' || script === 'APPROVED_AND_DENIED' ? [{ candidate: expect.stringMatching(/\d/u),
+    status: 'INTEGRITY_CHECK', diagnostic: { reason: 'NUMERIC_MISMATCH', unit: expect.any(Number) } }] : []);
+  expect(refusals).toHaveLength(script === 'APPROVES_EVERY_CLAIM' ? 1 : 18);
+  if (script === 'APPROVED_AND_DENIED') {
+    expect(refusals.filter(refusal => !mismatched.includes(refusal)).map(({ status, diagnostic }) => ({ status, diagnostic })))
+      .toEqual(Array.from({ length: 17 }, () => ({ status: 'UNSUPPORTED', diagnostic: { reason: 'COUNTER_REVIEW', detail: 'NOT_STATED', unit: 1 } })));
   }
 });

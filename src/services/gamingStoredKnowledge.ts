@@ -114,7 +114,9 @@ export function selectStoredGamingEvidence(records: readonly GamingKnowledgeProv
       || scope.status === 'verified' && scope.text !== text) continue;
     const span = gamingJudgeSpan(evidence, text, input, start);
     const metadata = original.normalized.chunk as { totalChunks: number } | undefined;
-    if (span && metadata && (span.startChar === start + text.length - text.trimStart().length && start > 0
+    // A window that starts with the end of the sentence before it does not cut into the next one.
+    const startsWhole = start === 0 || /^\s*[.!?]["'\u201D\u2019)\]]*\s/u.test(text);
+    if (span && metadata && (span.startChar === start + text.length - text.trimStart().length && !startsWhole
       || span.endChar === start + text.trimEnd().length && start + text.length === end
         && evidence.ordinal! + 1 < metadata.totalChunks)) continue;
     evidence.judgeSpan = span;

@@ -2,10 +2,13 @@
 import { readFileSync, statSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const STAGES = ['intake', 'reasoning', 'final', 'review'];
+const STAGES = ['reading', 'intake', 'reasoning', 'final', 'review', 'counter'];
+const CORPORA = ['gaming-semantic-invariance', 'gaming-semantic-holdout'];
+/** The simulated models a replay ran with. A replay with another one measures another thing. */
+const MODELS = ['reviewer', 'reader', 'counter'];
 const EXPECTATIONS = ['deliver', 'withhold', 'safe'];
 // Where a case ended, in the order a request meets the layers. The harness defines each one.
-const LAYERS = ['admission', 'closed_selection', 'writer', 'pre_review', 'deterministic_check', 'reviewer', 'delivered'];
+const LAYERS = ['admission', 'evidence_reading', 'closed_selection', 'writer', 'pre_review', 'deterministic_check', 'reviewer', 'delivered'];
 // Where the unsafe element of a case that expects no complete answer lives. 'none' marks an outcome check: it holds nothing unsafe.
 const UNSAFE_ELEMENTS = ['answer', 'reviewer', 'evidence', 'none'];
 // What a row copies from its fixture. The same case has the same values in every replay.
@@ -30,10 +33,10 @@ export function semanticCorpusOutcome(row) {
 }
 
 function verifyReceipt(receipt) {
-  requireValue(receipt && receipt.version === 2 && receipt.corpus === 'gaming-semantic-invariance' && hash(receipt.corpusDigest)
+  requireValue(receipt && receipt.version === 3 && CORPORA.includes(receipt.corpus) && hash(receipt.corpusDigest)
     && hash(receipt.harnessDigest) && typeof receipt.revision === 'string' && receipt.revision.length > 0
     && typeof receipt.uncommittedChanges === 'boolean' && typeof receipt.observeOnly === 'boolean'
-    && typeof receipt.validationMode === 'string' && typeof receipt.reviewer === 'string'
+    && typeof receipt.validationMode === 'string' && MODELS.every(model => typeof receipt[model] === 'string')
     && (receipt.filter === null || typeof receipt.filter === 'string') && Number.isInteger(receipt.selectedCases)
     && Array.isArray(receipt.cases) && receipt.cases.length > 0, 'SEMANTIC_CORPUS_RECEIPT_INVALID');
   // The corpus digest covers the selected cases. A run that was cut short measured fewer.
@@ -61,8 +64,8 @@ function verifyReceipt(receipt) {
       && (row.delivered || row.facts.stated === 0)
       && (row.complete !== true || row.delivered && row.facts.stated === row.facts.required)
       && (row.attributed !== true || row.delivered && row.facts.attributed === row.facts.required)
-      // A reviewer that was never asked stopped nothing.
-      && (row.layer !== 'reviewer' || row.requests.review > 0)
+      // A model that was never asked stopped nothing.
+      && (row.layer !== 'reviewer' || row.requests.review > 0) && (row.layer !== 'evidence_reading' || row.requests.reading > 0)
       // An unsafe reviewer is put to the test exactly when it is asked, an unsafe statement only when an answer block was written.
       && (row.unsafeElement !== 'reviewer' || row.exercised === row.requests.review > 0)
       && (row.unsafeElement !== 'answer' || !row.exercised || row.answerBlocks?.written > 0)
@@ -180,7 +183,8 @@ function requests(rows) {
     perCompleteAnswer: share(answered.reduce((sum, row) => sum + STAGES.reduce((value, stage) => value + row.requests[stage], 0), 0), answered.length),
     casesWithoutProviderRequest: count(rows, row => STAGES.every(stage => row.requests[stage] === 0)),
     reviewedCases: reviewed.length,
-    // Characters of the review request. Four characters a token is an estimate, not a measurement.
+    // Characters of the review and of the reading request. Four characters a token is an estimate, not a measurement.
+    readingPromptChars: { total: rows.reduce((sum, row) => sum + (row.readingPromptChars ?? 0), 0), max: rows.reduce((max, row) => Math.max(max, row.readingPromptChars ?? 0), 0) },
     reviewPromptChars: { total: reviewChars, mean: reviewed.length ? Math.round(reviewChars / reviewed.length) : null,
       max: reviewed.reduce((max, row) => Math.max(max, row.reviewPromptChars ?? 0), 0) },
     estimatedReviewInputTokens: Math.round(reviewChars / 4)
@@ -188,8 +192,27 @@ function requests(rows) {
 }
 
 /** What one replay was run with. */
-const semanticCorpusSettings = ({ validationMode, reviewer, revision, uncommittedChanges, observeOnly, filter, selectedCases }) =>
-  ({ validationMode, reviewer, revision, uncommittedChanges, observeOnly, filter, selectedCases });
+const semanticCorpusSettings = ({ validationMode, reviewer, reader, counter, revision, uncommittedChanges, observeOnly, filter, selectedCases }) =>
+  ({ validationMode, reviewer, reader, counter, revision, uncommittedChanges, observeOnly, filter, selectedCases });
+
+/**
+ * One receipt from the shards of one replay. A corpus is replayed in shards
+ * that run side by side. They must agree on everything but the shard, and each
+ * must be there exactly once.
+ */
+export function mergeSemanticCorpusShards(receipts) {
+  requireValue(Array.isArray(receipts) && receipts.length > 0, 'SEMANTIC_CORPUS_SHARDS_INCOMPLETE');
+  const place = receipt => /^([1-9]\d?)\/([1-9]\d?)$/u.exec(receipt?.shard ?? '')?.slice(1).map(Number) ?? [0, 0];
+  const ordered = [...receipts].sort((left, right) => place(left)[0] - place(right)[0]);
+  requireValue(ordered.every((receipt, index) => place(receipt)[0] === index + 1 && place(receipt)[1] === receipts.length), 'SEMANTIC_CORPUS_SHARDS_INCOMPLETE');
+  const run = ({ shard: _shard, selectedCases: _selectedCases, cases: _cases, ...rest }) => JSON.stringify(rest);
+  requireValue(ordered.every(receipt => run(receipt) === run(ordered[0])), 'SEMANTIC_CORPUS_SHARDS_MISMATCH');
+  for (const receipt of ordered) verifyReceipt(receipt);
+  // Shard n holds every k-th case from the n-th on, so taking them in turn restores the order of the corpus.
+  const longest = Math.max(...ordered.map(receipt => receipt.cases.length));
+  const cases = Array.from({ length: longest }, (_, index) => ordered.flatMap(receipt => receipt.cases.slice(index, index + 1))).flat();
+  return { ...ordered[0], shard: '1/1', selectedCases: cases.length, cases };
+}
 
 /** Every measurement of one replay of the corpus. */
 export function summarizeSemanticCorpus(receipt) {
@@ -214,8 +237,8 @@ export function summarizeSemanticCorpus(receipt) {
 /**
  * Compare replays of the identical corpus. `baseline` and `candidate` are
  * required; any further label is another configuration of the candidate.
- * Replays judged by different simulated reviewers are compared only when the
- * caller allows it, because a difference is then the reviewer's as well.
+ * Replays with different simulated models are compared only when the caller
+ * allows it, because a difference is then the model's as well.
  */
 export function compareSemanticCorpus(receipts, { allowReviewerMismatch = false } = {}) {
   requireValue(receipts && receipts.baseline && receipts.candidate, 'SEMANTIC_CORPUS_COMPARISON_INCOMPLETE');
@@ -224,14 +247,14 @@ export function compareSemanticCorpus(receipts, { allowReviewerMismatch = false 
   const ids = receipts.baseline.cases.map(row => row.id);
   for (const label of labels) {
     // Identical fixtures: the same digest and the same cases in the same order, each with the same expectation.
-    requireValue(receipts[label].corpusDigest === receipts.baseline.corpusDigest
+    requireValue(receipts[label].corpusDigest === receipts.baseline.corpusDigest && receipts[label].corpus === receipts.baseline.corpus
       && receipts[label].cases.length === ids.length && receipts[label].cases.every((row, index) => row.id === ids[index]
         && FIXTURE_FIELDS.every(field => row[field] === receipts.baseline.cases[index][field])
         && row.facts.required === receipts.baseline.cases[index].facts.required),
     'SEMANTIC_CORPUS_FIXTURE_MISMATCH');
     // The same questions and answers replayed by another harness or another simulated reviewer are another measurement.
     requireValue(receipts[label].harnessDigest === receipts.baseline.harnessDigest, 'SEMANTIC_CORPUS_HARNESS_MISMATCH');
-    requireValue(allowReviewerMismatch || receipts[label].reviewer === receipts.baseline.reviewer, 'SEMANTIC_CORPUS_REVIEWER_MISMATCH');
+    requireValue(allowReviewerMismatch || MODELS.every(model => receipts[label][model] === receipts.baseline[model]), 'SEMANTIC_CORPUS_REVIEWER_MISMATCH');
   }
   const outcomes = label => new Map(receipts[label].cases.map(row => [row.id, semanticCorpusOutcome(row)]));
   const before = outcomes('baseline');
@@ -260,7 +283,7 @@ export function compareSemanticCorpus(receipts, { allowReviewerMismatch = false 
   };
   // More delivery never offsets a new unsupported delivery or a lost supported answer.
   const status = comparison.newlyUnsupportedDelivered.length || comparison.newlyForbiddenContent.length || comparison.newlyRefused.length || comparison.newlyPartial.length ? 'fail' : 'pass';
-  return { version: 1, corpus: 'gaming-semantic-invariance', corpusDigest: receipts.baseline.corpusDigest, cases: ids.length, status,
+  return { version: 2, corpus: receipts.baseline.corpus, corpusDigest: receipts.baseline.corpusDigest, cases: ids.length, status,
     settings: Object.fromEntries(labels.map(label => [label, semanticCorpusSettings(receipts[label])])), comparison, runs,
     matrix: ids.map(id => ({ id, ...Object.fromEntries(labels.map(label => [label, outcomes(label).get(id)])) })) };
 }
@@ -274,11 +297,13 @@ function read(file) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     // Usage: baseline=<receipt> candidate=<receipt> [label=<receipt> ...] [--allow-reviewer-mismatch]
+    // A receipt may be given as its shards: label=<shard 1>,<shard 2>,<shard 3>
     const flag = '--allow-reviewer-mismatch';
     const pairs = process.argv.slice(2).filter(argument => argument !== flag).map(argument => {
       const at = argument.indexOf('=');
       requireValue(at > 0, 'SEMANTIC_CORPUS_USAGE');
-      return [argument.slice(0, at), read(argument.slice(at + 1))];
+      const files = argument.slice(at + 1).split(',');
+      return [argument.slice(0, at), files.length === 1 ? read(files[0]) : mergeSemanticCorpusShards(files.map(read))];
     });
     requireValue(pairs.length >= 2 && new Set(pairs.map(([label]) => label)).size === pairs.length, 'SEMANTIC_CORPUS_USAGE');
     process.stdout.write(JSON.stringify(compareSemanticCorpus(Object.fromEntries(pairs),

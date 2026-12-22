@@ -1,5 +1,6 @@
 import { filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
-import { segmentSemanticText } from '@shared/evidence/semanticEvidence.js';
+import { namedVersions } from '@shared/evidence/semanticFigures.js';
+import { segmentSemanticText } from '@shared/evidence/semanticText.js';
 import { GAMING_CLEAR_POLICY_VERSION, gamingClearHash } from './gamingClearPolicy.js';
 import { normalizeGamingDocumentTextBlocks } from './gamingDocumentTextNormalization.js';
 import type { GamingEvidenceUnit } from './gamingEvidenceUnits.js';
@@ -276,9 +277,12 @@ function recordWitness(chunk: Chunk, source: string, input: GamingRetrievalPolic
   if (chunk.evidenceUnits?.length) return undefined;
   if (chunk.startChar === undefined || chunk.endChar === undefined || !source || source.length > 1_000_000) return null;
   const start = chunk.startChar - sourceStart;
-  const end = chunk.endChar - sourceStart;
-  if (start < 0 || end > source.length || end <= start) return null;
-  const flat = (value: string) => value.normalize('NFKC').replace(/\s+/gu, ' ').trim();
+  // The last record before a table can reach over the blank line that the scoped prose ends without.
+  const end = Math.min(chunk.endChar - sourceStart, source.length);
+  if (start < 0 || end <= start) return null;
+  // A heading can state the fact itself. Records and scoped blocks keep its words without the Markdown marker.
+  const unmarked = (value: string) => value.replace(/^ {0,3}#{1,6}[ \t]+/gmu, '');
+  const flat = (value: string) => unmarked(value.normalize('NFKC')).replace(/\s+/gu, ' ').trim();
   const headingPath = [...(chunk.headingPath ?? [])];
   if (flat(source.slice(start, end)) !== flat(chunk.text) || headingPath.some(heading => !intact(heading) || heading.length > 160)) return null;
   const spans: Span[] = [];
@@ -288,7 +292,7 @@ function recordWitness(chunk: Chunk, source: string, input: GamingRetrievalPolic
     const scoped = input.mode === 'guide' ? scopeGamingGuideBlocks(text, input, headingPath) : text;
     if (range.lookAhead) {
       if (!scoped) return 'withheld';
-    } else if (intact(text) && scoped === text) {
+    } else if (intact(text) && unmarked(scoped) === unmarked(text)) {
       const span = { text, startChar: sourceStart + range.start, endChar: sourceStart + range.end, ...(headingPath.length ? { headingPath } : {}) };
       spans.push({ ...span, binding: bind(chunk, span) });
     // The record itself must qualify. A neighbour that disavows it ("This is
@@ -297,6 +301,58 @@ function recordWitness(chunk: Chunk, source: string, input: GamingRetrievalPolic
     else if (!scoped && !range.leadIn) return 'withheld';
   }
   for (const span of spans) recordSpans.set(span, spans);
+  return spans[0] ?? null;
+}
+
+/** Where a ranked excerpt stands in the page. Ranking flattens line breaks and can leave out sentences between the
+ * first and the last one it keeps. The range runs from one to the other and holds everything between them. */
+function excerptRange(source: string, excerpt: string): Range | undefined {
+  const find = (text: string, from: number) => {
+    const words = text.trim().split(/\s+/u).map(word => word.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&'));
+    const pattern = new RegExp(words.join('\\s+'), 'gu');
+    pattern.lastIndex = from;
+    const match = pattern.exec(source);
+    return match ? { start: match.index, end: match.index + match[0].length } : undefined;
+  };
+  const unique = (text: string) => {
+    const range = find(text, 0);
+    return range && !find(text, range.start + 1) ? range : undefined;
+  };
+  const whole = unique(excerpt);
+  if (whole) return whole;
+  const sentences = excerpt.trim().split(/(?<=[.!?])\s+/u);
+  const range = unique(sentences[0]);
+  if (!range) return;
+  for (const sentence of sentences.slice(1)) {
+    const next = find(sentence, range.end);
+    if (!next || next.end - range.start > maxPassage) return;
+    range.end = next.end;
+  }
+  return range;
+}
+
+/** The witness of a ranked excerpt of a live page. The excerpt's own witness comes first. An excerpt that has none,
+ * for example because it runs across a heading, is shown as the whole range of the page that it was taken from. */
+export function gamingExcerptJudgeSpan(chunk: Chunk, source: string, input: GamingRetrievalPolicyInput,
+  truncated = false): Chunk['judgeSpan'] {
+  const span = gamingJudgeSpan(chunk, source, input, 0, truncated);
+  if (span !== null || source.length > 1_000_000 || !chunk.text.trim() || chunk.text.length > maxPassage) return span;
+  const range = excerptRange(source, chunk.text);
+  if (!range) return null;
+  const headingPath: string[] = [];
+  for (const heading of source.matchAll(/^ {0,3}(#{1,6})[ \t]+([^\n]+)/gmu)) {
+    if (heading.index >= range.start) break;
+    headingPath.splice(heading[1].length - 1, headingPath.length, heading[2].trim());
+  }
+  const record = { ...chunk, text: source.slice(range.start, range.end), startChar: range.start, endChar: range.end,
+    ...(headingPath.length ? { headingPath } : {}) };
+  const whole = gamingRecordJudgeSpan(record, source, input);
+  if (!whole) return null;
+  // An acquisition that was cut off can end inside a sentence.
+  const cut = (item: Span) => truncated && item.endChar === source.trimEnd().length && !/[.!?]$/u.test(item.text);
+  const spans = gamingJudgeSpanChoices(whole).filter(item => !cut(item)).map(({ binding: _binding, ...item }) =>
+    ({ ...item, binding: bind(chunk, item) }));
+  for (const item of spans) recordSpans.set(item, spans);
   return spans[0] ?? null;
 }
 
@@ -366,12 +422,46 @@ export function buildGamingJudgeEvidence(knowledge: GamingStoredKnowledgeContext
     || (left.startChar ?? left.recordStartChar ?? 0) - (right.startChar ?? right.recordStartChar ?? 0));
 }
 
+const maxScopeLines = 7;
+const maxScopeLine = 300;
+const maxVersionLines = 3;
+
+/** What a page says it is about: its title, its first heading, its opening and
+ * the sentences in which it names a version. A passage chosen for a question
+ * often leaves these out, although only they show that a page describes another
+ * game or version. They are untrusted page text for the evidence reading. They
+ * support no statement, and each passes the instruction filter. */
+export function gamingSourceScopeLines(document: { text: string; metadata: { title?: string; headings?: string } }): string[] {
+  const title = document.metadata.title?.trim() ?? '';
+  const heading = document.metadata.headings?.split(/\s+\|\s+/u, 1)[0]?.trim() ?? '';
+  const sentences = segmentSemanticText(document.text.slice(0, 1_000_000)).map(segment => segment.text);
+  const versions = sentences.filter(sentence => namedVersions(sentence).length);
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  const add = (text: string) => {
+    const line = text.trim();
+    const key = line.replace(/\s+/gu, ' ').toLowerCase();
+    if (!line || line.length > maxScopeLine || seen.has(key) || !intact(line)) return false;
+    seen.add(key);
+    lines.push(line);
+    return true;
+  };
+  for (const text of [title, heading]) add(text);
+  let added = 0;
+  for (const text of versions) if (added < maxVersionLines && add(text)) added++;
+  for (const text of sentences.slice(0, 6)) if (lines.length < maxScopeLines) add(text);
+  return lines;
+}
+
 /** The writer and the reviewer read the same contiguous evidence. Keep source
  * numbering stable and never silently clip off a qualifier to fit the prompt.
- * The caller places these records inside the existing untrusted web data boundary. */
-export function gamingJudgeGenerationContext(knowledge: GamingStoredKnowledgeContext, maximum: number): string | undefined {
-  const evidence = buildGamingJudgeEvidence(knowledge);
-  if (!evidence) return;
+ * `excluded` holds the sources that the evidence reading found to be about
+ * something else: the writer is not shown them. The caller places these records
+ * inside the existing untrusted web data boundary. */
+export function gamingJudgeGenerationContext(knowledge: GamingStoredKnowledgeContext, maximum: number,
+  excluded: ReadonlySet<number> = new Set()): string | undefined {
+  const evidence = buildGamingJudgeEvidence(knowledge)?.filter(p => !excluded.has(p.sourceNumber));
+  if (!evidence?.length) return;
   const context = evidence.map(p => {
     const source = knowledge.sources[p.sourceNumber - 1];
     // Labels recorded for the source, and the page's own section headings under

@@ -24,6 +24,8 @@ export const GAMING_STORED_APPLICABILITY_VERSION = 'gaming-stored-applicability/
 // chunks. This inspection bound is separate from the top-20 combination search.
 const MAX_GAMING_EVIDENCE_POOL_CANDIDATES = (GAMING_HYBRID_V2_LIMITS.totalCandidateUrls
   + GAMING_HYBRID_V2_LIMITS.currentnessRounds * GAMING_HYBRID_V2_LIMITS.candidates) * 500;
+/** What a source shows for a record too long to print in part. An empty text would make the source uncitable. */
+export const GAMING_LONG_RECORD_SNIPPET = 'Structured source record; the complete record is retained in the evidence context.';
 const MIN_QUERY_COVERAGE = 0.25;
 const STOP_WORDS = new Set('a an and are as at be by can do does for from how i in is it me my of on or should that the this to was what when where which who why with you about after before finishing completing get go help please tell use using want would guide'.split(' '));
 
@@ -131,6 +133,12 @@ export interface GamingStoredKnowledgeSource {
   origin?: 'stored' | 'live';
   /** Server-owned revision provenance, never caller discovery hints. */
   freshnessMetadata?: Record<string, unknown>;
+  /** Server-only page text that shows what the source is about. Read by the evidence reading only. */
+  scopeLines?: readonly string[];
+  /** Server-only. The page names the requested game or edition, and the deterministic rules could neither confirm nor
+   * contradict that it is about it. The evidence reading must settle it on a line that holds one of the names of each
+   * entry. Never durable, never set by a caller. */
+  scopePending?: ReadonlyArray<readonly string[]>;
   approvedContentHash?: string;
   sourceId: string;
   url: string;
@@ -367,7 +375,8 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/gu, '');
   const contentTokens = new Set(tokens(flatText));
   const coverage = terms.filter(term => contentTokens.has(term)).length / Math.max(1, terms.length);
-  if (!flatText || coverage < MIN_QUERY_COVERAGE && !(input.requireRequestCoverage
+  // Where a reading decides what the evidence states, shared words rank a record and never refuse it.
+  if (!flatText || !whole && coverage < MIN_QUERY_COVERAGE && !(input.requireRequestCoverage
     && (hasGamingRelevantGuideContribution(flatText, input, requirements)
       || overviewTerms && gamingGuideOverviewFacts(flatText, overviewTerms, input.requestedVersion, metadata.headingPath).length
       || requirements.some(requirement => gamingTermCoverage(flatText, requirement.terms) === 1)))) return null;
@@ -403,7 +412,7 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
       sourceId: record.sourceId, url: record.publicUrl, ...(title ? { title } : {}), sourceType: record.sourceType,
       ...(patch ? { patchVersion: patch, verifiedPatchVersion: patch } : {}),
       fetchedAt: record.fetchedAt.toISOString(), ...(record.publishedAt ? { publishedAt: record.publishedAt.toISOString() } : {}),
-      snippet: (structuralText ? structuralText.length <= 600 ? structuralText : '' : selectGamingDocumentExcerpt(safeText, query, 600))
+      snippet: (structuralText ? structuralText.length <= 600 ? structuralText : GAMING_LONG_RECORD_SNIPPET : selectGamingDocumentExcerpt(safeText, query, 600))
         .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/gu, '')
     }
   };
@@ -426,7 +435,7 @@ function redundancy(left: GamingStoredEvidenceChunk, right: GamingStoredEvidence
 export function projectStoredGamingEvidenceCandidates<RecordType extends GamingStoredEvidenceRecord>(records: readonly RecordType[], input: GamingStoredKnowledgeInput,
   limits: GamingStoredEvidenceLimits, resolvePatch: GamingStoredPatchResolver<RecordType> = () => undefined): GamingStoredEvidenceCandidate[] {
   const { terms } = buildStoredGamingLexicalQuery(input.prompt, input.game, input.mode === 'guide' ? input : undefined);
-  if (!terms.length || records.length > MAX_GAMING_EVIDENCE_POOL_CANDIDATES) return [];
+  if (!terms.length && !input.semanticEvidence || records.length > MAX_GAMING_EVIDENCE_POOL_CANDIDATES) return [];
   const excluded = new Set(input.excludePublicUrls ?? []);
   const byRecord = new Map<string, GamingStoredEvidenceCandidate>();
   // Legacy selection retains its existing database-sized bound. V2 projects the

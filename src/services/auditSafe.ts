@@ -147,9 +147,11 @@ export function logAITaskLineage(entry: AuditLogEntry) {
 }
 
 /**
- * Validate that output is audit-safe
+ * Validate that output is audit-safe. `reviewedPublicEvidence` marks an answer
+ * whose every statement a review binds to public passages. It may name a
+ * "classified" item as its source does. The other patterns still apply to it.
  */
-export function validateAuditSafeOutput(output: string, auditConfig: AuditSafeConfig): boolean {
+export function validateAuditSafeOutput(output: string, auditConfig: AuditSafeConfig, reviewedPublicEvidence = false): boolean {
   if (!auditConfig.auditSafeMode) {
     return true; // No validation needed when audit-safe mode is disabled
   }
@@ -158,6 +160,7 @@ export function validateAuditSafeOutput(output: string, auditConfig: AuditSafeCo
   const normalizedOutput = output.toLowerCase();
 
   for (const pattern of AUDIT_SAFE_NON_COMPLIANT_PATTERNS) {
+    if (reviewedPublicEvidence && AUDIT_SAFE_SENSITIVE_PATTERNS.includes(pattern)) continue;
     if (normalizedOutput.includes(pattern)) {
       console.warn(`⚠️ [AUDIT] Potentially non-compliant output detected: ${pattern}`);
       return false;

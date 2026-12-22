@@ -1,0 +1,84 @@
+/**
+ * Text split on structure, for the shared evidence contract. Nothing here
+ * reads the meaning or the wording of a text: it splits on line breaks and
+ * sentence punctuation, joins neighbours, and compares words one by one.
+ */
+export interface SemanticSegment { text: string; start: number; end: number }
+export const LETTER = /\p{L}/u;
+export const WORD = /[\p{L}\p{N}]/u;
+// A period after one or two letters, or after "ver", is usually an abbreviation, and
+// one after a bare leading token is a list marker. Neither ends a sentence.
+const ABBREVIATION_BEFORE = /(?:^|[^\p{L}\p{N}])(?:\p{L}{1,2}|[Vv]er)$/u;
+const MARKER_BEFORE = /^\s*\(?[\p{L}\p{N}]{1,3}$/u;
+// The Markdown list, quote, heading and emphasis characters that may precede a marker.
+export const MARKER_LEAD = '^(?:[^\\S\\n]|[>#*_\u2022]|[-+\u2013\u2014](?=\\s))*';
+const STEP_BEFORE = new RegExp(MARKER_LEAD + 'step\\s+#?\\d{1,3}$', 'iu');
+const LEAD_IN = /^\s*#{1,6}\s|^\s*\*\*[^*\n]+\*\*:?\s*$|:\s*$/u;
+
+/** Split on line breaks and sentence-final punctuation. Offsets index the input. */
+export function segmentSemanticText(text: string): SemanticSegment[] {
+  const raw: SemanticSegment[] = [];
+  let lineStart = 0;
+  for (const line of text.split('\n')) {
+    let start = 0;
+    const boundary = /[.!?]+["'”’)\]]*(?=\s+["'“‘(\[]?[\p{Lu}\p{N}])|[。！？]+/gu;
+    for (let match = boundary.exec(line); match; match = boundary.exec(line)) {
+      const end = match.index + match[0].length;
+      const before = line.slice(start, match.index);
+      if (match[0][0] === '.' && (ABBREVIATION_BEFORE.test(before) || MARKER_BEFORE.test(before) || STEP_BEFORE.test(before))) continue;
+      raw.push({ text: line.slice(start, end), start: lineStart + start, end: lineStart + end });
+      start = end;
+    }
+    if (start < line.length) raw.push({ text: line.slice(start), start: lineStart + start, end: lineStart + line.length });
+    lineStart += line.length + 1;
+  }
+  const trimmed = raw.flatMap(segment => {
+    const lead = segment.text.length - segment.text.trimStart().length;
+    const body = segment.text.trim();
+    return body ? [{ text: body, start: segment.start + lead, end: segment.start + lead + body.length }] : [];
+  });
+  // A fragment with no letters, a heading or a lead-in says nothing on its own.
+  const merged: SemanticSegment[] = [];
+  let carry: SemanticSegment | undefined;
+  for (const segment of trimmed) {
+    const current: SemanticSegment = carry
+      ? { text: text.slice(carry.start, segment.end), start: carry.start, end: segment.end } : segment;
+    carry = undefined;
+    if (!LETTER.test(segment.text) || LEAD_IN.test(segment.text)) { carry = current; continue; }
+    merged.push(current);
+  }
+  if (carry) {
+    const previous = merged.pop();
+    merged.push(previous ? { text: text.slice(previous.start, carry.end), start: previous.start, end: carry.end } : carry);
+  }
+  return merged;
+}
+
+/** Join the shortest neighbours that share an owner until the count fits. */
+export function capSegments<T extends { owner: number; text: string }>(items: T[], maximum: number,
+  join: (left: T, right: T) => T): T[] | undefined {
+  const result = [...items];
+  while (result.length > maximum) {
+    let best = -1;
+    let size = Infinity;
+    for (let index = 0; index + 1 < result.length; index++) {
+      const combined = result[index].text.length + result[index + 1].text.length;
+      if (result[index].owner === result[index + 1].owner && combined < size) { best = index; size = combined; }
+    }
+    if (best < 0) return undefined;
+    result.splice(best, 2, join(result[best], result[best + 1]));
+  }
+  return result;
+}
+
+/** The words of a text, folded to one spelling. Punctuation, spacing and case are immaterial. */
+export const semanticWords = (value: string): string[] => value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** Whether the words of a part stand together, in order, somewhere in the words of a whole. */
+export function holdsWordSequence(whole: readonly string[], part: readonly string[]): boolean {
+  if (!part.length || part.length > whole.length) return false;
+  for (let start = 0; start + part.length <= whole.length; start++) {
+    if (part.every((word, index) => whole[start + index] === word)) return true;
+  }
+  return false;
+}

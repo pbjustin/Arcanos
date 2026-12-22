@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { judgeStubbedGamingAnswer } from './testUtils/gamingJudgedGeneration.js';
-import { SEMANTIC_JUDGE_FORMAT, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_AUDIT_FORMATS, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import { GAMING_HYBRID_CONTRACT_VERSION as contractVersion } from '../src/shared/gaming/gamingHybridContract.js';
 import { GAMING_SOURCE_POLICY_VERSION, type GamingFreshnessEvidence } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { gamingAnswerClaimsVerifiedCurrentness, resolveGamingFreshnessDisposition } from '../src/shared/gaming/gamingFreshnessDisposition.js';
@@ -98,7 +98,7 @@ describe('advisory Gaming currentness keeps strict evidence boundaries', () => {
     expect(await test.workflow.candidates(request, actor)).toEqual(result);
     expect(test.generate).toHaveBeenCalledTimes(1);
     // The one draft gets exactly one review request. The replay repeats neither.
-    expect(reviewFormats(test.review)).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(reviewFormats(test.review)).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(test.evaluateCandidates).toHaveBeenCalledTimes(2);
     expect(test.ingest).not.toHaveBeenCalled();
   });
@@ -123,7 +123,7 @@ describe('advisory Gaming currentness keeps strict evidence boundaries', () => {
     expect(replay).toEqual(recovered);
     expect(test.generate).toHaveBeenCalledTimes(2);
     // Concurrent recovery and replay share one draft and exactly one review request.
-    expect(reviewFormats(test.review)).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(reviewFormats(test.review)).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(test.evaluateCandidates).toHaveBeenCalledTimes(2);
     expect(test.ingest).not.toHaveBeenCalled();
   });
@@ -226,7 +226,7 @@ describe('advisory Gaming currentness keeps strict evidence boundaries', () => {
     expect(result.body.answer?.response).toContain('has not been tested on the current patch');
     expect(test.generate).toHaveBeenCalledTimes(1);
     // Model prose is delivered with a verdict from exactly one review request.
-    expect(reviewFormats(test.review)).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(reviewFormats(test.review)).toEqual(SEMANTIC_AUDIT_FORMATS);
   });
 
   it('withholds a drafted freshness qualification that the guide does not state', async () => {
@@ -243,7 +243,7 @@ describe('advisory Gaming currentness keeps strict evidence boundaries', () => {
     expect((await test.generate.mock.results[0].value as any).data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
     expect(result.body.answer).toBeUndefined();
     expect(test.generate).toHaveBeenCalledTimes(1);
-    expect(reviewFormats(test.review)).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(reviewFormats(test.review)).toEqual(SEMANTIC_AUDIT_FORMATS);
   });
 });
 

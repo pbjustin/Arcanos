@@ -2,6 +2,7 @@ import { GAMING_SOURCE_POLICY_VERSION,
   type GamingFreshnessEvidence, type GamingFreshnessEvaluation } from './gamingFreshnessCore.js';
 import { gamingApplicabilityScopeRequired, isGamingGameplayFreshnessEvidence } from './gamingGuideApplicability.js';
 import { gamingPlatformEvidenceMatchesRequest } from './gamingPlatformIdentity.js';
+import { namedVersions } from '@shared/evidence/semanticFigures.js';
 import { normalizeGamingGameIdentity } from './gamingGameIdentity.js';
 
 export { resolveGamingFreshnessDisposition, type GamingFreshnessDisposition } from './gamingQuestionFreshnessPolicy.js';
@@ -50,8 +51,10 @@ function gamingSourceDate(value: string | undefined, now: Date): string | undefi
     && new Date(parsed).toISOString().slice(0, 10) === value.slice(0, 10)) return value.slice(0, 10);
 }
 
-/** Render one server-owned notice per selected source set, with explicit date provenance. */
-export function gamingSourceScopedGuideNotice(sources: readonly GamingFreshnessEvidence[], requestedVersion: string | undefined,
+/** Render one server-owned notice per selected source set, with explicit date provenance. `versions` holds the
+ * versions that a page names itself. Where they do not include the requested one the notice prints them, so that
+ * the reader sees which version the page is written against whatever a review of the answer found. */
+export function gamingSourceScopedGuideNotice(sources: readonly (GamingFreshnessEvidence & { versions?: readonly string[] })[], requestedVersion: string | undefined,
   now: Date, suppliedStableGuide = false): string {
   const byNotice = new Map<string, number[]>();
   sources.forEach((source, index) => {
@@ -63,7 +66,9 @@ export function gamingSourceScopedGuideNotice(sources: readonly GamingFreshnessE
         : published ? 'published on ' + published + '.'
           : accessed ? 'accessed on ' + accessed + '. Its publication date could not be verified.'
             : 'publication date could not be verified.';
-    const notice = dateNotice + (source.sourcePreview
+    const requested = requestedVersion ? namedVersions('version ' + requestedVersion) : [];
+    const other = requested.length && !source.versions?.includes(requested[0]) ? source.versions?.slice(0, 3) ?? [] : [];
+    const notice = dateNotice + (other.length ? ' It mentions version ' + other.join(', ') + '.' : '') + (source.sourcePreview
       ? ' This information comes from pre-release documentation. Features, requirements, and rewards may differ in the released version.' : '');
     byNotice.set(notice, [...(byNotice.get(notice) ?? []), index + 1]);
   });

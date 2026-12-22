@@ -16,6 +16,9 @@ import {
   GAMING_RUNTIME_BUDGET_SAFETY_BUFFER_MS,
   getGamingConfiguredStageTimeoutMs,
   getGamingExecutionBudget,
+  getGamingRagChunkChars,
+  getGamingRagMaxChunks,
+  getGamingRagMaxSources,
   getGamingWebContextMaxChars,
   resolveGamingGenerationBudget,
   type GamingGenerationStage
@@ -47,8 +50,8 @@ import {
 } from "@services/gamingVersion.js";
 import { redactString } from "@shared/redaction.js";
 import { hasVisibleContent } from "@shared/promptUtils.js";
-import { GAMING_JUDGE_RESERVE_MS, gamingEvidenceValidationMode, gamingJudgeGenerationContext, hasCurrentGamingJudgment,
-  judgeGamingAnswer, type GamingJudgmentDiagnostic } from './gamingEvidenceJudge.js';
+import { GAMING_JUDGE_RESERVE_MS, GAMING_READING_TIMEOUT_MS, gamingEvidenceValidationMode, gamingJudgeGenerationContext, gamingJudgeReserveMs, hasCurrentGamingJudgment,
+  hasCurrentGamingReading, judgeGamingAnswer, readGamingEvidence, type GamingEvidenceReading, type GamingJudgmentDiagnostic } from './gamingEvidenceJudge.js';
 import { gamingClaimSupportPending, gamingSemanticLaneEligible, gamingUnansweredPartLabels } from '@shared/gaming/gamingSemanticLane.js';
 import { buildGamingTrinityPrompt } from "@services/gamingPromptBuilder.js";
 import {
@@ -62,6 +65,7 @@ import {
   buildStoredGamingKnowledgeContext,
   type GamingStoredKnowledgeContext
 } from "@services/gamingSourceIngestion.js";
+import { selectGamingReviewableEvidence } from '@shared/gaming/gamingSemanticSelection.js';
 import { formatStoredGamingEvidence } from "@services/gamingStoredKnowledge.js";
 import { normalizeGamingVersionContext, pickGamingPlayerContext, resolveGamingPlayerContext, type GamingPlayerContext } from "@shared/gaming/gamingPlayerContext.js";
 import { resolveGamingAnswerPolicy } from "@shared/gaming/gamingAnswerPolicy.js";
@@ -520,7 +524,7 @@ function formatGameplaySuccessWithLogs(params: {
   evidenceRequest?: GamingEvidenceRequest;
   grounding?: GamingGrounding;
   answerBinding?: GamingPresentedAnswer;
-  /** Request parts the final selection reported as not stated by the selected evidence. */
+  /** Request parts that the selected evidence was found not to state, or a conflict in it. */
   unstatedParts?: GamingUnstatedParts;
 }): GamingSuccessEnvelope {
   const postprocessStartedAt = Date.now();
@@ -783,6 +787,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   let publicSourceCount = 0;
   let omittedSourceCount = 0;
   let suppliedEvidenceSourceCount = 0;
+  let suppliedSourceUrls: readonly string[] = [];
   let fetchedSuppliedSourceCount = 0;
   let selectedChunkCount = 0;
   let storedSourceKnown = false;
@@ -823,7 +828,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       }
     }
   } else if (!conversation) try {
-    const webContextResult = await buildGamingRagContext(params, baseLogContext, getRequestAbortSignal());
+    const webContextResult = await buildGamingRagContext(gamingEvidenceValidationMode() !== 'legacy' && gamingSemanticLaneEligible(params)
+      ? { ...params, evidenceReading: true } : params, baseLogContext, getRequestAbortSignal());
     runtime?.onRetrieval?.(structuredClone(webContextResult));
     clearKnowledge = webContextResult.clearKnowledge ?? { context: '', sources: [], evidence: [] };
     webContext = webContextResult.context;
@@ -834,6 +840,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     publicSourceCount = webContextResult.publicSourceCount;
     omittedSourceCount = webContextResult.omittedSourceCount;
     suppliedEvidenceSourceCount = webContextResult.acceptedSuppliedSourceCount;
+    suppliedSourceUrls = webContextResult.acceptedSuppliedSourceUrls;
     fetchedSuppliedSourceCount = webContextResult.fetchedSuppliedSourceCount;
     selectedChunkCount = webContextResult.selectedChunkCount;
     retrievedGame = webContextResult.detectedGame;
@@ -1235,17 +1242,42 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   clearKnowledge = { ...clearKnowledge, context: webContext };
   const evidenceContext = { actorScopeHash: prepared?.actorScopeHash, allowAdvisoryFreshness,
     allowVersionScope: Boolean(scopedNotice) && !allowSourceScopedDelivery,
-    allowSourceScopedDelivery, requireRequestCoverage: prepared?.requireRequestCoverage === true };
+    allowSourceScopedDelivery, requireRequestCoverage: prepared?.requireRequestCoverage === true,
+    // On the direct route the reading decides about every eligible request. A prepared request says which lane it took.
+    evidenceReading: false };
   let evidenceAssessment: GamingClearAssessment | undefined;
   const validationMode = gamingEvidenceValidationMode();
-  // What the writer and the reviewer would both read. Evidence that cannot be
-  // put to the reviewer whole keeps, for now, the checks it had.
-  let judgeContext: string | undefined;
+  // A patch report is bound to the publisher's own verified release and article.
+  // Every other answer that rests on acquired evidence needs the evidence
+  // reading, and prose that a model wrote needs the review of that prose too.
+  // Only the explicit legacy mode returns to the wording-based checks.
+  const publisherBound = Boolean(prepared?.reviewGamingClaim || prepared?.gamingPatchSelection);
+  const readingRequired = !conversation && validationMode !== 'legacy' && !publisherBound;
+  const laneOpen = readingRequired && !prepared?.gamingGameplaySelection
+    && (prepared ? prepared.semanticLane === true : gamingSemanticLaneEligible(resolvedParams));
+  evidenceContext.evidenceReading = laneOpen;
+  // A supplied address can lead to the page under another one, for example without a reader position.
+  const suppliedSourceIds = () => clearKnowledge.sources.filter(source => suppliedSourceUrls.includes(source.url) || guideUrls.some(value => {
+    try { const url = new URL(value); url.hash = ''; return url.href === source.url; }
+    catch { return false; }
+  })).map(source => source.sourceId);
+  const suppliedEvidenceIds = () => prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? suppliedSourceIds();
   let supportPending = false;
   if (!conversation) {
     const selectionStartedAt = Date.now();
     observeGamingPipelineStage(runtime, { stage: 'selection', phase: 'started', elapsedMs: 0 });
     evidenceAssessment = assessGamingClearEvidence({ ...resolvedParams, game: resolvedParams.game ?? '' }, clearKnowledge, evidenceContext);
+    // The whole pool was assessed above, so what is left out here hides no conflict in it.
+    const shown = laneOpen && !prepared && (evidenceAssessment.decision === 'accept' || gamingClaimSupportPending(evidenceAssessment))
+      ? selectGamingReviewableEvidence(clearKnowledge, { spoilerMode: resolvedParams.spoilerMode, signal: getRequestAbortSignal() ?? undefined },
+        { chunkChars: getGamingRagChunkChars(), maxChunks: getGamingRagMaxChunks(), maxSources: getGamingRagMaxSources(),
+          maxContextChars: getGamingWebContextMaxChars(), structuredEvidenceChars: 0 }, suppliedSourceIds()) : undefined;
+    if (shown) {
+      clearKnowledge = shown;
+      const kept = new Set(shown.sources.map(source => source.url));
+      sources = sources.filter(source => !isCitableGamingWebSource(source) || kept.has(source.url));
+      evidenceAssessment = assessGamingClearEvidence({ ...resolvedParams, game: resolvedParams.game ?? '' }, clearKnowledge, evidenceContext);
+    }
     observeGamingPipelineStage(runtime, { stage: 'selection', phase: 'completed', elapsedMs: Date.now() - selectionStartedAt });
     runtime?.onEvidenceAssessment?.(structuredClone(evidenceAssessment));
     logger.info('gaming.clear.evidence.completed', {
@@ -1256,14 +1288,10 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       decision: evidenceAssessment.decision, reasonCodes: evidenceAssessment.findings.map(finding => finding.code),
       blockingFindingCount: evidenceAssessment.blockingFindings.length, providerInvoked: false
     });
-    if (validationMode !== 'legacy') judgeContext = gamingJudgeGenerationContext(clearKnowledge, getGamingWebContextMaxChars());
-    // Word overlap between the question and the evidence routes a request. It
-    // does not decide that admitted evidence fails to answer it: that is read
-    // from the answer's meaning. Every other finding blocks as before.
-    supportPending = judgeContext !== undefined && !allowSourceScopedDelivery && !prepared?.reviewGamingClaim
-      && !prepared?.gamingPatchSelection && !prepared?.gamingGameplaySelection
-      && (prepared ? prepared.semanticLane === true : gamingSemanticLaneEligible(resolvedParams))
-      && gamingClaimSupportPending(evidenceAssessment);
+    // Word overlap between the question and the evidence does not decide that
+    // admitted evidence fails to answer it: the evidence reading does. Every
+    // other finding blocks as before.
+    supportPending = laneOpen && gamingClaimSupportPending(evidenceAssessment);
     if (evidenceAssessment.decision !== 'accept' && !supportPending) {
       const reason: GamingFallbackReason = evidenceAssessment.gates.freshness === 'unknown'
         ? 'CURRENT_EVIDENCE_UNAVAILABLE' : 'INTAKE_RETRIEVAL_FAILED';
@@ -1362,6 +1390,52 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     streaming: false
   });
 
+  let reading: GamingEvidenceReading | undefined;
+  if (readingRequired && evidenceAssessment && pipelineTimeoutMs > 0) {
+    // No answer exists yet, so none can lead the reading. What the evidence
+    // does not state is known before a writer is asked, and nothing is written
+    // for it. The reading runs inside the pipeline deadline and never extends it.
+    const timeoutMs = Math.min(GAMING_READING_TIMEOUT_MS, lastGenerationBudget.effectiveStageTimeoutMs);
+    let diagnostic: GamingJudgmentDiagnostic | undefined;
+    const result = await readGamingEvidence(client, { input: resolvedParams, knowledge: clearKnowledge, assessment: evidenceAssessment, sources },
+      timeoutMs, failure => { diagnostic = failure; });
+    logger.info('gaming.evidence_reading.completed', { ...baseLogContext, status: result.status, timeoutMs, supportPending,
+      ...(result.excludedSources ? { excludedSources: result.excludedSources } : {}), ...diagnostic });
+    // An answer has to cite each guide the player supplied. One that is about something else, or that states no part of
+    // the answer, is known here, and an answer that could not be delivered is not written.
+    const unusedGuides = result.reading ? suppliedEvidenceIds().map(id => clearKnowledge.sources.findIndex(source => source.sourceId === id) + 1)
+      .filter(number => !result.reading!.statingSources.has(number)) : [];
+    if (result.status !== 'STATED' || unusedGuides.length) {
+      const guideOutOfScope = unusedGuides.some(number => result.reading!.excludedSources.has(number));
+      const outOfTime = diagnostic?.reason === 'NO_TIME';
+      const noReply = result.status === 'UNAVAILABLE' || result.status === 'INVALID_READING';
+      // Without a usable reply nothing was generated. That is an outage, not a rejected answer.
+      const readingFailure: GamingFallbackReason = outOfTime ? classifyGamingProviderFallbackReason('intake')
+        : noReply ? 'GAMING_PROVIDER_ERROR' : 'GAMING_ANSWER_REJECTED';
+      // Evidence that cannot be shown whole answers nothing either, however often the request is repeated.
+      const unanswered = result.unanswered ?? gamingUnansweredPartLabels([resolvedParams.prompt], resolvedParams.prompt);
+      const unstatedParts: GamingUnstatedParts | undefined = readingFailure !== 'GAMING_ANSWER_REJECTED' ? undefined
+        : result.status === 'CONFLICTING' ? { parts: [], conflict: true } : guideOutOfScope ? { parts: unanswered, suppliedGuideOutOfScope: true }
+        : { parts: unanswered, ...(result.status === 'OUT_OF_SCOPE' ? { outOfScope: true as const } : {}) };
+      const failure = { claimCounts: projectGamingClaimCounts({ supported: 0, unsupported: 0, indeterminate: 0, notAssessed: 1, subjectBindingFailures: 0,
+        citationBindingFailures: 0, qualifications: answerQualifications.length ? 'withheld' : 'none', substantiveContentSurvived: false,
+        coverageGaps: 1, rejectionReasons: result.status === 'CONFLICTING' ? ['CONTRADICTED', 'NOT_ASSESSED'] : ['COVERAGE_GAP', 'NOT_ASSESSED'] }) };
+      if (readingFailure === 'GAMING_ANSWER_REJECTED') {
+        observeGamingPipelineStage(runtime, { stage: 'generation', phase: 'failed', generationFailure: 'integrity_rejected',
+          integrityFailure: 'UNSUPPORTED_CLAIM', ...failure });
+        logger.info('gaming.answer.integrity_rejected', { ...baseLogContext, reason: 'UNSUPPORTED_CLAIM', ...failure });
+      }
+      logger.warn('gaming.fallback.used', { ...baseLogContext, provider: 'openai', fallbackReason: readingFailure,
+        elapsedMs: Date.now() - providerStartedAt, generationElapsedMs: 0 });
+      return formatGameplaySuccessWithLogs({ mode: params.mode,
+        response: buildGamingProviderFallbackResponse({ input: resolvedParams, sources, fallbackReason: readingFailure,
+          ...(outOfTime ? { timeoutPhase: 'intake' } : {}) }),
+        sources, logContext: baseLogContext, requestStartedAt, grounding, retrievedSourceCount, omittedSourceCount,
+        fallbackReason: readingFailure, discoveryReason, discoveryFailureReason, ...(unstatedParts ? { unstatedParts } : {}) });
+    }
+    reading = result.reading;
+  }
+
   // Only selected, accepted documentation can identify a release noun. A
   // requested version or the model's wording alone confers no authority.
   const requestedVersion = !allowSourceScopedDelivery && prepared?.requireRequestCoverage
@@ -1383,41 +1457,35 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   const executionRequiresBinding = groundedGuide && requiresGamingBoundExecution(resolvedParams);
   const preparedGameplaySelection = (prepared?.current || scopedNotice) && prepared?.requireRequestCoverage
     && evidenceAssessment?.decision === 'accept' ? prepared.gamingGameplaySelection : undefined;
-  const gameplaySelection = preparedGameplaySelection ?? (executionRequiresBinding && !allowSourceScopedDelivery
-    ? createGamingGameplaySelection(resolvedParams, { ...clearKnowledge, clearEvidenceAssessment: evidenceAssessment },
-      assessGamingRequestCoverage(resolvedParams, clearKnowledge), scopedNotice) : undefined);
-  const ordinaryGuide = groundedGuide && !gameplaySelection && !prepared?.reviewGamingClaim && !prepared?.gamingPatchSelection;
-  const legacyCoverage = ordinaryGuide && !prepared?.requireRequestCoverage ? assessGamingRequestCoverage(resolvedParams, clearKnowledge) : undefined;
-  const evidenceClaimCoverage = ordinaryGuide ? prepared?.evidenceClaimCoverage ?? (legacyCoverage
+  // The closed procedure renderer prints facts of any admitted source. It is
+  // used only when the reading left none of them out.
+  const gameplaySelection = reading?.excludedSources.size ? undefined
+    : preparedGameplaySelection ?? (executionRequiresBinding && !allowSourceScopedDelivery
+      ? createGamingGameplaySelection(resolvedParams, { ...clearKnowledge, clearEvidenceAssessment: evidenceAssessment },
+        assessGamingRequestCoverage(resolvedParams, clearKnowledge), scopedNotice) : undefined);
+  const ordinaryGuide = groundedGuide && !gameplaySelection && !publisherBound;
+  // Prose the model writes itself is delivered only with the reading of its
+  // evidence and the review of its meaning.
+  const semanticReview = readingRequired && !gameplaySelection;
+  if (semanticReview) judgeReserveMs = gamingJudgeReserveMs(pipelineTimeoutMs);
+  // The closed passage selections below belong to the legacy mode.
+  const legacyGuide = ordinaryGuide && !readingRequired;
+  const legacyCoverage = legacyGuide && !prepared?.requireRequestCoverage ? assessGamingRequestCoverage(resolvedParams, clearKnowledge) : undefined;
+  const evidenceClaimCoverage = legacyGuide ? prepared?.evidenceClaimCoverage ?? (legacyCoverage
     && requiresGamingClosedPassages(resolvedParams, clearKnowledge, legacyCoverage) ? legacyCoverage : undefined) : undefined;
-  const documentedOverviewCoverage = ordinaryGuide && gamingDocumentedVersion ? prepared?.documentedOverviewCoverage : undefined;
-  // Closed procedures, typed facts and source-scoped selections keep their
-  // existing renderer. Prose the model writes itself is delivered only with a
-  // semantic verdict on its meaning, wherever the reviewer can be shown the
-  // evidence. The pending case has no closed renderer and no other check.
-  const semanticGuide = !conversation && resolvedParams.mode === 'guide' && supportPending;
-  const judgeEligible = !conversation && validationMode !== 'legacy'
-    && (evidenceAssessment?.decision === 'accept' || supportPending)
-    && !evidenceClaimCoverage && !gameplaySelection && !allowSourceScopedDelivery
-    && !prepared?.reviewGamingClaim && !prepared?.gamingPatchSelection
-    && (ordinaryGuide || semanticGuide || resolvedParams.mode === 'build' || resolvedParams.mode === 'meta')
-    && (validationMode === 'required' || judgeContext !== undefined);
-  // A closed passage selection is still preferred when one can be built,
-  // unless the request was routed to the semantic lane or every answer is judged.
-  const selectionCoverage = judgeEligible && (validationMode === 'required' || prepared?.semanticLane || supportPending) ? undefined
-    : evidenceClaimCoverage ?? documentedOverviewCoverage
-      ?? (ordinaryGuide ? prepared?.passageSelectionCoverage ?? legacyCoverage : undefined);
+  const documentedOverviewCoverage = legacyGuide && gamingDocumentedVersion ? prepared?.documentedOverviewCoverage : undefined;
+  const selectionCoverage = evidenceClaimCoverage ?? documentedOverviewCoverage
+    ?? (legacyGuide ? prepared?.passageSelectionCoverage ?? legacyCoverage : undefined);
   const evidenceClaims = selectionCoverage ? createGamingEvidenceClaims(resolvedParams, clearKnowledge, selectionCoverage,
     prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? [], observeCitationResolution,
     counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0,
     allowSourceScopedDelivery, documentedOverviewCoverage ? gamingDocumentedVersion : undefined) : undefined;
-  const semanticReview = judgeEligible && !evidenceClaims;
-  if (semanticReview) judgeReserveMs = GAMING_JUDGE_RESERVE_MS;
   let judgeProof: object | undefined;
   let unansweredParts: string[] | undefined;
-  const proseCitations = (ordinaryGuide || semanticGuide) && !evidenceClaims && !evidenceClaimCoverage && !allowSourceScopedDelivery
+  const proseCitations = semanticReview && resolvedParams.mode === 'guide'
+    || legacyGuide && !evidenceClaims && !evidenceClaimCoverage && !allowSourceScopedDelivery
     ? createGamingProseCitations(resolvedParams, clearKnowledge, observeCitationResolution,
-      prepared?.requireRequestCoverage === true, semanticReview) : undefined;
+      prepared?.requireRequestCoverage === true, semanticReview, reading?.excludedSources) : undefined;
   let generationFailureDetails: Pick<LiveValidationStageEvent,
     'generationFailure' | 'integrityFailure' | 'claimCounts' | 'citationResolution'> | undefined;
   let generationResponseCheck: 'primary_response' | 'gameplay_content' | undefined;
@@ -1444,42 +1512,36 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     integrityFailureReported = true;
   };
   try {
-    if ((evidenceClaimCoverage || allowSourceScopedDelivery || executionRequiresBinding && !gameplaySelection) && !evidenceClaims) {
+    if (!semanticReview && (evidenceClaimCoverage || allowSourceScopedDelivery || executionRequiresBinding && !gameplaySelection) && !evidenceClaims) {
       claimCounts = { supported: 0, unsupported: 0, indeterminate: 0, notAssessed: 1, subjectBindingFailures: 0,
         citationBindingFailures: 0, qualifications: answerQualifications.length ? 'withheld' : 'none',
         coverageGaps: 1, rejectionReasons: ['COVERAGE_GAP', 'NOT_ASSESSED'] };
       reportIntegrityFailure('UNSUPPORTED_CLAIM');
       throw Object.assign(new Error('Gaming claim evidence is unavailable.'), { code: 'GAMING_PROVIDER_UNUSABLE_RESPONSE' });
     }
-    // Pending claim support and a semantic-lane request have no other check:
-    // stop before any provider request when no verdict can be requested.
-    if ((prepared?.semanticLane || supportPending) && !semanticReview) {
-      reportIntegrityFailure('UNSUPPORTED_CLAIM');
-      throw Object.assign(new Error('Gaming semantic review is unavailable.'), { code: 'GAMING_PROVIDER_UNUSABLE_RESPONSE' });
-    }
     if (semanticReview) {
+      // The writer reads what both readings read, without the sources left out.
+      const judgeContext = gamingJudgeGenerationContext(clearKnowledge, getGamingWebContextMaxChars(), reading?.excludedSources);
       if (!judgeContext) {
         reportIntegrityFailure('UNSUPPORTED_CLAIM');
         throw Object.assign(new Error('No complete attributable Gaming context.'), { code: 'GAMING_PROVIDER_UNUSABLE_RESPONSE' });
       }
       webContext = [judgeContext, ...answerQualifications].join('\n\n');
-    } else if (evidenceAssessment?.decision === 'accept' && !evidenceClaims && !gameplaySelection && !allowSourceScopedDelivery
-      && !prepared?.reviewGamingClaim && !prepared?.gamingPatchSelection
-      && (ordinaryGuide || resolvedParams.mode === 'build' || resolvedParams.mode === 'meta')) {
-      // Model prose that the wording checks decide. This path is temporary, and
-      // its removal condition is counted from this event.
-      logger.info('gaming.evidence_judge.not_requested', { ...baseLogContext,
-        reason: validationMode === 'legacy' ? 'LEGACY_MODE' : 'NO_REVIEWABLE_EVIDENCE' });
+    } else if (validationMode === 'legacy' && !conversation && !publisherBound) {
+      // The operator chose the wording-based checks. Every answer they decide is reported.
+      logger.warn('gaming.evidence_validation.legacy', { ...baseLogContext, reason: 'LEGACY_MODE' });
     }
     // A zero budget must stop before runtime constructors normalize it upward.
     if (pipelineTimeoutMs <= 0) {
       throw Object.assign(createAbortError("Gaming execution budget exhausted."), { timeoutPhase: "provider" });
     }
+    // The reading already used part of the same deadline.
+    const generationTimeoutMs = reading ? Math.max(1, pipelineTimeoutMs - (Date.now() - providerStartedAt)) : pipelineTimeoutMs;
     // Trinity selects the actual first model stage before its allocator admits
     // dispatch; direct answers do not need an unused intake/final-stage reserve.
     trinityResult = await runWithRequestAbortTimeout(
       {
-        timeoutMs: pipelineTimeoutMs,
+        timeoutMs: generationTimeoutMs,
         requestId,
         parentSignal: getRequestAbortSignal(),
         abortMessage: `Gaming ${params.mode} pipeline timed out after ${pipelineTimeoutMs}ms`
@@ -1507,7 +1569,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
             client,
             ...(requestId ? { requestId } : {}),
             runtimeBudget: createRuntimeBudgetWithLimit(
-              pipelineTimeoutMs,
+              generationTimeoutMs,
               GAMING_RUNTIME_BUDGET_SAFETY_BUFFER_MS
             ),
             runOptions: {
@@ -1542,8 +1604,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
               ...(retrievalHadUsableSources
                 ? { toolBackedCapabilities: { verifyProvidedData: true } }
                 : {}),
-              watchdogModelTimeoutMs: pipelineTimeoutMs,
-              modelStageTimeoutMs: stageTimeoutMs,
+              watchdogModelTimeoutMs: generationTimeoutMs,
+              modelStageTimeoutMs: Math.min(stageTimeoutMs, generationTimeoutMs),
               resolveModelStageTimeoutMs
             }
           }
@@ -1613,7 +1675,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     trinityResult.result = qualifyAnswer(trinityResult.result);
     const alreadyBound = citationResolution === 'RESOLVED_ASSOCIATION' || citationResolution === 'RESOLVED_ASSOCIATION_WITHOUT_MARKER';
     const integrity = { prompt: resolvedParams.prompt, knowledge: clearKnowledge, advisory: allowAdvisoryFreshness,
-      leadingQualifications: answerQualifications, requireCitation: alreadyBound || semanticReview,
+      leadingQualifications: answerQualifications, requireCitation: alreadyBound || semanticReview, reviewed: semanticReview,
       sourceScopedNotice: allowSourceScopedDelivery ? scopedNotice : undefined };
     let integrityFailure = conversation ? checkGamingConversationalAnswerIntegrity(trinityResult.result)
       : checkGamingAnswerIntegrity({ answer: trinityResult.result, ...integrity, observeCitationResolution });
@@ -1668,11 +1730,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
         pipelineElapsedMs: Date.now() - providerStartedAt, requestRemainingMs: getRequestRemainingMs(), configuredStageTimeoutMs });
       const timeoutMs = Math.min(GAMING_JUDGE_RESERVE_MS, remaining.effectiveStageTimeoutMs);
       // An admitted discovery result cannot stand in for a supplied guide.
-      const supplied = prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? clearKnowledge.sources
-        .filter(source => guideUrls.some(value => {
-          try { const url = new URL(value); url.hash = ''; return url.href === source.url; }
-          catch { return false; }
-        })).map(source => source.sourceId);
+      const supplied = suppliedEvidenceIds();
       let diagnostic: GamingJudgmentDiagnostic | undefined;
       if (supplied.length < suppliedEvidenceSourceCount) diagnostic = { reason: 'SUPPLIED_GUIDE_MISSING' };
       // Trinity adds no notice to reviewed prose. The capability notices its
@@ -1683,7 +1741,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       if (closingNotices.length) trinityResult.result = [trinityResult.result, ...closingNotices].join('\n\n');
       const judgment = diagnostic ? { status: 'NOT_ASSESSED' as const }
         : await judgeGamingAnswer(client, {
-          input: resolvedParams, answer: trinityResult.result, knowledge: clearKnowledge, assessment: evidenceAssessment,
+          input: resolvedParams, answer: trinityResult.result, knowledge: clearKnowledge, assessment: evidenceAssessment, reading,
           sources, qualifications: answerQualifications, closingNotices, requiredSourceIds: supplied
         }, timeoutMs, failure => { diagnostic = failure; });
       logger.info('gaming.evidence_judge.completed', { ...baseLogContext, status: judgment.status, timeoutMs,
@@ -1992,9 +2050,9 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     observeCitationResolution('EVIDENCE_BINDING_CONFLICT');
     reportIntegrityFailure('CITATION_SOURCE_MISMATCH');
   }
-  const judgmentDrifted = semanticReview && !hasCurrentGamingJudgment(judgeProof, {
-    input: resolvedParams, answer: trinityResult.result, knowledge: clearKnowledge, assessment: finalEvidenceAssessment, sources
-  });
+  const finalEvidence = { input: resolvedParams, knowledge: clearKnowledge, assessment: finalEvidenceAssessment, sources };
+  const judgmentDrifted = readingRequired && (!hasCurrentGamingReading(reading, finalEvidence)
+    || semanticReview && !hasCurrentGamingJudgment(judgeProof, { ...finalEvidence, answer: trinityResult.result }));
   // Pending claim support is deliverable only beside the current verdict checked above.
   const finalAdmitted = finalEvidenceAssessment.decision === 'accept'
     || semanticReview && supportPending && gamingClaimSupportPending(finalEvidenceAssessment);
@@ -2020,6 +2078,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       ...(evidenceClaims && evidenceClaims.delivery !== 'WITHHELD'
         ? { factualIntegrity: 'evidence_claims_v1' as const, claimDelivery: evidenceClaims.delivery } : {}),
       ...(judgeProof ? { factualIntegrity: 'semantic_evidence_v1' as const, judgeProof } : {}),
+      ...(reading ? { evidenceReading: reading } : {}),
       // The closed renderer printed this answer from the facts it selected, and presented it above.
       ...(gameplaySelection ? { factualIntegrity: 'gameplay_selection_v1' as const } : {}),
       ...(typedCoverageDeferred ? { typedCoverageDeferred: true } : {}) },

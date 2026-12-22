@@ -7,7 +7,7 @@ import { isGamingMcpInput, isGamingMcpOutput } from '../src/shared/chatgpt/gamin
 import { gamingApplicabilityScopeRequired } from '../src/shared/gaming/gamingGuideApplicability.js';
 import { gamingHybridQuerySchema, type GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 import { judgeStubbedGamingAnswer } from './testUtils/gamingJudgedGeneration.js';
-import { SEMANTIC_JUDGE_FORMAT } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_AUDIT_FORMATS } from './testUtils/gamingSemanticJudgeModel.js';
 
 const base: GamingHybridResponse = { contractVersion: 'gaming-hybrid-v1', requestId: 'guide-outcome-fixture',
   state: 'discovery_required', nextAction: 'search', reason: 'COVERAGE_INSUFFICIENT', sourceKnown: false,
@@ -249,7 +249,7 @@ describe('four guide frontend outcomes preserve workflow authority', () => {
       game: 'Lantern Voyage', question: 'How do I open the copper gate?' }, actor);
     expect(result.body).toMatchObject({ frontendOutcome: 'answer_ready', state: 'answer_ready', nextAction: 'answer' });
     // Model-written guide prose is delivered after exactly one semantic review request.
-    expect(reviewFormats).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(reviewFormats).toEqual(SEMANTIC_AUDIT_FORMATS);
   });
 
   it('excludes private player, account and freeform class strings from search hints', () => {

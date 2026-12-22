@@ -179,19 +179,20 @@ export function gamingCitedAnswerBlocks(answer: string, qualifications: readonly
 }
 
 /** Source aliases bind the exact selected identity and revision set. The model
- * supplies associations; the existing claim checks establish factual support. */
+ * supplies associations; the existing claim checks establish factual support.
+ * `excluded` holds the sources that the evidence reading left out. */
 export function createGamingProseCitations(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
-  observe: CitationObserver, allowBroadOverview = false, semanticReview = false):
+  observe: CitationObserver, allowBroadOverview = false, semanticReview = false, excluded: ReadonlySet<number> = new Set()):
   (GamingEvidenceSelection & { matchesEvidence: () => boolean; answeredNothing: () => boolean }) | undefined {
   const coverage = assessGamingRequestCoverage(input, knowledge);
   // A reviewed answer is assessed against the request by its meaning. Word
   // overlap between the question and the evidence does not refuse it here.
   if (!coverage.coverageSatisfied && !semanticReview) return;
-  const requirements = gamingAnswerRequirements(input, knowledge, coverage);
-  const broadOverview = allowBroadOverview && !requirements.length && isGamingBroadOverview(input, coverage);
-  if ((!semanticReview && !broadOverview && !requirements.length) || requirements.some(requirement => requirement.relation === 'patch')) return;
+  const requirements = semanticReview ? [] : gamingAnswerRequirements(input, knowledge, coverage);
+  const broadOverview = !semanticReview && allowBroadOverview && !requirements.length && isGamingBroadOverview(input, coverage);
+  if (!semanticReview && (!broadOverview && !requirements.length || requirements.some(requirement => requirement.relation === 'patch'))) return;
   // Only a source the reviewer is shown can be cited in a reviewed answer.
-  const selected = semanticReview ? new Set(buildGamingJudgeEvidence(knowledge)?.map(passage => passage.sourceNumber))
+  const selected = semanticReview ? new Set(buildGamingJudgeEvidence(knowledge)?.map(passage => passage.sourceNumber).filter(number => !excluded.has(number)))
     : selectedCitationIndices(knowledge);
   if (!selected.size || selected.has(0)) return;
   const bindingHash = () => gamingClearHash([
@@ -239,7 +240,10 @@ export function createGamingProseCitations(input: GamingRetrievalPolicyInput, kn
       prose = prose.slice(0, link.start) + (label && !label.url && !referenceLabel ? label.text : '') + prose.slice(link.end);
     }
     for (const reference of activeCitationReferences(citationView(prose)).reverse()) {
-      prose = prose.slice(0, reference.index) + prose.slice(reference.index + reference[0].length);
+      const before = prose.slice(0, reference.index);
+      const after = prose.slice(reference.index + reference[0].length);
+      // A marker removed from inside a sentence leaves one space there, not two.
+      prose = before + (/[ \t]$/u.test(before) ? after.replace(/^[ \t]+/u, '') : after);
     }
     const body = prose.trim().replace(/[ \t]+([.!?,;:])/gu, '$1');
     if (!body || /\bsource_[a-f\d]{24}\b/iu.test(body)) return reject('MISSING_EVIDENCE_ASSOCIATION');
@@ -2429,11 +2433,13 @@ export function checkGamingAnswerIntegrity(input: {
   leadingQualifications?: readonly string[];
   sourceScopedNotice?: string;
   requireCitation?: boolean;
+  /** The review of the answer decides whether it contradicts a stated limit. */
+  reviewed?: boolean;
   observeCitationResolution?: CitationObserver;
 }): string | undefined {
   const { answer, prompt, knowledge, advisory } = input;
   if (!answer.trim() || answer.length > MAX_GAMING_ANSWER_CHARS) return 'INVALID_ANSWER_LENGTH';
-  if (contradictsActionLimit(answer, knowledge.evidence)) return 'CONTRADICTORY_ACTION';
+  if (!input.reviewed && contradictsActionLimit(answer, knowledge.evidence)) return 'CONTRADICTORY_ACTION';
   const selected = selectedCitationIndices(knowledge);
   if (!selected.size || selected.has(0)) {
     input.observeCitationResolution?.('MISSING_EVIDENCE_ASSOCIATION');

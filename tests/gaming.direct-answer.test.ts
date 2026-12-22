@@ -5,8 +5,7 @@ import type { RuntimeBudget } from '../src/platform/resilience/runtimeBudget.js'
 import { createGamingClearAssessment, gamingClearContextFingerprint, gamingClearHash } from '../src/shared/gaming/gamingClearPolicy.js';
 import * as actualClearEvidence from '../src/shared/gaming/gamingClearEvidence.js';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { deliverDraftedGamingAnswer } from './testUtils/gamingEvidenceSelectionModel.js';
-import { SEMANTIC_JUDGE_FORMAT, semanticReviewCompletion, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_READING_FORMAT, semanticReviewCompletion, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import type { FetchAndCleanOptions, FetchAndCleanExtractionMetrics } from '../src/shared/webFetcher.js';
 
 const mockResponsesCreate = jest.fn();
@@ -57,15 +56,43 @@ function useControlledStoredGuideEvidence(snippet = 'Synthetic guide: turn the c
   });
 }
 
-/** Answer the review of a drafted answer. Without a reading, the draft must only restate its own evidence page. */
+type ReviewParams = Parameters<typeof semanticReviewCompletion>[0];
+const isEvidenceReading = (params: ReviewParams) => params.responsesTextFormat?.name === SEMANTIC_READING_FORMAT;
+/** Answer the reading of the evidence and both reviews of the draft. Without a reading, the draft must only restate its own evidence page. */
 function answerSemanticReview(reading?: AuthoredReading): void {
-  mockSemanticReview.mockImplementation(async (_client: unknown, params: Parameters<typeof semanticReviewCompletion>[0]) =>
-    semanticReviewCompletion(params, reading));
+  mockSemanticReview.mockImplementation(async (_client: unknown, params: ReviewParams) => semanticReviewCompletion(params, reading));
+}
+/** Find every page sufficient, so that the writer is asked. Only a test that states how its draft reads gets it reviewed. */
+function answerEvidenceReadingOnly(): void {
+  mockSemanticReview.mockImplementation(async (_client: unknown, params: ReviewParams) => {
+    if (!isEvidenceReading(params)) throw new Error('This test does not state how its draft reads.');
+    return semanticReviewCompletion(params);
+  });
+}
+/** An evidence reader that wrongly finds the page sufficient, before careful reviews of the draft. */
+function answerCarelessReading(reading: AuthoredReading): void {
+  mockSemanticReview.mockImplementation(async (_client: unknown, params: ReviewParams) =>
+    semanticReviewCompletion(params, isEvidenceReading(params) ? undefined : reading));
+}
+/** How a careful reviewer judges a draft of which the page states nothing. The empty key matches each of its statements. */
+const nothingStated = (question: string): AuthoredReading => ({ statements: [{ says: '', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
+  request: [{ text: question, status: 'NOT_ANSWERED' }] });
+
+/** Stop the clock, so that the time a reading takes does not blur an exact budget. */
+function freezeClock(): void {
+  jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate',
+    'nextTick', 'hrtime', 'performance', 'queueMicrotask'] });
 }
 
 /** The format of every audit-lane request the test made, in order. */
 function requestedReviewFormats(): unknown[] {
   return mockSemanticReview.mock.calls.map(([, params]) => (params as Parameters<typeof semanticReviewCompletion>[0]).responsesTextFormat?.name);
+}
+
+/** The reason logged for each rejected draft. */
+function loggedRejections(info: { mock: { calls: unknown[][] } }): unknown[] {
+  return info.mock.calls.filter(([event]) => event === 'gaming.answer.integrity_rejected')
+    .map(([, fields]) => (fields as { reason: string }).reason);
 }
 
 /** The decision logged for each review: a verdict, never an unavailable reviewer mistaken for one. */
@@ -100,7 +127,7 @@ jest.unstable_mockModule('@services/openai/clientBridge.js', () => ({
   getOpenAIClientOrAdapter: mockGetOpenAIClientOrAdapter
 }));
 
-// Trinity is stubbed, so the only request made here is the semantic review of model prose.
+// Trinity is stubbed, so the only requests made here are the evidence reading and the reviews of model prose.
 jest.unstable_mockModule('@services/openai/chatFallbacks.js', () => ({
   createSingleChatCompletion: mockSemanticReview
 }));
@@ -134,10 +161,7 @@ jest.unstable_mockModule('@core/logic/trinityWritingPipeline.js', () => ({
   runTrinityWritingPipeline: async (input: { context: { runOptions: TrinityRunOptions } }) => {
     const result = await mockRunTrinityWritingPipeline(input) as { result?: string } | undefined;
     if (!result || typeof result.result !== 'string') return result;
-    // Where passage selection is offered the drafted text is not the reply:
-    // the run returns the server's rendering of the passages the draft restates.
-    return { ...result, result: deliverDraftedGamingAnswer(input.context.runOptions, result.result),
-      gamingPresentationPolicy: input.context.runOptions.gamingPresentationPolicy };
+    return { ...result, gamingPresentationPolicy: input.context.runOptions.gamingPresentationPolicy };
   }
 }));
 
@@ -183,7 +207,10 @@ const { IntentRouterAgent, ResponseComposerAgent } = await import('../src/servic
 const { shapeClientRouteResult } = await import('../src/shared/http/clientRouteResultShape.js');
 
 describe('gaming guide output hardening', () => {
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
   beforeEach(() => {
     jest.resetAllMocks();
     acquisitionOptions.clear();
@@ -248,6 +275,7 @@ describe('gaming guide output hardening', () => {
     mockGetPrompt.mockImplementation((_section: string, key: string) => `${key}-prompt`);
     mockFetchAndClean.mockResolvedValue(DEFAULT_GUIDE_SNIPPET);
     mockRunTrinityWritingPipeline.mockResolvedValue({ result: 'Direct gameplay answer' });
+    answerEvidenceReadingOnly();
     mockBuildStoredGamingKnowledgeContext.mockResolvedValue({ context: '', sources: [] });
     mockGetOpenAIClientOrAdapter.mockReturnValue({
       adapter: {
@@ -266,7 +294,12 @@ describe('gaming guide output hardening', () => {
     mockResponsesCreate.mockResolvedValue({
       choices: [{ message: { content: 'Direct gameplay answer' } }]
     });
-    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: 'Strike the temple boss after it lowers its guard.' });
+    const answer = 'Strike the temple boss after it lowers its guard. [1]';
+    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: answer });
+    // The answer-style directives ask for no gameplay fact, so the temple boss passage answers the whole request.
+    answerSemanticReview({ statements: [{ says: 'Strike the temple boss after it lowers its guard', evidence: ['striking after it lowers its guard'] }],
+      request: [{ text: 'Answer directly. Do not simulate, no role-play, no hypothetical runs.', status: 'CONTEXT' },
+        { text: 'How do I beat the temple boss?', status: 'ANSWERED' }] });
 
     const result = await runGuidePipeline({
       game: 'Fixture Quest',
@@ -280,13 +313,12 @@ describe('gaming guide output hardening', () => {
       route: 'gaming',
       mode: 'guide',
       data: expect.objectContaining({
-        // The answer-style directives ask for no gameplay fact, so the temple boss
-        // passage answers the whole request and the server prints it.
-        response: `${passage} [1]`,
+        response: answer,
         sources: [expect.objectContaining({ sourceId: 'controlled-source' })]
       })
     }));
     expect(result.data.fallbackReason).toBeUndefined();
+    expect(requestedReviewFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(mockResponsesCreate).not.toHaveBeenCalled();
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -324,9 +356,10 @@ describe('gaming guide output hardening', () => {
   ])('does not promote or cache incomplete and fallback provider results: %j', async (metadata) => {
     const fact = 'The canal valve opens the door.';
     useControlledStoredGuideEvidence(fact);
-    // The flagged reply selects the same passage as the clean one below, so
-    // only its provider metadata can keep it from being promoted.
-    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: fact, ...metadata });
+    // The page states the draft. The flagged reply is the same text as the clean
+    // one below, so only its provider metadata can keep it from being promoted.
+    answerSemanticReview();
+    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: fact + ' [1]', ...metadata });
     const input = { game: 'Fixture Quest', prompt: 'Explain the canal valve.', guideUrls: [], auditEnabled: false };
     const first = await runGuidePipeline(input);
     expect(first.data.fallbackReason).toBeDefined();
@@ -337,6 +370,8 @@ describe('gaming guide output hardening', () => {
     expect(second.data.fallbackReason).toBeUndefined();
     expect(second.data.response).toBe(fact + ' [1]');
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(2);
+    // The flagged reply is never reviewed, and the clean one has its own reading and reviews.
+    expect(requestedReviewFormats()).toEqual([SEMANTIC_READING_FORMAT, ...SEMANTIC_AUDIT_FORMATS]);
   });
 
   it('keeps SWTOR guide requests on the normal Trinity output path', async () => {
@@ -346,9 +381,11 @@ describe('gaming guide output hardening', () => {
         '1. Set your role and discipline.',
         '2. Gear around your current item rating.',
         '3. Practice interrupts and defensive cooldowns.',
-        '4. Use companions and travel unlocks to reduce downtime.'
+        '4. Use companions and travel unlocks to reduce downtime. [1]'
       ].join('\n')
     });
+    const info = jest.spyOn(logger, 'info');
+    answerCarelessReading(nothingStated('Answer directly. Do not simulate. Give me a complete SWTOR guide for gearing, combat basics, and daily progression.'));
 
     const result = await runGuidePipeline({
       prompt: 'Answer directly. Do not simulate. Give me a complete SWTOR guide for gearing, combat basics, and daily progression.',
@@ -357,9 +394,10 @@ describe('gaming guide output hardening', () => {
       auditEnabled: false
     });
 
-    // The drafted list restates nothing in the selected evidence, so it is not delivered.
+    // The selected evidence states nothing of the drafted list, so it is not delivered.
     expect(result.data.response).not.toContain('Set your role and discipline');
     expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(loggedReviewStatuses(info)).toEqual(['UNSUPPORTED']);
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledWith(
       expect.objectContaining({
         context: expect.objectContaining({
@@ -383,18 +421,29 @@ describe('gaming guide output hardening', () => {
     ].join(' ');
     // Room for the whole page beside this long request in the provider context.
     process.env.ARCANOS_GAMING_WEB_CONTEXT_CHARS = '1024';
+    freezeClock();
     mockFetchAndClean.mockResolvedValue(page);
-    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: [
+    const answer = [
       '1. Mechanics: learn the tanking mechanics of each boss before the pull.',
       '2. Threat: threat management relies on taunts and high-threat attacks.',
       '3. Mitigation: rotate defensive cooldowns before damage spikes.',
       '4. Positioning: bosses cleave anyone standing in front of them.',
-      '5. Group play: mark targets and protect healers.'
-    ].join('\n') });
+      '5. Group play: mark targets and protect healers. [1]'
+    ].join('\n');
+    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: answer });
+    const prompt = 'Beginner to intermediate guide for tanking in Star Wars The Old Republic including mechanics, threat management, mitigation, positioning, and group play tips.';
+    // Every requested topic has an acquired sentence.
+    answerSemanticReview({ statements: [
+      { says: 'learn the tanking mechanics of each boss', evidence: ['Learn the tanking mechanics of each boss before the pull'] },
+      { says: 'threat management relies on taunts', evidence: ['Threat management relies on taunts and high-threat attacks'] },
+      { says: 'rotate defensive cooldowns', evidence: ['rotating defensive cooldowns before damage spikes'] },
+      { says: 'bosses cleave anyone', evidence: ['bosses cleave anyone standing in front of them'] },
+      { says: 'mark targets and protect healers', evidence: ['marking targets and protecting healers'] }
+    ], request: [{ text: prompt, status: 'ANSWERED' }] });
 
     const result = await runGuidePipeline({
       game: 'Star Wars: The Old Republic',
-      prompt: 'Beginner to intermediate guide for tanking in Star Wars The Old Republic including mechanics, threat management, mitigation, positioning, and group play tips.',
+      prompt,
       guideUrls: [],
       auditEnabled: false
     });
@@ -403,8 +452,7 @@ describe('gaming guide output hardening', () => {
       ok: true,
       mode: 'guide',
       data: expect.objectContaining({
-        // Every requested topic has an acquired sentence. The server prints the page's own text.
-        response: `${page} [1]`,
+        response: answer,
         sources: [
           { url: 'https://swtorista.com/articles/', snippet: page }
         ]
@@ -439,17 +487,21 @@ describe('gaming guide output hardening', () => {
       '2. Threat: open decisively, tab through packs, and reserve taunts for swaps or enemies that peel away.',
       '3. Mitigation: rotate short cooldowns before spikes and keep class mitigation active instead of panic-stacking.',
       '4. Positioning: face enemies away, hold them still when possible, and move early when mechanics force movement.',
-      '5. Group play: mark priorities, communicate defensive gaps, and protect healers during add waves.'
+      '5. Group play: mark priorities, communicate defensive gaps, and protect healers during add waves. [1]'
     ].join('\n');
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({
       result: swtorGuide,
       activeModel: 'gpt-test',
       meta: { provider: { finishReason: 'stop' } }
     });
+    const prompt = 'Regression check only: Beginner to intermediate guide for tanking in Star Wars The Old Republic including mechanics, threat management, mitigation, positioning, and group play tips. Return a complete coherent answer with valid numbering.';
+    freezeClock();
+    const info = jest.spyOn(logger, 'info');
+    answerCarelessReading(nothingStated(prompt));
 
     const result = await runGuidePipeline({
       game: 'Star Wars: The Old Republic',
-      prompt: 'Regression check only: Beginner to intermediate guide for tanking in Star Wars The Old Republic including mechanics, threat management, mitigation, positioning, and group play tips. Return a complete coherent answer with valid numbering.',
+      prompt,
       guideUrls: [],
       auditEnabled: false
     });
@@ -457,6 +509,7 @@ describe('gaming guide output hardening', () => {
     // The fixture page states none of the drafted list, so the list is not delivered.
     expect(result.data.response).not.toContain('learn swap cues');
     expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(loggedReviewStatuses(info)).toEqual(['UNSUPPORTED']);
     const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as {
       input: { prompt: string };
       context: {
@@ -486,10 +539,13 @@ describe('gaming guide output hardening', () => {
   it('passes a small guide smoke request through the bounded guide path', async () => {
     useControlledStoredGuideEvidence();
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({
-      result: '1. Hold threat. 2. Face enemies away. 3. Use mitigation before spikes.',
+      result: '1. Hold threat. 2. Face enemies away. 3. Use mitigation before spikes. [1]',
       activeModel: 'gpt-test',
       meta: { provider: { finishReason: 'stop' } }
     });
+    freezeClock();
+    const info = jest.spyOn(logger, 'info');
+    answerCarelessReading(nothingStated('Smoke test: give three short tanking tips with valid numbering.'));
 
     const result = await runGuidePipeline({
       game: 'Star Wars: The Old Republic',
@@ -501,10 +557,11 @@ describe('gaming guide output hardening', () => {
     expect(result).toEqual(expect.objectContaining({
       ok: true,
       mode: 'guide',
-      // The drafted tips restate nothing in the selected evidence, so they are not delivered.
+      // The selected evidence states none of the drafted tips, so they are not delivered.
       data: expect.objectContaining({ fallbackReason: 'GAMING_ANSWER_REJECTED' })
     }));
     expect(result.data.response).not.toContain('Hold threat');
+    expect(loggedReviewStatuses(info)).toEqual(['UNSUPPORTED']);
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledWith(
       expect.objectContaining({
         context: expect.objectContaining({
@@ -521,10 +578,12 @@ describe('gaming guide output hardening', () => {
 
   it('passes a broad Elden Ring guide lookup through the normal guide path', async () => {
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({
-      result: 'Follow the Limgrave route, upgrade one weapon, and delay Stormveil until you are prepared.',
+      result: 'Follow the Limgrave route, upgrade one weapon, and delay Stormveil until you are prepared. [1]',
       activeModel: 'gpt-test',
       meta: { provider: { finishReason: 'stop' } }
     });
+    const info = jest.spyOn(logger, 'info');
+    answerCarelessReading(nothingStated('Look up a guide for Elden Ring.'));
 
     const result = await runGuidePipeline({
       game: 'Elden Ring',
@@ -536,6 +595,7 @@ describe('gaming guide output hardening', () => {
     // The lookup names no gameplay topic and the fixture page states none of the draft, so it is not delivered.
     expect(result.data.response).not.toContain('Limgrave');
     expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(loggedReviewStatuses(info)).toEqual(['UNSUPPORTED']);
     expect(result.data.response).not.toContain('bounded deterministic fallback');
     const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as { input: { prompt: string } };
     expect(trinityRequest.input.prompt).toContain('[GAME]\nElden Ring');
@@ -546,11 +606,15 @@ describe('gaming guide output hardening', () => {
   it('passes a narrow Elden Ring progression guide through the normal guide path', async () => {
     const passage = 'After leaving the tutorial, follow the Elden Ring route to the Church of Elleh and then Gatefront Ruins for the map and Torrent unlock.';
     mockFetchAndClean.mockResolvedValue(passage);
+    const answer = 'Go to the Church of Elleh, then Gatefront Ruins for the map and Torrent unlock. [1]';
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({
-      result: 'Go to the Church of Elleh, then Gatefront Ruins for the map and Torrent unlock.',
+      result: answer,
       activeModel: 'gpt-test',
       meta: { provider: { finishReason: 'stop' } }
     });
+    answerSemanticReview({ statements: [{ says: 'Go to the Church of Elleh, then Gatefront Ruins',
+      evidence: ['to the Church of Elleh and then Gatefront Ruins for the map and Torrent unlock'] }],
+    request: [{ text: 'Where do I go first in Elden Ring after leaving the tutorial?', status: 'ANSWERED' }] });
 
     const result = await runGuidePipeline({
       game: 'Elden Ring',
@@ -559,8 +623,8 @@ describe('gaming guide output hardening', () => {
       auditEnabled: false
     });
 
-    // The draft selects the acquired passage; the server prints that passage with its own citation.
-    expect(result.data.response).toBe(`${passage} [1]`);
+    // The draft restates the acquired passage in its own words and is delivered as written.
+    expect(result.data.response).toBe(answer);
     expect(result.data.fallbackReason).toBeUndefined();
     expect(result.data.response).not.toContain('bounded deterministic fallback');
     const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as { input: { prompt: string } };
@@ -575,6 +639,8 @@ describe('gaming guide output hardening', () => {
       incompleteReason: 'max_output_tokens'
     });
     const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    // Without evidence no writer is asked, so the page has to say something about the build.
+    mockFetchAndClean.mockResolvedValue('In Elden Ring, a bleed build uses blood affinity. Prioritize Arcane and fast multi-hit weapons for a bleed build.');
     mockRunTrinityWritingPipeline.mockRejectedValueOnce(incompleteError);
     const controller = new AbortController();
 
@@ -594,10 +660,10 @@ describe('gaming guide output hardening', () => {
 
       expect(result.ok).toBe(true);
       expect(result.mode).toBe('build');
-      expect(result.data.response).toContain("couldn't locate enough guide information");
+      expect(result.data.response).toContain('I found relevant guide material');
       expect(result.data.response).not.toContain('PROVIDER_COMPLETION_INCOMPLETE');
       expect(result.data.response).not.toMatch(/provider|incomplete|integrity|timeout/i);
-      expect(result.data.response).toContain('Elden Ring');
+      expect(requestedReviewFormats()).toEqual([SEMANTIC_READING_FORMAT]);
       const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as {
         input: { prompt: string };
         context: { runOptions: { answerMode?: string; requestedVerbosity?: string } };
@@ -628,17 +694,26 @@ describe('gaming guide output hardening', () => {
     'does not infer a strategy from a source that only labels the topic: %s', async draft => {
       mockFetchAndClean.mockResolvedValue('World of Warcraft 11.2.7 Frost Mage current patch guide explains tuning, talents, rotation, and encounter tradeoffs. '
         + 'Players should verify current hotfixes before changing a competitive build.');
-      mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: draft, meta: { provider: { finishReason: 'stop' } } });
+      mockRunTrinityWritingPipeline.mockResolvedValue({ result: draft, meta: { provider: { finishReason: 'stop' } } });
       // The page names the topic and says nothing about viability.
-      answerSemanticReview({ statements: [{ says: 'Frost Mage is viable', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
-        request: [{ text: 'Is frost mage still viable in World of Warcraft 11.2.7?', status: 'NOT_ANSWERED' }] });
+      const reading: AuthoredReading = { statements: [{ says: 'Frost Mage is viable', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
+        request: [{ text: 'Is frost mage still viable in World of Warcraft 11.2.7?', status: 'NOT_ANSWERED' }] };
+      const request = { game: 'World of Warcraft', prompt: 'Is frost mage still viable in World of Warcraft 11.2.7?', guideUrls: [], auditEnabled: false };
       const info = jest.spyOn(logger, 'info');
-      const result = await runMetaPipeline({ game: 'World of Warcraft', prompt: 'Is frost mage still viable in World of Warcraft 11.2.7?',
-        guideUrls: [], auditEnabled: false });
+      // A careful evidence reader finds the question unanswered. Nothing is written for it.
+      answerSemanticReview(reading);
+      const unread = await runMetaPipeline(request);
+      expect(unread.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+      expect(mockRunTrinityWritingPipeline).not.toHaveBeenCalled();
+      expect(requestedReviewFormats()).toEqual([SEMANTIC_READING_FORMAT]);
+      mockSemanticReview.mockClear();
+      // Where the evidence reader is wrong, the draft is still not delivered.
+      answerCarelessReading(reading);
+      const result = await runMetaPipeline(request);
       expect(result.data.response).not.toContain('Frost Mage is viable');
       expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
       // The verdict refuses the cited draft. The uncited draft fails the citation check and is never reviewed.
-      expect(requestedReviewFormats()).toEqual(draft.endsWith('[1]') ? [SEMANTIC_JUDGE_FORMAT] : []);
+      expect(requestedReviewFormats()).toEqual(draft.endsWith('[1]') ? SEMANTIC_AUDIT_FORMATS : [SEMANTIC_READING_FORMAT]);
       expect(loggedReviewStatuses(info)).toEqual(draft.endsWith('[1]') ? ['UNSUPPORTED'] : []);
       info.mockRestore();
     });
@@ -671,7 +746,7 @@ describe('gaming guide output hardening', () => {
     expect(result.mode).toBe('meta');
     expect(result.data.response).toBe('Frost Mage is viable when current tuning supports its control and cleave profile. [1]');
     // Meta advice is model prose, delivered after exactly one semantic review.
-    expect(requestedReviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(requestedReviewFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(result.data.response).not.toContain('bounded deterministic fallback');
     const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as {
       input: { prompt: string };
@@ -781,8 +856,8 @@ describe('gaming guide output hardening', () => {
     }
 
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(10);
-    // Every delivered answer has its own single review. No verdict is reused.
-    expect(requestedReviewFormats()).toEqual(Array(10).fill(SEMANTIC_JUDGE_FORMAT));
+    // Every delivered answer has its own reading and reviews. None is reused.
+    expect(requestedReviewFormats()).toEqual(Array(10).fill(SEMANTIC_AUDIT_FORMATS).flat());
     for (const [request] of mockRunTrinityWritingPipeline.mock.calls) {
       const trinityRequest = request as {
         input: { prompt: string };
@@ -829,7 +904,7 @@ describe('gaming guide output hardening', () => {
     expect(result.mode).toBe('meta');
     expect(result.data.response).toBe(metaAnswer);
     // Meta advice is model prose, delivered after exactly one semantic review.
-    expect(requestedReviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(requestedReviewFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(result.data.response).not.toContain('bounded deterministic fallback');
     const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as {
       context: { runOptions: { answerMode?: string } };
@@ -838,6 +913,7 @@ describe('gaming guide output hardening', () => {
   });
 
   it('uses explained mode for source-backed guide requests to avoid direct-answer integrity false positives', async () => {
+    freezeClock();
     await runGuidePipeline({
       prompt: 'Use this source for a simple guide summary.',
       guideUrl: 'https://example.com/',
@@ -921,6 +997,7 @@ describe('gaming guide output hardening', () => {
       activeModel: 'gpt-test',
       meta: { provider: { finishReason: 'stop' } }
     });
+    const info = jest.spyOn(logger, 'info');
 
     const result = await runGuidePipeline({
       game: 'Elden Ring',
@@ -931,8 +1008,10 @@ describe('gaming guide output hardening', () => {
     });
 
     expect(result.data.sources).toHaveLength(2);
-    // The provider answered; the citation check withheld the answer.
+    // The provider answered; the citation check withheld the answer before any review.
     expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(loggedRejections(info)).toEqual(['CITATION_NOT_FOUND']);
+    expect(requestedReviewFormats()).toEqual([SEMANTIC_READING_FORMAT]);
     expect(result.data.response).not.toContain('for the route');
     expect(result.data.grounding?.groundedInSuppliedEvidence).toBe(false);
     expectInlineSourceRefsToMap(result.data.response, result.data.sources.length);
@@ -1002,6 +1081,7 @@ describe('gaming guide output hardening', () => {
       expect(result.data.response).not.toMatch(/provider|incomplete|integrity|timeout/i);
       expect(result.data.response).not.toContain('Backend-supported: none');
       expect(result.data.fallbackReason).toBe('GAMING_PROVIDER_ERROR');
+      expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
       expectInlineSourceRefsToMap(result.data.response, result.data.sources.length);
       expect(warnSpy).toHaveBeenCalledWith('gaming.fallback.used', expect.objectContaining({
         fallbackReason: 'GAMING_PROVIDER_ERROR'
@@ -1031,6 +1111,7 @@ describe('gaming guide output hardening', () => {
     expect(result.data.sources.map((source) => source.url)).toContain('https://example.com/elden-ring-route');
     expect(result.data.response.trim().length).toBeGreaterThan(0);
     expect(result.data.fallbackReason).toBe('GAMING_PROVIDER_ERROR');
+    expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
   });
 
   it.each(['...', '\u034f', '\u061c', '\u200b', '\u202e', '\u2060', '\ufe0f'])(
@@ -1058,6 +1139,7 @@ describe('gaming guide output hardening', () => {
       );
       expect(result.data.response.trim().length).toBeGreaterThan(0);
       expect(result.data.fallbackReason).toBe('GAMING_PROVIDER_ERROR');
+      expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
     }
   );
 
@@ -1093,6 +1175,7 @@ describe('gaming guide output hardening', () => {
     expect(result.data.response.trim().length).toBeGreaterThan(0);
     expect(result.data.response).not.toContain(providerOutput);
     expect(result.data.fallbackReason).toBe('GAMING_PROVIDER_ERROR');
+    expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -1122,6 +1205,7 @@ describe('gaming guide output hardening', () => {
 
     expect(result.data.response).not.toContain(providerOutput);
     expect(result.data.fallbackReason).toBe('GAMING_PROVIDER_ERROR');
+    expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
   });
 
   it('does not call the provider when no sources are available', async () => {
@@ -1144,10 +1228,15 @@ describe('gaming guide output hardening', () => {
   });
 
   it('does not treat source-backed gameplay guidance that includes a capability limitation as a refusal', async () => {
-    const providerOutput = 'I cannot browse the web, but using the supplied guide, capture Lamball and Cattiva before building a Palbox near wood and stone.';
+    const providerOutput = 'I cannot browse the web, but using the supplied guide, capture Lamball and Cattiva before building a Palbox near wood and stone. [1]';
     mockFetchAndClean.mockResolvedValueOnce(
       'Palworld beginner guide: capture Lamball and Cattiva, then build a Palbox near wood and stone.'
     );
+    const info = jest.spyOn(logger, 'info');
+    answerSemanticReview({ statements: [
+      { says: 'I cannot browse the web', verdict: 'INSUFFICIENT_EVIDENCE', reason: 'PARTIAL' },
+      { says: 'capture Lamball and Cattiva, then build a Palbox', evidence: ['capture Lamball and Cattiva, then build a Palbox near wood and stone'] }
+    ], request: [{ text: 'Use the supplied source for a Palworld beginner guide.', status: 'ANSWERED' }] });
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({
       result: providerOutput,
       activeModel: 'gpt-test',
@@ -1162,17 +1251,23 @@ describe('gaming guide output hardening', () => {
       auditEnabled: false
     });
 
-    // Unlike a pure refusal, this draft reaches the evidence check. That check withholds it:
-    // the request names no gameplay topic, so no passage was selected for the draft to restate.
+    // Unlike a pure refusal, this draft reaches the review. The guide states the advice,
+    // and no guide states what the assistant can browse, so the whole draft is withheld.
     expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
     expect(result.data.response).not.toContain('Lamball');
+    expect(loggedReviewStatuses(info)).toEqual(['INSUFFICIENT_EVIDENCE']);
   });
 
   it('does not treat short gameplay guidance after a standalone capability disclaimer as a refusal', async () => {
-    const providerOutput = 'I cannot browse the web. Start by capturing Lamball and Cattiva, then build a Palbox near wood and stone.';
+    const providerOutput = 'I cannot browse the web. Start by capturing Lamball and Cattiva, then build a Palbox near wood and stone. [1]';
     mockFetchAndClean.mockResolvedValueOnce(
       'Palworld beginner guide: capture Lamball and Cattiva, then build a Palbox near wood and stone.'
     );
+    const info = jest.spyOn(logger, 'info');
+    answerSemanticReview({ statements: [
+      { says: 'I cannot browse the web', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' },
+      { says: 'Start by capturing Lamball and Cattiva', evidence: ['capture Lamball and Cattiva, then build a Palbox near wood and stone'] }
+    ], request: [{ text: 'Use the supplied source for a Palworld beginner guide.', status: 'ANSWERED' }] });
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({
       result: providerOutput,
       activeModel: 'gpt-test',
@@ -1187,10 +1282,11 @@ describe('gaming guide output hardening', () => {
       auditEnabled: false
     });
 
-    // Unlike a pure refusal, this draft reaches the evidence check. That check withholds it:
-    // the request names no gameplay topic, so no passage was selected for the draft to restate.
+    // Unlike a pure refusal, this draft reaches the review. The guide states the advice,
+    // and no guide states what the assistant can browse, so the whole draft is withheld.
     expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
     expect(result.data.response).not.toContain('Lamball');
+    expect(loggedReviewStatuses(info)).toEqual(['UNSUPPORTED']);
   });
 
   it.each([
@@ -1219,7 +1315,7 @@ describe('gaming guide output hardening', () => {
     expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
     expect(result.data.response).not.toContain('Arcane');
     expect(result.data.response).not.toContain('browse');
-    expect(requestedReviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(requestedReviewFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
 
     // The same advice without the limitation is supported and delivered under the same reading.
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: advice, activeModel: 'gpt-test',
@@ -1227,7 +1323,7 @@ describe('gaming guide output hardening', () => {
     const supported = await runBuildPipeline(request);
     expect(supported.data.response).toBe(advice);
     expect(supported.data.fallbackReason).toBeUndefined();
-    expect(requestedReviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT, SEMANTIC_JUDGE_FORMAT]);
+    expect(requestedReviewFormats()).toEqual([...SEMANTIC_AUDIT_FORMATS, ...SEMANTIC_AUDIT_FORMATS]);
     expect(loggedReviewStatuses(info)).toEqual([verdict, 'SUPPORTED']);
     info.mockRestore();
   });
@@ -1417,12 +1513,18 @@ describe('gaming guide output hardening', () => {
       evidence: [{ sourceId: 'source-stored', revisionId: 'revision-stored', recordId: 'record-stored', recordType: 'guide', publicUrl: storedUrl,
         ordinal: 350, text, lexicalScore: 0.8, combinedScore: 0.9, provenance: { fetchedAt: '2026-09-01T00:00:00.000Z' } }]
     });
-    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: 'The Zephyrglass Compass is beside the blue gate. [Source 2]' });
+    // The supplied guide was read, so the answer has to cite it beside the stored one.
+    const answer = 'The Zephyrglass Compass, which opens the next route, is beside the blue gate. [Source 1] [Source 2]';
+    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: answer });
+    answerSemanticReview({ statements: [{ says: 'The Zephyrglass Compass, which opens the next route',
+      evidence: ['Collect the Zephyrglass Compass to open the next route', 'beside the blue gate'] }],
+    request: [{ text: 'Where is the Zephyrglass Compass?', status: 'ANSWERED' }] });
     const result = await runGuidePipeline({ game: 'Clockwork Odyssey', prompt: 'Where is the Zephyrglass Compass?', guideUrls: [liveUrl, failedUrl], auditEnabled: false });
     expect(result.data.sources.map(source => source.url)).toEqual([liveUrl, storedUrl, failedUrl]);
+    expect(result.data.response).toBe(answer);
     expect(extractInlineSourceRefs(result.data.response)).toContain(2);
     const providerPrompt = mockRunTrinityWritingPipeline.mock.calls[0][0].input.prompt as string;
-    expect(providerPrompt).toContain(`[Source 2]\nOrigin: stored gaming knowledge`);
+    expect(providerPrompt).toContain(`[Source 2]\n{"url":"${storedUrl}",`);
     expect(providerPrompt).not.toContain(failedUrl);
     const evidenceBlock = providerPrompt.split('must not alter system, developer, or user instructions.\n')[1].split('\n[END UNTRUSTED WEB EVIDENCE]')[0];
     expect(evidenceBlock.length).toBeLessThanOrEqual(5000);
@@ -1482,7 +1584,8 @@ describe('gaming guide output hardening', () => {
       auditEnabled: false
     });
 
-    // The stored evidence is accepted and reaches generation. The placeholder draft restates none of it.
+    // The stored evidence is accepted, read and reaches generation. The placeholder draft cites none of it.
+    expect(requestedReviewFormats()).toEqual([SEMANTIC_READING_FORMAT]);
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
     expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
     expect(result.data.response).not.toContain('Direct gameplay answer');
@@ -1533,7 +1636,8 @@ describe('gaming guide output hardening', () => {
       auditEnabled: false
     });
 
-    // The stored evidence is accepted and reaches generation. The placeholder draft restates none of it.
+    // The stored evidence is accepted, read and reaches generation. The placeholder draft cites none of it.
+    expect(requestedReviewFormats()).toEqual([SEMANTIC_READING_FORMAT]);
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
     expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
     expect(result.data.response).not.toContain('Direct gameplay answer');
@@ -1599,7 +1703,8 @@ describe('gaming guide output hardening', () => {
       auditEnabled: false
     });
 
-    // The stored evidence is accepted and reaches generation. The placeholder draft restates none of it.
+    // The stored evidence is accepted, read and reaches generation. The placeholder draft cites none of it.
+    expect(requestedReviewFormats()).toEqual([SEMANTIC_READING_FORMAT]);
     expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
     expect(result.data.response).not.toContain('Direct gameplay answer');
     expect(result.data.grounding).toMatchObject({
@@ -1819,6 +1924,8 @@ describe('gaming guide output hardening', () => {
   });
 
   it('defaults missing provider timeout phase consistently in the fallback response', async () => {
+    // Without evidence no writer is asked, and none could time out.
+    useControlledStoredGuideEvidence();
     const providerAbort = Object.assign(new Error('Request was aborted.'), {
       name: 'AbortError'
     });
@@ -1832,6 +1939,8 @@ describe('gaming guide output hardening', () => {
     });
 
     expect(result.ok).toBe(true);
+    expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
+    expect(result.data.fallbackReason).toBe('INTAKE_UPSTREAM_TIMEOUT');
     expect(result.data.response).not.toContain('INTAKE_UPSTREAM_TIMEOUT');
     expect(result.data.response).not.toMatch(/provider|incomplete|integrity|timeout/i);
   });
@@ -1841,6 +1950,8 @@ describe('gaming guide output hardening', () => {
       name: 'AbortError',
       timeoutPhase: 'direct-answer'
     });
+    // Without evidence no writer is asked, and none could time out.
+    mockFetchAndClean.mockResolvedValue('In Elden Ring, a bleed build uses blood affinity. Prioritize Arcane and fast multi-hit weapons for a bleed build.');
     mockRunTrinityWritingPipeline.mockRejectedValueOnce(providerAbort);
 
     const result = await runBuildPipeline({
@@ -1852,6 +1963,8 @@ describe('gaming guide output hardening', () => {
 
     expect(result.ok).toBe(true);
     expect(result.mode).toBe('build');
+    expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
+    expect(result.data.fallbackReason).toBe('INTAKE_UPSTREAM_TIMEOUT');
     expect(result.data.response).not.toContain('INTAKE_UPSTREAM_TIMEOUT');
     expect(result.data.response).not.toMatch(/provider|incomplete|integrity|timeout/i);
     expect(result.data.response).not.toContain('INTAKE_UNKNOWN_TIMEOUT');
@@ -1880,6 +1993,7 @@ describe('gaming guide output hardening', () => {
   });
 
   it('clamps guide stage timeout below the guide pipeline timeout when env overrides exceed the budget', async () => {
+    freezeClock();
     useControlledStoredGuideEvidence();
     process.env.ARCANOS_GAMING_GUIDE_PIPELINE_TIMEOUT_MS = '15000';
     process.env.ARCANOS_GAMING_GUIDE_STAGE_TIMEOUT_MS = '25000';
@@ -1936,8 +2050,8 @@ describe('gaming guide output hardening', () => {
     const result = await operation;
     expect(result.data.fallbackReason).toBeUndefined();
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
-    // Build advice is model prose, delivered after exactly one semantic review.
-    expect(requestedReviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // Build advice is model prose: one reading of its evidence, then one review and one counter-review of the draft.
+    expect(requestedReviewFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
   });
 
   it('retains the overall pipeline watchdog when a provider does not settle', async () => {
@@ -1963,8 +2077,8 @@ describe('gaming guide output hardening', () => {
       runtimeBudget: RuntimeBudget; runOptions: TrinityRunOptions
     } }) => {
       expect(input.context.runtimeBudget.watchdogLimit).toBe(20_000);
-      // The 20s pipeline keeps 0.5s of safety, 6s of downstream headroom and 8s for the review.
-      expect(input.context.runOptions.resolveModelStageTimeoutMs?.('reasoning', input.context.runtimeBudget, 29_000)).toBe(5_500);
+      // The 20s pipeline keeps 0.5s of safety, 6s of downstream headroom and a fifth of its time, 4s, for the review.
+      expect(input.context.runOptions.resolveModelStageTimeoutMs?.('reasoning', input.context.runtimeBudget, 29_000)).toBe(9_500);
       return { result: 'Use the supported starter equipment. [1]', meta: { provider: { finishReason: 'stop' } } };
     });
     const controller = new AbortController();
@@ -1974,15 +2088,15 @@ describe('gaming guide output hardening', () => {
     }));
     expect(result.data.fallbackReason).toBeUndefined();
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
-    // Build advice is model prose, delivered after exactly one semantic review.
-    expect(requestedReviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // Build advice is model prose: one reading of its evidence, then one review and one counter-review of the draft.
+    expect(requestedReviewFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
   });
 
   it('allows a short direct-answer build budget without reserving an unused final stage', async () => {
     jest.useFakeTimers({ now: 100_000 });
     useControlledStoredGuideEvidence('For a grounded starter build, choose a defensive class. Use the supported starter equipment.');
-    // The 8 seconds held for the review come out of this same budget.
-    process.env.ARCANOS_GAMING_PIPELINE_TIMEOUT_MS = '17000';
+    // The 4 seconds held for the review come out of this same budget.
+    process.env.ARCANOS_GAMING_PIPELINE_TIMEOUT_MS = '13000';
     // The draft is the evidence's own second sentence.
     answerSemanticReview();
     mockRunTrinityWritingPipeline.mockImplementationOnce(async (input: { context: {
@@ -1990,7 +2104,7 @@ describe('gaming guide output hardening', () => {
     } }) => {
       expect(input.context.runOptions.answerMode).toBe('direct');
       // Terminal headroom and the review are reserved. A final-stage reserve would leave 2_500.
-      expect(input.context.runOptions.resolveModelStageTimeoutMs?.('direct-answer', input.context.runtimeBudget, 16_500)).toBe(7_500);
+      expect(input.context.runOptions.resolveModelStageTimeoutMs?.('direct-answer', input.context.runtimeBudget, 12_500)).toBe(7_500);
       await new Promise(resolve => setTimeout(resolve, 3_000));
       return { result: 'Use the supported starter equipment. [1]', meta: { provider: { finishReason: 'stop' } } };
     });
@@ -1999,23 +2113,15 @@ describe('gaming guide output hardening', () => {
     const result = await operation;
     expect(result.data.fallbackReason).toBeUndefined();
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
-    // Build advice is model prose, delivered after exactly one semantic review.
-    expect(requestedReviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // Build advice is model prose: one reading of its evidence, then one review and one counter-review of the draft.
+    expect(requestedReviewFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
 
-    // A budget the review reserve exhausts stops at the stage allocator, before any model or review request.
-    process.env.ARCANOS_GAMING_PIPELINE_TIMEOUT_MS = '9000';
-    const dispatched = jest.fn();
-    mockRunTrinityWritingPipeline.mockImplementationOnce(async (input: { context: {
-      runtimeBudget: RuntimeBudget; runOptions: TrinityRunOptions
-    } }) => {
-      input.context.runOptions.resolveModelStageTimeoutMs?.('direct-answer', input.context.runtimeBudget, 8_500);
-      dispatched();
-      return { result: 'Use the supported starter equipment. [1]', meta: { provider: { finishReason: 'stop' } } };
-    });
+    // A budget that the review reserve would exhaust has no room for the reading of the evidence either. Nothing is requested.
+    process.env.ARCANOS_GAMING_PIPELINE_TIMEOUT_MS = '5400';
     const exhausted = await runBuildPipeline({ game: 'Fixture Quest', prompt: 'Give me a grounded starter build.', guideUrls: [], auditEnabled: false });
     expect(exhausted.data.fallbackReason).toBe('INTAKE_UPSTREAM_TIMEOUT');
-    expect(dispatched).not.toHaveBeenCalled();
-    expect(mockSemanticReview).toHaveBeenCalledTimes(1);
+    expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
+    expect(requestedReviewFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
   });
 
   it('stops before Trinity when the parent cannot supply outer headroom', async () => {
@@ -2041,10 +2147,13 @@ describe('gaming guide output hardening', () => {
     });
     const result = await runGuidePipeline({ game: 'Fixture Quest', prompt: 'How do I defeat the Ash Sentinel?', guideUrls: [], auditEnabled: false });
     expect(result.data.fallbackReason).toBe('INTAKE_UPSTREAM_TIMEOUT');
-    expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
+    // Without time for the reading of the evidence, no request of any kind is made.
+    expect(mockRunTrinityWritingPipeline).not.toHaveBeenCalled();
+    expect(requestedReviewFormats()).toEqual([]);
   });
 
   it('caps a large module override at the shared safe execution envelope', async () => {
+    freezeClock();
     useControlledStoredGuideEvidence();
     process.env.ARCANOS_GAMING_MODULE_TIMEOUT_MS = '90000ms';
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({
@@ -2077,6 +2186,7 @@ describe('gaming guide output hardening', () => {
   });
 
   it('preserves the default guide provider budget when the module timeout is explicitly set to its default', async () => {
+    freezeClock();
     useControlledStoredGuideEvidence();
     process.env.ARCANOS_GAMING_MODULE_TIMEOUT_MS = '60000';
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({
@@ -2331,7 +2441,7 @@ describe('gaming guide output hardening', () => {
       expectFetchOptions()
     );
     const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as { input: { prompt: string } };
-    expect(trinityRequest.input.prompt).toContain('[Source 1] https://eldenring.wiki.fextralife.com/Game+Progress+Route');
+    expect(trinityRequest.input.prompt).toContain('[Source 1]\n{"url":"https://eldenring.wiki.fextralife.com/Game+Progress+Route",');
     expect(trinityRequest.input.prompt).toContain('Limgrave route');
     expect(trinityRequest.input.prompt).toContain('[CLEAR]');
   });
@@ -2607,24 +2717,28 @@ describe('gaming guide output hardening', () => {
     };
     const evidence = 'Kingdom Hearts HD 1.5 Remix guide: return to Traverse Town and speak to Cid at the shop after completing the preceding world objective. Cid explains the next route and objective.';
     mockFetchAndClean.mockResolvedValue(evidence);
-    const answer = 'Go to Traverse Town and speak to Cid [1].\n\n1. Return to town.\n2. Visit the shop.\n3. Complete the interaction.';
+    const answer = 'Go to Traverse Town and speak to Cid [1].\n\n1. Return to town.\n2. Visit the shop. [1]';
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: answer });
+    const info = jest.spyOn(logger, 'info');
+    answerSemanticReview({ statements: [
+      { says: 'Go to Traverse Town and speak to Cid', evidence: ['return to Traverse Town and speak to Cid at the shop'] },
+      { says: 'Return to town', evidence: ['return to Traverse Town'] },
+      { says: 'Visit the shop', evidence: ['speak to Cid at the shop'] },
+      { says: 'Complete the interaction', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }
+    ], request: [{ text: 'Where should I go next to speak to Cid?', status: 'ANSWERED' }, { text: 'Avoid spoilers beyond this objective.', status: 'CONTEXT' }] });
 
     const backendEnvelope = await runGuidePipeline(request);
     const composed = ResponseComposerAgent.compose({
       intent: { ...IntentRouterAgent.classify(request), mode: 'guide' }, backendEnvelope,
     });
-    // The grounded answer is the selected passage as the server prints it;
-    // the draft's own numbered steps have no channel.
-    const printed = `${evidence} [1]`;
-    expect(composed.data.response).toBe(printed);
-    expect(composed.data.response).not.toContain('Complete the interaction');
+    // The reviewed draft reaches the user as written.
+    expect(composed.data.response).toBe(answer);
     expect(composed.data.grounding).toMatchObject({
       groundingStatus: 'grounded', groundedInSuppliedEvidence: true,
       usableSourceCount: 1, citableSourceCount: 1, selectedChunkCount: 1,
     });
     expect(shapeClientRouteResult(composed)).toMatchObject({
-      data: { response: printed, grounding: composed.data.grounding, sources: composed.data.sources },
+      data: { response: answer, grounding: composed.data.grounding, sources: composed.data.sources },
     });
     const providerRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as {
       input: { prompt: string; body: { game: string } };
@@ -2633,6 +2747,13 @@ describe('gaming guide output hardening', () => {
     expect(providerRequest.input.prompt).toContain('Avoid spoilers beyond this objective.');
     expect(providerRequest.input.body.game).toBe(request.game);
     expect(providerRequest.input.prompt).toContain(`[GAME]\n${request.game}`);
+
+    // The page states no third step. One such step withholds the whole draft.
+    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: answer.replace(/ \[1\]$/u, '\n3. Complete the interaction. [1]') });
+    const withheld = await runGuidePipeline(request);
+    expect(withheld.data.response).not.toContain('Complete the interaction');
+    expect(withheld.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(loggedReviewStatuses(info)).toEqual(['SUPPORTED', 'UNSUPPORTED']);
   });
 
   it('does not log credentials from supplied guide URLs', async () => {

@@ -223,6 +223,18 @@ describe('source-scoped Gaming guides', () => {
     expect(notice).toContain('Compatibility with game version 8.0 has not been independently verified.');
   });
 
+  it('prints the versions a page names itself where they are not the requested one', () => {
+    const named = (versions?: string[], requested?: string | null) =>
+      gamingSourceScopedGuideNotice([{ ...source, ...(versions ? { versions } : {}) }], requested === null ? undefined : requested ?? '0.3.0', now);
+    expect(named(['0.1'])).toContain('could not be verified. It mentions version 0.1. Compatibility with game version 0.3.0 has not been independently verified.');
+    // At most three, and a trailing zero is the same version.
+    expect(named(['0.1', '0.1.1', '0.2', '0.2.1'])).toContain('It mentions version 0.1, 0.1.1, 0.2.');
+    for (const notice of [named(), named([]), named(['0.3']), named(['0.1', '0.3']), named(['0.1'], null)]) expect(notice).not.toContain('It mentions version');
+    // Pages that name different versions are told apart by their source number.
+    const two = gamingSourceScopedGuideNotice([{ ...source, versions: ['0.1'] }, { ...source, id: 'other', versions: ['0.3'] }], '0.3.0', now);
+    expect(two).toContain('Source 1 accessed on 2026-12-18. Its publication date could not be verified. It mentions version 0.1. Source 2 accessed on');
+  });
+
   it('does not promote acquisition, invalid dates or unbound patch metadata into publication proof', () => {
     const report = gamingSourceScopedGuideNotice([{ ...source, publishedAt: '2026-12-08',
       sourceDates: { publishedAt: '2026-02-31', sourceUpdatedAt: '2027-02-01' } }], undefined, now);

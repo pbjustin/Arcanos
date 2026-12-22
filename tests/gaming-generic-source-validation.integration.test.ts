@@ -3,9 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/gamingPromptCore.js';
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
-import { printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages,
-  type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
-import { SEMANTIC_JUDGE_FORMAT, semanticReviewResponseText, type AuthoredRequestPart } from './testUtils/gamingSemanticJudgeModel.js';
+import { isControlQuestion, readOfferedSemanticReading, semanticReviewResponseText, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT,
+  SEMANTIC_READING_FORMAT, type AuthoredRequestPart } from './testUtils/gamingSemanticJudgeModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 interface Fixture {
@@ -23,14 +22,15 @@ const forbiddenWrite = jest.fn(async () => { throw new Error('Durable writes are
 const forbiddenDatabase = jest.fn(async () => { throw new Error('Database access is forbidden in this fixture.'); });
 const pages = new Map<string, { fixture: Fixture; html: string; status: number }>();
 const stages: string[] = [];
+/** The audit requests by the place they take in a run. */
+const AUDIT_STAGES: Record<string, string> = { [SEMANTIC_READING_FORMAT]: 'reading', [SEMANTIC_JUDGE_FORMAT]: 'review', [SEMANTIC_COUNTER_FORMAT]: 'counter-review' };
+/** Every request behind one delivered answer, in order. */
+const ANSWER_STAGES = ['reading', 'intake', 'reasoning', 'final', 'review', 'counter-review'];
 const finalRequests: ReturnType<typeof inspectGamingFinalRequest>[] = [];
 let expectedQuestion = '';
 let expectedAnswers: string[] = [];
 // Which drafted answer serves which part of the question. The whole question when empty.
 let questionParts: AuthoredRequestPart[] = [];
-// What the final stage offered the model and what the model returned.
-let offeredPassages: OfferedGamingPassage[] = [];
-let passageSelection: string | undefined;
 let clock = Date.parse('2026-10-18T12:00:00.000Z');
 
 // Only external HTTP/DNS/provider transports and persistence sinks are mocked.
@@ -69,6 +69,7 @@ const env = {
   ARCANOS_GAMING_WEB_CONTEXT_FETCH_TIMEOUT_MS: '5000', ARCANOS_GAMING_RAG_CHUNK_CHARS: '1200',
   FINETUNED_MODEL_ID: 'ft:gpt-4.1:synthetic:generic-source-validation'
 };
+const evidenceMode = 'ARCANOS_GAMING_EVIDENCE_JUDGE';
 let previousEnv: Record<string, string | undefined>;
 function providerInputText(payload: any): string {
   return typeof payload.input === 'string' ? payload.input
@@ -95,20 +96,29 @@ function inspectFinalRequest(payload: any): ReturnType<typeof inspectGamingFinal
 function publish(fixture: Fixture, html = fixtureHtml(fixture), status = 200) {
   pages.set(new URL(fixture.url).pathname, { fixture, html, status });
 }
-function answerFromEvidence(input: string): string {
+/** Each drafted answer with the number of the offered source that holds it. */
+function answersFromEvidence(input: string): Array<{ text: string; source: number }> {
   return expectedAnswers.map(sentence => {
     const block = input.split(/(?=\[Source \d+\])/u).find(value => value.includes(sentence));
     const source = block && /\[Source (\d+)\]/u.exec(block)?.[1];
     expect(source).toBeDefined();
-    return `${sentence} [Source ${source}]`;
-  }).join('\n\n');
+    return { text: sentence, source: Number(source) };
+  });
+}
+const answerFromEvidence = (input: string) => answersFromEvidence(input).map(({ text, source }) => `${text} [Source ${source}]`).join('\n\n');
+/** The same answer as a guide writer returns it: blocks bound to their sources by the identifiers the server issued. */
+function citedBlocks(input: string): string {
+  const catalog = JSON.parse(input.split('Verified citation bindings:\n')[1].split('\n')[0]) as Array<{ id: string; sourceNumber: number }>;
+  return JSON.stringify({ blocks: answersFromEvidence(input).map(({ text, source }) =>
+    ({ text, sourceIds: [catalog.find(row => row.sourceNumber === source)!.id] })) });
 }
 beforeEach(() => {
-  jest.clearAllMocks(); pages.clear(); stages.length = 0; finalRequests.length = 0; expectedAnswers = [];
-  offeredPassages = []; passageSelection = undefined; questionParts = [];
+  jest.clearAllMocks(); pages.clear(); stages.length = 0; finalRequests.length = 0; expectedAnswers = []; questionParts = [];
   resetSafetyRuntimeStateForTests(); resetTrinitySelfHealingStateForTests();
-  previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  previousEnv = Object.fromEntries([...Object.keys(env), evidenceMode].map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
+  // The suite is about the default lane, whatever the environment selects.
+  delete process.env[evidenceMode];
   clock = Date.parse('2026-10-18T12:00:00.000Z');
   jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate',
     'clearImmediate', 'nextTick', 'hrtime', 'performance', 'queueMicrotask'] });
@@ -130,7 +140,7 @@ beforeEach(() => {
   mockProvider.mockImplementation(async (payload: any) => {
     const input = providerInputText(payload);
     let text: string;
-    const selection = payload.text?.format?.name === 'gaming_evidence_claims_v1';
+    const citesBlocks = payload.text?.format?.name === 'gaming_prose_citations_v1';
     // Each drafted answer is a sentence of its own fixture page, so a careful reader finds it
     // stated only where the cited source was shown with that sentence.
     const review = semanticReviewResponseText(payload, {
@@ -138,16 +148,23 @@ beforeEach(() => {
       request: questionParts.length ? questionParts : [{ text: expectedQuestion, status: 'ANSWERED' }]
     });
     if (review !== undefined) {
-      stages.push('review'); expect(input).toContain(expectedQuestion);
+      const stage = AUDIT_STAGES[payload.text.format.name];
+      stages.push(stage);
+      if (stage === 'reading') {
+        // The evidence reader sees the whole question in its own parts, and no answer.
+        const offered = readOfferedSemanticReading(providerInputText({ input: payload.input.filter((message: any) => message.role === 'user') }));
+        expect(offered.question.map(([, words]) => words).filter(words => !isControlQuestion(words)).join(' ')).toBe(expectedQuestion);
+      } else expect(input).toContain(expectedQuestion);
       text = review;
-    } else if (payload.text?.format?.type === 'json_schema' && !selection) {
+    } else if (payload.text?.format?.type === 'json_schema' && !citesBlocks) {
       stages.push('reasoning');
       expect(input).toContain(expectedQuestion);
       text = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [],
         alternatives_considered: [], chosen_path_justification: '', response_mode: 'answer',
         achievable_subtasks: ['answer using acquired community guidance'], blocked_subtasks: [], user_visible_caveats: [],
         claim_tags: [], final_answer: answerFromEvidence(input) });
-    } else if (stages.length === 0) {
+    } else if (stages.at(-1) === 'reading') {
+      // A writer is asked only after the evidence was read.
       stages.push('intake'); expect(input).toContain(expectedQuestion);
       text = 'Task: answer the original beginner question using acquired source evidence and retain its qualifications.';
     } else {
@@ -156,15 +173,9 @@ beforeEach(() => {
       for (const sentence of expectedAnswers) {
         expect(finalRequest.evidence.some(chunk => chunk.text.includes(sentence))).toBe(true);
       }
-      stages.push('final'); expect(input).toContain(expectedQuestion); text = answerFromEvidence(input);
-      if (selection) {
-        // The closed contract has no prose channel. A model that drafted this
-        // answer returns the offered passages its draft restates.
-        expect(payload.text.format).toMatchObject({ type: 'json_schema', strict: true });
-        offeredPassages = readOfferedGamingPassages(input);
-        passageSelection = selectDraftedGamingPassages(offeredPassages, text.replace(/\[Source (\d+)\]/gu, '[$1]'));
-        text = passageSelection;
-      }
+      stages.push('final'); expect(input).toContain(expectedQuestion);
+      if (citesBlocks) expect(payload.text.format).toMatchObject({ type: 'json_schema', strict: true });
+      text = citesBlocks ? citedBlocks(input) : answerFromEvidence(input);
     }
     return { id: `synthetic-${stages.at(-1)}`, model: payload.model, status: 'completed',
       output_text: text, output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] }],
@@ -172,6 +183,8 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  // A model double that throws is an outage, and an outage withholds every answer. No refusal here may rest on one.
+  expect((logger.info as jest.Mock).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.unavailable')).toEqual([]);
   expect(forbiddenWrite).not.toHaveBeenCalled(); expect(forbiddenDatabase).not.toHaveBeenCalled();
   for (const [key, value] of Object.entries(previousEnv)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
@@ -196,30 +209,17 @@ function assertGrounded(result: GamingHybridResponse, expected: Fixture[]) {
   expect(result.selectedEvidenceIds!.length).toBeGreaterThan(0);
   expect(result.answer!.sources.map(source => source.url).sort()).toEqual(expected.map(fixture => fixture.url).sort());
   const cited = (fixture: Fixture) => result.answer!.sources.findIndex(source => source.url === fixture.url) + 1;
+  expect(result.reason).toBe('ACCEPTED_EVIDENCE');
   if (expected.every(fixture => fixture.mode === 'guide')) {
-    // An ordinary guide is offered the closed passage contract, which has no
-    // prose channel: the server prints the selected acquired passages with its
-    // own citations. The drafted wording and "[Source n]" style are not asserted.
-    expect(passageSelection).toBeDefined();
-    const printed = printedGamingPassages(offeredPassages, passageSelection!);
-    expect(result.reason).toBe('ACCEPTED_EVIDENCE');
-    expect(result.answer!.response).toBe(printed.join('\n\n'));
-    // Each acquired answer is printed in a passage cited with its own source.
-    for (const fixture of expected) {
-      expect(printed.some(passage => passage.includes(fixture.answer) && passage.endsWith(` [${cited(fixture)}]`))).toBe(true);
-    }
-    expect(result.answer!.response).not.toContain('[Source ');
+    // A guide writer returns cited blocks. The server prints each with the number of its own source and adds nothing.
+    expect(result.answer!.response).toBe(expected.map(fixture => `${fixture.answer} [${cited(fixture)}]`).join('\n\n'));
   } else {
-    // Build advice is not offered that contract: it is still drafted prose with the draft's citations.
-    expect(passageSelection).toBeUndefined();
+    // Build advice is prose that carries the draft's own citations.
     for (const fixture of expected) expect(result.answer!.response).toContain(`${fixture.answer} [Source ${cited(fixture)}]`);
     expect(result.answer!.response).toContain('[Source 1]');
   }
-  // Drafted build advice is reviewed by exactly one request. Printed guide passages request no review.
-  const reviewed = expected.some(fixture => fixture.mode === 'build');
-  expect(stages).toEqual(['intake', 'reasoning', 'final', ...(reviewed ? ['review'] : [])]);
-  expect(mockProvider.mock.calls.filter(([payload]: any) => payload.text?.format?.name === SEMANTIC_JUDGE_FORMAT)).toHaveLength(reviewed ? 1 : 0);
-  expect(mockProvider).toHaveBeenCalledTimes(reviewed ? 4 : 3);
+  expect(stages).toEqual(ANSWER_STAGES);
+  expect(mockProvider).toHaveBeenCalledTimes(ANSWER_STAGES.length);
   expect(finalRequests[0].evidence.every(chunk => result.answer!.sources.some(source => source.url === chunk.url))).toBe(true);
 }
 describe('generic community source validation through extraction, hybrid-v2, Trinity and presentation policy', () => {
@@ -243,8 +243,8 @@ describe('generic community source validation through extraction, hybrid-v2, Tri
     } });
     expect(JSON.stringify(evaluated)).not.toContain(fixture.answer);
     expect(await run.submit(initial.body)).toEqual(final);
-    // A replayed submission returns the stored result without another writer or review request.
-    expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockProvider).toHaveBeenCalledTimes(fixture.mode === 'build' ? 4 : 3);
+    // A replayed submission returns the stored result without another model request.
+    expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockProvider).toHaveBeenCalledTimes(ANSWER_STAGES.length);
   });
   it.each([
     ['witcher-location', 'Witcher 3'],
@@ -283,7 +283,7 @@ describe('generic community source validation through extraction, hybrid-v2, Tri
     }
     expect(selectGamingHybridEvidence(request, selectGamingHybridAcceptedEvidence(request, acquired.accepted, actor)).coverageSatisfied).toBe(true);
     expectedQuestion = partials[0].question; expectedAnswers = partials.map(fixture => fixture.answer);
-    // Each partial guide answers its own part of the question, and the review finds both parts answered.
+    // Each partial guide answers its own part of the question.
     questionParts = ['Explain starting blade combat tactics', 'and survivability dexterity endurance upgrades.'].map((text, index) =>
       ({ text, status: 'ANSWERED', answeredBy: [partials[index].answer] }));
     const run = harness(partials[0]); const initial = await run.start();

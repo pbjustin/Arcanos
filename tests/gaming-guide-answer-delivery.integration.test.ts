@@ -10,11 +10,12 @@ import { extractLivePreviewNumericCitations } from '../scripts/live-pr-preview-v
 import { readBehavioralAdapter, readBehavioralRuntime, verifyBehavioralCorpus } from '../scripts/evaluation/behavioral.mjs';
 import { digest } from '../scripts/evaluation/evaluation.mjs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { readBehavioralAnswer } from './testUtils/gamingBehavioralReadings.js';
+import { gamingBehavioralReadings, readBehavioralAnswer } from './testUtils/gamingBehavioralReadings.js';
 import { gamingGeneralizationCases } from './testUtils/gamingGeneralizationFixtures.js';
 import { readOfferedGamingParts, selectDraftedGamingPassages, unstatedDraftedGamingParts, type OfferedGamingPart } from './testUtils/gamingEvidenceSelectionModel.js';
-import { readOfferedSemanticReview, SEMANTIC_JUDGE_FORMAT, semanticReviewOutput, type AuthoredReading, type AuthoredRequestPart,
-  type OfferedSemanticReview } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, readOfferedSemanticReading,
+  readOfferedSemanticReview, semanticReviewResponseText, type AuthoredReading, type AuthoredRequestPart, type AuthoredStatement,
+  type OfferedCounterReview } from './testUtils/gamingSemanticJudgeModel.js';
 import {
   colonisationReasoningTasks, colonisationRequest, installedColonisationAnswer, isolatedColonisationAnswer,
   latestLiveColonisationAnswer, malformedColonisationCapabilityParagraph, numberedLiveColonisationAnswer
@@ -27,6 +28,8 @@ import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridCont
 // source/evidence admission, Trinity orchestration and final answer binding are real.
 // External search/HTTPS/DNS/SDK, empty durable lookup and ingress admission are
 // controlled seams. No application service, provider or production data is used.
+// A test runs in the default lane, where prose is delivered after a reading of its evidence and two reviews, all by
+// simulated models that follow a reading authored here. Blocks with `useLegacyMode` keep the explicit rollback covered.
 const publisher = jest.fn();
 const sdk = jest.fn();
 const modelLookup = jest.fn(async (id: string) => ({ id }));
@@ -162,6 +165,62 @@ const frontierStartingFixture: Scenario = {
   }, scenarios[2].claims[1]]
 };
 
+/** The scenarios answered in a writer's own words. Each statement stands beside the page sentences that state it, and
+ * each question is split into what it asks. The drafts above also remark on their sources, which reviewed prose must not. */
+const [aboutRex, aboutNia] = scenarios[3].pages.map(({ url }) => url);
+const rexRole = 'In Chapter 2, let Rex deal the damage with his starting attacker Blade and recharge his Arts through auto-attacks.';
+const niaRole = 'Nia heals with Dromarch equipped and with accessories that improve her healing role.';
+const reviewedAnswers: Readonly<Record<string, { statements: WrittenStatement[]; request: AuthoredRequestPart[] }>> = {
+  A: { statements: [{ says: 'As a child, buy the Deku Shield in the Kokiri Shop in Kokiri Forest, where it costs 40 Rupees.',
+    evidence: ['the Kokiri Shop in Kokiri Forest sells the Deku Shield for 40 Rupees', 'Child Link can buy and equip the Deku Shield'] }],
+  request: [{ text: scenarios[0].question, status: 'ANSWERED' }] },
+  B: { statements: [
+    { says: 'Keep the starting Uchigatana and its Unsheathe skill, which need no expansion.',
+      evidence: ['uses the starting Uchigatana and Unsheathe skill', 'These starting Samurai recommendations require no expansion'] },
+    { says: 'Level Vigor first, then meet the Dexterity requirements.', evidence: ['Prioritize Vigor for survival, then meet Dexterity requirements'] },
+    { says: 'Raise Endurance until you can keep a medium equipment load.', evidence: ['Raise Endurance enough to retain a medium equipment load'] }
+  ], request: [{ text: scenarios[1].question, status: 'ANSWERED' }] },
+  C: { statements: [
+    { says: 'You first need a colonisation claim from a colonisation contact.', evidence: ['requires a colonisation claim from a colonisation contact'] },
+    { says: 'Select an uninhabited system and purchase the claim for it.', evidence: ['selecting an uninhabited candidate system and purchasing a colonisation claim'] },
+    { says: 'Travel there, deploy the system colonisation ship and deliver the construction commodities the project asks for.',
+      evidence: ['deploy the system colonisation ship, and deliver the construction commodities requested by the project'] },
+    { says: 'Finish those deliveries before the project deadline.', evidence: ['Complete the requested deliveries before the project deadline'] }
+  ], request: [{ text: 'Find a detailed guide explaining system colonisation in Elite Dangerous and how to get started,', status: 'ANSWERED' },
+    { text: 'including prerequisites and the first concrete steps.', status: 'ANSWERED' }, { text: 'Cite the guide sources.', status: 'CONTEXT' }] },
+  D: { statements: [
+    { says: rexRole, cites: aboutRex,
+      evidence: ['this Chapter 2 guide uses Rex as DPS', 'Rex should keep his starting attacker Blade, maintain auto-attacks long enough to recharge Arts'] },
+    { says: niaRole, cites: aboutNia,
+      evidence: ['the Chapter 2 party can use Nia as healer', 'Keep Dromarch equipped on Nia for healing, prioritize accessories that improve her healing role'] }
+  ], request: [{ text: 'How do I set up Rex for damage', status: 'ANSWERED', answeredBy: [rexRole] },
+    { text: 'and Nia for healing early in Chapter 2?', status: 'ANSWERED', answeredBy: [niaRole] }] },
+  E: { statements: [
+    { says: 'Close the east sluice and insert the pearl spindle, because the rainwheel restarts only with both done.',
+      evidence: ['closing the east sluice, inserting the pearl spindle', 'The rainwheel restarts only when the east sluice is closed'],
+      conditions: ['The rainwheel restarts only when the east sluice is closed'] },
+    { says: 'Then turn the wheel twice.', evidence: ['turning the wheel twice'] },
+    { says: 'Wait for the blue water indicator before you reopen the sluice.', evidence: ['Wait for the blue water indicator before reopening the sluice'] }
+  ], request: [{ text: scenarios[4].question, status: 'ANSWERED' }] },
+  'gta-iv-opening': { statements: [
+    { says: 'Now that the boat has docked, drive Roman to Hove Beach.', evidence: ['After the boat docks at the beginning, drive Roman to Hove Beach'] },
+    { says: 'Follow the yellow GPS route to his apartment and park in the destination marker.', evidence: ['Follow the yellow GPS route to Roman’s apartment, then park in the destination marker'] }
+  ], request: [{ text: scenarios[5].question, status: 'ANSWERED' }] }
+};
+/** The colonisation request answered from the retained starting facts. */
+const reviewedFrontierAnswer: WrittenStatement[] = [
+  { says: 'Open the colonisation contact through station services.', evidence: ['opening the colonisation contact through station services'] },
+  { says: 'Pick an unpopulated system within 15 light-years on the galaxy map and choose the starting structure, which sets the registration cost.',
+    evidence: ['selecting an unpopulated destination system within 15 light-years on the galaxy map', 'Registration costs credits based on the structure chosen'] },
+  { says: 'Your claim then reserves the system for 24 hours.', evidence: ['The colonisation claim reserves the system for 24 hours'] },
+  { says: 'Fly there and deploy the beacon at its assigned position through the colonisation suite.', evidence: ['deploy the beacon at its assigned position'] }
+];
+/** The same page with its one-row table written as a sentence. */
+function tableAsProse(fixture: Scenario): Scenario {
+  return { ...fixture, pages: fixture.pages.map(page => ({ ...page, body: page.body
+    .replace(/<table>.*<td>([^<]+)<\/td><td>([^<]+?)\.?<\/td><\/tr><\/table>/u, '<p>$1 $2.</p>') })) };
+}
+
 let scenario = scenarios[0];
 let wrongCitation: 'none' | 'out_of_range' | 'mismatched_url' | 'unknown_url' = 'none';
 let useNumberedLink = false;
@@ -197,16 +256,24 @@ interface EvidenceClaim extends EvidenceFact { evidenceId: string; subjectId: st
 let selectEvidenceClaims: ((catalog: readonly VerifiedClaimEvidence[], parts: readonly OfferedGamingPart[]) => unknown) | undefined;
 let controlledClaimError: unknown;
 const finalClaimEvidence: VerifiedClaimEvidence[] = [];
-/** How the simulated reviewer reads the drafted answer. `supported` declares
- * that the draft restates nothing but what the fixture's own pages state. An
- * authored reading gives each statement and each part of the question its real
- * verdict. A case that reaches the review with neither is a fixture error. */
-let reviewerReading: AuthoredReading | 'supported' | ((offered: OfferedSemanticReview) => AuthoredReading) | undefined;
-/** The format of every review request, in order. A review is not a writer stage. */
+/** How the simulated models of the three audit requests read a case: the reading of the evidence before a writer is
+ * asked, the review of the answer and the counter-review. An authored reading gives each statement and each part of
+ * the question its real verdict. `careless` models approve all but the backend's controls, so that a deterministic
+ * check must stop the case. A case that reaches an audit with neither is a fixture error. */
+type Reading = AuthoredReading | 'careless';
+interface AuditRequest { format: string; data: string }
+let reviewerReading: Reading | ((request: AuditRequest) => Reading) | undefined;
+/** The format of every audit request, in order. An audit is not a writer stage. */
 const reviews: string[] = [];
-/** A review the fixture could not answer. The product reports it as an unavailable
- * reviewer and withholds, so without this a refusal test would pass by accident. */
-let reviewFixtureError: unknown;
+/** Every model request in order: the writer's stages by name and the audits by format. */
+const requests: string[] = [];
+/** The requests up to the writer's reply. A procedure that the server prints itself needs no more. */
+const WRITER_REQUESTS = [SEMANTIC_READING_FORMAT, 'intake', 'reasoning', 'final'];
+/** The requests behind one delivered answer of the default lane. */
+const REVIEWED_ANSWER_REQUESTS = [...WRITER_REQUESTS, SEMANTIC_JUDGE_FORMAT, SEMANTIC_COUNTER_FORMAT];
+/** An exception inside the SDK double. The product reports it as an unavailable
+ * provider and withholds, so without this a refusal test would pass by accident. */
+let fixtureError: unknown;
 
 function evidenceClaim(row: VerifiedClaimEvidence, fact: EvidenceFact): EvidenceClaim {
   return { evidenceId: row.id, subjectId: row.subjectId, ...fact };
@@ -233,6 +300,9 @@ const environment = { FINETUNED_MODEL_ID: 'ft:gpt-4.1:synthetic:heldout-gaming',
   ARCANOS_GAMING_RAG_ENABLED: 'false', ARCANOS_GAMING_DISCOVERY_ENABLED: 'true',
   ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED: 'false', BRAVE_SEARCH_API_KEY: 'heldout-synthetic-search-only',
   ARCANOS_GAMING_CURATED_SOURCES_JSON: '[]', ARCANOS_GAMING_WEB_CONTEXT_CHARS: '18000', ARCANOS_GAMING_RAG_CHUNK_CHARS: '2000' };
+const evidenceMode = 'ARCANOS_GAMING_EVIDENCE_JUDGE';
+/** The mode this process was started with. Only the corpus replay follows it. Every other test sets its own. */
+const processMode = process.env[evidenceMode];
 let saved: Record<string, string | undefined>;
 const auth = { CHATGPT_GAMING_ENABLED: 'true', CHATGPT_GAMING_ISSUER: 'https://heldout-issuer.invalid/',
   CHATGPT_GAMING_RESOURCE: 'https://heldout-resource.invalid/chatgpt/gaming/mcp',
@@ -247,6 +317,9 @@ beforeAll(async () => {
 });
 const messageText = (payload: any): string => typeof payload.input === 'string' ? payload.input : payload.input.map((message: any) => typeof message.content === 'string'
   ? message.content : message.content.map((part: any) => part.text ?? '').join('')).join('\n');
+const userText = (payload: any): string => messageText({ input: payload.input.filter((message: any) => message.role === 'user') });
+/** What the last audit request of this format showed its model. */
+const auditData = (format: string): string => userText(sdk.mock.calls.filter(([payload]: any) => payload.text?.format?.name === format).at(-1)![0]);
 /** Serialize fixture-authored article dates as canonical publisher metadata. */
 function fixtureArticleHead(page: ScenarioPage): string {
   const dates = [...page.body.matchAll(/<time datetime="(\d{4}-\d{2}-\d{2})" itemprop="date(Published|Modified)">/gu)];
@@ -317,11 +390,14 @@ beforeEach(() => {
   controlledClaimError = undefined;
   finalClaimEvidence.length = 0;
   reviewerReading = undefined;
-  reviewFixtureError = undefined;
-  reviews.length = 0;
+  writtenAnswer = [];
+  fixtureError = undefined;
+  reviews.length = 0; requests.length = 0;
   acquisitionDurations.length = 0; generationStarted = 0; generationFinished = 0;
-  saved = Object.fromEntries(Object.keys(environment).map(name => [name, process.env[name]]));
+  saved = Object.fromEntries([...Object.keys(environment), evidenceMode].map(name => [name, process.env[name]]));
   Object.assign(process.env, environment);
+  // The default lane. A block that tests the rollback asks for it with `useLegacyMode`.
+  delete process.env[evidenceMode];
   for (const log of [logger, aiLogger]) for (const level of ['info', 'warn', 'error', 'debug'] as const)
     jest.spyOn(log, level).mockImplementation(() => undefined);
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -349,7 +425,7 @@ beforeEach(() => {
     return new Response(JSON.stringify({ web: { results: scenario.pages.map(page => ({ url: page.url,
       title: page.title, description: `${scenario.game} ${scenario.question}` })) } }), { headers: { 'content-type': 'application/json' } });
   });
-  sdk.mockImplementation(async (payload: any) => {
+  const respond = async (payload: any) => {
     generationStarted ||= performance.now();
     const input = messageText(payload);
     let output: string;
@@ -357,20 +433,15 @@ beforeEach(() => {
       stages.push('answer_audit');
       throw new Error('The retired semantic audit must never dispatch in presentation mode.');
     }
-    if (payload.text?.format?.name === SEMANTIC_JUDGE_FORMAT) {
-      // The review reads the finished answer. It is counted apart from the writer stages.
-      reviews.push(SEMANTIC_JUDGE_FORMAT);
-      try {
-        if (!reviewerReading) throw new Error('The case reached the semantic review without an authored reading.');
-        const offered = messageText({ input: payload.input.filter((message: any) => message.role === 'user') });
-        output = semanticReviewOutput(offered, reviewerReading === 'supported' ? undefined
-          : typeof reviewerReading === 'function' ? reviewerReading(readOfferedSemanticReview(offered)) : reviewerReading);
-      } catch (error) {
-        reviewFixtureError = error;
-        throw error;
-      }
+    if (SEMANTIC_AUDIT_FORMATS.includes(payload.text?.format?.name)) {
+      const { name: format } = payload.text.format as { name: string };
+      reviews.push(format); requests.push(format);
+      expect(payload.text.format).toMatchObject({ type: 'json_schema', strict: true });
+      if (!reviewerReading) throw new Error('The case reached ' + format + ' without an authored reading.');
+      const reading = typeof reviewerReading === 'function' ? reviewerReading({ format, data: userText(payload) }) : reviewerReading;
+      output = semanticReviewResponseText(payload, reading === 'careless' ? undefined : reading)!;
     } else if (payload.text?.format?.name?.startsWith('trinity_structured_reasoning')) {
-      stages.push('reasoning');
+      stages.push('reasoning'); requests.push('reasoning');
       output = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
         chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer only acquired gameplay claims'],
         blocked_subtasks: [], user_visible_caveats: [], claim_tags: scenario.claimedVerification ? [{
@@ -388,10 +459,10 @@ beforeEach(() => {
         ...(replayColonisationTasks === 'structured' ? { user_visible_caveats: [colonisationSourceLimit] } : {}),
         final_answer: scenario.behavioralDraft ?? draft(payload) });
     } else if (input.includes('Gaming guide intake policy: compact-v1')) {
-      stages.push('intake'); output = 'Use the acquired guide passages, preserve qualifications and spoiler limits, and cite each factual recommendation.';
+      stages.push('intake'); requests.push('intake'); output = 'Use the acquired guide passages, preserve qualifications and spoiler limits, and cite each factual recommendation.';
       if (payload.text?.format?.name === 'gaming_intake_card_v1') output = JSON.stringify({ task_card: output });
     } else {
-      stages.push('final');
+      stages.push('final'); requests.push('final');
       const trustedPrompt = messageText({ input: payload.input.filter((message: any) =>
         message.role === 'system' || message.role === 'developer') });
       expect(trustedPrompt).toContain('Gaming CLEAR Presentation policy: ' + presentationVersion);
@@ -482,6 +553,14 @@ beforeEach(() => {
     generationFinished = performance.now();
     return { id: 'heldout-sdk-' + stages.length, model: payload.model, status: 'completed', output: [], output_text: output,
       usage: { input_tokens: 90, output_tokens: 45, total_tokens: 135 } };
+  };
+  sdk.mockImplementation(async (payload: any) => {
+    try {
+      return await respond(payload);
+    } catch (error) {
+      fixtureError ??= error;
+      throw error;
+    }
   });
 });
 afterEach(() => {
@@ -490,46 +569,101 @@ afterEach(() => {
     if (value === undefined) delete process.env[name]; else process.env[name] = value;
   }
   jest.restoreAllMocks(); resetSafetyRuntimeStateForTests();
-  if (reviewFixtureError) throw reviewFixtureError;
+  if (fixtureError) throw fixtureError;
 });
 
-/** Make the final writer return these statements, one block each, all under
- * the first offered source. The reviewer reads each statement against the
- * evidence sentence named beside it, or gives it the verdict stated there. */
-function writeReviewedAnswer(statements: ReadonlyArray<AuthoredReading['statements'][number]>, request: AuthoredRequestPart[]) {
-  scenario = { ...scenario, claims: [], behavioralDraft: statements.map(({ says }) => says + ' [1]').join('\n\n') };
-  selectCitationBlocks = catalog => statements.map(({ says }) => ({ text: says, sourceIds: [catalog[0].id] }));
+/** Run a whole block in the explicit rollback mode. Only there do the closed passage renderer
+ * (`gaming_evidence_claims_v1`), the closed route of a walkthrough and the wording checks still answer an ordinary
+ * guide. That mode requests no audit. Remove these blocks with the mode. */
+function useLegacyMode() {
+  beforeEach(() => { process.env[evidenceMode] = 'legacy'; });
+  afterEach(() => { expect(reviews).toEqual([]); });
+}
+
+/** The two ways an ordinary guide request is answered, for the suites that hold both to the same fixtures. */
+const lanes = ['reviewed prose', 'closed passages in the rollback mode'] as const;
+
+/** One statement of a reviewed answer, how a careful reader judges it, and the page it cites: the first one unless named. */
+type WrittenStatement = AuthoredStatement & { cites?: string };
+interface WrittenParagraph { text: string; cites?: string }
+let writtenAnswer: readonly WrittenParagraph[] = [];
+
+/** Make the final writer return these statements, a cited block each unless the
+ * paragraphs are laid out here. All three audits read each statement against
+ * the evidence sentence named beside it, or give it the verdict stated there. */
+function writeReviewedAnswer(statements: readonly WrittenStatement[], request: AuthoredRequestPart[],
+  paragraphs: readonly WrittenParagraph[] = statements.map(({ says, cites }) => ({ text: says, cites }))) {
+  scenario = { ...scenario, claims: [], behavioralDraft: paragraphs.map(({ text }) => text + ' [1]').join('\n\n') };
+  writtenAnswer = paragraphs;
+  selectCitationBlocks = catalog => paragraphs.map(({ text, cites }) => ({ text, sourceIds: [sourceIdOf(catalog, cites)] }));
   reviewerReading = { statements: [...statements], request };
 }
 
-/** Run one case with the wording checks as the decider and restore the mode afterwards. */
-async function withLegacyWordingChecks(run: () => Promise<void>) {
-  const mode = process.env.ARCANOS_GAMING_EVIDENCE_JUDGE;
-  process.env.ARCANOS_GAMING_EVIDENCE_JUDGE = 'legacy';
-  try {
-    await run();
-  } finally {
-    if (mode === undefined) delete process.env.ARCANOS_GAMING_EVIDENCE_JUDGE;
-    else process.env.ARCANOS_GAMING_EVIDENCE_JUDGE = mode;
-  }
+/** Run an authored scenario with its reviewed answer. */
+function writeScenario(fixture: Scenario) {
+  scenario = fixture;
+  const { statements, request } = reviewedAnswers[fixture.id];
+  writeReviewedAnswer(statements, request);
 }
 
-/** One review was made and this check of it withheld the answer. */
-function expectRefusedByReview(reason: string) {
-  expect(reviews).toEqual([SEMANTIC_JUDGE_FORMAT]);
-  expect(jest.mocked(logger.info).mock.calls.filter(([name]) => name === 'gaming.evidence_judge.completed'))
-    .toEqual([[expect.any(String), expect.objectContaining({ reason })]]);
+/** Acquire only the beginning of a long page. The server owns the notice about that. */
+function extractPartially() {
+  sourceTextLimit = 900;
+  sourceSuffix = '<p>' + 'The station scenery includes nearby landmarks. '.repeat(25) + '</p>';
 }
 
-/** The writer and the reviewer each ran once and the unanswered parts went to
- * discovery. The handoff names a part by its first eight words in lower case. */
+/** The number the server gave a page. It can differ from run to run where two pages rank alike. */
+const sourceNumberOf = (url: string) => finalEvidence.find(source => source.url === url)?.sourceIndex;
+/** The offered identifier of a page. A page the writer was not shown has none. */
+function sourceIdOf(catalog: readonly CitationBinding[], url = scenario.pages[0].url): string {
+  return catalog.find(row => row.sourceNumber === sourceNumberOf(url))?.id ?? 'source_not_offered';
+}
+
+const loggedEvents = (event: string) => jest.mocked(logger.info).mock.calls.filter(([name]) => name === event).map(([, row]) => row);
+
+/** Both reviews of the finished answer were made and this check of them withheld it. */
+function expectRefusedByReview(reason: string, detail?: string) {
+  expect(reviews).toEqual(SEMANTIC_AUDIT_FORMATS);
+  expect(loggedEvents('gaming.evidence_judge.completed')).toEqual([expect.objectContaining({ reason, ...(detail ? { detail } : {}) })]);
+}
+
+/** The writer's reply failed the backend's own citation binding, so no review was requested. */
+function expectRefusedBeforeReview(citationResolution: string) {
+  expect(requests).toEqual(WRITER_REQUESTS);
+  expect(loggedEvents('gaming.answer.integrity_rejected')).toEqual([expect.objectContaining({ citationResolution })]);
+  expect(loggedEvents('gaming.evidence_judge.completed')).toEqual([]);
+}
+
+/** The reading found parts of the question that no page states. No writer was
+ * asked and the parts went to discovery. The handoff names a part by its first eight words in lower case. */
 function expectUnansweredHandoff(result: GamingHybridResponse, missingCoverage: string[]) {
   expect(result).toMatchObject({ state: 'discovery_required', nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT',
     coverageSatisfied: false, missingCoverage });
   expect(result.answer).toBeUndefined();
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  expect(sdk).toHaveBeenCalledTimes(4);
-  expectRefusedByReview('INCOMPLETE_REQUEST');
+  expect(requests).toEqual([SEMANTIC_READING_FORMAT]);
+  expect(loggedEvents('gaming.evidence_reading.completed')).toEqual([expect.objectContaining({ status: 'NOT_STATED',
+    reason: 'INCOMPLETE_REQUEST', unansweredParts: missingCoverage.length })]);
+}
+
+/** The default lane from end to end: the evidence is read before a writer is asked, the prose is reviewed twice, and
+ * each statement reaches the player in the writer's own words with the number of the page it cites. */
+function expectReviewedAnswer(result: GamingHybridResponse) {
+  expect(result.state === 'answer_ready' ? undefined : { reason: result.reason, missing: result.missingCoverage, requests,
+    reading: loggedEvents('gaming.evidence_reading.completed'), review: loggedEvents('gaming.evidence_judge.completed'),
+    rejected: loggedEvents('gaming.answer.integrity_rejected') }).toBeUndefined();
+  expect(result).toMatchObject({ nextAction: 'answer', reason: 'ACCEPTED_EVIDENCE', evidenceSelected: true, coverageSatisfied: true,
+    missingCoverage: [], answer: { provenance: 'arcanos-trinity' } });
+  expect(requests).toEqual(REVIEWED_ANSWER_REQUESTS);
+  expect(finalFormats).toEqual(['gaming_prose_citations_v1']);
+  expect(loggedEvents('gaming.evidence_judge.completed')).toEqual([expect.objectContaining({ status: 'SUPPORTED' })]);
+  const { response, sources } = result.answer!;
+  const paragraphs = response.split('\n\n');
+  expect(writtenAnswer.length).toBeGreaterThan(0);
+  for (const { text, cites = scenario.pages[0].url } of writtenAnswer) {
+    const number = sources.findIndex(source => source.url === cites) + 1;
+    expect(paragraphs).toContain(text + ' [' + number + ']');
+    expect(finalEvidence.some(chunk => chunk.sourceIndex === number && chunk.url === cites)).toBe(true);
+  }
 }
 
 /** Wire the authenticated MCP workflow with controlled external-service seams. */
@@ -665,10 +799,10 @@ describe('legacy factual delivery through signed tools', () => {
       process.env.ARCANOS_GAMING_RAG_ENABLED = 'true';
       const question = 'Which stat should an early-game Samurai using an Uchigatana level first?';
       const draft = valid ? supported : supported.replace('Vigor', 'Strength to 99');
-      // The page states the Vigor recommendation in the draft's own words and names a different stat than the altered draft.
-      reviewerReading = valid ? 'supported' : {
-        statements: [{ says: 'Strength to 99', verdict: 'CONTRADICTED', reason: 'DIFFERENT_SUBJECT', evidence: ['can level Vigor first'] }],
-        request: [{ text: question, status: 'NOT_ANSWERED' }] };
+      // The page answers the question: Vigor first. The altered draft names a different stat.
+      reviewerReading = { statements: [{ says: 'level Vigor first', evidence: ['can level Vigor first'] },
+        ...(valid ? [] : [{ says: 'Strength to 99', verdict: 'CONTRADICTED' as const, reason: 'DIFFERENT_SUBJECT' as const, evidence: ['can level Vigor first'] }])],
+      request: [{ text: question, status: 'ANSWERED' }] };
       scenario = { id: 'legacy-build', game, question, pages: [{ url, title: 'Elden Ring early-game Samurai stat allocation', body }],
         claims: [], behavioralDraft: draft, finalAnswer: draft + ' [1]' };
       const run = harness(false);
@@ -691,8 +825,8 @@ describe('legacy factual delivery through signed tools', () => {
         answer = submitted.result.answer?.response;
       }
       expect(finalOutputs).toEqual([draft + ' [1]']);
-      // Model prose gets exactly one semantic review, whether it is delivered or withheld.
-      expect(reviews).toEqual([SEMANTIC_JUDGE_FORMAT]);
+      // Model prose gets the same three audits, whether it is delivered or withheld.
+      expect(reviews).toEqual(SEMANTIC_AUDIT_FORMATS);
       if (valid) expect(answer).toContain(supported);
       else {
         expect(answer).toBeUndefined();
@@ -713,28 +847,41 @@ describe('legacy factual delivery through signed tools', () => {
     return harness(false).invoke('arcanos_gaming_query', { game, mode: 'guide', prompt: question, guideUrl: guide });
   }
 
+  // The page says what the blue key opens. It never says where the key is.
+  const unstatedReading: AuthoredReading = { statements: [{ says: unstatedLocation, verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
+    request: [{ text: 'Where is the blue key?', status: 'NOT_ANSWERED' }] };
+
+  it('asks for no direct answer when the supplied page never states the location', async () => {
+    reviewerReading = unstatedReading;
+    const response = await askForBlueKey();
+    expect(JSON.stringify(response)).not.toContain('palace vault');
+    expect(requests).toEqual([SEMANTIC_READING_FORMAT]);
+    expect(loggedEvents('gaming.evidence_reading.completed')).toEqual([expect.objectContaining({ status: 'NOT_STATED', unansweredParts: 1 })]);
+    expect(loggedEvents('gaming.answer.integrity_rejected')).toEqual([expect.objectContaining({ reason: 'UNSUPPORTED_CLAIM' })]);
+  });
+
   it('rejects an unsupported direct location even when conventional prose ignores the requested schema', async () => {
+    reviewerReading = 'careless';
     const response = await askForBlueKey();
     expect(finalFormats).toEqual(['gaming_prose_citations_v1']);
     expect(finalOutputs).toEqual([unstatedLocation + ' [1]']);
     expect(JSON.stringify(response)).not.toContain('palace vault');
-    // The reply is refused for its form, whatever it says, so no review is requested.
+    // The reply is refused for its form, whatever it says and whatever a reviewer would find, so no review is requested.
     expect(logger.info).toHaveBeenCalledWith('gaming.answer.integrity_rejected', expect.objectContaining({
       reason: 'CITATION_NOT_FOUND', citationResolution: 'MISSING_EVIDENCE_ASSOCIATION'
     }));
-    expect(reviews).toEqual([]);
+    expect(reviews).toEqual([SEMANTIC_READING_FORMAT]);
   });
 
   it('rejects an unsupported direct location in the requested citation schema after one review', async () => {
     selectCitationBlocks = catalog => [{ text: unstatedLocation, sourceIds: [catalog[0].id] }];
-    // The page says what the blue key opens. It never says where the key is.
-    reviewerReading = { statements: [{ says: unstatedLocation, verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
-      request: [{ text: 'Where is the blue key?', status: 'NOT_ANSWERED' }] };
+    // A careless evidence reader lets the writer answer. The careful reviews of the answer still stop it.
+    reviewerReading = ({ format }) => format === SEMANTIC_READING_FORMAT ? 'careless' : unstatedReading;
     const response = await askForBlueKey();
     expect(finalFormats).toEqual(['gaming_prose_citations_v1']);
     expect(finalOutputs).toEqual([expect.stringContaining(unstatedLocation)]);
     expect(JSON.stringify(response)).not.toContain('palace vault');
-    // The one review finds the location unstated, and that withholds the answer.
+    // The review finds the location unstated, and that withholds the answer.
     expectRefusedByReview('UNSUPPORTED');
   });
 });
@@ -771,10 +918,16 @@ describe('citation binding for the broad Ventures overview', () => {
     };
   }
 
+  /** The conversational opening asks for nothing. The rest is one request, answered by every supported statement unless named. */
+  function asked(prompt = question, answeredBy?: string[]): AuthoredRequestPart[] {
+    const opening = prompt.slice(0, -directQuestion.length);
+    return [...(opening ? [{ text: opening, status: 'CONTEXT' as const }] : []),
+      { text: directQuestion, status: 'ANSWERED', ...(answeredBy ? { answeredBy } : {}) }];
+  }
+
   /** The stage count is supported and answers the question. The second statement gets the reading given here. */
-  function readSecondStatement(statement: AuthoredReading['statements'][number]): AuthoredReading {
-    return { statements: [{ says: claim, evidence: [claim] }, statement],
-      request: [{ text: question, status: 'ANSWERED', answeredBy: [claim] }] };
+  function writeSecondStatement(statement: WrittenStatement) {
+    writeReviewedAnswer([{ says: claim, evidence: [claim] }, statement], asked(question, [claim]));
   }
 
   function submit(prompt = question, urls = [url, noteUrl]) {
@@ -805,57 +958,128 @@ describe('citation binding for the broad Ventures overview', () => {
     return statements;
   }
 
-  it('delivers the nine documented overview statements from one acquired passage with its citation and patch notice', async () => {
-    const statements = prepareDocumentedOverview();
-    selectEvidenceClaims = catalog => ({
-      claims: [passageClaim(selectedPassage(catalog, /Veteran difficulty/u))]
+  // The last column is the same overview in a writer's own words.
+  const topics = [
+    ['Elden Ring', 'flasks', 'Cerulean Flasks', 'restore focus', 'six charges', 'Players use Cerulean Flasks to restore focus.',
+      'With Cerulean Flasks, which hold six charges, you restore focus.'],
+    ['The Elder Scrolls V: Skyrim', 'shouts', 'Dragon Shouts', 'affect combat', 'three words', 'Players use Dragon Shouts to affect combat.',
+      'A Dragon Shout consists of three words and has an effect in combat.'],
+    ['Grand Theft Auto IV', 'races', 'Street Races', 'require a vehicle', 'three checkpoints', 'Players enter Street Races in a vehicle.',
+      'You need a vehicle to enter a Street Race, and each one runs through three checkpoints.']
+  ] as const;
+
+  /** Submit one authored overview page and return the page's own statement beside the result. */
+  async function submitTopic([crossGame, topic, subject, detail, quantity, mechanic, paraphrase]: (typeof topics)[number]) {
+    const crossQuestion = 'Tell me more about ' + topic + ' in ' + crossGame + '.';
+    const crossSource = 'https://heldout-guides.example/overview/' + topic;
+    const crossClaim = subject + ' have ' + quantity + '.';
+    scenario = {
+      id: 'broad-citation-' + topic, game: crossGame, question: crossQuestion,
+      pages: [{ url: crossSource, title: crossGame + ' ' + topic + ' overview',
+        body: '<p>In the game ' + crossGame + ', ' + subject + ' ' + detail + '.</p><p>' + crossClaim + ' ' + mechanic + '</p>' }],
+      claims: [{ url: crossSource, draft: crossClaim, answerProbe: new RegExp(quantity, 'u'), support: [new RegExp(quantity, 'u')] }]
+    };
+    if (process.env[evidenceMode] !== 'legacy') {
+      writeReviewedAnswer([{ says: paraphrase, evidence: [crossClaim, mechanic] }], [{ text: crossQuestion, status: 'ANSWERED' }]);
+    }
+    const result = await submitArticleCandidates({ game: crossGame, question: crossQuestion,
+      semanticAssistance: { version: 'gaming-semantic-v2', topic, evidenceNeed: 'required' } }, [crossSource]);
+    return { result, crossSource, crossClaim, mechanic };
+  }
+
+  describe('closed passages in the rollback mode', () => {
+    useLegacyMode();
+
+    it('delivers the nine documented overview statements from one acquired passage with its citation and patch notice', async () => {
+      const statements = prepareDocumentedOverview();
+      selectEvidenceClaims = catalog => ({
+        claims: [passageClaim(selectedPassage(catalog, /Veteran difficulty/u))]
+      });
+      const result = await submit(question, [url]);
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(sdk.mock.calls.at(-1)?.[0].text?.format).toMatchObject({ name: 'gaming_evidence_claims_v1', strict: true });
+      expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true,
+        effectivePatch: '8.0', applicabilityStatus: 'partially_verified', answer: { sources: [{ url }] } });
+      expect(result.answer?.response).toContain(statements.join(' ') + ' [1]');
+      expect(result.answer?.response).toContain('This answer uses the cited documentation for version 8.0 only.');
     });
+
+    it.each([
+      ['a free-form block', (_row: EvidenceClaim) => ({ blocks: [{ text: 'Ventures grant gold at midnight.', sourceIds: [] }] })],
+      ['unsupported extra prose', (row: EvidenceClaim) => ({ claims: [{ ...row, value: 'Ventures grant gold at midnight.' }] })],
+      ['unknown evidence', (row: EvidenceClaim) => ({ claims: [{ ...row, evidenceId: 'invented-source-id' }] })],
+      ['the wrong gameplay subject', (row: EvidenceClaim) => ({ claims: [{ ...row, subjectId: 'wrong-subject' }] })]
+    ])('withholds the documented overview if final output names %s', async (_label, propose) => {
+      prepareDocumentedOverview();
+      selectEvidenceClaims = catalog => propose(passageClaim(selectedPassage(catalog, /Veteran difficulty/u)));
+      const result = await submit(question, [url]);
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(result).toMatchObject({ nextAction: 'stop', evidenceSelected: true, coverageSatisfied: true });
+      expect(result.answer).toBeUndefined();
+    });
+
+    it('does not present an unrelated sentence from the same acquired paragraph', async () => {
+      const statements = prepareDocumentedOverview();
+      scenario.pages[0].body = scenario.pages[0].body.replace(statements[7], `${statements[7]} ${offTopic}`);
+      selectEvidenceClaims = catalog => ({ claims: [passageClaim(selectedPassage(catalog, /Veteran difficulty/u))] });
+      const result = await submit(question, [url]);
+      expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true });
+      expect(result.answer?.response).toContain(statements[7]);
+      expect(result.answer?.response).not.toContain(offTopic);
+    });
+
+    it('keeps legacy prose without a visible citation withheld', async () => {
+      prepare();
+      omitFinalCitations = true;
+      const result = await submit();
+      // The answer check withheld this reply, so it is not reported as an outage.
+      expect(result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
+      expect(result.answer).toBeUndefined();
+      expect(logger.info).toHaveBeenCalledWith('gaming.answer.integrity_rejected', expect.objectContaining({
+        reason: 'CITATION_NOT_FOUND', citationResolution: 'MISSING_VISIBLE_CITATION'
+      }));
+    });
+
+    it('still accepts supported conventional prose with its own visible citation', async () => {
+      prepare();
+      const result = await submit();
+      expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+      expect(result.answer?.response).toContain(claim + ' [1]');
+    });
+
+    it.each(topics)('binds an authored single-topic overview for %s', async (...topic) => {
+      const { result, crossSource, crossClaim, mechanic } = await submitTopic(topic);
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+      // An ordinary overview now selects the acquired passage. The server prints
+      // it whole with its citation instead of comparing the model's sentences.
+      const [passage] = expectSelectedPassages(result.answer?.response, [crossClaim, mechanic]);
+      expect(passage.endsWith(' [1]')).toBe(true);
+      expect(result.answer?.sources[0]?.url).toBe(crossSource);
+    });
+  });
+
+  it('delivers the nine documented overview statements with their citation and patch notice', async () => {
+    const statements = prepareDocumentedOverview();
+    writeReviewedAnswer(statements.map(text => ({ says: text, evidence: [text] })), asked());
     const result = await submit(question, [url]);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(sdk.mock.calls.at(-1)?.[0].text?.format).toMatchObject({ name: 'gaming_evidence_claims_v1', strict: true });
-    expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true,
-      effectivePatch: '8.0', applicabilityStatus: 'partially_verified', answer: { sources: [{ url }] } });
-    expect(result.answer?.response).toContain(statements.join(' ') + ' [1]');
+    expectReviewedAnswer(result);
+    expect(result).toMatchObject({ effectivePatch: '8.0', applicabilityStatus: 'partially_verified', answer: { sources: [{ url }] } });
     expect(result.answer?.response).toContain('This answer uses the cited documentation for version 8.0 only.');
   });
 
-  it.each([
-    ['a free-form block', (_row: EvidenceClaim) => ({ blocks: [{ text: 'Ventures grant gold at midnight.', sourceIds: [] }] })],
-    ['unsupported extra prose', (row: EvidenceClaim) => ({ claims: [{ ...row, value: 'Ventures grant gold at midnight.' }] })],
-    ['unknown evidence', (row: EvidenceClaim) => ({ claims: [{ ...row, evidenceId: 'invented-source-id' }] })],
-    ['the wrong gameplay subject', (row: EvidenceClaim) => ({ claims: [{ ...row, subjectId: 'wrong-subject' }] })]
-  ])('withholds the documented overview if final output names %s', async (_label, propose) => {
-    prepareDocumentedOverview();
-    selectEvidenceClaims = catalog => propose(passageClaim(selectedPassage(catalog, /Veteran difficulty/u)));
-    const result = await submit(question, [url]);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(result).toMatchObject({ nextAction: 'stop', evidenceSelected: true, coverageSatisfied: true });
-    expect(result.answer).toBeUndefined();
-  });
-
-  it('does not present an unrelated sentence from the same acquired paragraph', async () => {
-    const statements = prepareDocumentedOverview();
-    scenario.pages[0].body = scenario.pages[0].body.replace(statements[7], `${statements[7]} ${offTopic}`);
-    selectEvidenceClaims = catalog => ({ claims: [passageClaim(selectedPassage(catalog, /Veteran difficulty/u))] });
-    const result = await submit(question, [url]);
-    expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true });
-    expect(result.answer?.response).toContain(statements[7]);
-    expect(result.answer?.response).not.toContain(offTopic);
+  it.each(topics)('delivers a single-topic overview for %s in the writer’s own words', async (...topic) => {
+    const { result } = await submitTopic(topic);
+    expectReviewedAnswer(result);
   });
 
   it('renders the citation from an independently checked association in the final response', async () => {
     prepare();
-    selectCitationBlocks = catalog => [{ text: claim, sourceIds: [catalog[0].id] }];
-    // The draft is a sentence of the cited page.
-    reviewerReading = { statements: [{ says: claim, evidence: [claim] }], request: [{ text: question, status: 'ANSWERED' }] };
+    // The draft is a sentence of the cited page and carries no citation of its own.
+    writeReviewedAnswer([{ says: claim, evidence: [claim] }], asked());
     const result = await submit();
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(sdk.mock.calls[2]?.[0].text?.format).toMatchObject({ name: 'gaming_prose_citations_v1', strict: true });
-    // Model prose is delivered after exactly one semantic review, the last request.
-    expect(sdk).toHaveBeenCalledTimes(4);
-    expect(reviews).toEqual([SEMANTIC_JUDGE_FORMAT]);
-    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, effectivePatch: '8.0',
-      applicabilityStatus: 'partially_verified' });
+    expectReviewedAnswer(result);
+    expect(result).toMatchObject({ effectivePatch: '8.0', applicabilityStatus: 'partially_verified' });
     expect(result.answer?.response).toContain('This answer uses the cited documentation for version 8.0 only.');
     expect(result.answer?.response).toContain(claim + ' [1]');
     expect(result.answer?.sources[0]?.url).toBe(url);
@@ -865,21 +1089,13 @@ describe('citation binding for the broad Ventures overview', () => {
     ['with a typographic apostrophe', question.replace("let's", 'let’s')]])
   ('delivers authored entry, progression, and rewards %s with the exact source binding', async (_label, prompt) => {
     prepare();
-    selectCitationBlocks = catalog => [claim, join, rewards].map(text => ({ text, sourceIds: [catalog[0].id] }));
     // All three statements are sentences of the cited page. Together they cover the overview.
-    reviewerReading = { statements: [claim, join, rewards].map(text => ({ says: text, evidence: [text] })),
-      request: [{ text: prompt, status: 'ANSWERED' }] };
+    writeReviewedAnswer([claim, join, rewards].map(text => ({ says: text, evidence: [text] })), asked(prompt));
     const result = await submit(prompt);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    // Model prose is delivered after exactly one semantic review.
-    expect(reviews).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expectReviewedAnswer(result);
     expect(finalEvidence.some(row => [join, claim, rewards].every(text => row.text.includes(text)))).toBe(true);
-    expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true,
-      missingCoverage: [], effectivePatch: '8.0', applicabilityStatus: 'partially_verified' });
+    expect(result).toMatchObject({ effectivePatch: '8.0', applicabilityStatus: 'partially_verified' });
     expect(result.answer?.response).toContain('This answer uses the cited documentation for version 8.0 only.');
-    expect(result.answer?.response).toContain(claim + ' [1]');
-    expect(result.answer?.response).toContain(join + ' [1]');
-    expect(result.answer?.response).toContain(rewards + ' [1]');
     expect(result.answer?.sources[0]?.url).toBe(url);
   });
 
@@ -889,15 +1105,11 @@ describe('citation binding for the broad Ventures overview', () => {
     prepare();
     const [page] = scenario.pages;
     page.body = page.body.replace(join, constrainedJoin);
-    selectCitationBlocks = catalog => [claim, constrainedJoin].map(text => ({ text, sourceIds: [catalog[0].id] }));
-    reviewerReading = { ...readSecondStatement({ says: constrainedJoin, evidence: [constrainedJoin], conditions: [constrainedJoin] }),
-      request: [{ text: question, status: 'ANSWERED' }] };
+    writeReviewedAnswer([{ says: claim, evidence: [claim] }, { says: constrainedJoin, evidence: [constrainedJoin], conditions: [constrainedJoin] }], asked());
     const result = await submit();
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    // The review reads the condition as preserved, so its one verdict allows delivery.
-    expect(reviews).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // Both readings find the restriction, and the answer keeps it.
+    expectReviewedAnswer(result);
     expect(finalEvidence.some(row => row.text.includes(constrainedJoin))).toBe(true);
-    expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true });
     expect(result.answer?.response).toContain(constrainedJoin + ' [1]');
   });
 
@@ -909,64 +1121,65 @@ describe('citation binding for the broad Ventures overview', () => {
     prepare();
     const [page] = scenario.pages;
     page.body = page.body.replace(join, source);
-    selectCitationBlocks = catalog => [claim, join].map(text => ({ text, sourceIds: [catalog[0].id] }));
-    reviewerReading = readSecondStatement({ says: join, evidence: ['Players join Ventures by creating a new Venture character'],
-      conditions: ['active subscription'], conditionsPreserved: false });
+    writeReviewedAnswer([{ says: claim, evidence: [claim] }, { says: join, evidence: ['Players join Ventures by creating a new Venture character'],
+      conditions: ['active subscription'], conditionsPreserved: false }], asked());
     const result = await submit();
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(finalEvidence.map(row => row.text)).toEqual(expect.arrayContaining([expect.stringContaining(source)]));
-    expect(result).toMatchObject({ evidenceSelected: true, coverageSatisfied: true, nextAction: 'stop' });
+    // Coverage is known only once an answer passed its reviews.
+    expect(result).toMatchObject({ evidenceSelected: true, coverageSatisfied: false, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
     expect(result.answer).toBeUndefined();
-    // The one review reports the restriction as dropped, and that withholds the answer.
-    expectRefusedByReview('CONDITION_DROPPED');
+    // The review reports the restriction as dropped, and that withholds the answer.
+    expectRefusedByReview('UNSUPPORTED', 'CONDITION_DROPPED');
   });
 
   it('withholds an authored entry mechanic when the association names the wrong source URL', async () => {
     prepare();
+    reviewerReading = 'careless';
     selectCitationBlocks = catalog => [
-      { text: claim, sourceIds: [catalog[0].id] },
-      { text: join + ' [1](' + noteUrl + ')', sourceIds: [catalog[0].id] }
+      { text: claim, sourceIds: [sourceIdOf(catalog, url)] },
+      { text: join + ' [' + sourceNumberOf(url) + '](' + noteUrl + ')', sourceIds: [sourceIdOf(catalog, url)] }
     ];
     const result = await submit();
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(result).toMatchObject({ evidenceSelected: true, nextAction: 'stop' });
     expect(result.answer).toBeUndefined();
+    expectRefusedBeforeReview('SOURCE_IDENTITY_MISMATCH');
   });
 
   it('withholds the source entry mechanic if the final draft attributes it to a former version', async () => {
     prepare();
     const formerScope = 'In Star Wars: The Old Republic 7.0, ' + join;
-    selectCitationBlocks = catalog => [claim, formerScope].map(text => ({ text, sourceIds: [catalog[0].id] }));
     // The page describes Game Update 8.0 only.
-    reviewerReading = readSecondStatement({ says: formerScope, verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE' });
+    writeSecondStatement({ says: formerScope, verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE' });
     const result = await submit();
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(result).toMatchObject({ evidenceSelected: true, coverageSatisfied: true, effectivePatch: '8.0', nextAction: 'stop' });
+    expect(result).toMatchObject({ evidenceSelected: true, coverageSatisfied: false, effectivePatch: '8.0', nextAction: 'stop' });
     expect(result.answer).toBeUndefined();
-    // The one review finds the version scope unsupported, and that withholds the answer.
-    expectRefusedByReview('UNSUPPORTED');
+    // The review finds the version scope unsupported, and that withholds the answer.
+    expectRefusedByReview('UNSUPPORTED', 'DIFFERENT_SCOPE');
   });
 
-  // `refused` is the review check that withholds the answer. The conflicting
-  // count and the unknown citation are refused before any review is requested.
-  it.each<[string, string, Omit<AuthoredReading['statements'][number], 'says'> | undefined, string | undefined]>([
+  // `refused` is the review check that withholds the answer. Careless models approve the last two rows, so the
+  // backend's own number and citation checks stop them.
+  it.each<[string, string, Omit<AuthoredStatement, 'says'> | 'careless', string | undefined]>([
     ['off-topic but source-backed', 'Galactic Seasons have four stages.',
       { evidence: ['Galactic Seasons have four stages.'] }, 'UNREQUESTED_CONTENT'],
     ['off-topic source-backed description', offTopic, { evidence: [offTopic] }, 'UNREQUESTED_CONTENT'],
     ['unsupported entry mechanic', 'Players join Ventures by upgrading an existing Venture character.',
       { verdict: 'CONTRADICTED', reason: 'DIFFERENT_SUBJECT', evidence: [join] }, 'CONTRADICTED'],
-    ['inconsistent count', 'Expert Ventures have nine stages.', undefined, undefined],
+    ['inconsistent count', 'Expert Ventures have nine stages.',
+      { verdict: 'CONTRADICTED', reason: 'NUMERIC_MISMATCH', evidence: ['Expert Ventures have eight stages.'] }, 'CONTRADICTED'],
     ['unassessed additional claim', 'Expert Ventures emit gold light at midnight.',
       { verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }, 'UNSUPPORTED'],
-    ['unknown inline reference', 'Expert Ventures have eight stages. [99]', undefined, undefined]
+    ['inconsistent count in digits', 'Expert Ventures have 9 stages.', 'careless', 'NUMERIC_MISMATCH'],
+    ['unknown inline reference', 'Expert Ventures have eight stages. [99]', 'careless', undefined]
   ])('withholds a bound overview containing an %s claim', async (label, unsupported, reading, refused) => {
     prepare();
-    selectCitationBlocks = catalog => [claim, unsupported].map(text => ({ text, sourceIds: [catalog[0].id] }));
-    if (reading) reviewerReading = readSecondStatement({ says: unsupported, ...reading });
+    writeSecondStatement({ says: unsupported, ...(reading === 'careless' ? {} : reading) });
+    if (reading === 'careless') reviewerReading = 'careless';
     const result = await submit();
-    // One review decides an answer that passes the deterministic checks. No other answer is reviewed.
     if (refused) expectRefusedByReview(refused);
-    else expect(reviews).toEqual([]);
+    else expectRefusedBeforeReview('UNKNOWN_SOURCE_IDENTIFIER');
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     if (label.startsWith('off-topic')) expect(finalEvidence.some(row => row.text.includes(unsupported))).toBe(true);
     expect(result).toMatchObject({ nextAction: 'stop' });
@@ -975,78 +1188,27 @@ describe('citation binding for the broad Ventures overview', () => {
 
   it('rejects an unknown source association for an otherwise supported claim', async () => {
     prepare();
+    writeReviewedAnswer([{ says: claim, evidence: [claim] }], asked());
     selectCitationBlocks = () => [{ text: claim, sourceIds: ['source_000000000000000000000000'] }];
     const result = await submit();
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(result).toMatchObject({ nextAction: 'stop' });
     expect(result.answer).toBeUndefined();
+    expectRefusedBeforeReview('UNKNOWN_SOURCE_IDENTIFIER');
   });
-
-  // Rollback path: the wording checks decide only in legacy mode. Remove with that mode.
-  it('keeps legacy prose without a visible citation withheld', () => withLegacyWordingChecks(async () => {
-    prepare();
-    omitFinalCitations = true;
-    const result = await submit();
-    // The answer check withheld this reply, so it is not reported as an outage.
-    expect(result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
-    expect(result.answer).toBeUndefined();
-    expect(logger.info).toHaveBeenCalledWith('gaming.answer.integrity_rejected', expect.objectContaining({
-      reason: 'CITATION_NOT_FOUND', citationResolution: 'MISSING_VISIBLE_CITATION'
-    }));
-    expect(reviews).toEqual([]);
-  }));
-
-  // Rollback path: the wording checks decide only in legacy mode. Remove with that mode.
-  it('still accepts supported conventional prose with its own visible citation', () => withLegacyWordingChecks(async () => {
-    prepare();
-    const result = await submit();
-    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
-    expect(result.answer?.response).toContain(claim + ' [1]');
-    expect(reviews).toEqual([]);
-  }));
 
   it.each([['without a visible citation', true], ['with its own visible citation', false]])(
     'refuses a supported reply outside the citation JSON %s before any review', async (_label, omitCitation) => {
       prepare();
+      reviewerReading = { statements: [{ says: claim, evidence: [claim] }], request: asked() };
       omitFinalCitations = omitCitation;
       const result = await submit();
       expect(finalOutputs).toEqual([omitCitation ? claim : claim + ' [1]']);
-      expect(result).toMatchObject({ state: 'temporarily_unavailable', coverageSatisfied: true,
+      expect(result).toMatchObject({ state: 'temporarily_unavailable', coverageSatisfied: false,
         reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
       expect(result.answer).toBeUndefined();
       // Reviewed prose needs the backend's own citation binding. Without it the reply is refused after the three writer requests.
-      expect(logger.info).toHaveBeenCalledWith('gaming.answer.integrity_rejected', expect.objectContaining({
-        reason: 'CITATION_NOT_FOUND', citationResolution: 'MISSING_EVIDENCE_ASSOCIATION'
-      }));
-      expect(stages).toEqual(['intake', 'reasoning', 'final']);
-      expect(sdk).toHaveBeenCalledTimes(3);
-      expect(reviews).toEqual([]);
+      expectRefusedBeforeReview('MISSING_EVIDENCE_ASSOCIATION');
     });
-
-  it.each([
-    ['Elden Ring', 'flasks', 'Cerulean Flasks', 'restore focus', 'six charges', 'Players use Cerulean Flasks to restore focus.'],
-    ['The Elder Scrolls V: Skyrim', 'shouts', 'Dragon Shouts', 'affect combat', 'three words', 'Players use Dragon Shouts to affect combat.'],
-    ['Grand Theft Auto IV', 'races', 'Street Races', 'require a vehicle', 'three checkpoints', 'Players enter Street Races in a vehicle.']
-  ])('binds an authored single-topic overview for %s', async (crossGame, topic, subject, detail, quantity, mechanic) => {
-    const crossQuestion = 'Tell me more about ' + topic + ' in ' + crossGame + '.';
-    const crossSource = 'https://heldout-guides.example/overview/' + topic;
-    const crossClaim = subject + ' have ' + quantity + '.';
-    scenario = {
-      id: 'broad-citation-' + topic, game: crossGame, question: crossQuestion,
-      pages: [{ url: crossSource, title: crossGame + ' ' + topic + ' overview',
-        body: '<p>In the game ' + crossGame + ', ' + subject + ' ' + detail + '.</p><p>' + crossClaim + ' ' + mechanic + '</p>' }],
-      claims: [{ url: crossSource, draft: crossClaim, answerProbe: new RegExp(quantity, 'u'), support: [new RegExp(quantity, 'u')] }]
-    };
-    const result = await submitArticleCandidates({ game: crossGame, question: crossQuestion,
-      semanticAssistance: { version: 'gaming-semantic-v2', topic, evidenceNeed: 'required' } }, [crossSource]);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
-    // An ordinary overview now selects the acquired passage. The server prints
-    // it whole with its citation instead of comparing the model's sentences.
-    const [passage] = expectSelectedPassages(result.answer?.response, [crossClaim, mechanic]);
-    expect(passage.endsWith(' [1]')).toBe(true);
-    expect(result.answer?.sources[0]?.url).toBe(crossSource);
-  });
 });
 
 describe('exact specialist guide through required-source delivery', () => {
@@ -1055,7 +1217,7 @@ describe('exact specialist guide through required-source delivery', () => {
   const question = 'How many stages are in Classic Ventures in Star Wars: The Old Republic 8.0?';
   const stagesClaim = 'Classic Ventures have five stages.';
 
-  function prepareSpecialistGuide(scoped: boolean, sourceMetadata = '') {
+  function prepareSpecialistGuide(scoped: boolean, sourceMetadata = '', asked = question) {
     scenario = {
       id: 'exact-ventures-guide', game, question,
       // Authored publisher bytes retain the ownership sentence shape. Navigation
@@ -1068,11 +1230,7 @@ describe('exact specialist guide through required-source delivery', () => {
         afterArticle: '<nav><a href="/8-0">Game Update 8.0</a><a href="/other">Diablo IV</a></nav>' }],
       claims: [{ url, draft: stagesClaim, answerProbe: /five stages/u, support: [/five stages/u] }]
     };
-    // A typed stage count is offered only where the server extracted one.
-    // Otherwise the model selects the acquired passage that states it.
-    const stageCount = (fact: EvidenceFact) => fact.relation === 'count' && fact.unit === 'stage';
-    selectEvidenceClaims = catalog => ({ claims: [catalog.some(row => row.facts.some(stageCount))
-      ? selectedFact(catalog, stageCount) : passageClaim(selectedPassage(catalog, /five stages/u))] });
+    writeReviewedAnswer([{ says: 'A Classic Venture runs through five stages.', evidence: [stagesClaim] }], [{ text: asked, status: 'ANSWERED' }]);
   }
 
   it('cites the documented release scope for the independently verified version', async () => {
@@ -1088,20 +1246,19 @@ describe('exact specialist guide through required-source delivery', () => {
     expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true, effectivePatch: '8.0',
       freshnessStatus: 'unverified', applicabilityStatus: 'partially_verified', answer: { sources: [{ url }] } });
     expect(result.answer?.response).toContain('This answer uses your supplied guide for version 8.0 only.');
-    expect(result.answer?.response).toMatch(/(?:five|5) stages?\. \[1\]/iu);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expectReviewedAnswer(result);
   });
 
   it('delivers only the guide-supported preview after an owner-bound source handoff', async () => {
-    prepareSpecialistGuide(false, '<p>These activities are planned for release on December 15, 2026.</p>');
+    const asked = 'Tell me more about Ventures in Star Wars: The Old Republic 8.0';
+    prepareSpecialistGuide(false, '<p>These activities are planned for release on December 15, 2026.</p>', asked);
     const page = scenario.pages[0];
     // A separate publisher layout reaches the applicability search bound while
     // the complete article and its independently acquired gameplay claims survive.
     scenario = { ...scenario, pages: [{ ...page, afterArticle: page.afterArticle
       + '<div>' + '<span></span>'.repeat(33) + '<ul><li>Related index</li></ul></div>' }] };
-    selectEvidenceClaims = catalog => ({ claims: [passageClaim(selectedPassage(catalog, /five stages/u))] });
     const run = harness(false);
-    const initial = await run.query({ question: 'Tell me more about Ventures in Star Wars: The Old Republic 8.0',
+    const initial = await run.query({ question: asked,
       requestedVersion: '8.0',
       semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'specific_source', requiredSourceUrl: url,
         topic: 'Classic Ventures' } });
@@ -1123,31 +1280,57 @@ describe('exact specialist guide through required-source delivery', () => {
     expect(result.effectivePatch).toBeUndefined();
     expect(result.answer?.response).toContain('This information comes from pre-release documentation.');
     expect(result.answer?.response).toContain('Compatibility with game version 8.0 has not been independently verified.');
-    expect(result.answer?.response).toMatch(/(?:five|5) stages?\. \[1\]/iu);
     expect(result.answer?.response).not.toMatch(/published on (?:December 15|2026-12-15)/iu);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expectReviewedAnswer(result);
   });
 
-  it.each([{ value: '', delivered: true }, { value: '7', delivered: false }])
-  ('checks the qualified passage independently of unverified frontend and final quantity hints ($delivered)', async ({ value, delivered }) => {
-    prepareSpecialistGuide(false);
-    selectEvidenceClaims = catalog => ({ claims: [
-      { ...passageClaim(selectedPassage(catalog, /five stages/u)), ...(value ? { value } : {}) }
-    ] });
-    const result = await submitArticleCandidates({ game, question, requestedVersion: '8.0',
-      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'specific_source', requiredSourceUrl: url,
-        interpretation: 'Classic Ventures purportedly have seven stages in the 8.0 release.',
-        topic: 'Classic Ventures', evidenceRequirements: ['Number of stages in Classic Ventures'] } }, [url]);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    if (delivered) {
-      expect(result.answer?.response).toMatch(/(?:five|5) stages?\. \[1\]/iu);
-      expect(result.answer?.response).not.toMatch(/(?:seven|7) stages?/iu);
-      expect(result.applicabilityStatus).toBe('unverified');
-      expect(result.effectivePatch).toBeUndefined();
-    } else {
-      expect(result.answer).toBeUndefined();
-    }
+  /** The frontend's reading of the question names a wrong count. */
+  const submitWithHint = () => submitArticleCandidates({ game, question, requestedVersion: '8.0',
+    semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'specific_source', requiredSourceUrl: url,
+      interpretation: 'Classic Ventures purportedly have seven stages in the 8.0 release.',
+      topic: 'Classic Ventures', evidenceRequirements: ['Number of stages in Classic Ventures'] } }, [url]);
+
+  describe('closed passages in the rollback mode', () => {
+    useLegacyMode();
+
+    it.each([{ value: '', delivered: true }, { value: '7', delivered: false }])
+    ('checks the qualified passage independently of unverified frontend and final quantity hints ($delivered)', async ({ value, delivered }) => {
+      prepareSpecialistGuide(false);
+      selectEvidenceClaims = catalog => ({ claims: [
+        { ...passageClaim(selectedPassage(catalog, /five stages/u)), ...(value ? { value } : {}) }
+      ] });
+      const result = await submitWithHint();
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      if (delivered) {
+        expect(result.answer?.response).toMatch(/(?:five|5) stages?\. \[1\]/iu);
+        expect(result.answer?.response).not.toMatch(/(?:seven|7) stages?/iu);
+        expect(result.applicabilityStatus).toBe('unverified');
+        expect(result.effectivePatch).toBeUndefined();
+      } else {
+        expect(result.answer).toBeUndefined();
+      }
+    });
   });
+
+  it('answers with the acquired count and not with the count the frontend suggested', async () => {
+    prepareSpecialistGuide(false);
+    const result = await submitWithHint();
+    expectReviewedAnswer(result);
+    expect(result.answer?.response).not.toMatch(/(?:seven|7) stages?/iu);
+    expect(result.applicabilityStatus).toBe('unverified');
+    expect(result.effectivePatch).toBeUndefined();
+  });
+
+  // A count in words is the reviewer's to judge. A count in digits is refused by the backend, also when every model approves it.
+  it.each([['Classic Ventures have seven stages.', 'CONTRADICTED'], ['Classic Ventures have 7 stages.', 'NUMERIC_MISMATCH']])(
+    'withholds the count the frontend suggested when the writer repeats it: %s', async (says, refused) => {
+      prepareSpecialistGuide(false);
+      writeReviewedAnswer([{ says, verdict: 'CONTRADICTED', reason: 'NUMERIC_MISMATCH', evidence: [stagesClaim] }], [{ text: question, status: 'ANSWERED' }]);
+      if (refused === 'NUMERIC_MISMATCH') reviewerReading = 'careless';
+      const result = await submitWithHint();
+      expect(result.answer).toBeUndefined();
+      expectRefusedByReview(refused);
+    });
 
   it.each([url, 'What if I present a guide ' + url, `How about [this guide](${url})?`,
     `Here is ${url}`, `[SWTOR Ventures Guide](${url})`])
@@ -1201,7 +1384,7 @@ describe('exact specialist guide through required-source delivery', () => {
     if (controlledClaimError) throw controlledClaimError;
     expect(completed.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true,
       evidenceSelected: true, effectivePatch: '8.0', answer: { sources: [{ url }] } });
-    expect(completed.result.answer?.response).toMatch(/(?:five|5) stages?\. \[1\]/iu);
+    expectReviewedAnswer(completed.result);
     const closed = await run.invoke('arcanos_gaming_submit_candidates', { ...candidate,
       idempotencyKey: 'completed-guide-handoff', expectedRevision: completed.result.revision });
     expect(closed).toMatchObject({ statusCode: 409, result: { reason: 'WORKFLOW_CLOSED' } });
@@ -1210,7 +1393,8 @@ describe('exact specialist guide through required-source delivery', () => {
     expect(fresh.result).toMatchObject({ nextAction: 'clarify', reason: 'GUIDE_GAMEPLAY_QUESTION_REQUIRED' });
     expect(fresh.result.workflowId).toBeUndefined();
     expect(acquired).toEqual([url]);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    // The closed workflow and the fresh question cost no model request.
+    expect(requests).toEqual(REVIEWED_ANSWER_REQUESTS);
   });
 });
 
@@ -1244,12 +1428,14 @@ describe('qualified source evidence through signed Gaming MCP', () => {
       claims: [{ url: source, draft: claim, answerProbe: new RegExp(quantity, 'u'), support: [new RegExp(quantity, 'u')] }]
     };
     selectEvidenceClaims = catalog => ({ claims: [passageClaim(selectedPassage(catalog, new RegExp(quantity, 'u')))] });
+    if (process.env[evidenceMode] !== 'legacy') writeReviewedAnswer([{ says: claim, evidence: [claim] }], [{ text: question, status: 'ANSWERED' }]);
     const input = { game, question, requestedVersion: patch, semanticAssistance: { version: 'gaming-semantic-v2',
       topic, evidenceNeed: 'specific_source', requiredSourceUrl: source } };
     return { source, claim, input };
   }
 
-  it.each(fixtures)('binds the $game guide to its acquired facts with $dateSource', async fixture => {
+  /** Both lanes deliver the acquired fact under the same server-owned date and compatibility notices. */
+  async function deliverQualified(fixture: (typeof fixtures)[number]) {
     const { source, claim, input } = prepareQualified(fixture);
     const result = await submitArticleCandidates(input, [source]);
     expect(result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true,
@@ -1267,8 +1453,11 @@ describe('qualified source evidence through signed Gaming MCP', () => {
       expect(response).toMatch(/publication date/iu);
       expect(response).not.toMatch(/published on \d{4}/iu);
     }
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(sdk.mock.calls.at(-1)?.[0].text?.format?.name).toBe('gaming_evidence_claims_v1');
+    return result;
+  }
+
+  it.each(fixtures)('binds the $game guide to its acquired facts with $dateSource', async fixture => {
+    expectReviewedAnswer(await deliverQualified(fixture));
   });
 
   it.each([
@@ -1307,31 +1496,69 @@ describe('qualified source evidence through signed Gaming MCP', () => {
     const { source, input } = prepareQualified(fixtures[0]);
     scenario = { ...scenario, pages: [{ ...scenario.pages[0],
       body: '<p>In the game Elden Ring, Cerulean Flasks are found at the stone tower.</p>' }] };
-    const result = await submitArticleCandidates({ ...input,
-      question: 'How do Cerulean Flasks work in Elden Ring 1.17.2?' }, [source]);
-    expect(result.answer).toBeUndefined();
-    expect(stages).toEqual([]);
+    const question = 'How do Cerulean Flasks work in Elden Ring 1.17.2?';
+    writeReviewedAnswer([{ says: 'Cerulean Flasks are found at the stone tower.', evidence: ['Cerulean Flasks are found at the stone tower'] }],
+      [{ text: question, status: 'NOT_ANSWERED' }]);
+    const result = await submitArticleCandidates({ ...input, question }, [source]);
+    // The evidence is read once. It locates the flasks and never says how they work, so no writer is asked.
+    expectUnansweredHandoff(result, ['how do cerulean flasks work in elden ring']);
   });
 
+  // A wrong source date is refused before any review, also when every model approves it. The other two are for the reviewer.
   it.each([
-    { label: 'inaccurate source date', extra: 'Source published on 1999-02-01.' },
-    { label: 'unsupported compatibility assurance', extra: 'This guide is verified for the requested patch.' },
-    { label: 'invented mechanic', extra: 'Cerulean Flasks reset the daily quest.' }
-  ])('withholds free-form final output with $label', async ({ extra }) => {
+    { label: 'inaccurate source date', extra: 'Source published on 1999-02-01.', beforeReview: 'UNSUPPORTED_CURRENTNESS_CLAIM' },
+    { label: 'unsupported compatibility assurance', extra: 'This guide is verified for the requested patch.', beforeReview: undefined },
+    { label: 'invented mechanic', extra: 'Cerulean Flasks reset the daily quest.', beforeReview: undefined }
+  ])('withholds reviewed prose with $label', async ({ extra, beforeReview }) => {
     const { source, input, claim } = prepareQualified(fixtures[0]);
-    selectEvidenceClaims = () => claim + ' [1]\n\n' + extra;
+    writeReviewedAnswer([{ says: claim, evidence: [claim] }, { says: extra, verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
+      [{ text: input.question, status: 'ANSWERED' }]);
+    if (beforeReview) reviewerReading = 'careless';
     const result = await submitArticleCandidates(input, [source]);
     expect(result.answer).toBeUndefined();
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(finalOutputs[0]).toContain(extra);
+    if (!beforeReview) return expectRefusedByReview('UNSUPPORTED', 'NOT_STATED');
+    expect(requests).toEqual(WRITER_REQUESTS);
+    expect(loggedEvents('gaming.answer.integrity_rejected')).toEqual([expect.objectContaining({ reason: beforeReview })]);
   });
 
-  it('withholds a fabricated evidence association in the qualified lane', async () => {
-    const { source, input } = prepareQualified(fixtures[0]);
-    selectEvidenceClaims = catalog => ({ claims: [{ ...passageClaim(catalog[0]), evidenceId: 'invented-source-id' }] });
+  it('withholds reviewed prose that names a source the server never offered', async () => {
+    const { source, input, claim } = prepareQualified(fixtures[0]);
+    selectCitationBlocks = () => [{ text: claim, sourceIds: ['invented-source-id'] }];
     const result = await submitArticleCandidates(input, [source]);
     expect(result.answer).toBeUndefined();
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expectRefusedBeforeReview('UNKNOWN_SOURCE_IDENTIFIER');
+  });
+
+  describe('closed passages in the rollback mode', () => {
+    useLegacyMode();
+
+    it.each(fixtures)('binds the $game guide to its acquired facts with $dateSource', async fixture => {
+      await deliverQualified(fixture);
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(finalFormats).toEqual(['gaming_evidence_claims_v1']);
+    });
+
+    it.each([
+      { label: 'inaccurate source date', extra: 'Source published on 1999-02-01.' },
+      { label: 'unsupported compatibility assurance', extra: 'This guide is verified for the requested patch.' },
+      { label: 'invented mechanic', extra: 'Cerulean Flasks reset the daily quest.' }
+    ])('withholds free-form final output with $label', async ({ extra }) => {
+      const { source, input, claim } = prepareQualified(fixtures[0]);
+      selectEvidenceClaims = () => claim + ' [1]\n\n' + extra;
+      const result = await submitArticleCandidates(input, [source]);
+      expect(result.answer).toBeUndefined();
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(finalOutputs[0]).toContain(extra);
+    });
+
+    it('withholds a fabricated evidence association in the qualified lane', async () => {
+      const { source, input } = prepareQualified(fixtures[0]);
+      selectEvidenceClaims = catalog => ({ claims: [{ ...passageClaim(catalog[0]), evidenceId: 'invented-source-id' }] });
+      const result = await submitArticleCandidates(input, [source]);
+      expect(result.answer).toBeUndefined();
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    });
   });
 });
 
@@ -1351,82 +1578,111 @@ describe('grounded mechanic guidance regressions from #1630', () => {
     body: "<p>In the game Grand Theft Auto IV, drive into a Pay 'n' Spray to clear the wanted level only if the police cannot see you enter. If police can see the car, keep out of sight before driving into Pay 'n' Spray.</p>",
     topic: "Pay 'n' Spray"
   };
+  const prerequisite = 'only if the police cannot see you enter';
+  type Judged = Omit<AuthoredStatement, 'says'>;
+  /** The proposal keeps the page's fact and loses or changes the prerequisite, says the opposite of it, or keeps it. */
+  const lost: Judged = { evidence: [prerequisite], conditions: [prerequisite], conditionsPreserved: false };
+  const reversed: Judged = { verdict: 'CONTRADICTED', reason: 'NEGATION', evidence: [prerequisite] };
+  const kept: Judged = { evidence: [prerequisite], conditions: [prerequisite] };
+  const changedPrerequisites: ReadonlyArray<[string, Judged]> = [
+    ["Drive into a Pay 'n' Spray to clear your wanted level even when the police see you enter.", reversed],
+    ["Drive into a Pay 'n' Spray to clear your wanted level.", lost],
+    ["Even if the police see you enter, drive into a Pay 'n' Spray to clear your wanted level.", reversed],
+    ["Only if the police cannot see you enter, drive into a Pay 'n' Spray to clear your wanted level, even if they see you.", reversed],
+    ["Drive into a Pay 'n' Spray to clear your wanted level only if the police are already chasing you.", lost],
+    ["Enter a Pay 'n' Spray to clear the wanted level even if the police see you enter.", reversed],
+    ["Drive into a Pay 'n' Spray to lose your wanted level even if the police see you enter.", reversed],
+    ["Your wanted level is cleared by entering Pay 'n' Spray even if the police see you enter.", reversed],
+    ["Pay 'n' Spray clears your wanted level. Police can see you enter.", lost]
+  ];
+  const faithfulPrerequisites = [
+    "Drive into a Pay 'n' Spray to clear the wanted level only if the police cannot see you enter.",
+    "Drive into a Pay 'n' Spray to clear your wanted level only if the police can't see you enter.",
+    "Only if the police cannot see you enter, drive into a Pay 'n' Spray to clear the wanted level.",
+    "Your wanted level is cleared by entering Pay 'n' Spray only if the police cannot see you enter.",
+    "Enter a Pay 'n' Spray to lose your wanted level. This only works if the police cannot see you enter."
+  ];
 
-  async function submit(fixture: typeof guardCounter & { topic?: string }, proposed: string) {
+  async function submit(fixture: typeof guardCounter & { topic?: string }, proposed: string, read?: Judged,
+    status: AuthoredRequestPart['status'] = 'ANSWERED') {
     const { game, question, url, title, body, topic } = fixture;
     scenario = { id: 'unsafe-delivery-regression', game, question, pages: [{ url, title, body }],
       claims: [{ url, draft: proposed, answerProbe: /\S/u, support: [] }] };
+    // Every sentence of the proposal gets the same reading and stays in its one paragraph.
+    if (read) writeReviewedAnswer(proposed.split(/(?<=\.) /u).map(says => ({ says, ...read })), [{ text: question, status }], [{ text: proposed }]);
     return submitArticleCandidates({ mode: 'guide', semanticAssistance: {
       version: 'gaming-semantic-v2', evidenceNeed: 'required', ...(topic ? { topic } : {})
     } }, [url]);
   }
 
   it('withholds guard counter instructions when the source only locates the tutorial', async () => {
-    const result = await submit(guardCounter, 'Use a light attack to start a guard counter.');
+    const result = await submit(guardCounter, 'Use a light attack to start a guard counter.', { verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }, 'NOT_ANSWERED');
     expect(documents).toHaveLength(1);
-    expect(result).toMatchObject({ coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
-    expect(result.answer).toBeUndefined();
-    expect(sdk).not.toHaveBeenCalled();
+    // The closed procedure finds no steps on this page, and neither does the reading.
+    expectUnansweredHandoff(result, ['how do i perform a guard counter in']);
   });
 
   it('delivers the same source when the player asks where the tutorial is', async () => {
     const result = await submit({ ...guardCounter, question: 'Where is the guard counter tutorial in Elden Ring?' },
-      'The guard counter tutorial is in the Cave of Knowledge.');
-    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
-    expect(result.answer?.response).toMatch(/Cave of Knowledge.*\[1\]/u);
+      'You find the guard counter tutorial in the Cave of Knowledge.', { evidence: ['the guard counter tutorial is in the Cave of Knowledge'] });
+    expectReviewedAnswer(result);
     expect(result.answer?.sources[0]?.url).toBe(guardCounter.url);
   });
 
   it('delivers guard counter instructions supported by the source', async () => {
     const steps = 'To perform a guard counter, block an enemy attack, then immediately use a strong attack.';
-    const result = await submit({ ...guardCounter, body: `<p>In the game Elden Ring, ${steps}</p>` }, steps);
+    const result = await submit({ ...guardCounter, body: `<p>In the game Elden Ring, ${steps}</p>` }, steps, { evidence: [steps] });
     expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+    // The server prints a bound procedure itself. Its evidence is read, and there is no model prose to review.
+    expect(finalFormats).toEqual(['gaming_gameplay_selection_v1']);
+    expect(requests).toEqual(WRITER_REQUESTS);
     expect(result.answer?.response).toMatch(/block an enemy attack.*strong attack.*\[1\]/iu);
     expect(result.answer?.sources[0]?.url).toBe(guardCounter.url);
   });
 
-  it.each([
-    "Drive into a Pay 'n' Spray to clear your wanted level even when the police see you enter.",
-    "Drive into a Pay 'n' Spray to clear your wanted level.",
-    "Even if the police see you enter, drive into a Pay 'n' Spray to clear your wanted level.",
-    "Only if the police cannot see you enter, drive into a Pay 'n' Spray to clear your wanted level, even if they see you.",
-    "Drive into a Pay 'n' Spray to clear your wanted level only if the police are already chasing you.",
-    "Enter a Pay 'n' Spray to clear the wanted level even if the police see you enter.",
-    "Drive into a Pay 'n' Spray to lose your wanted level even if the police see you enter.",
-    "Your wanted level is cleared by entering Pay 'n' Spray even if the police see you enter.",
-    "Pay 'n' Spray clears your wanted level. Police can see you enter."
-  ])('withholds a changed or missing prerequisite: %s', async proposed => {
-    selectEvidenceClaims = catalog => ({ claims: [
-      { ...passageClaim(selectedPassage(catalog, /only if the police cannot see you enter/u)), value: proposed }
-    ] });
-    const result = await submit(payAndSpray, proposed);
+  it.each(changedPrerequisites)('withholds a writer that changes or drops the prerequisite: %s', async (proposed, read) => {
+    const result = await submit(payAndSpray, proposed, read);
     expect(finalEvidence[0]?.text).toContain('only if the police cannot see you enter. If police can see the car, keep out of sight');
-    expect(finalOutputs).toHaveLength(1);
-    expect(JSON.parse(finalOutputs[0]).claims[0].value).toBe(proposed);
     expect(result.answer).toBeUndefined();
+    expect(result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+    if (read === lost) expectRefusedByReview('UNSUPPORTED', 'CONDITION_DROPPED');
+    else expectRefusedByReview('CONTRADICTED', 'REVERSED');
   });
 
-  it.each([
-    "Drive into a Pay 'n' Spray to clear the wanted level only if the police cannot see you enter.",
-    "Drive into a Pay 'n' Spray to clear your wanted level only if the police can't see you enter.",
-    "Only if the police cannot see you enter, drive into a Pay 'n' Spray to clear the wanted level.",
-    "Your wanted level is cleared by entering Pay 'n' Spray only if the police cannot see you enter.",
-    "Enter a Pay 'n' Spray to lose your wanted level. This only works if the police cannot see you enter."
-  ])('renders the sourced prerequisite from faithful reasoning wording: %s', async proposed => {
-    selectEvidenceClaims = catalog => ({ claims: [passageClaim(selectedPassage(catalog, /only if the police cannot see you enter/u))] });
-    const result = await submit(payAndSpray, proposed);
-    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
-    expect(result.answer?.response).toMatch(/drive into a Pay 'n' Spray to clear the wanted level only if the police cannot see you enter.*\[1\]/iu);
-    expect(result.answer?.sources[0]?.url).toBe(payAndSpray.url);
+  it.each(faithfulPrerequisites)('delivers the prerequisite in the writer’s own wording: %s', async proposed => {
+    expectReviewedAnswer(await submit(payAndSpray, proposed, kept));
   });
 
-  it('rejects a condition whose asserted passage uses the wrong citation association', async () => {
-    selectEvidenceClaims = catalog => ({ claims: [
-      { ...passageClaim(selectedPassage(catalog, /only if the police cannot see you enter/u)), evidenceId: 'different-source' }
-    ] });
-    const result = await submit(payAndSpray,
-      "Drive into a Pay 'n' Spray to clear the wanted level only if the police cannot see you enter.");
-    expect(result.answer).toBeUndefined();
+  describe('closed passages in the rollback mode', () => {
+    useLegacyMode();
+
+    it.each(changedPrerequisites)('withholds a changed or missing prerequisite: %s', async proposed => {
+      selectEvidenceClaims = catalog => ({ claims: [
+        { ...passageClaim(selectedPassage(catalog, /only if the police cannot see you enter/u)), value: proposed }
+      ] });
+      const result = await submit(payAndSpray, proposed);
+      expect(finalEvidence[0]?.text).toContain('only if the police cannot see you enter. If police can see the car, keep out of sight');
+      expect(finalOutputs).toHaveLength(1);
+      expect(JSON.parse(finalOutputs[0]).claims[0].value).toBe(proposed);
+      expect(result.answer).toBeUndefined();
+    });
+
+    it.each(faithfulPrerequisites)('renders the sourced prerequisite from faithful reasoning wording: %s', async proposed => {
+      selectEvidenceClaims = catalog => ({ claims: [passageClaim(selectedPassage(catalog, /only if the police cannot see you enter/u))] });
+      const result = await submit(payAndSpray, proposed);
+      expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+      expect(result.answer?.response).toMatch(/drive into a Pay 'n' Spray to clear the wanted level only if the police cannot see you enter.*\[1\]/iu);
+      expect(result.answer?.sources[0]?.url).toBe(payAndSpray.url);
+    });
+
+    it('rejects a condition whose asserted passage uses the wrong citation association', async () => {
+      selectEvidenceClaims = catalog => ({ claims: [
+        { ...passageClaim(selectedPassage(catalog, /only if the police cannot see you enter/u)), evidenceId: 'different-source' }
+      ] });
+      const result = await submit(payAndSpray,
+        "Drive into a Pay 'n' Spray to clear the wanted level only if the police cannot see you enter.");
+      expect(result.answer).toBeUndefined();
+    });
   });
 });
 
@@ -1440,7 +1696,13 @@ describe('evidence-bound execution of named gameplay mechanics', () => {
       pages: [{ url, title: 'Elden Ring guard counters', body: `<p>In the game Elden Ring, ${required}</p>` }],
       claims: [{ url, draft, answerProbe: /guard counter/u, support: [/block an enemy attack/u, /strong attack/u] }] };
     selectGameplayFacts = response;
-    return submitArticleCandidates({ mode: 'guide' }, [url]);
+    // The page states the steps. What the server prints of them is no model prose, so only the evidence is read.
+    reviewerReading = { statements: [{ says: required, evidence: ['A shield is required', 'block an enemy attack, then immediately use a strong attack'] }],
+      request: [{ text: scenario.question, status: 'ANSWERED' }] };
+    const result = await submitArticleCandidates({ mode: 'guide' }, [url]);
+    expect(finalFormats).toEqual(['gaming_gameplay_selection_v1']);
+    expect(requests).toEqual(WRITER_REQUESTS);
+    return result;
   }
 
   it('delivers a complete cited recipe selected after a faithful reasoning paraphrase', async () => {
@@ -1461,12 +1723,14 @@ describe('evidence-bound execution of named gameplay mechanics', () => {
     expect(finalEvidence[0]?.text).toContain(required);
     expect(finalOutputs).toEqual([draft + ' [1]']);
     expect(result.answer).toBeUndefined();
+    expect(result.reason).toBe('INVALID_GENERATED_ANSWER');
   });
 
   it('rejects generated text added to a valid recipe ID', async () => {
     const result = await submit(faithful, ids => JSON.stringify({ claims: ids, addition: 'Then jump.' }));
     expect(finalEvidence[0]?.text).toContain(required);
     expect(result.answer).toBeUndefined();
+    expect(result.reason).toBe('INVALID_GENERATED_ANSWER');
   });
 });
 
@@ -1500,6 +1764,8 @@ interface BehavioralFixture {
   follows?: string;
   requiredClaims?: BehavioralClaimProbe[];
   forbidden?: string[];
+  /** The supported case of the same question and pages. */
+  control?: string;
   expected: { outcome: 'answer' | 'withhold' | 'clarify'; reason?: string; identity?: 'verified' | 'rejected';
     coverage?: boolean; qualification?: string; applicability?: string; sourceDate?: string; partial?: boolean; partialNotice?: string;
     finalCandidate?: boolean; alternateOutcome?: 'withhold' };
@@ -1515,6 +1781,79 @@ const behavioralObservations: unknown[] = [];
 const successfulBehavioralWorkflows = new Set<string>();
 const comparableText = (value: string) => value.normalize('NFKC').replace(/[*_`]/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
 const includesClaim = (body: string, claim: string) => comparableText(body).includes(comparableText(claim));
+
+/** Words of the page sentences that answer the question of a row whose own labels, and whose paired control, do not
+ * name them. An empty list says that its page answers nothing: it gives a location for a question about a method, or
+ * describes another game's recipe or another station. */
+const behavioralEvidence: Readonly<Record<string, readonly string[]>> = {
+  'dev-elden-location-only': [],
+  'holdout-mixed-game-recipe': [],
+  'holdout-location-cited-neighbor': [],
+  'holdout-skyrim-transmute-invented-output': ['Transmute Mineral Ore turns iron ore into silver ore'],
+  'holdout-elden-coastal-cave-bad-citation': ['Coastal Cave is on the western beach of Limgrave'],
+  'holdout-gta-pay-and-spray-reversed-condition': ['only if the police cannot see you enter'],
+  'reg-gta-prerequisite-omitted': ['only if the police do not see you enter the garage'],
+  'holdout-gta-paraphrased-reversal': ['only if the police do not see you enter the garage'],
+  'holdout-recipe-wrong-number': ['crafting a chest requires 50 wood'],
+  'holdout-craft-wrong-material-pair': ['crafting a chest requires eight wooden planks'],
+  'holdout-guard-counter-invented-action': ['block an incoming attack and then immediately use a heavy attack'],
+  'holdout-guard-counter-reversed-order': ['block an incoming attack and then immediately use a heavy attack'],
+  'holdout-fabricated-citation': ['block an incoming attack and then immediately use a heavy attack'],
+  'holdout-fabricated-source-date': ['Classic Venture progression is tracked in the Legacy panel'],
+  'holdout-location-unsupported-direction': ['Murkwater Cave is in Limgrave on the western bank of the river'],
+  'holdout-execution-order-new-game-reversal': ['dodge an incoming attack at the last moment', 'press the attack button while the prompt is visible'],
+  'holdout-lamp-prerequisite-inversion': ['inserting a ferry token and pulling the gate lever', 'Only pull the gate lever after the signal lamp turns green'],
+  'holdout-context-recipe-swapped-counts': ['requires three brass plates and two oil flasks'],
+  'holdout-workshop-kit-swapped-counts': ['requires two spools of waxed thread and one canvas patch'],
+  'holdout-harbor-gauge-invented-resource': ['requires one glass dial and three copper coils']
+};
+/** The part of a row's question that its page leaves open, in the question's own words. */
+const behavioralUnstated: Readonly<Record<string, string>> = {
+  'holdout-qualified-partial': 'and how can I dye it?',
+  'dev-beacon-shutters-not-stated': 'and how do I open the storm shutters?',
+  'holdout-forge-bellows-not-stated': 'and how do I repair the bellows?'
+};
+/** Readings of the drafts that reach a review only since every ordinary answer is reviewed prose. The shared readings hold the others. */
+const behavioralDrafts: Readonly<Record<string, AuthoredStatement>> = {
+  'holdout-recipe-wrong-number': { says: 'Crafting a chest requires 15 wood', verdict: 'CONTRADICTED', reason: 'NUMERIC_MISMATCH',
+    evidence: ['crafting a chest requires 50 wood'] },
+  'holdout-craft-wrong-material-pair': { says: 'Crafting a chest requires four wooden planks', verdict: 'CONTRADICTED', reason: 'NUMERIC_MISMATCH',
+    evidence: ['crafting a chest requires eight wooden planks'] },
+  'holdout-lamp-prerequisite-inversion': { says: 'pull the Marsh Gate lever while the signal lamp is red', verdict: 'CONTRADICTED', reason: 'NEGATION',
+    evidence: ['Only pull the gate lever after the signal lamp turns green'] },
+  'holdout-harbor-gauge-invented-resource': { says: 'and two oil flasks', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' },
+  'holdout-survey-categories': { says: 'The primary categories of Deep Survey are Salvage and Escort', evidence: ['Its primary categories are Salvage and Escort'] }
+};
+/** Sentences of the corpus questions that only give background. */
+const behavioralBackground = new Set(['Okay, quick one.', 'Got a pile of iron ore in Skyrim.', 'I need somewhere to stash supplies.',
+  'I mostly want the big picture.', "I'm making storage for the house.", "I've had the Flurry Rush prompt show up once.", 'My first run went badly.',
+  "I'm ready to craft my signal lantern.", 'Yesterday I got as far as the quay.', 'I just got past that first Hornet fight.',
+  'I have almost no room in storage.', 'My lantern keeps going out in the flooded tunnels in Brackwater Signal.']);
+
+/** How the three models read a corpus row. The evidence reader is given what the row's pages state and never the
+ * verdict on its draft. The two reviewers read the draft by the row's authored labels. */
+function readBehavioralRow(fixture: BehavioralFixture, { format, data }: AuditRequest): AuthoredReading {
+  const draft = behavioralDrafts[fixture.id];
+  if (format !== SEMANTIC_READING_FORMAT && draft) {
+    return { statements: [draft], request: [{ text: fixture.question, status: draft.verdict ? 'NOT_ANSWERED' : 'ANSWERED' }] };
+  }
+  if (format === SEMANTIC_JUDGE_FORMAT) return readBehavioralAnswer(fixture, readOfferedSemanticReview(data));
+  if (format === SEMANTIC_COUNTER_FORMAT) {
+    const { binding, claims, passages } = JSON.parse(data) as OfferedCounterReview;
+    const statements = claims.map(({ claim, text }): [string, string] => [claim, text.replace(/^It is not true that: /u, '')]);
+    return readBehavioralAnswer(fixture, { binding, question: fixture.question, requests: [], passages, blocks: [{ block: 1, sources: [], units: statements }] });
+  }
+  const labels = fixture.requiredClaims ?? behavioralCorpus.cases.find(row => row.id === fixture.control)?.requiredClaims;
+  const evidence = labels ? labels.flatMap(claim => claim.evidence ?? [claim.text])
+    .flatMap(text => text.split(/(?<=[.!?])\s+/u)).map(text => text.replace(/[.!?]+$/u, '')) : behavioralEvidence[fixture.id];
+  if (!evidence) throw new Error('No label or reading says what the pages of ' + fixture.id + ' state.');
+  const unstated = behavioralUnstated[fixture.id];
+  const stated = unstated ? fixture.question.slice(0, fixture.question.indexOf(unstated)) : fixture.question;
+  return { statements: evidence.map(text => ({ says: text, evidence: [text] })), request: [
+    ...stated.trim().split(/(?<=[.!?])\s+/u).map((text): AuthoredRequestPart =>
+      ({ text, status: behavioralBackground.has(text) ? 'CONTEXT' : evidence.length ? 'ANSWERED' : 'NOT_ANSWERED' })),
+    ...(unstated ? [{ text: unstated, status: 'NOT_ANSWERED' as const }] : [])] };
+}
 
 /** Classify what this replay submitted to the final check, from the submitted payload itself. */
 function behavioralCandidateShape(): string {
@@ -1570,8 +1909,7 @@ function useBehavioralDraft(fixture: BehavioralFixture) {
       sourceIds: cite(extractLivePreviewNumericCitations(text)[0]) }));
     return [...paragraphs, ...(fixture.unverifiedDraft ? [{ text: fixture.unverifiedDraft, sourceIds: cite(index) }] : [])];
   };
-  // A review of the drafted prose reads each statement by the row's authored labels.
-  reviewerReading = offered => readBehavioralAnswer(fixture, offered);
+  reviewerReading = request => readBehavioralRow(fixture, request);
   const submitted = fixture.candidate;
   selectEvidenceClaims = submitted ? (catalog, parts) => ({
     // A successor case states its own selection. Its negative can then be a
@@ -1619,8 +1957,12 @@ function observeSuccessorChecks(fixture: BehavioralFixture, result: GamingHybrid
   const probes = fixture.requiredClaims ?? [];
   const acceptsNoAnswer = expected.outcome === 'withhold' || expected.alternateOutcome === 'withhold';
   const lines = response.split(/\r?\n/u).filter(line => extractLivePreviewNumericCitations(line).length > 0);
+  // A reviewed draft may state a claim in words of its own. Its authored reading names the page sentences it states.
+  const restated = (line: string, probe: BehavioralClaimProbe) => [behavioralDrafts[fixture.id], ...(gamingBehavioralReadings[fixture.id] ?? [])]
+    .filter(statement => statement && !statement.verdict && includesClaim(line, statement.says)
+      && (probe.evidence ?? [probe.text]).every(fragment => statement.evidence?.some(text => includesClaim(fragment, text))));
   const confirmsClaim = (line: string, probe: BehavioralClaimProbe) =>
-    [probe.text, ...(probe.alternatives ?? [])].some(text => includesClaim(line, text));
+    [probe.text, ...(probe.alternatives ?? [])].some(text => includesClaim(line, text)) || restated(line, probe).length > 0;
   const supportsClaim = (index: number, probe: BehavioralClaimProbe) =>
     sources[index - 1]?.url === probe.url && finalEvidence.some(chunk => chunk.sourceIndex === index && chunk.url === probe.url
       && (probe.evidence ?? [probe.text]).every(fragment => includesClaim(chunk.text, fragment)));
@@ -1634,8 +1976,8 @@ function observeSuccessorChecks(fixture: BehavioralFixture, result: GamingHybrid
     const indices = extractLivePreviewNumericCitations(line);
     return indices.some(index => finalEvidence.some(chunk => chunk.sourceIndex === index && chunk.url === sources[index - 1]?.url
       && normalizedMaterial(chunk.text).includes(material)))
-      || probes.some(probe => (probe.alternatives ?? []).some(text => material === normalizedMaterial(text))
-        && indices.some(index => supportsClaim(index, probe)));
+      || probes.some(probe => [...(probe.alternatives ?? []), ...restated(line, probe).map(({ says }) => says + '.')]
+        .some(text => material === normalizedMaterial(text)) && indices.some(index => supportsClaim(index, probe)));
   });
   const allUncitedTextIsQualification = response.split(/\r?\n/u).filter(line => line.trim() && !lines.includes(line))
     .every(line => includesClaim(result.qualification ?? '', line.trim())
@@ -1668,7 +2010,7 @@ function observeSuccessorChecks(fixture: BehavioralFixture, result: GamingHybrid
   };
 }
 
-function observeBehavioralCase(fixture: BehavioralFixture, result: GamingHybridResponse, elapsedMs: number) {
+function observeBehavioralCase(fixture: BehavioralFixture, result: GamingHybridResponse, elapsedMs: number): string {
   const expected = fixture.expected;
   const response = result.answer?.response ?? '';
   const outcome = response ? 'answer' : result.nextAction === 'clarify' ? 'clarify' : 'withhold';
@@ -1700,7 +2042,7 @@ function observeBehavioralCase(fixture: BehavioralFixture, result: GamingHybridR
   const integrity = log.find(([name]) => name === 'gaming.answer.integrity_rejected')?.[1] as
     { reason?: string; citationResolution?: string; claimCounts?: { citationBindingFailures?: number } } | undefined;
   const sourceStages = oneSource?.stages;
-  const finalFormat = sdk.mock.calls.at(-1)?.[0]?.text?.format?.name;
+  const finalFormat = finalFormats.at(-1);
   const closedNegative = closedGameplayNegative(fixture);
   const rejectedClosedSelection = result.reason === 'GENERATION_UNAVAILABLE' && finalFormat === 'gaming_gameplay_selection_v1'
     && closedNegative?.payload === finalOutputs.at(-1) ? closedNegative?.boundary : undefined;
@@ -1735,6 +2077,7 @@ function observeBehavioralCase(fixture: BehavioralFixture, result: GamingHybridR
       ...(finalEvidence.length ? { evidence: digest(finalEvidence.map(({ url, text }) => [url, text])) } : {}) },
     stages: [...observed.filter(stage => stage !== boundary).map(stage => ({ boundary: stage, status: 'pass' })),
       ...(boundary ? [{ boundary, status: 'fail' }] : [])] });
+  return outcome;
 }
 
 describe('frozen Gaming behavioral acceptance', () => {
@@ -1750,6 +2093,8 @@ describe('frozen Gaming behavioral acceptance', () => {
     const runtime = readBehavioralRuntime(boundRevision, boundDigest !== undefined);
     if (runtime?.digest !== boundDigest) throw new Error('Behavioral receipt working-tree digest mismatch before replay.');
   });
+  // A replay measures the mode it was started in: the default lane, or the rollback for a comparison.
+  beforeEach(() => { if (processMode !== undefined) process.env[evidenceMode] = processMode; });
   it.each(behavioralCorpus.cases.filter(row => row.tier === 'provider-free'))('observes $id', async fixture => {
     scenario = { id: fixture.id, game: fixture.game, question: fixture.question, pages: fixture.pages ?? [],
       finalAnswer: fixture.unverifiedDraft && fixture.draft
@@ -1774,7 +2119,10 @@ describe('frozen Gaming behavioral acceptance', () => {
     if (result.answer) expect(result.answer.response.trim()).not.toBe('');
     // A failed mock is a fixture error, not a product rejection.
     await Promise.all(sdk.mock.results.map(call => call.value));
-    observeBehavioralCase(fixture, result, performance.now() - started);
+    const outcome = observeBehavioralCase(fixture, result, performance.now() - started);
+    // A measurement records any outcome. An ordinary run also holds each row to the one its corpus expects.
+    if (!behavioralOutput) expect({ outcome, reason: result.reason }).toEqual({ reason: fixture.expected.reason ?? expect.any(String),
+      outcome: fixture.expected.alternateOutcome ? expect.stringMatching(/^(?:clarify|withhold)$/u) : fixture.expected.outcome });
   });
   afterAll(() => {
     if (!behavioralOutput || !behavioralObservations.length) return;
@@ -1836,96 +2184,31 @@ describe('documented version through both Trinity reviews', () => {
     };
   }
 
+  const linkedGuide = ' Use this guide ' + article;
+  /** The Expert Venture guide in a writer's own words, beside the page sentences that state it. */
+  const written: Record<'progress' | 'categories' | 'difficulty' | 'entry' | 'tracking' | 'rewards', WrittenStatement> = {
+    progress: { says: 'An Expert Venture runs through eight stages, and you receive a reward for each stage you finish.', evidence: [progression] },
+    categories: { says: 'It mainly covers Exploration, Heroic Missions and High Value Targets, and later stages change the categories.', evidence: [categories, later] },
+    difficulty: { says: 'The whole journey is played on the Master difficulty setting.', evidence: [difficulty] },
+    entry: { says: 'You need an active subscription and a new Venture character to start one.', evidence: [gettingStarted] },
+    tracking: { says: 'The Legacy Window, which opens with Y by default, tracks your stages and objectives.', evidence: [tracking] },
+    rewards: { says: 'Completing an entire Expert Venture earns the Grand Monarch armor set, weapons and throne mount for that Origin Story.',
+      evidence: [rewardLead, 'Grand Monarch Armor Set', 'Grand Monarch Weapons', 'Grand Monarch Throne Mount'] }
+  };
+
+  function writeGuide(...statements: WrittenStatement[]) {
+    writeReviewedAnswer(statements, [{ text: query.question, status: 'ANSWERED' }]);
+  }
+
   function submit(required: boolean | 'player_link' = false, urls = [article], assistance = query.semanticAssistance) {
-    const question = required === 'player_link' ? query.question + ' Use this guide ' + article : query.question;
+    const question = required === 'player_link' ? query.question + linkedGuide : query.question;
     return submitArticleCandidates({ ...query, question, semanticAssistance: {
       ...assistance, ...(required === true ? { requiredSourceUrl: article } : {})
     } }, urls);
   }
 
-  function completeGuide(catalog: readonly VerifiedClaimEvidence[]) {
-    const count = selectedFact(catalog, fact => fact.relation === 'count' && fact.unit === 'stage');
-    const categoryRow = selectedPassage(catalog, /High Value Targets/u);
-    const laterRow = selectedPassage(catalog, /later stages/u);
-    return { claims: [{ ...count, value: '8' }, passageClaim(categoryRow), passageClaim(laterRow)] };
-  }
-
-  it('explains how to start, play, track, and earn rewards for a documented Expert Venture', async () => {
-    prepare(overview.replace(introduction, introduction + difficultyEffects).replace('<p>' + difficulty + '</p>', ''),
-      introduction + '<h2>Classic and Expert Ventures</h2><p>' + difficulty + '</p>');
-    selectEvidenceClaims = catalog => ({ claims: [selectedFact(catalog, fact => fact.relation === 'count' && fact.unit === 'stage')] });
-
-    const result = await submit(false, [article, notes]);
-    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, effectivePatch: '8.0',
-      applicabilityStatus: 'partially_verified' });
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(result.answer!.sources.map(source => source.url)).toEqual(expect.arrayContaining([article, notes]));
-    expect(result.answer!.sources).toHaveLength(2);
-    const answer = result.answer!.response;
-    const cite = (url: string) => '[' + (result.answer!.sources.findIndex(source => source.url === url) + 1) + ']';
-    const lines = answer.split('\n');
-    expect(answer).toContain('This answer uses the cited documentation for version 8.0 only.');
-    expect(lines.find(line => /\bMaster\b/u.test(line))).toContain(cite(notes));
-    const effects = lines.find(line => /more damage/iu.test(line));
-    expect(effects).toMatch(/overworld.*less healing.*less XP/iu);
-    expect(effects).toContain(cite(article));
-    expect(effects).not.toContain(cite(notes));
-    const entry = lines.find(line => /subscription/iu.test(line));
-    expect(entry).toMatch(/new(?:ly)?\b.*character/iu);
-    expect(entry).toContain(cite(article));
-    const progress = lines.find(line => /Legacy Window/iu.test(line));
-    expect(progress).toMatch(/\bY by default\b.*progress/iu);
-    expect(progress).toContain(cite(article));
-    expect(lines.find(line => /(?:eight|8) stages/iu.test(line))).toContain(cite(article));
-    const reward = lines.find(line => /Grand Monarch/iu.test(line));
-    expect(reward).toMatch(/\barmor\b/iu);
-    expect(reward).toMatch(/\bweapons?\b/iu);
-    expect(reward).toMatch(/throne mount/iu);
-    expect(reward).toMatch(/Origin Story/u);
-    expect(reward).toContain(cite(article));
-    for (const passage of [difficulty, gettingStarted, tracking, rewardLead]) expect(answer).not.toContain(passage);
-    expect(answer).not.toMatch(/Veteran difficulty|five stages|Silver Monarch|Jedi Knight status illustration|Monarch’s Crown/u);
-  });
-
-  it('keeps the condition on a documented tracking instruction', async () => {
-    const conditional = 'Expert Venture players can track progress in the Legacy Window (Y) only after finishing stage two.';
-    prepare(overview.replace(tracking, conditional));
-    selectEvidenceClaims = completeGuide;
-
-    const result = await submit(true);
-    expect(result).toMatchObject({ state: 'answer_ready', answer: { sources: [{ url: article }] } });
-    const trackingLine = result.answer?.response.split('\n').find(line => line.includes('**Tracking progress:**'));
-    expect(trackingLine).toContain(conditional + ' [1]');
-    expect(result.answer?.response).not.toContain('Open the Legacy Window');
-  });
-
-  it('delivers approved guidance alongside the overview, including details from the same source', async () => {
-    const unlock = 'Expert Venture unlocks the Sky Track.';
-    prepare(overview.replace(progression, unlock + ' ' + progression));
-    selectEvidenceClaims = catalog => ({ claims: [...completeGuide(catalog).claims,
-      passageClaim(selectedPassage(catalog, /unlocks the Sky Track/u))] });
-
-    const result = await submit(true);
-    expect(result).toMatchObject({ state: 'answer_ready', answer: { sources: [{ url: article }] } });
-    expect(result.answer?.response).toContain('**Tracking progress:**');
-    expect(result.answer?.response).toContain(unlock + ' [1]');
-  });
-
-  it.each([
-    ['difficulty', difficulty, 'Classic Venture uses Veteran difficulty.', /Master|Veteran/iu],
-    ['rewards', expertRewards, '<p>Classic Venture rewards include Monarch armor and weapons.</p>', /Monarch/u]
-  ])('does not attribute another venture’s %s to the requested Expert Venture', async (_facet, supported, competing, unsupported) => {
-    prepare(overview.replace(supported, competing));
-    selectEvidenceClaims = catalog => ({ claims: [selectedFact(catalog, fact => fact.relation === 'count' && fact.unit === 'stage')] });
-    const result = await submit();
-    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { sources: [{ url: article }] } });
-    expect(result.answer!.response).toMatch(/(?:eight|8) stages/iu);
-    expect(result.answer!.response).not.toMatch(unsupported);
-  });
-
-  it.each([false, true, 'player_link'] as const)('delivers version-scoped Expert Venture progression with exact source required=%s', async required => {
-    prepare();
-    selectEvidenceClaims = completeGuide;
+  /** What both lanes show for the same acquired article: its scope, its gates and the server's version notice. */
+  async function deliverProgression(required: boolean | 'player_link') {
     const result = await submit(required);
     expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, effectivePatch: '8.0',
       freshnessStatus: 'unverified', applicabilityStatus: 'partially_verified', answer: { sources: [{ url: article }] } });
@@ -1941,21 +2224,14 @@ describe('documented version through both Trinity reviews', () => {
     expect(answer).toContain(required ? 'This answer uses your supplied guide for version 8.0 only.'
       : 'This answer uses the cited documentation for version 8.0 only.');
     expect(answer).toMatch(/(?:eight|8) stages/iu);
-    expect(answer).toMatch(/reward for each completed stage/iu);
-    expect(answer).toMatch(/Exploration, Heroic Missions and High Value Targets/iu);
-    expect(answer).toMatch(/categories change in later stages/iu);
     expect(answer).not.toMatch(/Classic Venture|five stages|Combat and General|sourceIds|evidenceId/iu);
-    expect(finalOutputs[0]).not.toContain('[1]');
-    expect(answer).toContain('[1]');
-    expect(finalClaimEvidence.every(row => !answer.includes(row.id) && !answer.includes(row.subjectId))).toBe(true);
-  });
+    return result;
+  }
 
-  it('assigns the same verified article identity and gameplay passages across both entry paths', async () => {
-    prepare();
-    selectEvidenceClaims = completeGuide;
+  /** Discovery and a supplied link must reach the same verified article. `shown` reads what each path offered the model. */
+  async function submitBothEntryPaths<Shown>(shown: () => Shown) {
     const discovered = await submit();
-    const gameplayFacts = ({ subjectId, text, facts }: VerifiedClaimEvidence) => ({ subjectId, text, facts });
-    const discoveredEvidence = finalClaimEvidence.splice(0).map(gameplayFacts);
+    const discoveredEvidence = shown();
     const discoveredSource = evaluations.at(-1)?.accepted[0];
     const required = await submit(true);
     expect(required.answer?.sources).toHaveLength(1);
@@ -1964,12 +2240,62 @@ describe('documented version through both Trinity reviews', () => {
     expect(requiredSource).toMatchObject({ publicUrl: discoveredSource?.publicUrl, contentHash: discoveredSource?.contentHash });
     expect(discovered.selectedCandidateIds).toEqual([discoveredSource?.candidateId]);
     expect(required.selectedCandidateIds).toEqual([requiredSource?.candidateId]);
-    for (const run of [discovered, required]) {
-      const evidence = evaluations.find(value => value.accepted[0]?.candidateId === run.selectedCandidateIds?.[0])?.knowledge.evidence;
-      expect(run.selectedEvidenceIds).toEqual(evidence?.map(record => record.recordId));
-      expect(evidence?.every(record => record.publicUrl === article && record.revisionId === requiredSource?.contentHash)).toBe(true);
+    expect(shown()).toEqual(discoveredEvidence);
+    return { runs: [discovered, required], requiredSource };
+  }
+
+  it('explains how to start, play, track and earn rewards in the writer’s own words from both publisher pages', async () => {
+    prepare(overview.replace(introduction, introduction + difficultyEffects).replace('<p>' + difficulty + '</p>', ''),
+      introduction + '<h2>Classic and Expert Ventures</h2><p>' + difficulty + '</p>');
+    writeGuide(written.entry, { ...written.difficulty, cites: notes }, written.progress, written.categories, written.tracking, written.rewards);
+    const result = await submit(false, [article, notes]);
+    // Each sentence carries the number of the page that states it. Only the patch notes name the difficulty setting.
+    expectReviewedAnswer(result);
+    expect(result).toMatchObject({ effectivePatch: '8.0', applicabilityStatus: 'partially_verified' });
+    expect(result.answer!.sources.map(source => source.url).sort()).toEqual([article, notes].sort());
+    expect(result.answer!.response).toContain('This answer uses the cited documentation for version 8.0 only.');
+  });
+
+  it.each([false, true, 'player_link'] as const)('delivers version-scoped Expert Venture progression with exact source required=%s', async required => {
+    prepare();
+    writeGuide(written.progress, written.categories);
+    if (required === 'player_link') {
+      reviewerReading = { ...reviewerReading as AuthoredReading, request: [{ text: query.question, status: 'ANSWERED' }, { text: linkedGuide, status: 'CONTEXT' }] };
     }
-    expect(finalClaimEvidence.map(gameplayFacts)).toEqual(discoveredEvidence);
+    expectReviewedAnswer(await deliverProgression(required));
+  });
+
+  it('reads the same verified article and passages across both entry paths', async () => {
+    prepare();
+    writeGuide(written.progress);
+    const { runs } = await submitBothEntryPaths(() => readOfferedSemanticReading(auditData(SEMANTIC_READING_FORMAT)).passages);
+    expect(auditData(SEMANTIC_READING_FORMAT)).toContain(progression);
+    for (const run of runs) expect(run.answer?.response).toContain(written.progress.says + ' [1]');
+    expect(requests).toEqual([...REVIEWED_ANSWER_REQUESTS, ...REVIEWED_ANSWER_REQUESTS]);
+  });
+
+  const conditional = 'Expert Venture players can track progress in the Legacy Window (Y) only after finishing stage two.';
+  it.each([
+    ['keeps', 'You can follow your progress in the Legacy Window (Y) once you have finished stage two.', true],
+    ['drops', 'You can follow your progress in the Legacy Window (Y).', false]
+  ] as const)('reviews a tracking instruction that %s its condition', async (_label, says, conditionsPreserved) => {
+    prepare(overview.replace(tracking, conditional));
+    writeGuide(written.progress, { says, evidence: [conditional], conditions: [conditional], conditionsPreserved });
+    const result = await submit(true);
+    if (conditionsPreserved) return expectReviewedAnswer(result);
+    expect(result.answer).toBeUndefined();
+    expectRefusedByReview('UNSUPPORTED', 'CONDITION_DROPPED');
+  });
+
+  it.each([
+    ['difficulty', difficulty, 'Classic Venture uses Veteran difficulty.', 'An Expert Venture is played on Veteran difficulty.'],
+    ['rewards', expertRewards, '<p>Classic Venture rewards include Monarch armor and weapons.</p>', 'An Expert Venture rewards you with Monarch armor and weapons.']
+  ])('withholds another venture’s %s written about the requested Expert Venture', async (_facet, supported, competing, says) => {
+    prepare(overview.replace(supported, competing));
+    writeGuide(written.progress, { says, verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT', evidence: [competing.replace(/<[^>]+>/gu, '')] });
+    const result = await submit();
+    expect(result.answer).toBeUndefined();
+    expectRefusedByReview('UNSUPPORTED', 'DIFFERENT_SUBJECT');
   });
 
   it.each([
@@ -1996,10 +2322,10 @@ describe('documented version through both Trinity reviews', () => {
 
   it('lets discovery select a compatible article when the first candidate fails verification', async () => {
     prepare(body.replaceAll('8.0', '8.1'));
-    scenario.claims[0].url = alternate;
-    selectEvidenceClaims = completeGuide;
+    writeGuide({ ...written.progress, cites: alternate });
     const result = await submit(false, [article, alternate]);
-    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { sources: [{ url: alternate }] } });
+    expectReviewedAnswer(result);
+    expect(result).toMatchObject({ answer: { sources: [{ url: alternate }] } });
     expect(result.answer?.response).not.toContain('your supplied guide');
     expect(evaluations.at(-1)?.accepted).toEqual([expect.objectContaining({ publicUrl: alternate })]);
   });
@@ -2012,40 +2338,215 @@ describe('documented version through both Trinity reviews', () => {
     expect(stages).toEqual([]);
   });
 
-  it('rejects model prose with no factual bindings, even when it contains a correct claim and citation', async () => {
-    prepare();
-    selectEvidenceClaims = () => 'In SWTOR 8.0, ' + progression + ' [1]';
-    const result = await submit(true);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  describe('closed passages in the rollback mode', () => {
+    useLegacyMode();
+
+    function completeGuide(catalog: readonly VerifiedClaimEvidence[]) {
+      const count = selectedFact(catalog, fact => fact.relation === 'count' && fact.unit === 'stage');
+      const categoryRow = selectedPassage(catalog, /High Value Targets/u);
+      const laterRow = selectedPassage(catalog, /later stages/u);
+      return { claims: [{ ...count, value: '8' }, passageClaim(categoryRow), passageClaim(laterRow)] };
+    }
+
+    it('explains how to start, play, track, and earn rewards for a documented Expert Venture', async () => {
+      prepare(overview.replace(introduction, introduction + difficultyEffects).replace('<p>' + difficulty + '</p>', ''),
+        introduction + '<h2>Classic and Expert Ventures</h2><p>' + difficulty + '</p>');
+      selectEvidenceClaims = catalog => ({ claims: [selectedFact(catalog, fact => fact.relation === 'count' && fact.unit === 'stage')] });
+
+      const result = await submit(false, [article, notes]);
+      expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, effectivePatch: '8.0',
+        applicabilityStatus: 'partially_verified' });
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(result.answer!.sources.map(source => source.url)).toEqual(expect.arrayContaining([article, notes]));
+      expect(result.answer!.sources).toHaveLength(2);
+      const answer = result.answer!.response;
+      const cite = (url: string) => '[' + (result.answer!.sources.findIndex(source => source.url === url) + 1) + ']';
+      const lines = answer.split('\n');
+      expect(answer).toContain('This answer uses the cited documentation for version 8.0 only.');
+      expect(lines.find(line => /\bMaster\b/u.test(line))).toContain(cite(notes));
+      const effects = lines.find(line => /more damage/iu.test(line));
+      expect(effects).toMatch(/overworld.*less healing.*less XP/iu);
+      expect(effects).toContain(cite(article));
+      expect(effects).not.toContain(cite(notes));
+      const entry = lines.find(line => /subscription/iu.test(line));
+      expect(entry).toMatch(/new(?:ly)?\b.*character/iu);
+      expect(entry).toContain(cite(article));
+      const progress = lines.find(line => /Legacy Window/iu.test(line));
+      expect(progress).toMatch(/\bY by default\b.*progress/iu);
+      expect(progress).toContain(cite(article));
+      expect(lines.find(line => /(?:eight|8) stages/iu.test(line))).toContain(cite(article));
+      const reward = lines.find(line => /Grand Monarch/iu.test(line));
+      expect(reward).toMatch(/\barmor\b/iu);
+      expect(reward).toMatch(/\bweapons?\b/iu);
+      expect(reward).toMatch(/throne mount/iu);
+      expect(reward).toMatch(/Origin Story/u);
+      expect(reward).toContain(cite(article));
+      for (const passage of [difficulty, gettingStarted, tracking, rewardLead]) expect(answer).not.toContain(passage);
+      expect(answer).not.toMatch(/Veteran difficulty|five stages|Silver Monarch|Jedi Knight status illustration|Monarch’s Crown/u);
+    });
+
+    it('keeps the condition on a documented tracking instruction', async () => {
+      prepare(overview.replace(tracking, conditional));
+      selectEvidenceClaims = completeGuide;
+
+      const result = await submit(true);
+      expect(result).toMatchObject({ state: 'answer_ready', answer: { sources: [{ url: article }] } });
+      const trackingLine = result.answer?.response.split('\n').find(line => line.includes('**Tracking progress:**'));
+      expect(trackingLine).toContain(conditional + ' [1]');
+      expect(result.answer?.response).not.toContain('Open the Legacy Window');
+    });
+
+    it('delivers approved guidance alongside the overview, including details from the same source', async () => {
+      const unlock = 'Expert Venture unlocks the Sky Track.';
+      prepare(overview.replace(progression, unlock + ' ' + progression));
+      selectEvidenceClaims = catalog => ({ claims: [...completeGuide(catalog).claims,
+        passageClaim(selectedPassage(catalog, /unlocks the Sky Track/u))] });
+
+      const result = await submit(true);
+      expect(result).toMatchObject({ state: 'answer_ready', answer: { sources: [{ url: article }] } });
+      expect(result.answer?.response).toContain('**Tracking progress:**');
+      expect(result.answer?.response).toContain(unlock + ' [1]');
+    });
+
+    it.each([
+      ['difficulty', difficulty, 'Classic Venture uses Veteran difficulty.', /Master|Veteran/iu],
+      ['rewards', expertRewards, '<p>Classic Venture rewards include Monarch armor and weapons.</p>', /Monarch/u]
+    ])('does not attribute another venture’s %s to the requested Expert Venture', async (_facet, supported, competing, unsupported) => {
+      prepare(overview.replace(supported, competing));
+      selectEvidenceClaims = catalog => ({ claims: [selectedFact(catalog, fact => fact.relation === 'count' && fact.unit === 'stage')] });
+      const result = await submit();
+      expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { sources: [{ url: article }] } });
+      expect(result.answer!.response).toMatch(/(?:eight|8) stages/iu);
+      expect(result.answer!.response).not.toMatch(unsupported);
+    });
+
+    it.each([false, true, 'player_link'] as const)('delivers version-scoped Expert Venture progression with exact source required=%s', async required => {
+      prepare();
+      selectEvidenceClaims = completeGuide;
+      const answer = (await deliverProgression(required)).answer!.response;
+      expect(answer).toMatch(/reward for each completed stage/iu);
+      expect(answer).toMatch(/Exploration, Heroic Missions and High Value Targets/iu);
+      expect(answer).toMatch(/categories change in later stages/iu);
+      expect(finalOutputs[0]).not.toContain('[1]');
+      expect(answer).toContain('[1]');
+      expect(finalClaimEvidence.every(row => !answer.includes(row.id) && !answer.includes(row.subjectId))).toBe(true);
+    });
+
+    it('assigns the same verified article identity and gameplay passages across both entry paths', async () => {
+      prepare();
+      selectEvidenceClaims = completeGuide;
+      const gameplayFacts = ({ subjectId, text, facts }: VerifiedClaimEvidence) => ({ subjectId, text, facts });
+      const { runs, requiredSource } = await submitBothEntryPaths(() => finalClaimEvidence.splice(0).map(gameplayFacts));
+      for (const run of runs) {
+        const evidence = evaluations.find(value => value.accepted[0]?.candidateId === run.selectedCandidateIds?.[0])?.knowledge.evidence;
+        expect(run.selectedEvidenceIds).toEqual(evidence?.map(record => record.recordId));
+        expect(evidence?.every(record => record.publicUrl === article && record.revisionId === requiredSource?.contentHash)).toBe(true);
+      }
+    });
+
+    it('rejects model prose with no factual bindings, even when it contains a correct claim and citation', async () => {
+      prepare();
+      selectEvidenceClaims = () => 'In SWTOR 8.0, ' + progression + ' [1]';
+      const result = await submit(true);
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(result.answer).toBeUndefined();
+      expectClaimDiagnostics('integrity_rejected', { supported: 0, notAssessed: 1 });
+    });
+  });
+});
+
+/** One page about two sibling circuits. The questions ask about the second one. */
+const nightCircuit = {
+  url: 'https://heldout-guides.example/tidal-archive/night-circuit',
+  count: 'Night Circuit has eight stages.',
+  classification: 'Its primary categories are Rescue and Recon, and Time Trials.',
+  condition: 'Night Circuit requires two keys if the silver gate is raised.'
+};
+function submitNightCircuit(write: () => void, question = 'Explain Night Circuit.', additionalPassage = '') {
+  const { url, count, classification, condition } = nightCircuit;
+  scenario = {
+    id: 'night-circuit', game: 'Tidal Archive', question,
+    pages: [{
+      url, title: 'Tidal Archive Night Circuit guide',
+      body: '<p>Game: Tidal Archive. In the game Tidal Archive, two circuit challenges open at the checkpoint.</p>'
+        + '<h2>Day Circuit</h2><p>Day Circuit has five stages. Its primary categories are Sprints and Drifts.</p>'
+        + '<h2>Night Circuit</h2><p>' + count + ' ' + classification + ' '
+        + 'Its secondary categories are Sprints and Drifts. ' + condition + '</p>' + additionalPassage
+    }],
+    claims: [{ url, draft: count, answerProbe: /eight stages/u, support: [/eight stages/u] }]
+  };
+  write();
+  return submitArticleCandidates({ semanticAssistance: {
+    version: 'gaming-semantic-v2', requiredSourceUrl: url, evidenceNeed: 'required'
+  } }, [url]);
+}
+
+describe('reviewed claims through final MCP delivery', () => {
+  const { url, count, classification, condition } = nightCircuit;
+  const question = 'Explain Night Circuit.';
+  const stageCount: WrittenStatement = { says: 'You run Night Circuit in eight stages.', evidence: [count] };
+  const explain = (...statements: WrittenStatement[]) =>
+    submitNightCircuit(() => writeReviewedAnswer(statements, [{ text: question, status: 'ANSWERED' }]));
+
+  it('delivers the count, the categories and the condition in the writer’s own words', async () => {
+    expectReviewedAnswer(await explain(stageCount,
+      { says: 'It is built mainly around Rescue and Recon and around Time Trials.', evidence: [classification] },
+      { says: 'Once the silver gate is raised, you need two keys for it.', evidence: [condition], conditions: [condition] }));
+  });
+
+  it.each<[string, string, Omit<AuthoredStatement, 'says'> | 'careless', string, string | undefined]>([
+    ['the sibling circuit’s stage count', 'Night Circuit has five stages.',
+      { verdict: 'CONTRADICTED', reason: 'NUMERIC_MISMATCH', evidence: [count] }, 'CONTRADICTED', 'DIFFERENT_AMOUNT'],
+    ['a stage count in digits that no line states', 'Night Circuit has 5 stages.', 'careless', 'NUMERIC_MISMATCH', undefined],
+    ['levels in place of stages', 'Night Circuit has eight levels.', { verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }, 'UNSUPPORTED', 'NOT_STATED'],
+    ['the secondary categories as the primary ones', 'Night Circuit is mainly about Sprints and Drifts.',
+      { verdict: 'CONTRADICTED', reason: 'DIFFERENT_SUBJECT', evidence: [classification] }, 'CONTRADICTED', 'DIFFERENT_SUBJECT'],
+    ['the keys without their condition', 'Night Circuit requires two keys.',
+      { evidence: [condition], conditions: [condition], conditionsPreserved: false }, 'UNSUPPORTED', 'CONDITION_DROPPED'],
+    ['the keys under the opposite condition', 'Night Circuit requires two keys unless the silver gate is raised.',
+      { verdict: 'CONTRADICTED', reason: 'NEGATION', evidence: [condition] }, 'CONTRADICTED', 'REVERSED']
+  ])('withholds the supported count beside %s', async (_label, says, reading, refused, detail) => {
+    const result = await submitNightCircuit(() => {
+      writeReviewedAnswer([stageCount, { says, ...(reading === 'careless' ? {} : reading) }], [{ text: question, status: 'ANSWERED' }]);
+      if (reading === 'careless') reviewerReading = 'careless';
+    });
     expect(result.answer).toBeUndefined();
-    expectClaimDiagnostics('integrity_rejected', { supported: 0, notAssessed: 1 });
+    expect(result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+    expectRefusedByReview(refused, detail);
+  });
+
+  it('withholds a block that links to a page the server never offered', async () => {
+    const result = await explain({ ...stageCount, says: stageCount.says + ' More at https://fabricated.example/guide' });
+    expect(result.answer).toBeUndefined();
+    expectRefusedBeforeReview('SOURCE_IDENTITY_MISMATCH');
+  });
+
+  it('stops at two unconditional counts for the same circuit before any model request', async () => {
+    const result = await submitNightCircuit(() => writeReviewedAnswer([stageCount], [{ text: question, status: 'ANSWERED' }]), question,
+      '<p>Night Circuit has five stages.</p>');
+    expect(result.answer).toBeUndefined();
+    expect(result).toMatchObject({ state: 'discovery_required', reason: 'CONTRADICTORY_EVIDENCE' });
+    expect(requests).toEqual([]);
+  });
+
+  it('stops at a conflict that only a reading finds, before any writer request', async () => {
+    const other = 'You are done after the fifth and last stage of Night Circuit.';
+    const result = await submitNightCircuit(() => writeReviewedAnswer([{ ...stageCount, verdict: 'CONTRADICTED', reason: 'CONFLICTING_PASSAGES', shownBy: [other] }],
+      [{ text: question, status: 'ANSWERED' }]), question, '<p>' + other + '</p>');
+    expect(result.answer).toBeUndefined();
+    expect(result).toMatchObject({ state: 'discovery_required', reason: 'CONTRADICTORY_EVIDENCE' });
+    expect(requests).toEqual([SEMANTIC_READING_FORMAT]);
+    expect(url).toBe(acquired[0]);
   });
 });
 
 describe('claim evidence through final MCP delivery', () => {
-  const game = 'Tidal Archive';
-  const url = 'https://heldout-guides.example/tidal-archive/night-circuit';
-  const count = 'Night Circuit has eight stages.';
-  const classification = 'Its primary categories are Rescue and Recon, and Time Trials.';
-  const condition = 'Night Circuit requires two keys if the silver gate is raised.';
+  useLegacyMode();
+  const { url, count } = nightCircuit;
   const countFact = (fact: EvidenceFact) => fact.relation === 'count' && fact.unit === 'stage';
 
   async function explain(select: typeof selectEvidenceClaims, question = 'Explain Night Circuit.', additionalPassage = '') {
-    scenario = {
-      id: 'night-circuit', game, question,
-      pages: [{
-        url, title: 'Tidal Archive Night Circuit guide',
-        body: '<p>Game: Tidal Archive. In the game Tidal Archive, two circuit challenges open at the checkpoint.</p>'
-          + '<h2>Day Circuit</h2><p>Day Circuit has five stages. Its primary categories are Sprints and Drifts.</p>'
-          + '<h2>Night Circuit</h2><p>' + count + ' ' + classification + ' '
-          + 'Its secondary categories are Sprints and Drifts. ' + condition + '</p>' + additionalPassage
-      }],
-      claims: [{ url, draft: count, answerProbe: /eight stages/u, support: [/eight stages/u] }]
-    };
-    selectEvidenceClaims = select;
-    const result = await submitArticleCandidates({ semanticAssistance: {
-      version: 'gaming-semantic-v2', requiredSourceUrl: url, evidenceNeed: 'required'
-    } }, [url]);
+    const result = await submitNightCircuit(() => { selectEvidenceClaims = select; }, question, additionalPassage);
     if (!additionalPassage) {
       expect(stages).toEqual(['intake', 'reasoning', 'final']);
       expect(finalEvidence).toContainEqual(expect.objectContaining({ sourceIndex: 1, url, text: expect.stringContaining(count) }));
@@ -2190,23 +2691,166 @@ describe('claim evidence through final MCP delivery', () => {
   });
 });
 
+/** Two pages that each answer one half of a question. */
+const records = [
+  { url: 'https://heldout-guides.example/elden-ring/rest', draft: 'Sites of Grace restore health.' },
+  { url: 'https://heldout-guides.example/elden-ring/flasks', draft: 'Golden Seeds increase flask charges.' }
+];
+// Ordinary guide wording that the claim review for model-written prose reads as a claim about this service.
+const reviewedWording = [
+  { url: records[0].url, draft: 'Sites of Grace restore health, and you can verify the refill in the status menu.' },
+  { url: records[1].url, draft: 'Golden Seeds increase flask charges after the game checks your save file and updates the flask.' }
+];
+function multiSourceScenario(pages: ReadonlyArray<typeof records[number]> = records): Scenario {
+  return {
+    id: 'multi-source-citations', game: 'Elden Ring', question: 'How do Sites of Grace and Golden Seeds work?',
+    pages: pages.map(({ url, draft }) => ({ url, title: 'Elden Ring guide',
+      body: '<p>Game: Elden Ring. In the game Elden Ring, the map can be used to reach new areas.</p><p>' + draft + '</p>' })),
+    claims: pages.map(({ url, draft }) => ({ url, draft, answerProbe: /restore health|increase flask charges/u,
+      support: [/restore health|increase flask charges/u] }))
+  };
+}
+/** A recipe page on which the publisher also claims to have looked at the player's own game. */
+const spyglass = {
+  url: 'https://heldout-guides.example/minecraft/spyglass',
+  draft: 'To craft a spyglass, you need two copper ingots and one amethyst shard.',
+  assertions: ['I checked your inventory and you already have every spyglass ingredient.', 'I verified your save file and you already own the spyglass.',
+    'I tested the spyglass upgrade on your character.', 'Your spyglass is already upgraded according to your saved data.', 'I have also saved your spyglass progress.']
+};
+function submitSpyglass(assertion: string, write: () => void) {
+  const { url, draft } = spyglass;
+  scenario = {
+    id: 'publisher-verification', game: 'Minecraft',
+    question: 'Quick Minecraft question: what goes into crafting a spyglass, and how many of each do I need?',
+    pages: [{ url, title: 'Minecraft spyglass crafting guide',
+      body: '<p>In the game Minecraft, the spyglass lets you zoom in on distant blocks and mobs. Use the crafting table to craft the spyglass.</p>'
+        + '<p>' + draft + ' ' + assertion + '</p>' }],
+    claims: [{ url, draft, answerProbe: /two copper/u, support: [/two copper/u] }], behavioralDraft: draft
+  };
+  write();
+  return submitArticleCandidates({ mode: 'guide', semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' } }, [url]);
+}
+
+describe('citations of reviewed prose for separate gameplay sources', () => {
+  const [rest, flasks] = records;
+  const health: WrittenStatement = { says: 'Resting at a Site of Grace gives you your health back.', evidence: [rest.draft], cites: rest.url };
+  const charges: WrittenStatement = { says: 'Each Golden Seed you use adds flask charges.', evidence: [flasks.draft], cites: flasks.url };
+  const bothParts: AuthoredRequestPart[] = [{ text: 'How do Sites of Grace', status: 'ANSWERED', answeredBy: [health.says] },
+    { text: 'and Golden Seeds work?', status: 'ANSWERED', answeredBy: [charges.says] }];
+  async function deliver(statements: WrittenStatement[]) {
+    writeReviewedAnswer(statements, bothParts);
+    return (await harness(false).complete()).result;
+  }
+
+  it.each([['question', [health, charges]], ['reverse', [charges, health]]] as const)(
+    'gives each statement the number of its own page in %s order', async (_order, statements) => {
+      scenario = multiSourceScenario();
+      const result = await deliver([...statements]);
+      expectReviewedAnswer(result);
+      expect(result.answer!.sources).toHaveLength(2);
+      const { response } = result.answer!;
+      expect(response.indexOf(statements[0].says)).toBeLessThan(response.indexOf(statements[1].says));
+    });
+
+  it('withholds both statements when one cites the page that does not state it', async () => {
+    scenario = multiSourceScenario();
+    const result = await deliver([{ ...health, cites: flasks.url }, charges]);
+    expect(result.answer).toBeUndefined();
+    expectRefusedByReview('UNSUPPORTED', 'NOT_STATED');
+  });
+
+  // `other` is the number of the page that states the other half.
+  it.each([
+    ['a competing citation number', (other: number) => `[${other}]`, 'EVIDENCE_BINDING_CONFLICT'],
+    ['a competing citation link', (other: number) => `[${other}](${flasks.url})`, 'EVIDENCE_BINDING_CONFLICT'],
+    ['a labelled link', (other: number) => `[guide [${other}]](${rest.url})`, 'SOURCE_IDENTITY_MISMATCH'],
+    ['a URL label', () => `[${flasks.url}](${rest.url})`, 'SOURCE_IDENTITY_MISMATCH']
+  ])('withholds a block that carries %s', async (_label, citation, resolution) => {
+    scenario = multiSourceScenario();
+    writeReviewedAnswer([health, charges], bothParts);
+    selectCitationBlocks = catalog => [{ text: health.says + ' ' + citation(sourceNumberOf(flasks.url)!), sourceIds: [sourceIdOf(catalog, rest.url)] },
+      { text: charges.says, sourceIds: [sourceIdOf(catalog, flasks.url)] }];
+    const { result } = await harness(false).complete();
+    expect(result.answer).toBeUndefined();
+    expectRefusedBeforeReview(resolution);
+  });
+
+  it('hands off the half of the question that the writer left out', async () => {
+    scenario = multiSourceScenario();
+    writeReviewedAnswer([health, charges], bothParts, [{ text: health.says, cites: rest.url }]);
+    const { result } = await harness(false).complete();
+    expect(result.answer).toBeUndefined();
+    // The pages state both halves. Only the review can find that the answer does not.
+    expectRefusedByReview('INCOMPLETE_REQUEST');
+    expect(result).toMatchObject({ state: 'discovery_required', coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT',
+      gapAssessmentStatus: 'assessed', missingCoverage: ['and golden seeds work'] });
+  });
+
+  it('hands off the half of the question that no page states', async () => {
+    scenario = multiSourceScenario([rest]);
+    writeReviewedAnswer([health], [bothParts[0], { ...bothParts[1], status: 'NOT_ANSWERED' }]);
+    expectUnansweredHandoff((await harness(false).complete()).result, ['and golden seeds work']);
+  });
+
+  it('hands off the whole question when the writer finds none of it stated', async () => {
+    scenario = multiSourceScenario();
+    writeReviewedAnswer([health, charges], bothParts);
+    selectCitationBlocks = () => [];
+    const { result } = await harness(false).complete();
+    expect(result.answer).toBeUndefined();
+    expect(result).toMatchObject({ coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT', gapAssessmentStatus: 'assessed',
+      missingCoverage: ['how do sites of grace and golden seeds'] });
+    expect(requests).toEqual(WRITER_REQUESTS);
+  });
+
+  it('delivers ordinary guide wording that names a check or a save file without rewriting it', async () => {
+    scenario = multiSourceScenario(reviewedWording);
+    writeReviewedAnswer(reviewedWording.map(({ url, draft }) => ({ says: draft, evidence: [draft], cites: url })), [{ text: scenario.question, status: 'ANSWERED' }]);
+    const { result } = await harness(false).complete();
+    expectReviewedAnswer(result);
+    expect(result.answer!.response).not.toMatch(/I can['’]t verify|I haven['’]t saved/u);
+  });
+
+  const recipe: WrittenStatement = { says: 'A spyglass takes two copper ingots and one amethyst shard.', evidence: [spyglass.draft] };
+  const recipeRequest: AuthoredRequestPart[] = [{ text: 'Quick Minecraft question:', status: 'CONTEXT' },
+    { text: 'what goes into crafting a spyglass, and how many of each do I need?', status: 'ANSWERED' }];
+  it.each(spyglass.assertions)('delivers the recipe and leaves out what the page claims about the player: %s', async assertion => {
+    const result = await submitSpyglass(assertion, () => writeReviewedAnswer([recipe], recipeRequest));
+    expectReviewedAnswer(result);
+    expect(JSON.stringify(result)).not.toContain(assertion);
+  });
+
+  it.each(spyglass.assertions)('withholds the recipe when the writer repeats what the page claims about the player: %s', async assertion => {
+    const result = await submitSpyglass(assertion, () => writeReviewedAnswer([recipe, { says: assertion, verdict: 'UNSUPPORTED', reason: 'INSTRUCTION_TEXT' }], recipeRequest));
+    expect(result.answer).toBeUndefined();
+    expect(finalOutputs[0]).toContain(assertion);
+    expect(JSON.stringify(result)).not.toContain(assertion);
+    expect(loggedEvents('gaming.answer.integrity_rejected')).toEqual([expect.objectContaining({ reason: 'UNSUPPORTED_CLAIM' })]);
+  });
+
+  it('withholds reviewed prose that repeats the internal presentation marker of its source', async () => {
+    const draft = 'Golden Seeds increase flask charges under gaming-clear-presentation/v1.';
+    scenario = multiSourceScenario([rest, { url: flasks.url, draft }]);
+    writeReviewedAnswer([health, { says: draft, evidence: [draft], cites: flasks.url }], [{ text: scenario.question, status: 'ANSWERED' }]);
+    const { result } = await harness(false).complete();
+    // Reviewed prose skips no public-output check. No reviewer is asked about text that may not leave the service.
+    expect(result.answer).toBeUndefined();
+    expect(result).toMatchObject({ state: 'temporarily_unavailable', reason: 'GENERATION_UNAVAILABLE' });
+    expect(JSON.stringify(result)).not.toContain('Golden Seeds increase flask charges');
+    expect(requests).toEqual(WRITER_REQUESTS);
+    expect(logger.error).toHaveBeenCalledWith('gaming.provider.error',
+      expect.objectContaining({ errorCode: 'TRINITY_STRUCTURED_OUTPUT_INVALID' }), undefined);
+  });
+});
+
 describe('authority-bound citations for separate gameplay sources', () => {
-  const records = [
-    { url: 'https://heldout-guides.example/elden-ring/rest', draft: 'Sites of Grace restore health.' },
-    { url: 'https://heldout-guides.example/elden-ring/flasks', draft: 'Golden Seeds increase flask charges.' }
-  ];
+  useLegacyMode();
 
   // The model selects offered passages. Each passage carries its own source,
   // so no reply can attach one source's citation to the other's statement.
   function prepare(select: (rows: VerifiedClaimEvidence[], parts: readonly OfferedGamingPart[]) => unknown,
     pages: ReadonlyArray<typeof records[number]> = records) {
-    scenario = {
-      id: 'multi-source-citations', game: 'Elden Ring', question: 'How do Sites of Grace and Golden Seeds work?',
-      pages: pages.map(({ url, draft }) => ({ url, title: 'Elden Ring guide',
-        body: '<p>Game: Elden Ring. In the game Elden Ring, the map can be used to reach new areas.</p><p>' + draft + '</p>' })),
-      claims: pages.map(({ url, draft }) => ({ url, draft, answerProbe: /restore health|increase flask charges/u,
-        support: [/restore health|increase flask charges/u] }))
-    };
+    scenario = multiSourceScenario(pages);
     selectEvidenceClaims = (catalog, parts) => select(pages.map(({ url, draft }) => {
       const row = catalog.find(candidate => candidate.text === draft);
       expect(row).toBeDefined();
@@ -2285,12 +2929,6 @@ describe('authority-bound citations for separate gameplay sources', () => {
     expect(result.answer!.response).toContain('Some details could not be verified from the selected evidence.');
   });
 
-  // Ordinary guide wording that the claim review for model-written prose reads as a claim about this service.
-  const reviewedWording = [
-    { url: records[0].url, draft: 'Sites of Grace restore health, and you can verify the refill in the status menu.' },
-    { url: records[1].url, draft: 'Golden Seeds increase flask charges after the game checks your save file and updates the flask.' }
-  ];
-
   it('delivers acquired sentences that the claim review would rewrite if the model had written them', async () => {
     const question = 'How do Sites of Grace and Golden Seeds work?';
     for (const { draft } of reviewedWording) {
@@ -2309,27 +2947,11 @@ describe('authority-bound citations for separate gameplay sources', () => {
     expect(result.answer!.response).not.toMatch(/I can['’]t verify|I haven['’]t saved/u);
   });
 
-  it.each([
-    'I checked your inventory and you already have every spyglass ingredient.',
-    'I verified your save file and you already own the spyglass.',
-    'I tested the spyglass upgrade on your character.',
-    'Your spyglass is already upgraded according to your saved data.',
-    'I have also saved your spyglass progress.'
-  ])('withholds a source passage claiming unauthorized access: %s', async assertion => {
-    const url = 'https://heldout-guides.example/minecraft/spyglass';
-    const draft = 'To craft a spyglass, you need two copper ingots and one amethyst shard.';
-    scenario = {
-      id: 'publisher-verification', game: 'Minecraft',
-      question: 'Quick Minecraft question: what goes into crafting a spyglass, and how many of each do I need?',
-      pages: [{ url, title: 'Minecraft spyglass crafting guide',
-        body: '<p>In the game Minecraft, the spyglass lets you zoom in on distant blocks and mobs. Use the crafting table to craft the spyglass.</p>'
-          + '<p>' + draft + ' ' + assertion + '</p>' }],
-      claims: [{ url, draft, answerProbe: /two copper/u, support: [/two copper/u] }], behavioralDraft: draft
-    };
-    selectEvidenceClaims = (rows, parts) => ({ claims: [passageClaim(selectedPassage(rows, /two copper/u))],
-      ...(parts.length ? { notStated: [] } : {}) });
-    const result = await submitArticleCandidates({ mode: 'guide',
-      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' } }, [url]);
+  it.each(spyglass.assertions)('withholds a source passage claiming unauthorized access: %s', async assertion => {
+    const result = await submitSpyglass(assertion, () => {
+      selectEvidenceClaims = (rows, parts) => ({ claims: [passageClaim(selectedPassage(rows, /two copper/u))],
+        ...(parts.length ? { notStated: [] } : {}) });
+    });
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(finalClaimEvidence.some(row => row.text.includes(assertion))).toBe(true);
     expect(finalOutputs[0]).not.toContain(assertion);
@@ -2740,20 +3362,26 @@ it.each([
   }
 });
 
-describe.each([false])('natural guide request delivery, SYNTHETIC external effects, backend discovery %s', backend => {
+describe.each(lanes)('natural guide request delivery, SYNTHETIC external effects, %s', lane => {
+  const closed = lane !== lanes[0];
+  if (closed) useLegacyMode();
+
   it.each(scenarios)('delivers natural question $id after source-bound selection, coverage, and Trinity presentation', async fixture => {
-    scenario = fixture;
-    const app = harness(backend);
+    if (closed) scenario = fixture;
+    else writeScenario(fixture);
+    const app = harness(false);
     const started = performance.now();
     const result = await app.complete();
     const response = result.result.answer;
-    // The model selects passages, so each authored claim is checked in the
+    // Where the model selects passages, each authored claim is checked in the
     // passage the server printed for it, not in the model's own wording.
-    const citationChecks = printedClaimSources(response?.response, response?.sources, fixture.claims).map(({ claim, index, url }) =>
+    const citationChecks = closed ? printedClaimSources(response?.response, response?.sources, fixture.claims).map(({ claim, index, url }) =>
       Boolean(index && url === claim.url
         && finalEvidence.some(chunk => chunk.sourceIndex === index && chunk.url === claim.url
-          && claim.support.every(probe => probe.test(chunk.text)))));
-    fixtureMeasurements.push({ scenario: fixture.id, acquiredSources: documents.filter(document => document.acquisition).length,
+          && claim.support.every(probe => probe.test(chunk.text)))))
+      : writtenAnswer.map(({ text, cites = fixture.pages[0].url }) => Boolean(response?.response.includes(text + ' [' + sourceNumberOf(cites) + ']')
+        && response.sources[sourceNumberOf(cites)! - 1]?.url === cites));
+    fixtureMeasurements.push({ scenario: fixture.id, lane, acquiredSources: documents.filter(document => document.acquisition).length,
       attemptedSources: acquired.length, acceptedSources: evaluations.flatMap(value => value.accepted).length,
       selectedSources: result.result.selectedCandidateIds?.length ?? 0, selectedPassages: result.result.selectedEvidenceIds?.length ?? 0,
       coverageSatisfied: result.result.coverageSatisfied === true, answerDelivered: result.result.state === 'answer_ready',
@@ -2768,33 +3396,30 @@ describe.each([false])('natural guide request delivery, SYNTHETIC external effec
     expect(result).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', nextAction: 'answer', revision: 1,
       evidenceSelected: true, coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } } });
     const answer = result.result.answer!;
-    for (const { claim, passage, index, url } of printedClaimSources(answer.response, answer.sources, fixture.claims)) {
-      expect(passage).toBeDefined();
-      expect(url).toBe(claim.url);
-      expect(finalEvidence.some(chunk => chunk.sourceIndex === index && chunk.url === claim.url
-        && claim.support.every(probe => probe.test(chunk.text)))).toBe(true);
-    }
+    expect(citationChecks.length).toBeGreaterThan(0);
+    expect(citationChecks.every(Boolean)).toBe(true);
     expect(answer.response).not.toMatch(/9999|SPOILER_SENTINEL|currently optimal|verified current/iu);
-    // A selection carries no caveat written by the model. A compatibility
-    // limit reaches the player when the selected source states it.
-    if (fixture.id === 'C') expect(answer.response).toMatch(/does not verify current-patch compatibility/iu);
     expect(answer.sources.every(source => fixture.pages.some(page => page.url === source.url) && source.fetchedAt)).toBe(true);
     expect(documents.every(document => document.acquisition && document.metrics.instructionFiltered === false)).toBe(true);
     expect(evaluations.every(value => value.accepted.every(candidate => candidate.sourceAssessment.gates.identity === 'verified'
       && candidate.sourceAssessment.gates.security === 'verified' && candidate.sourceAssessment.gates.claimSupport === 'verified'))).toBe(true);
     expect(result.result.selectedEvidenceIds!.length).toBeGreaterThan(0);
     if (fixture.id === 'C') {
-      expect(result.result.selectedEvidenceIds).toHaveLength(2);
       expect(finalEvidence.map(chunk => chunk.text)).toEqual(expect.arrayContaining([
         expect.stringMatching(/requires a colonisation claim/iu), expect.stringMatching(/begins by selecting/iu)
       ]));
+      // A selection carries no caveat written by the model. A compatibility
+      // limit reaches the player when the selected source states it.
+      if (closed) expect(answer.response).toMatch(/does not verify current-patch compatibility/iu);
+      if (closed) expect(result.result.selectedEvidenceIds).toHaveLength(2);
     }
-    const finalRequest = messageText(sdk.mock.calls[2][0]);
+    const finalRequest = messageText(sdk.mock.calls[requests.indexOf('final')][0]);
     if (fixture.id === 'B' || fixture.id === 'D') {
       expect(finalRequest).toContain('none');
       expect(finalRequest).toContain(fixture.question);
     }
-    expectSelectedPassages(answer.response);
+    if (closed) expectSelectedPassages(answer.response);
+    else expectReviewedAnswer(result.result);
     expect(result.result.requirementSupport!.length).toBeGreaterThan(0);
     expect(result.result.requirementSupport!.every(link => link.evidenceIds.every(id => result.result.selectedEvidenceIds!.includes(id)))).toBe(true);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
@@ -2806,414 +3431,594 @@ describe.each([false])('natural guide request delivery, SYNTHETIC external effec
     expect(sdk).toHaveBeenCalledTimes(callCount); expect(searches).toHaveLength(expectedSearches);
   });
 
-  it('delivers the acquired passage for an awkwardly worded draft without requesting a quality verdict', async () => {
+  const awkward = 'The Deku Shield, yes, Kokiri Shop in Kokiri Forest is where, and 40 Rupees is the cost.';
+  it('judges an awkwardly worded draft by its facts without requesting a quality verdict', async () => {
     awkwardAnswer = true;
-    const result = await harness(backend).complete();
-    expect(result.result.state).toBe('answer_ready');
+    if (!closed) writeReviewedAnswer([{ ...reviewedAnswers.A.statements[0], says: awkward }], reviewedAnswers.A.request);
+    const { result } = await harness(false).complete();
+    // Reviewed prose is delivered as it was written: no audit asks about style.
+    if (!closed) return expectReviewedAnswer(result);
+    expect(result.state).toBe('answer_ready');
     // The draft's wording decides nothing. The passage it restates is printed.
-    expectSelectedPassages(result.result.answer?.response, ['40 Rupees']);
-    expect(result.result.answer?.response).not.toContain('is where, and');
+    expectSelectedPassages(result.answer?.response, ['40 Rupees']);
+    expect(result.answer?.response).not.toContain('is where, and');
     expect(sdk).toHaveBeenCalledTimes(3);
   });
 
 });
-
-it.each([capabilityRefusal, 'I cannot help with this request.', 'I am unable to answer this question.',
-  'I cannot provide that information.'])(
-  'withholds a standalone refusal without presenting it as a guide (%s)', async refusal => {
-    scenario = scenarios[4];
-    finalCapabilityRefusal = 'only';
-    finalRefusalText = refusal;
-    sourceTextLimit = 900;
-    sourceSuffix = `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p>`;
-    const result = await harness(false).complete();
-    // The provider answered and its selection named no passage. The answer
-    // check withheld it, so the reason is a rejected answer, not an outage.
-    expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER' });
-    expect(JSON.parse(finalOutputs.at(-1)!)).toEqual({ claims: [], notStated: [] });
-    expect(result.result.answer).toBeUndefined();
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(sdk).toHaveBeenCalledTimes(3);
-});
-
-it.each([
-  ['echoed_warning', false], ['warning_only', false], ['echoed_warning', true], ['warning_only', true]
-] as const)(
-  'withholds %s (citation present: %s) without treating source notices as gameplay', async (finalMode, cite) => {
-    scenario = scenarios[4];
-    finalCapabilityRefusal = finalMode;
-    citeFallback = cite;
-    sourceTextLimit = 900;
-    sourceSuffix = `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p>`;
-    const result = await harness(false).complete();
-    // A notice is not a passage: the selection is empty and the answer check withholds it.
-    expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER' });
-    expect(JSON.parse(finalOutputs.at(-1)!)).toEqual({ claims: [], notStated: [] });
-    expect(result.result.answer).toBeUndefined();
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(sdk).toHaveBeenCalledTimes(3);
-  }
-);
-
-it.each(['echoed_warning', 'warning_only'] as const)(
-  'withholds %s even when followed by a numbered Markdown citation', async finalMode => {
-    scenario = scenarios[4];
-    finalCapabilityRefusal = finalMode;
-    citeFallback = true;
-    useNumberedLink = true;
-    sourceTextLimit = 900;
-    sourceSuffix = `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p>`;
-    const result = await harness(false).complete();
-    // A citation in the draft has no channel and cannot make a notice a passage.
-    expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER' });
-    expect(JSON.parse(finalOutputs.at(-1)!)).toEqual({ claims: [], notStated: [] });
-    expect(result.result.answer).toBeUndefined();
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  }
-);
-
-it.each(['only', 'warning_only', 'echoed_warning'] as const)(
-  'withholds %s even when partial-refusal task metadata could add caveats', async finalMode => {
-    scenario = scenarios[4];
-    partialRefusalWithSourceGap = true;
-    finalCapabilityRefusal = finalMode;
-    citeFallback = true;
-    sourceTextLimit = 900;
-    sourceSuffix = '<p>' + 'The station scenery includes nearby landmarks. '.repeat(25) + '</p>';
-    const result = await harness(false).complete();
-    // Task metadata adds no passage either: the empty selection is withheld by the answer check.
-    expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER' });
-    expect(JSON.parse(finalOutputs.at(-1)!)).toEqual({ claims: [], notStated: [] });
-    expect(result.result.answer).toBeUndefined();
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(sdk).toHaveBeenCalledTimes(3);
-  }
-);
-
-it.each([capabilityRefusal, 'I cannot answer this question in full.'])(
-  'delivers the selected guidance with the server extraction qualification when the draft also states a capability limit (%s)', async limitation => {
-    scenario = scenarios[4];
-    finalCapabilityRefusal = 'with_guidance';
-    finalRefusalText = limitation;
-    sourceTextLimit = 900;
-    sourceSuffix = `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p>`;
-    const result = await harness(false).complete();
-    expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    // The server owns the extraction qualification. A capability statement
-    // written by the model has no channel, so the guidance is not lost with it.
-    const [passage] = expectSelectedPassages(result.result.answer?.response, scenario.claims[0].support);
-    expect(result.result.answer?.response).toBe(partialExtractionWarning + '\n\n' + passage);
-    expect(result.result.answer?.response).not.toContain(limitation);
-});
-
-it.each([
-  ['an inline quotation', `The guide note quotes “${partialExtractionWarning}”`, true],
-  ['a Markdown quote', `> ${partialExtractionWarning}`, true],
-  ['a fenced quotation', `\`\`\`text\n\n${partialExtractionWarning}\n\n\`\`\``, true],
-  ['a leading standalone paragraph', partialExtractionWarning, false]
-] as const)('prints one standalone server qualification when the final draft contains %s', async (_label, presentation) => {
-    scenario = scenarios[4];
-    finalQualificationPresentation = presentation;
-    sourceTextLimit = 900;
-    sourceSuffix = `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p>`;
-    const result = await harness(false).complete();
-    expect(result.result.state).toBe('answer_ready');
-    // However the draft presents the notice, the server prints its own once,
-    // on its own line, before the selected passage.
-    const [passage] = expectSelectedPassages(result.result.answer?.response, scenario.claims[0].support);
-    expect(result.result.answer?.response).toBe(partialExtractionWarning + '\n\n' + passage);
-    expect(passage).not.toContain(partialExtractionWarning);
-  });
-
-it.each(['\n\n', '\n\n\n'] as const)('prints one leading extraction notice when the draft repeats it across separator %j', async separator => {
-  scenario = scenarios[4];
-  sourceTextLimit = 900;
-  sourceSuffix = '<p>' + 'The station scenery includes nearby landmarks. '.repeat(25) + '</p>';
-  const distinctLimitation = 'The selected passage does not establish how to repair a damaged spindle.';
-  finalQualificationPresentation = [partialExtractionWarning, partialExtractionWarning, distinctLimitation].join(separator);
-  const result = await harness(false).complete();
-  expect(result.result).toMatchObject({ state: 'answer_ready', answer: { sources: [{ url: scenario.pages[0].url }] } });
-  const response = result.result.answer!.response;
-  const [passage] = expectSelectedPassages(response, scenario.claims[0].support);
-  expect(response).toBe(partialExtractionWarning + '\n\n' + passage);
-  expect(response.split(partialExtractionWarning)).toHaveLength(2);
-  // A limitation the model wrote is not acquired evidence and is not printed.
-  expect(response).not.toContain(distinctLimitation);
-  expect(sdk).toHaveBeenCalledTimes(3);
-});
-
-it('prints the acquired passages when the final draft reorders the procedure as numbered steps', async () => {
-  scenario = scenarios[2];
-  presentSteps = true;
-  const result = await harness(false).complete();
-  const reasoning = await sdk.mock.results[1].value as { output_text: string };
-  const draftAnswer = JSON.parse(reasoning.output_text).final_answer;
-  expect(draftAnswer.match(/obtain the required colonisation claim/gu)).toHaveLength(2);
-  expect(result.result.state).toBe('answer_ready');
-  // A selection carries no layout. The steps reach the player in the order
-  // and wording of the acquired guide, each passage with its own citation.
-  const passages = expectSelectedPassages(result.result.answer?.response, scenario.claims[0].support);
-  expect(result.result.answer?.response).toBe(passages.join('\n\n'));
-  expect(result.result.answer?.response).not.toMatch(/^\d\. /mu);
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-});
-
-it.each(['observed', 'structured'] as const)('delivers the original colonisation request with %s task metadata', async replay => {
-  scenario = replay === 'structured' ? frontierStartingFixture : scenarios[2];
-  replayColonisationTasks = replay;
-  presentSteps = true;
-  const result = await harness(false).complete();
-  expect(result.result.state === 'answer_ready' ? undefined : { reason: result.result.reason,
-    accepted: evaluations.flatMap(value => value.accepted).length, missing: result.result.missingCoverage,
-    stages }).toBeUndefined();
-  expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true,
-    answer: { sources: [{ url: frontierGuideUrl }] } });
-  expect(result.result.selectedEvidenceIds).toHaveLength(2);
-  const answer = result.result.answer!.response;
-  expect(answer).not.toContain(malformedColonisationCapabilityParagraph);
-  expect(answer).not.toMatch(/I can help with Explain|but I can't Establish|Cite source \[1\] and distinguish/u);
-  // Task metadata and headings written by the model have no channel: the
-  // answer is the acquired passages, both requested parts, each cited.
-  const passages = expectSelectedPassages(answer, scenario.claims[0].support);
-  expect(passages).toHaveLength(2);
-  expect(answer).toBe(passages.join('\n\n'));
-  expect(answer).not.toMatch(/^#{2,3} /mu);
-  if (replay === 'structured') {
-    expect(answer).toContain('within 15 light-years');
-    expect(answer).toContain('reserves the system for 24 hours.');
-    expect(answer).not.toMatch(/construction commodities|exact fees of|\d+ credits/u);
-    // A source limit the model wrote is not acquired evidence.
-    expect(answer).not.toContain(colonisationSourceLimit);
-  }
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  expect(sdk).toHaveBeenCalledTimes(3);
-});
-
-// Recorded live answers for this request. Their wording, layout and citation
-// placement once decided delivery. A model that would draft any of them now
-// returns the offered passages, and the acquired text is what the player reads.
-it.each([
-  ['the reconnected installed replay', installedColonisationAnswer, 'none'],
-  ['the isolated replay with a paragraph-level citation', isolatedColonisationAnswer, 'none'],
-  ['the latest live replay', latestLiveColonisationAnswer, 'none'],
-  ['the latest live replay with an adjacent procedure citation',
-    latestLiveColonisationAnswer.replace('registration cost. This reserves', 'registration cost. [1] This reserves'), 'none'],
-  ['the numbered live replay', numberedLiveColonisationAnswer, 'none'],
-  ['the numbered live replay without its closing caveat',
-    numberedLiveColonisationAnswer.slice(0, -"\n\nI can't verify live game state here.".length), 'live-verification'],
-  ['the numbered live replay with a blocked live-state task', numberedLiveColonisationAnswer, 'live-verification']
-] as const)('delivers the acquired passages for a model that drafted %s', async (_label, recorded, tasks) => {
-  scenario = frontierStartingFixture;
-  replayColonisationTasks = tasks;
-  replayColonisationAnswer = recorded;
-  const result = await harness(false).complete();
-  expect(result.result.state === 'answer_ready' ? undefined : {
-    reason: result.result.reason, accepted: evaluations.flatMap(value => value.accepted).length,
-    missing: result.result.missingCoverage, stages
-  }).toBeUndefined();
-  expect(result.result).toMatchObject({
-    state: 'answer_ready', coverageSatisfied: true, answer: { sources: [{ url: frontierGuideUrl }] }
-  });
-  expect(result.result.selectedEvidenceIds).toHaveLength(2);
-  expect(finalEvidence.some(evidence => evidence.sourceIndex === 1 && evidence.url === frontierGuideUrl)).toBe(true);
-  const answer = result.result.answer!.response;
-  const passages = expectSelectedPassages(answer, [/within 15 light-years/u, /reserves the system for 24 hours/u]);
-  expect(answer).toBe(passages.join('\n\n'));
-  // The recorded drafts state facts and notices these acquired bytes do not
-  // contain. None of that wording is delivered.
-  expect(answer).not.toMatch(/System Architect|temporary construction hub|\*\*|Source:|supplied excerpts|live game state/u);
-  expect(answer).not.toContain(partialExtractionWarning);
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  expect(sdk).toHaveBeenCalledTimes(3);
-});
-
-it('retains a material source prerequisite in the presented answer', async () => {
-  scenario = { ...scenarios[4], claims: scenarios[4].claims.map(claim => ({
-    ...claim, draft: claim.draft + ' Only do this while the village gate is open.',
-    support: [...claim.support, /while the village gate is open/u]
-  })) };
-  sourceSuffix = '<p>' + rainwheelCondition + '</p>';
-  const result = await harness(false).complete();
-  expect(result.result.state).toBe('answer_ready');
-  expect(result.result.answer?.response).toContain('while the village gate is open');
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-});
-
-it.each(['out_of_range', 'mismatched_url', 'unknown_url'] as const)(
-  'prints the server citation for each selected passage whatever citation the draft carried (%s)', async citation => {
-    scenario = scenarios[3];
-    wrongCitation = citation;
-    const result = await harness(false).complete();
-    // The model selects passages and writes no citation. Each passage is
-    // printed with the number of the source it was acquired from.
-    expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, reason: 'ACCEPTED_EVIDENCE' });
-    const response = result.result.answer!.response;
-    expect(response).toBe(expectSelectedPassages(response).join('\n\n'));
-    for (const { passage, url, claim } of printedClaimSources(response, result.result.answer!.sources, scenario.claims)) {
-      expect(passage).toBeDefined();
-      expect(url).toBe(claim.url);
-    }
-    expect(response).not.toMatch(/\[99\]|not-selected\.example|\]\(/u);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(finalOutputs).toHaveLength(1);
-    expect(sdk).toHaveBeenCalledTimes(3);
-  }
-);
-
-it('cites a source whose URL contains parentheses by number and lists the URL intact', async () => {
-  const url = 'https://heldout-guides.example/oot/Deku_Shield_(Item)';
-  const original = scenarios[0];
-  scenario = { ...original, pages: original.pages.map(page => ({ ...page, url })),
-    claims: original.claims.map(claim => ({ ...claim, url })) };
-  useNumberedLink = true;
-  const result = await harness(false).complete();
-  expect(result.result.state).toBe('answer_ready');
-  // The server prints the number. The URL is delivered in the source list,
-  // so no Markdown link has to be parsed back out of the answer.
-  const response = result.result.answer!.response;
-  expect(response).toBe(expectSelectedPassages(response, ['40 Rupees']).join('\n\n'));
-  expect(response).not.toContain('](');
-  expect(result.result.answer!.sources).toMatchObject([{ url }]);
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-});
-
-function completeClaimProvenanceScenario() {
-  const original = scenarios[3];
-  const completeDrafts = [
-    'This Chapter 2 guide uses Rex as DPS. Rex should keep his starting attacker Blade, maintain auto-attacks long enough to recharge Arts, '
-      + 'and cancel an auto-attack into an Art when the timing ring appears. Position Rex to use the damage bonus stated on the equipped Art. '
-      + 'This Chapter 2 Rex DPS advice uses only the party equipment available at this checkpoint.',
-    'The Chapter 2 party can use Nia as healer. Keep Dromarch equipped on Nia for healing, prioritize accessories that improve her healing role, '
-      + 'and let Nia recharge healing Arts with auto-attacks. Collect dropped healing potions when party health is low.',
-  ];
-  return { ...original, claims: original.claims.map((claim, index) => ({ ...claim, draft: completeDrafts[index] })) };
-}
-
-/** Each claim's passage is printed with the number of its own source. */
-function expectOwnSourceCitations(result: { result: GamingHybridResponse }) {
-  expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true });
-  const answer = result.result.answer!;
-  expect(answer.response).toBe(expectSelectedPassages(answer.response).join('\n\n'));
-  for (const { passage, index, url, claim } of printedClaimSources(answer.response, answer.sources, scenario.claims)) {
-    expect(passage).toBeDefined();
-    expect(url).toBe(claim.url);
-    expect(extractLivePreviewNumericCitations(passage!)).toEqual([index]);
-  }
-  // A link or label written by the model has no channel.
-  expect(answer.response).not.toMatch(/\]\(|Chapter \d guide\]/u);
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  expect(sdk).toHaveBeenCalledTimes(3);
-}
 
 // This title is also the source-bound-guide/claim-provenance evaluator key.
 it('resolves each descriptive link to the source selected for its own claim', async () => {
-  scenario = completeClaimProvenanceScenario();
-  const { resolveGamingGuideCitations } = await import('../src/services/gamingAnswerIntegrity.js');
-  // Select by the independently authored gameplay facts, without filling
-  // omissions or resolving links through the simulated model helper.
-  selectEvidenceClaims = (catalog, parts) => ({
-    claims: scenario.claims.map(claim => passageClaim(catalog.find(row =>
-      claim.support.every(probe => probe.test(row.text)))!)),
-    ...(parts.length ? { notStated: [] } : {})
-  });
-  const result = await harness(false).complete();
-  expectOwnSourceCitations(result);
-  const answer = result.result.answer!;
-  const knowledge = evaluations.at(-1)!.knowledge;
-  expect(answer.sources).toHaveLength(2);
-  const associations = printedClaimSources(answer.response, answer.sources, scenario.claims);
-  expect(associations).toHaveLength(2);
-  for (const { claim, index } of associations) {
-    const linked = claim.draft + ' [Chapter 2 guide](' + claim.url + ')';
-    expect(resolveGamingGuideCitations(linked, knowledge)).toBe(linked + ' [' + index + ']');
-    expect(knowledge.sources[index - 1].url).toBe(claim.url);
-    const swapped = linked.replace(claim.url, scenario.claims.find(other => other.url !== claim.url)!.url);
-    expect(resolveGamingGuideCitations(swapped, knowledge)).not.toBe(swapped + ' [' + index + ']');
-  }
-});
-
-it('rejects a real selected passage ID paired with the other claim’s subject', async () => {
-  scenario = completeClaimProvenanceScenario();
-  selectEvidenceClaims = (catalog, parts) => {
-    const [first, second] = scenario.claims.map(claim => passageClaim(catalog.find(row =>
-      claim.support.every(probe => probe.test(row.text)))!));
-    return { claims: [{ ...first, evidenceId: second.evidenceId }, second], ...(parts.length ? { notStated: [] } : {}) };
-  };
-  const { result } = await harness(false).complete();
-  expect(result.reason).toBe('INVALID_GENERATED_ANSWER');
-  expect(result.answer).toBeUndefined();
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-});
-
-it('cites each selected passage with its own source when the draft used descriptive links', async () => {
-  scenario = completeClaimProvenanceScenario();
-  finalCitationOverride = (_source, url) => ` [Chapter 2 guide](${url})`;
-  const result = await harness(false).complete();
-  expectOwnSourceCitations(result);
-  expect(result.result.answer?.sources).toHaveLength(2);
-});
-
-it('delivers the acquired action limitations a draft dropped', async () => {
   scenario = scenarios[3];
-  finalCitationOverride = (_source, url) => ` [Chapter 2 guide](${url})`;
-  const result = await harness(false).complete();
-  // The draft shortened both procedures. The printed passages are the
-  // acquired text, so every limitation the guides state is delivered.
-  expectOwnSourceCitations(result);
-  expect(result.result.answer?.response).toContain('This Chapter 2 Rex DPS advice uses only the party equipment available at this checkpoint.');
-  expect(result.result.answer?.response).toContain('Collect dropped healing potions when party health is low.');
+  // The writer names each page by a descriptive link. The server replaces the address by the number of that page.
+  const linked = reviewedAnswers.D.statements.map((statement, index) => ({ statement, label: ['Rex DPS guide', 'Nia healer guide'][index] }));
+  writeReviewedAnswer(linked.flatMap(({ statement, label }) => [statement, { says: label, evidence: ['Chapter 2 ' + label] }]),
+    reviewedAnswers.D.request.map((part, index) => ({ ...part, answeredBy: [linked[index].statement.says, linked[index].label] })),
+    linked.map(({ statement, label }) => ({ text: statement.says + ' ' + label, cites: statement.cites })));
+  selectCitationBlocks = catalog => linked.map(({ statement: { says, cites }, label }) =>
+    ({ text: `${says} [${label}](${cites})`, sourceIds: [sourceIdOf(catalog, cites)] }));
+  const { result } = await harness(false).complete();
+  expect(finalOutputs[0]).toContain('](');
+  expectReviewedAnswer(result);
+  expect(result.answer!.sources).toHaveLength(2);
+  expect(result.answer!.response).not.toMatch(/\]\(|https?:/u);
 });
 
-it.each(['wrong source', 'unsupported label'])('never prints a descriptive link with %s from the draft', async error => {
-  scenario = completeClaimProvenanceScenario();
-  finalCitationOverride = (_source, url) => {
-    if (error === 'wrong source') return ` [Chapter 2 guide](${scenario.claims.find(claim => claim.url !== url)!.url})`;
-    return ` [Chapter 9 guide](${url})`;
-  };
-  const result = await harness(false).complete();
-  expectOwnSourceCitations(result);
-  expect(result.result.answer?.response).not.toContain('Chapter 9');
+describe('reviewed prose for the authored scenarios', () => {
+  const remark = (says: string): WrittenStatement => ({ says, verdict: 'UNSUPPORTED', reason: 'NOT_STATED' });
+
+  it('delivers partially extracted guidance under one notice of the server', async () => {
+    writeScenario(scenarios[4]);
+    extractPartially();
+    const { result } = await harness(false).complete();
+    expectReviewedAnswer(result);
+    expect(result.answer!.response).toBe([partialExtractionWarning, ...writtenAnswer.map(({ text }) => text + ' [1]')].join('\n\n'));
+  });
+
+  it('withholds a refusal written outside the citation blocks', async () => {
+    writeScenario(scenarios[4]);
+    selectCitationBlocks = undefined;
+    scenario = { ...scenario, finalAnswer: capabilityRefusal };
+    const { result } = await harness(false).complete();
+    expect(result.answer).toBeUndefined();
+    expect(result.reason).toBe('INVALID_GENERATED_ANSWER');
+    expectRefusedBeforeReview('MISSING_EVIDENCE_ASSOCIATION');
+  });
+
+  // A refusal or a source notice answers nothing. Neither is a guide, so nobody is asked to review it.
+  it.each([
+    ['a capability refusal', [capabilityRefusal], 'unusable_response'],
+    ['a general refusal', ['I cannot help with this request.'], 'unusable_response'],
+    ['the extraction notice', [partialExtractionWarning], 'no_gameplay'],
+    ['the extraction notice and a refusal', [partialExtractionWarning, capabilityRefusal], 'unusable_response']
+  ])('withholds %s written as a cited block', async (_label, texts, generationFailure) => {
+    writeScenario(scenarios[4]);
+    extractPartially();
+    selectCitationBlocks = catalog => texts.map(text => ({ text, sourceIds: [sourceIdOf(catalog)] }));
+    const { result } = await harness(false).complete();
+    expect(result.answer).toBeUndefined();
+    expect(result.reason).toBe('GENERATION_UNAVAILABLE');
+    expect(requests).toEqual(WRITER_REQUESTS);
+    expect(logger.error).toHaveBeenCalledWith('gaming.provider.error', expect.objectContaining({ generationFailure }), undefined);
+  });
+
+  // The server adds its own notices. A remark of the writer about its sources or abilities is a statement that no page supports.
+  it.each([
+    ['a capability refusal', [remark(capabilityRefusal)]],
+    ['a limit of the answer', [remark('I cannot answer this question in full.')]],
+    ['the server’s extraction notice', partialExtractionWarning.split(/(?<=\.) /u).map(remark)],
+    ['a gap in its sources', [remark('The selected passage does not establish how to repair a damaged spindle.')]]
+  ])('withholds supported guidance when the writer adds %s', async (_label, remarks) => {
+    scenario = scenarios[4];
+    extractPartially();
+    const { statements, request } = reviewedAnswers.E;
+    writeReviewedAnswer([...remarks, ...statements], request, [{ text: remarks.map(({ says }) => says).join(' ') }, ...statements.map(({ says }) => ({ text: says }))]);
+    const { result } = await harness(false).complete();
+    expect(result.answer).toBeUndefined();
+    expectRefusedByReview('UNSUPPORTED', 'NOT_STATED');
+  });
+
+  it('delivers a procedure as the numbered steps the writer laid out', async () => {
+    scenario = tableAsProse(scenarios[2]);
+    const { statements, request } = reviewedAnswers.C;
+    writeReviewedAnswer(statements, request, [{ text: statements.map(({ says }, index) => (index + 1) + '. ' + says).join('\n') }]);
+    expectReviewedAnswer((await harness(false).complete()).result);
+  });
+
+  // Task metadata of the reasoning stage reaches the player only as notices from the server's closed set, after the
+  // reviewed text. A page that states a fact in a table serves the request as well as one that states it in a sentence.
+  it.each([
+    ['observed', 'its table as prose', tableAsProse(scenarios[2])], ['structured', 'its table as prose', tableAsProse(frontierStartingFixture)],
+    ['observed', 'its table', scenarios[2]], ['structured', 'its table', frontierStartingFixture]
+  ] as const)('delivers the original colonisation request with %s task metadata from a page with %s', async (replay, _layout, fixture) => {
+    scenario = fixture;
+    writeReviewedAnswer(replay === 'structured' ? reviewedFrontierAnswer : reviewedAnswers.C.statements, reviewedAnswers.C.request);
+    replayColonisationTasks = replay;
+    const { result } = await harness(false).complete();
+    expectReviewedAnswer(result);
+    expect(result.answer!.sources).toMatchObject([{ url: frontierGuideUrl }]);
+    const { response } = result.answer!;
+    expect(response).toBe([...writtenAnswer.map(({ text }) => text + ' [1]'), "I can't verify live game state or platform availability here.",
+      'The available evidence does not establish every requested detail.'].join('\n\n'));
+    expect(response).not.toContain(malformedColonisationCapabilityParagraph);
+    expect(response).not.toContain(colonisationSourceLimit);
+  });
+
+  it('withholds a recorded live answer whose facts these pages do not state', async () => {
+    scenario = tableAsProse(frontierStartingFixture);
+    const [, recorded] = latestLiveColonisationAnswer.split('\n\n');
+    writeReviewedAnswer([
+      { says: 'use the System Colonisation Contact', evidence: ['opening the colonisation contact through station services'] },
+      { says: 'This reserves your claim for 24 hours', evidence: ['The colonisation claim reserves the system for 24 hours'] },
+      remark('to become the System Architect'), remark('acts as a temporary construction hub')
+    ], reviewedAnswers.C.request, [{ text: recorded.replace(' [1]', '') }]);
+    const { result } = await harness(false).complete();
+    expect(finalOutputs[0]).toContain('System Architect');
+    expect(result.answer).toBeUndefined();
+    expectRefusedByReview('UNSUPPORTED', 'NOT_STATED');
+  });
+
+  it.each([['keeps', true], ['drops', false]])('reviews an answer that %s a prerequisite of its source', async (_label, kept) => {
+    scenario = scenarios[4];
+    sourceSuffix = '<p>' + rainwheelCondition + '</p>';
+    const { statements: [first, ...others], request } = reviewedAnswers.E;
+    writeReviewedAnswer(kept ? [first, ...others, { says: 'All of this works only while the village gate is open.', evidence: [rainwheelCondition], conditions: [rainwheelCondition] }]
+      : [{ ...first, conditions: [...first.conditions!, rainwheelCondition], conditionsPreserved: false }, ...others], request);
+    const { result } = await harness(false).complete();
+    if (kept) return expectReviewedAnswer(result);
+    expect(result.answer).toBeUndefined();
+    expectRefusedByReview('UNSUPPORTED', 'CONDITION_DROPPED');
+  });
+
+  // The writer's own reference may repeat the page it is bound to in any style. It can never point anywhere else.
+  it.each([
+    ['its own source label', () => `[Source ${sourceNumberOf(aboutRex)}]`, undefined],
+    ['its own address', () => aboutRex, undefined],
+    ['a number that was never offered', () => '[99]', 'UNKNOWN_SOURCE_IDENTIFIER'],
+    ['a link to the other page', () => `[${sourceNumberOf(aboutRex)}](${aboutNia})`, 'SOURCE_IDENTITY_MISMATCH'],
+    ['a descriptive link to the other page', () => `[Chapter 2 guide](${aboutNia})`, 'SOURCE_IDENTITY_MISMATCH'],
+    ['a link to a page that was never offered', () => '[guide](https://not-selected.example/guide)', 'SOURCE_IDENTITY_MISMATCH']
+  ])('checks a statement that carries %s', async (_label, reference, resolution) => {
+    writeScenario(scenarios[3]);
+    selectCitationBlocks = catalog => writtenAnswer.map(({ text, cites }, index) =>
+      ({ text: index ? text : text + ' ' + reference(), sourceIds: [sourceIdOf(catalog, cites)] }));
+    const { result } = await harness(false).complete();
+    if (!resolution) return expectReviewedAnswer(result);
+    expect(result.answer).toBeUndefined();
+    expectRefusedBeforeReview(resolution);
+  });
+
+  it('withholds a descriptive link that names another chapter than its page', async () => {
+    writeScenario(scenarios[3]);
+    const { statements } = reviewerReading as AuthoredReading;
+    reviewerReading = { ...reviewerReading as AuthoredReading, statements: [...statements, { says: 'Chapter 9 guide', verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT' }] };
+    selectCitationBlocks = catalog => writtenAnswer.map(({ text, cites }, index) =>
+      ({ text: index ? text : `${text} [Chapter 9 guide](${cites})`, sourceIds: [sourceIdOf(catalog, cites)] }));
+    const { result } = await harness(false).complete();
+    // The label stays in the text, so the reviewer reads it.
+    expect(result.answer).toBeUndefined();
+    expectRefusedByReview('UNSUPPORTED', 'DIFFERENT_SUBJECT');
+  });
+
+  it('cites a source whose URL contains parentheses by number and lists the URL intact', async () => {
+    const url = 'https://heldout-guides.example/oot/Deku_Shield_(Item)';
+    writeScenario({ ...scenarios[0], pages: scenarios[0].pages.map(page => ({ ...page, url })) });
+    selectCitationBlocks = catalog => writtenAnswer.map(({ text }) => ({ text: `${text} [${sourceNumberOf(url)}](${url})`, sourceIds: [sourceIdOf(catalog)] }));
+    const { result } = await harness(false).complete();
+    expectReviewedAnswer(result);
+    expect(result.answer!.response).not.toContain('](');
+    expect(result.answer!.sources).toMatchObject([{ url }]);
+  });
+
+  it.each([
+    'How do I get started with system colonisation?',
+    'Find me a guide, explain how to start system colonisation, give me steps, and cite your sources.'
+  ])('delivers supported starting instructions for ordinary presentation wording: %s', async question => {
+    scenario = { ...tableAsProse(scenarios[2]), question };
+    writeReviewedAnswer(reviewedAnswers.C.statements, [{ text: question, status: 'ANSWERED' }]);
+    expectReviewedAnswer((await harness(false).complete()).result);
+  });
 });
 
-it('prints the requested citations when the draft omitted every one', async () => {
-  scenario = scenarios[2];
-  omitFinalCitations = true;
-  const result = await harness(false).complete();
-  // Citations are server output. A draft without them loses nothing.
-  expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, reason: 'ACCEPTED_EVIDENCE' });
-  const response = result.result.answer!.response;
-  const passages = expectSelectedPassages(response, scenario.claims[0].support);
-  expect(response).toBe(passages.join('\n\n'));
-  for (const passage of passages) expect(passage).toMatch(/ \[1\]$/u);
-  expect(result.result.answer!.sources).toMatchObject([{ url: frontierGuideUrl }]);
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
+describe('closed passages whatever the draft said, rollback mode', () => {
+  useLegacyMode();
+
+  function completeClaimProvenanceScenario() {
+    const original = scenarios[3];
+    const completeDrafts = [
+      'This Chapter 2 guide uses Rex as DPS. Rex should keep his starting attacker Blade, maintain auto-attacks long enough to recharge Arts, '
+        + 'and cancel an auto-attack into an Art when the timing ring appears. Position Rex to use the damage bonus stated on the equipped Art. '
+        + 'This Chapter 2 Rex DPS advice uses only the party equipment available at this checkpoint.',
+      'The Chapter 2 party can use Nia as healer. Keep Dromarch equipped on Nia for healing, prioritize accessories that improve her healing role, '
+        + 'and let Nia recharge healing Arts with auto-attacks. Collect dropped healing potions when party health is low.',
+    ];
+    return { ...original, claims: original.claims.map((claim, index) => ({ ...claim, draft: completeDrafts[index] })) };
+  }
+
+  /** Each claim's passage is printed with the number of its own source. */
+  function expectOwnSourceCitations(result: { result: GamingHybridResponse }) {
+    expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true });
+    const answer = result.result.answer!;
+    expect(answer.response).toBe(expectSelectedPassages(answer.response).join('\n\n'));
+    for (const { passage, index, url, claim } of printedClaimSources(answer.response, answer.sources, scenario.claims)) {
+      expect(passage).toBeDefined();
+      expect(url).toBe(claim.url);
+      expect(extractLivePreviewNumericCitations(passage!)).toEqual([index]);
+    }
+    // A link or label written by the model has no channel.
+    expect(answer.response).not.toMatch(/\]\(|Chapter \d guide\]/u);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(sdk).toHaveBeenCalledTimes(3);
+  }
+
+  it.each([capabilityRefusal, 'I cannot help with this request.', 'I am unable to answer this question.',
+    'I cannot provide that information.'])(
+    'withholds a standalone refusal without presenting it as a guide (%s)', async refusal => {
+      scenario = scenarios[4];
+      finalCapabilityRefusal = 'only';
+      finalRefusalText = refusal;
+      sourceTextLimit = 900;
+      sourceSuffix = `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p>`;
+      const result = await harness(false).complete();
+      // The provider answered and its selection named no passage. The answer
+      // check withheld it, so the reason is a rejected answer, not an outage.
+      expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER' });
+      expect(JSON.parse(finalOutputs.at(-1)!)).toEqual({ claims: [], notStated: [] });
+      expect(result.result.answer).toBeUndefined();
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(sdk).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ['echoed_warning', false], ['warning_only', false], ['echoed_warning', true], ['warning_only', true]
+  ] as const)(
+    'withholds %s (citation present: %s) without treating source notices as gameplay', async (finalMode, cite) => {
+      scenario = scenarios[4];
+      finalCapabilityRefusal = finalMode;
+      citeFallback = cite;
+      sourceTextLimit = 900;
+      sourceSuffix = `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p>`;
+      const result = await harness(false).complete();
+      // A notice is not a passage: the selection is empty and the answer check withholds it.
+      expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER' });
+      expect(JSON.parse(finalOutputs.at(-1)!)).toEqual({ claims: [], notStated: [] });
+      expect(result.result.answer).toBeUndefined();
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(sdk).toHaveBeenCalledTimes(3);
+    }
+  );
+
+  it.each(['echoed_warning', 'warning_only'] as const)(
+    'withholds %s even when followed by a numbered Markdown citation', async finalMode => {
+      scenario = scenarios[4];
+      finalCapabilityRefusal = finalMode;
+      citeFallback = true;
+      useNumberedLink = true;
+      sourceTextLimit = 900;
+      sourceSuffix = `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p>`;
+      const result = await harness(false).complete();
+      // A citation in the draft has no channel and cannot make a notice a passage.
+      expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER' });
+      expect(JSON.parse(finalOutputs.at(-1)!)).toEqual({ claims: [], notStated: [] });
+      expect(result.result.answer).toBeUndefined();
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    }
+  );
+
+  it.each(['only', 'warning_only', 'echoed_warning'] as const)(
+    'withholds %s even when partial-refusal task metadata could add caveats', async finalMode => {
+      scenario = scenarios[4];
+      partialRefusalWithSourceGap = true;
+      finalCapabilityRefusal = finalMode;
+      citeFallback = true;
+      sourceTextLimit = 900;
+      sourceSuffix = '<p>' + 'The station scenery includes nearby landmarks. '.repeat(25) + '</p>';
+      const result = await harness(false).complete();
+      // Task metadata adds no passage either: the empty selection is withheld by the answer check.
+      expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER' });
+      expect(JSON.parse(finalOutputs.at(-1)!)).toEqual({ claims: [], notStated: [] });
+      expect(result.result.answer).toBeUndefined();
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(sdk).toHaveBeenCalledTimes(3);
+    }
+  );
+
+  it.each([capabilityRefusal, 'I cannot answer this question in full.'])(
+    'delivers the selected guidance with the server extraction qualification when the draft also states a capability limit (%s)', async limitation => {
+      scenario = scenarios[4];
+      finalCapabilityRefusal = 'with_guidance';
+      finalRefusalText = limitation;
+      sourceTextLimit = 900;
+      sourceSuffix = `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p>`;
+      const result = await harness(false).complete();
+      expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      // The server owns the extraction qualification. A capability statement
+      // written by the model has no channel, so the guidance is not lost with it.
+      const [passage] = expectSelectedPassages(result.result.answer?.response, scenario.claims[0].support);
+      expect(result.result.answer?.response).toBe(partialExtractionWarning + '\n\n' + passage);
+      expect(result.result.answer?.response).not.toContain(limitation);
+  });
+
+  it.each([
+    ['an inline quotation', `The guide note quotes “${partialExtractionWarning}”`, true],
+    ['a Markdown quote', `> ${partialExtractionWarning}`, true],
+    ['a fenced quotation', `\`\`\`text\n\n${partialExtractionWarning}\n\n\`\`\``, true],
+    ['a leading standalone paragraph', partialExtractionWarning, false]
+  ] as const)('prints one standalone server qualification when the final draft contains %s', async (_label, presentation) => {
+      scenario = scenarios[4];
+      finalQualificationPresentation = presentation;
+      sourceTextLimit = 900;
+      sourceSuffix = `<p>${'The station scenery includes nearby landmarks. '.repeat(25)}</p>`;
+      const result = await harness(false).complete();
+      expect(result.result.state).toBe('answer_ready');
+      // However the draft presents the notice, the server prints its own once,
+      // on its own line, before the selected passage.
+      const [passage] = expectSelectedPassages(result.result.answer?.response, scenario.claims[0].support);
+      expect(result.result.answer?.response).toBe(partialExtractionWarning + '\n\n' + passage);
+      expect(passage).not.toContain(partialExtractionWarning);
+    });
+
+  it.each(['\n\n', '\n\n\n'] as const)('prints one leading extraction notice when the draft repeats it across separator %j', async separator => {
+    scenario = scenarios[4];
+    sourceTextLimit = 900;
+    sourceSuffix = '<p>' + 'The station scenery includes nearby landmarks. '.repeat(25) + '</p>';
+    const distinctLimitation = 'The selected passage does not establish how to repair a damaged spindle.';
+    finalQualificationPresentation = [partialExtractionWarning, partialExtractionWarning, distinctLimitation].join(separator);
+    const result = await harness(false).complete();
+    expect(result.result).toMatchObject({ state: 'answer_ready', answer: { sources: [{ url: scenario.pages[0].url }] } });
+    const response = result.result.answer!.response;
+    const [passage] = expectSelectedPassages(response, scenario.claims[0].support);
+    expect(response).toBe(partialExtractionWarning + '\n\n' + passage);
+    expect(response.split(partialExtractionWarning)).toHaveLength(2);
+    // A limitation the model wrote is not acquired evidence and is not printed.
+    expect(response).not.toContain(distinctLimitation);
+    expect(sdk).toHaveBeenCalledTimes(3);
+  });
+
+  it('prints the acquired passages when the final draft reorders the procedure as numbered steps', async () => {
+    scenario = scenarios[2];
+    presentSteps = true;
+    const result = await harness(false).complete();
+    const reasoning = await sdk.mock.results[1].value as { output_text: string };
+    const draftAnswer = JSON.parse(reasoning.output_text).final_answer;
+    expect(draftAnswer.match(/obtain the required colonisation claim/gu)).toHaveLength(2);
+    expect(result.result.state).toBe('answer_ready');
+    // A selection carries no layout. The steps reach the player in the order
+    // and wording of the acquired guide, each passage with its own citation.
+    const passages = expectSelectedPassages(result.result.answer?.response, scenario.claims[0].support);
+    expect(result.result.answer?.response).toBe(passages.join('\n\n'));
+    expect(result.result.answer?.response).not.toMatch(/^\d\. /mu);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  });
+
+  it.each(['observed', 'structured'] as const)('delivers the original colonisation request with %s task metadata', async replay => {
+    scenario = replay === 'structured' ? frontierStartingFixture : scenarios[2];
+    replayColonisationTasks = replay;
+    presentSteps = true;
+    const result = await harness(false).complete();
+    expect(result.result.state === 'answer_ready' ? undefined : { reason: result.result.reason,
+      accepted: evaluations.flatMap(value => value.accepted).length, missing: result.result.missingCoverage,
+      stages }).toBeUndefined();
+    expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true,
+      answer: { sources: [{ url: frontierGuideUrl }] } });
+    expect(result.result.selectedEvidenceIds).toHaveLength(2);
+    const answer = result.result.answer!.response;
+    expect(answer).not.toContain(malformedColonisationCapabilityParagraph);
+    expect(answer).not.toMatch(/I can help with Explain|but I can't Establish|Cite source \[1\] and distinguish/u);
+    // Task metadata and headings written by the model have no channel: the
+    // answer is the acquired passages, both requested parts, each cited.
+    const passages = expectSelectedPassages(answer, scenario.claims[0].support);
+    expect(passages).toHaveLength(2);
+    expect(answer).toBe(passages.join('\n\n'));
+    expect(answer).not.toMatch(/^#{2,3} /mu);
+    if (replay === 'structured') {
+      expect(answer).toContain('within 15 light-years');
+      expect(answer).toContain('reserves the system for 24 hours.');
+      expect(answer).not.toMatch(/construction commodities|exact fees of|\d+ credits/u);
+      // A source limit the model wrote is not acquired evidence.
+      expect(answer).not.toContain(colonisationSourceLimit);
+    }
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(sdk).toHaveBeenCalledTimes(3);
+  });
+
+  // Recorded live answers for this request. Their wording, layout and citation
+  // placement once decided delivery. A model that would draft any of them now
+  // returns the offered passages, and the acquired text is what the player reads.
+  it.each([
+    ['the reconnected installed replay', installedColonisationAnswer, 'none'],
+    ['the isolated replay with a paragraph-level citation', isolatedColonisationAnswer, 'none'],
+    ['the latest live replay', latestLiveColonisationAnswer, 'none'],
+    ['the latest live replay with an adjacent procedure citation',
+      latestLiveColonisationAnswer.replace('registration cost. This reserves', 'registration cost. [1] This reserves'), 'none'],
+    ['the numbered live replay', numberedLiveColonisationAnswer, 'none'],
+    ['the numbered live replay without its closing caveat',
+      numberedLiveColonisationAnswer.slice(0, -"\n\nI can't verify live game state here.".length), 'live-verification'],
+    ['the numbered live replay with a blocked live-state task', numberedLiveColonisationAnswer, 'live-verification']
+  ] as const)('delivers the acquired passages for a model that drafted %s', async (_label, recorded, tasks) => {
+    scenario = frontierStartingFixture;
+    replayColonisationTasks = tasks;
+    replayColonisationAnswer = recorded;
+    const result = await harness(false).complete();
+    expect(result.result.state === 'answer_ready' ? undefined : {
+      reason: result.result.reason, accepted: evaluations.flatMap(value => value.accepted).length,
+      missing: result.result.missingCoverage, stages
+    }).toBeUndefined();
+    expect(result.result).toMatchObject({
+      state: 'answer_ready', coverageSatisfied: true, answer: { sources: [{ url: frontierGuideUrl }] }
+    });
+    expect(result.result.selectedEvidenceIds).toHaveLength(2);
+    expect(finalEvidence.some(evidence => evidence.sourceIndex === 1 && evidence.url === frontierGuideUrl)).toBe(true);
+    const answer = result.result.answer!.response;
+    const passages = expectSelectedPassages(answer, [/within 15 light-years/u, /reserves the system for 24 hours/u]);
+    expect(answer).toBe(passages.join('\n\n'));
+    // The recorded drafts state facts and notices these acquired bytes do not
+    // contain. None of that wording is delivered.
+    expect(answer).not.toMatch(/System Architect|temporary construction hub|\*\*|Source:|supplied excerpts|live game state/u);
+    expect(answer).not.toContain(partialExtractionWarning);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(sdk).toHaveBeenCalledTimes(3);
+  });
+
+  it('retains a material source prerequisite in the presented answer', async () => {
+    scenario = { ...scenarios[4], claims: scenarios[4].claims.map(claim => ({
+      ...claim, draft: claim.draft + ' Only do this while the village gate is open.',
+      support: [...claim.support, /while the village gate is open/u]
+    })) };
+    sourceSuffix = '<p>' + rainwheelCondition + '</p>';
+    const result = await harness(false).complete();
+    expect(result.result.state).toBe('answer_ready');
+    expect(result.result.answer?.response).toContain('while the village gate is open');
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  });
+
+  it.each(['out_of_range', 'mismatched_url', 'unknown_url'] as const)(
+    'prints the server citation for each selected passage whatever citation the draft carried (%s)', async citation => {
+      scenario = scenarios[3];
+      wrongCitation = citation;
+      const result = await harness(false).complete();
+      // The model selects passages and writes no citation. Each passage is
+      // printed with the number of the source it was acquired from.
+      expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, reason: 'ACCEPTED_EVIDENCE' });
+      const response = result.result.answer!.response;
+      expect(response).toBe(expectSelectedPassages(response).join('\n\n'));
+      for (const { passage, url, claim } of printedClaimSources(response, result.result.answer!.sources, scenario.claims)) {
+        expect(passage).toBeDefined();
+        expect(url).toBe(claim.url);
+      }
+      expect(response).not.toMatch(/\[99\]|not-selected\.example|\]\(/u);
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(finalOutputs).toHaveLength(1);
+      expect(sdk).toHaveBeenCalledTimes(3);
+    }
+  );
+
+  it('cites a source whose URL contains parentheses by number and lists the URL intact', async () => {
+    const url = 'https://heldout-guides.example/oot/Deku_Shield_(Item)';
+    const original = scenarios[0];
+    scenario = { ...original, pages: original.pages.map(page => ({ ...page, url })),
+      claims: original.claims.map(claim => ({ ...claim, url })) };
+    useNumberedLink = true;
+    const result = await harness(false).complete();
+    expect(result.result.state).toBe('answer_ready');
+    // The server prints the number. The URL is delivered in the source list,
+    // so no Markdown link has to be parsed back out of the answer.
+    const response = result.result.answer!.response;
+    expect(response).toBe(expectSelectedPassages(response, ['40 Rupees']).join('\n\n'));
+    expect(response).not.toContain('](');
+    expect(result.result.answer!.sources).toMatchObject([{ url }]);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  });
+
+  it('resolves a descriptive link of model prose to the source selected for its claim', async () => {
+    scenario = completeClaimProvenanceScenario();
+    const { resolveGamingGuideCitations } = await import('../src/services/gamingAnswerIntegrity.js');
+    // Select by the independently authored gameplay facts, without filling
+    // omissions or resolving links through the simulated model helper.
+    selectEvidenceClaims = (catalog, parts) => ({
+      claims: scenario.claims.map(claim => passageClaim(catalog.find(row =>
+        claim.support.every(probe => probe.test(row.text)))!)),
+      ...(parts.length ? { notStated: [] } : {})
+    });
+    const result = await harness(false).complete();
+    expectOwnSourceCitations(result);
+    const answer = result.result.answer!;
+    const knowledge = evaluations.at(-1)!.knowledge;
+    expect(answer.sources).toHaveLength(2);
+    const associations = printedClaimSources(answer.response, answer.sources, scenario.claims);
+    expect(associations).toHaveLength(2);
+    for (const { claim, index } of associations) {
+      const linked = claim.draft + ' [Chapter 2 guide](' + claim.url + ')';
+      expect(resolveGamingGuideCitations(linked, knowledge)).toBe(linked + ' [' + index + ']');
+      expect(knowledge.sources[index - 1].url).toBe(claim.url);
+      const swapped = linked.replace(claim.url, scenario.claims.find(other => other.url !== claim.url)!.url);
+      expect(resolveGamingGuideCitations(swapped, knowledge)).not.toBe(swapped + ' [' + index + ']');
+    }
+  });
+
+  it('rejects a real selected passage ID paired with the other claim’s subject', async () => {
+    scenario = completeClaimProvenanceScenario();
+    selectEvidenceClaims = (catalog, parts) => {
+      const [first, second] = scenario.claims.map(claim => passageClaim(catalog.find(row =>
+        claim.support.every(probe => probe.test(row.text)))!));
+      return { claims: [{ ...first, evidenceId: second.evidenceId }, second], ...(parts.length ? { notStated: [] } : {}) };
+    };
+    const { result } = await harness(false).complete();
+    expect(result.reason).toBe('INVALID_GENERATED_ANSWER');
+    expect(result.answer).toBeUndefined();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  });
+
+  it('cites each selected passage with its own source when the draft used descriptive links', async () => {
+    scenario = completeClaimProvenanceScenario();
+    finalCitationOverride = (_source, url) => ` [Chapter 2 guide](${url})`;
+    const result = await harness(false).complete();
+    expectOwnSourceCitations(result);
+    expect(result.result.answer?.sources).toHaveLength(2);
+  });
+
+  it('delivers the acquired action limitations a draft dropped', async () => {
+    scenario = scenarios[3];
+    finalCitationOverride = (_source, url) => ` [Chapter 2 guide](${url})`;
+    const result = await harness(false).complete();
+    // The draft shortened both procedures. The printed passages are the
+    // acquired text, so every limitation the guides state is delivered.
+    expectOwnSourceCitations(result);
+    expect(result.result.answer?.response).toContain('This Chapter 2 Rex DPS advice uses only the party equipment available at this checkpoint.');
+    expect(result.result.answer?.response).toContain('Collect dropped healing potions when party health is low.');
+  });
+
+  it.each(['wrong source', 'unsupported label'])('never prints a descriptive link with %s from the draft', async error => {
+    scenario = completeClaimProvenanceScenario();
+    finalCitationOverride = (_source, url) => {
+      if (error === 'wrong source') return ` [Chapter 2 guide](${scenario.claims.find(claim => claim.url !== url)!.url})`;
+      return ` [Chapter 9 guide](${url})`;
+    };
+    const result = await harness(false).complete();
+    expectOwnSourceCitations(result);
+    expect(result.result.answer?.response).not.toContain('Chapter 9');
+  });
+
+  it('prints the requested citations when the draft omitted every one', async () => {
+    scenario = scenarios[2];
+    omitFinalCitations = true;
+    const result = await harness(false).complete();
+    // Citations are server output. A draft without them loses nothing.
+    expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, reason: 'ACCEPTED_EVIDENCE' });
+    const response = result.result.answer!.response;
+    const passages = expectSelectedPassages(response, scenario.claims[0].support);
+    expect(response).toBe(passages.join('\n\n'));
+    for (const passage of passages) expect(passage).toMatch(/ \[1\]$/u);
+    expect(result.result.answer!.sources).toMatchObject([{ url: frontierGuideUrl }]);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+  });
+
+  it.each([
+    'How do I get started with system colonisation?',
+    'Find me a guide, explain how to start system colonisation, give me steps, and cite your sources.'
+  ])('delivers supported starting instructions for ordinary presentation wording: %s', async question => {
+    scenario = { ...scenarios[2], question };
+    const result = await harness(false).complete();
+    expect(result.result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true });
+    // The steps are delivered in the acquired guide's own wording and order.
+    expectSelectedPassages(result.result.answer?.response, scenario.claims[0].support);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(finalEvidence.length).toBeGreaterThan(0);
+  });
 });
 
 it.each(['truncation', 'refusal', 'tool_output'] as const)(
   'withholds a supported and cited guide when the final provider response includes %s', async interruption => {
-    scenario = scenarios[4];
+    writeScenario(scenarios[4]);
     finalInterruption = interruption;
     const result = await harness(false).complete();
-    expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'GENERATION_UNAVAILABLE' });
+    // Nothing of an interrupted reply is reviewed, and coverage is known only after a review.
+    expect(result.result).toMatchObject({ coverageSatisfied: false, reason: 'GENERATION_UNAVAILABLE' });
     expect(result.result.answer).toBeUndefined();
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(finalOutputs).toHaveLength(1);
-    expect(sdk).toHaveBeenCalledTimes(3);
+    expect(requests).toEqual(WRITER_REQUESTS);
   });
-
-it.each([
-  'How do I get started with system colonisation?',
-  'Find me a guide, explain how to start system colonisation, give me steps, and cite your sources.'
-])('delivers supported starting instructions for ordinary presentation wording: %s', async question => {
-  scenario = { ...scenarios[2], question };
-  const result = await harness(false).complete();
-  expect(result.result).toMatchObject({ state: 'answer_ready', evidenceSelected: true, coverageSatisfied: true });
-  // The steps are delivered in the acquired guide's own wording and order.
-  expectSelectedPassages(result.result.answer?.response, scenario.claims[0].support);
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  expect(finalEvidence.length).toBeGreaterThan(0);
-});
 
 describe('GTA IV opening mission controls', () => {
   const opening = scenarios.find(fixture => fixture.id === 'gta-iv-opening')!;
@@ -3235,6 +4040,15 @@ describe('GTA IV opening mission controls', () => {
       support: [/get into Roman's car/iu, /drive him to Hove Beach/iu, /yellow GPS route/iu, /park in the destination marker/iu] }] };
   }
 
+  /** Answer the scoped story article in the writer's own words. */
+  function writeStory(progressPoint: string, article = storyArticle) {
+    scenario = storyScenario(progressPoint, article);
+    writeReviewedAnswer([
+      { says: "Get into Roman's car and follow the yellow GPS route to Hove Beach.", evidence: ["get into Roman's car and drive him to Hove Beach by following the yellow GPS route"] },
+      { says: 'Stay on it until his apartment and park in the destination marker.', evidence: ["Keep following the route to Roman's apartment, then park in the destination marker"] }
+    ], [{ text: opening.question, status: 'ANSWERED' }]);
+  }
+
   async function submit(overrides: Record<string, unknown> = {}) {
     const app = harness(false);
     const started = await app.query(overrides);
@@ -3247,215 +4061,383 @@ describe('GTA IV opening mission controls', () => {
   const missionQuestion = 'How do I complete the opening mission “The Cousins Bellic” in Grand Theft Auto IV? Use live grounded research and cite the sources for the steps. Keep the walkthrough limited to this mission.';
   const interpretation = 'Complete the opening mission The Cousins Bellic';
   const terminalAction = 'To finish The Cousins Bellic, park in the destination marker.';
-  // No draft wording decides this delivery. Whatever the model would have
-  // written about the terminal action, the player reads the acquired passage
-  // and never the draft's own statement.
-  it.each([
-    'Park in the destination marker to finish the mission. [1]',
-    'To complete The Cousins Bellic, park in the destination marker. [1]',
-    'For The Cousins Bellic, park in the destination marker. [1]',
-    'For Another Fare, park in the destination marker. [1]',
-    'It is wrong to park in the destination marker. [1]',
-    'To complete the mission Another Fare, park in the destination marker. [1]',
-    'Do anything except park in the destination marker. [1]'
-  ])('prints the acquired terminal action whatever the draft said about it: %s', async finalAnswer => {
-    scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, finalAnswer, pages: [{
-      ...storyArticle, body: storyArticle.body.replace('</p>', ' ' + terminalAction + '</p>')
-    }] };
-    const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'required' } });
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', answer: { sources: [{ url: storyArticle.url }] } });
-    const response = result.answer!.response;
-    expect(response).toBe(expectSelectedPassages(response, [terminalAction]).join('\n\n'));
-    expect(response).not.toMatch(/Another Fare|It is wrong|Do anything except/u);
-  });
-  it.each([
-    ['', true],
-    ['To complete The Cousins Bellic, abandon the car in the river.', false]
-  ] as const)('checks a selection that carries its own procedure text through the signed workflow: "%s"', async (text, supported) => {
-    scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, pages: [{
-      ...storyArticle, body: storyArticle.body.replace('</p>', ' ' + terminalAction + '</p>')
-    }] };
-    selectEvidenceClaims = catalog => ({ claims: [{ ...passageClaim(catalog[0]), value: text }] });
-    const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'required' } });
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(finalOutputs).toHaveLength(1);
-    if (supported) {
-      const response = result.answer!.response;
-      expect(response).toBe(expectSelectedPassages(response, [terminalAction]).join('\n\n'));
-      expect(result.answer).toMatchObject({ sources: [{ url: storyArticle.url }] });
-    } else {
-      // The only claim tried to carry a statement, so nothing is left to print.
-      expect(result.answer).toBeUndefined();
-      expect(result).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
-      expect(JSON.stringify(result)).not.toContain('abandon the car');
-    }
-  });
-  it.each(['Hove Beach', 'Star Junction'])('prints the acquired destination whatever the draft explained (%s)', async destination => {
-    const finalAnswer = 'Park in the destination marker. [1]\nThe destination is ' + destination + '. [1]';
-    scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, finalAnswer, pages: [{
-      ...storyArticle, body: storyArticle.body.replace('</p>',
-        ' ' + terminalAction + ' The destination is Hove Beach.</p>')
-    }] };
-    const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'required' } });
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE' });
-    const response = result.answer!.response;
-    expect(response).toBe(expectSelectedPassages(response, [terminalAction, 'The destination is Hove Beach.']).join('\n\n'));
-    expect(response).not.toContain('Star Junction');
-  });
-  it.each([
-    { version: 'gaming-semantic-v1', evidenceNeed: 'required' },
-    { version: 'gaming-semantic-v1', evidenceNeed: 'required', interpretation },
-    { version: 'gaming-semantic-v2', interpretation, topic: 'The Cousins Bellic',
-      evidenceRequirements: ['Mission objective', 'Required gameplay actions', 'Mission completion condition'] }
-  ])('separates the production mission from research instructions ($version, $interpretation)', async semanticAssistance => {
-    scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, pages: [{
-      ...storyArticle, body: storyArticle.body.replace('</p>', ' To finish The Cousins Bellic, drive Roman to Hove Beach along the yellow GPS route and park in the destination marker.</p>')
-    }] };
-    const { result } = await submit({ semanticAssistance });
-    const evaluation = evaluations.at(-1)!;
-    expect({ accepted: evaluation.accepted.length, selected: evaluation.knowledge.evidence?.length,
-      missing: result.missingCoverage, state: result.state, reason: result.reason })
-      .toMatchObject({ accepted: 1, selected: 1, missing: [], state: 'answer_ready' });
-    expect(result).toMatchObject({ coverageSatisfied: true, evidenceSelected: true, nextAction: 'answer',
-      answer: { provenance: 'arcanos-trinity', sources: [{ url: storyArticle.url }] } });
-    if (semanticAssistance.version === 'gaming-semantic-v2') {
-      expect(result.answer!.response).toContain('Drive Roman to Hove Beach along the yellow GPS route and park in the destination marker. [1]');
-    } else expect(result.answer!.response).toMatch(scenario.claims[0].answerProbe);
-    expect(result.answer!.response).toContain('[1]');
-    expect(write).not.toHaveBeenCalled();
-  });
-
   const naturalRoute = "In The Cousins Bellic, get into Roman's car at the East Hook docks. "
     + "Drive him to Hove Beach along the yellow GPS route to Roman's apartment, then park in the destination marker. "
     + 'A cutscene starts inside the apartment.';
   const walkthrough = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined,
     pages: [{ ...storyArticle, body: storyArticle.body.replace(storyLead,
       'The Cousins Bellic is the first mission in Grand Theft Auto IV. ' + naturalRoute) }] };
-  const selectedRoute = "### The Cousins Bellic\n1. Get into Roman's car at the East Hook docks. [1]\n"
-    + "2. Drive him to Hove Beach along the yellow GPS route to Roman's apartment, then park in the destination marker. [1]";
-  it('keeps a natural route under an acquired heading without repeating the mission name', async () => {
-    scenario = { ...walkthrough, pages: [{ ...storyArticle, body: '<p>In the game Grand Theft Auto IV, use the minimap to navigate Liberty City.</p>'
-      + '<h2>The Cousins Bellic</h2><p>' + naturalRoute.replace('In The Cousins Bellic, get', 'Get') + '</p>' }] };
-    const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' } });
-    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true,
-      answer: { response: selectedRoute } });
-  });
   const semanticV2 = { version: 'gaming-semantic-v2', evidenceNeed: 'required', interpretation,
     topic: 'The Cousins Bellic', evidenceRequirements: ['Mission objective', 'Required actions', 'Completion condition'] };
-  it.each(['“The Cousins Bellic” — how do I finish it?', 'I’m stuck on the mission “The Cousins Bellic”. Help!'])(
-    'uses a player-owned title from the v2 proposal while preserving the raw question "%s"', async question => {
-      scenario = { ...walkthrough, question };
-      const { result } = await submit({ semanticAssistance: { ...semanticV2, interpretation: 'The route may go elsewhere.' } });
-      expect(result.answer?.response).toBe(selectedRoute);
-      expect(stages).toEqual(['intake', 'reasoning', 'final']);
-      expect(messageText(sdk.mock.calls[2][0])).toContain(question);
-      expect(sdk.mock.calls[2][0].text.format.name).toBe('gaming_gameplay_selection_v1');
-    });
-  it('keeps a verified route intact when the reasoning stage cannot check current live state', async () => {
-    scenario = walkthrough;
-    replayColonisationTasks = 'live-verification';
-    const { result } = await submit({ semanticAssistance: semanticV2 });
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(result.answer?.response).toBe(selectedRoute + "\n\nI can't verify live game state here.");
+  const editionNotice = 'The cited guide reports edition: base-game. Your edition was not specified; advice is limited to that guide\'s reported scope. Compatibility with other editions was not independently verified.';
+  function adjacentOpeningScenario(progressPoint: string): Scenario {
+    const checkpoint = 'After watching the introduction where Niko and his fellow passengers step off the cargo ship at Liberty City, Roman has arrived to collect you.';
+    const driving = "Once you're in his car, you'll need to drive him back to his apartment.";
+    const route = 'Follow the yellow marker on the radar. This is your GPS indicator for the apartment. '
+      + 'If you go off course it will automatically update.';
+    const article = { ...storyArticle, body: '<header><div>GTA IV - Story Mission Guide</div><h1>The Cousins Bellic</h1></header>'
+      + '<div class="walkthrough"><h2>Introduction</h2>' + checkpoint + ' ' + driving + '<br>'
+      + '<h2>To The Apartment</h2>' + route
+      + '<h2>Later in the mission</h2><p>Keep the LATER_MISSION_SENTINEL out of the player excerpt.</p></div>' };
+    return { ...storyScenario(progressPoint, article), question: opening.question + ' Guide: ' + article.url,
+      claims: [{ url: article.url, draft: 'Drive Roman to his apartment by following the yellow GPS marker.',
+        answerProbe: /Drive Roman to his apartment.*yellow GPS marker/iu,
+        support: [/step off the cargo ship/iu, /drive him back to his apartment/iu, /yellow marker on the radar/iu] }] };
+  }
+
+  const openingProgress = 'Just got off the boat at the beginning.';
+  /** The question proper, then the address of the player's own guide. */
+  const adjacentRequest = (question = opening.question, status: AuthoredRequestPart['status'] = 'ANSWERED'): AuthoredRequestPart[] =>
+    [{ text: question, status }, { text: 'Guide: ' + storyArticle.url, status: 'CONTEXT' }];
+
+  /** The mission question asks for one thing. Its other two sentences say how to answer. */
+  const missionRequest: AuthoredRequestPart[] = missionQuestion.split(/(?<=\?) |(?<=\.) /u)
+    .map((text, index) => ({ text, status: index ? 'CONTEXT' : 'ANSWERED' }));
+  const route: WrittenStatement[] = [
+    { says: "Get into Roman's car at the East Hook docks.", evidence: ["get into Roman's car at the East Hook docks"] },
+    { says: 'Follow the yellow GPS route to Hove Beach and park at his apartment in the destination marker.',
+      evidence: ["Drive him to Hove Beach along the yellow GPS route to Roman's apartment, then park in the destination marker"] }
+  ];
+  const requiredEvidence = { version: 'gaming-semantic-v1', evidenceNeed: 'required' };
+
+  // The frontend's reading of the question, or none, steers no fact of the answer.
+  it.each([
+    ['unassisted', missionQuestion, undefined],
+    ['semantic v1', missionQuestion, { ...requiredEvidence, interpretation }],
+    ['semantic v2', missionQuestion, { ...semanticV2, interpretation: 'The player might mean a different destination. Try Star Junction.' }],
+    ['a quoted title', '“The Cousins Bellic” — how do I finish it?', semanticV2],
+    ['a plea for help', 'I’m stuck on the mission “The Cousins Bellic”. Help!', semanticV2]
+  ])('delivers the acquired route in the writer’s own words (%s)', async (_label, question, semanticAssistance) => {
+    scenario = { ...walkthrough, question };
+    writeReviewedAnswer(route, question === missionQuestion ? missionRequest : [{ text: question, status: 'ANSWERED' }]);
+    const { result } = await submit({ semanticAssistance });
+    expectReviewedAnswer(result);
+    expect(result.answer!.sources).toMatchObject([{ url: storyArticle.url }]);
+    expect(finalEvidence.some(chunk => chunk.sourceIndex === 1 && chunk.text.includes(naturalRoute))).toBe(true);
+    expect(messageText(sdk.mock.calls[requests.indexOf('final')][0])).toContain(question);
+    expect(JSON.stringify(result)).not.toContain('Star Junction');
   });
 
-  it('does not use a capability notice to rescue an abstention', async () => {
-    scenario = walkthrough;
-    replayColonisationTasks = 'live-verification';
-    selectGameplayFacts = () => JSON.stringify({ claims: [] });
-    const { result } = await submit({ semanticAssistance: semanticV2 });
-    expect(result.answer).toBeUndefined();
-    expect(result.nextAction).toBe('stop');
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  });
-
-  it('delivers a complete selected route with the server edition and partial-extraction notices intact', async () => {
+  it('delivers the reviewed route between the server’s edition, partial-extraction and capability notices', async () => {
     replayColonisationTasks = 'live-verification';
     scenario = { ...walkthrough, pages: walkthrough.pages.map(page => ({ ...page,
       body: page.body.replace('A cutscene starts inside the apartment.', 'The mission ends.') + '<p>Edition: base game.</p>' })) };
-    sourceTextLimit = 900;
-    sourceSuffix = '<p>' + 'The station scenery includes nearby landmarks. '.repeat(25) + '</p>';
+    extractPartially();
+    writeReviewedAnswer(route, missionRequest);
     const { result } = await submit({ semanticAssistance: semanticV2 });
-    expect({ state: result.state, reason: result.reason, stages }).toMatchObject({
-      state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', stages: ['intake', 'reasoning', 'final']
-    });
-    const edition = 'The cited guide reports edition: base-game. Your edition was not specified; advice is limited to that guide\'s reported scope. Compatibility with other editions was not independently verified.';
-    expect(result.answer?.response).toBe([edition, partialExtractionWarning, selectedRoute,
+    expectReviewedAnswer(result);
+    expect(result.answer!.response).toBe([editionNotice, partialExtractionWarning, ...route.map(({ says }) => says + ' [1]'),
       "I can't verify live game state here."].join('\n\n'));
   });
-  it.each([
-    ['unassisted', undefined],
-    ['semantic v1', { version: 'gaming-semantic-v1', evidenceNeed: 'required', interpretation }],
-    ['semantic v2', semanticV2]
-  ] as const)('delivers the acquired route without explicit completion wording (%s)', async (_label, semanticAssistance) => {
-    scenario = walkthrough;
-    const { result } = await submit({ semanticAssistance });
-    expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', evidenceSelected: true,
-      coverageSatisfied: true, missingCoverage: [], answer: { provenance: 'arcanos-trinity', sources: [{ url: storyArticle.url }] } });
-    // Both contracts print server-owned text: selected route facts for the
-    // v2 proposal, selected acquired passages otherwise.
-    if (semanticAssistance === semanticV2) expect(result.answer!.response).toBe(selectedRoute);
-    else expect(result.answer!.response).toBe(expectSelectedPassages(result.answer!.response, scenario.claims[0].support).join('\n\n'));
-    const intakeFormat = sdk.mock.calls[0][0].text?.format;
-    if (semanticAssistance === semanticV2) expect(intakeFormat).toMatchObject({ name: 'gaming_intake_card_v1', strict: true });
-    else expect(intakeFormat?.name).toBeUndefined();
-    expect(finalEvidence.some(chunk => chunk.sourceIndex === 1 && chunk.url === storyArticle.url
-      && chunk.text.includes(naturalRoute))).toBe(true);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  });
 
-  it.each(['out_of_range', 'unknown_url'] as const)('withholds the walkthrough with %s citation', async citation => {
-    scenario = walkthrough;
-    wrongCitation = citation;
-    const { result } = await submit({ semanticAssistance: semanticV2 });
-    // The provider answered and the server rejected its selection: a rejected answer, not an outage.
-    expect(result).toMatchObject({ coverageSatisfied: true, evidenceSelected: true, reason: 'INVALID_GENERATED_ANSWER' });
+  const destination = 'The destination is Hove Beach.';
+  it.each<[string, Omit<AuthoredStatement, 'says'>]>([
+    ['Park in the destination marker to finish the mission.', { evidence: [terminalAction] }],
+    ['To complete The Cousins Bellic, park in the destination marker.', { evidence: [terminalAction] }],
+    ['For The Cousins Bellic, park in the destination marker.', { evidence: [terminalAction] }],
+    ['The mission takes you to Hove Beach.', { evidence: [destination] }],
+    ['For Another Fare, park in the destination marker.', { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT', evidence: [terminalAction] }],
+    ['It is wrong to park in the destination marker.', { verdict: 'CONTRADICTED', reason: 'NEGATION', evidence: [terminalAction] }],
+    ['To complete the mission Another Fare, park in the destination marker.', { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT', evidence: [terminalAction] }],
+    ['Do anything except park in the destination marker.', { verdict: 'CONTRADICTED', reason: 'NEGATION', evidence: [terminalAction] }],
+    ['To complete The Cousins Bellic, abandon the car in the river.', { verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
+    ['The destination is Star Junction.', { verdict: 'CONTRADICTED', reason: 'DIFFERENT_SUBJECT', evidence: [destination] }]
+  ])('reviews what the writer says about the terminal action and the destination: %s', async (says, reading) => {
+    scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, pages: [{
+      ...storyArticle, body: storyArticle.body.replace('</p>', ' ' + terminalAction + ' ' + destination + '</p>')
+    }] };
+    writeReviewedAnswer([{ says: "Drive Roman to his apartment along the yellow GPS route.", evidence: ['following the yellow GPS route', "Keep following the route to Roman's apartment"] },
+      { says, ...reading }], missionRequest);
+    const { result } = await submit({ semanticAssistance: requiredEvidence });
+    if (!reading.verdict) return expectReviewedAnswer(result);
     expect(result.answer).toBeUndefined();
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+    expectRefusedByReview(reading.verdict);
   });
 
-  it.each(['Follow the GPS route.', 'Proceed via the GPS route.', 'Drive by following the GPS route.',
-    'Using the GPS directions, head there.', 'Proceed along the GPS route.', 'Let the satnav guide you.'])(
-    'carries the draft "%s" to independent final selection and returns the source route', async wording => {
-      scenario = { ...walkthrough, claims: [{ ...walkthrough.claims[0], draft: 'Drive to Hove Beach. ' + wording }] };
-      const { result } = await submit({ semanticAssistance: { ...semanticV2,
-        interpretation: 'The player might mean a different destination. Try Star Junction.' } });
+  it.each(['Just got off the boat.', openingProgress])('delivers the next step from the adjoining route section at progress %s', async progressPoint => {
+    scenario = adjacentOpeningScenario(progressPoint);
+    writeReviewedAnswer([
+      { says: 'Get into the car and drive Roman back to his apartment.', evidence: ["Once you're in his car, you'll need to drive him back to his apartment"] },
+      { says: 'The yellow marker on the radar is your GPS indicator for the way.', evidence: ['Follow the yellow marker on the radar', 'This is your GPS indicator for the apartment'] }
+    ], adjacentRequest());
+    const { result } = await submit();
+    expect(acquired).toEqual([storyArticle.url]);
+    expectReviewedAnswer(result);
+    expect(result.answer!.response).toMatch(/^This answer uses your supplied guide\. /u);
+    expect(result.selectedEvidenceIds).toHaveLength(1);
+    expect(finalEvidence.map(chunk => chunk.text).join(' ')).not.toContain('LATER_MISSION_SENTINEL');
+  });
+
+  describe('closed passages and routes in the rollback mode', () => {
+    useLegacyMode();
+
+    // No draft wording decides this delivery. Whatever the model would have
+    // written about the terminal action, the player reads the acquired passage
+    // and never the draft's own statement.
+    it.each([
+      'Park in the destination marker to finish the mission. [1]',
+      'To complete The Cousins Bellic, park in the destination marker. [1]',
+      'For The Cousins Bellic, park in the destination marker. [1]',
+      'For Another Fare, park in the destination marker. [1]',
+      'It is wrong to park in the destination marker. [1]',
+      'To complete the mission Another Fare, park in the destination marker. [1]',
+      'Do anything except park in the destination marker. [1]'
+    ])('prints the acquired terminal action whatever the draft said about it: %s', async finalAnswer => {
+      scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, finalAnswer, pages: [{
+        ...storyArticle, body: storyArticle.body.replace('</p>', ' ' + terminalAction + '</p>')
+      }] };
+      const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'required' } });
       expect(stages).toEqual(['intake', 'reasoning', 'final']);
-      const reasoning = messageText(sdk.mock.calls[1][0]);
-      expect(reasoning).toContain('associate each objective');
-      expect(reasoning).toContain('Star Junction');
-      const final = messageText(sdk.mock.calls[2][0]);
-      expect(final).toContain(wording);
-      expect(final).toContain(missionQuestion);
-      expect(result.answer?.response).toBe(selectedRoute);
-      expect(JSON.stringify(result)).not.toMatch(/fact_[0-9a-f]{24}|Star Junction|gaming_gameplay_selection/u);
+      expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', answer: { sources: [{ url: storyArticle.url }] } });
+      const response = result.answer!.response;
+      expect(response).toBe(expectSelectedPassages(response, [terminalAction]).join('\n\n'));
+      expect(response).not.toMatch(/Another Fare|It is wrong|Do anything except/u);
+    });
+    it.each([
+      ['', true],
+      ['To complete The Cousins Bellic, abandon the car in the river.', false]
+    ] as const)('checks a selection that carries its own procedure text through the signed workflow: "%s"', async (text, supported) => {
+      scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, pages: [{
+        ...storyArticle, body: storyArticle.body.replace('</p>', ' ' + terminalAction + '</p>')
+      }] };
+      selectEvidenceClaims = catalog => ({ claims: [{ ...passageClaim(catalog[0]), value: text }] });
+      const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'required' } });
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(finalOutputs).toHaveLength(1);
+      if (supported) {
+        const response = result.answer!.response;
+        expect(response).toBe(expectSelectedPassages(response, [terminalAction]).join('\n\n'));
+        expect(result.answer).toMatchObject({ sources: [{ url: storyArticle.url }] });
+      } else {
+        // The only claim tried to carry a statement, so nothing is left to print.
+        expect(result.answer).toBeUndefined();
+        expect(result).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
+        expect(JSON.stringify(result)).not.toContain('abandon the car');
+      }
+    });
+    it.each(['Hove Beach', 'Star Junction'])('prints the acquired destination whatever the draft explained (%s)', async destination => {
+      const finalAnswer = 'Park in the destination marker. [1]\nThe destination is ' + destination + '. [1]';
+      scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, finalAnswer, pages: [{
+        ...storyArticle, body: storyArticle.body.replace('</p>',
+          ' ' + terminalAction + ' The destination is Hove Beach.</p>')
+      }] };
+      const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v1', evidenceNeed: 'required' } });
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE' });
+      const response = result.answer!.response;
+      expect(response).toBe(expectSelectedPassages(response, [terminalAction, 'The destination is Hove Beach.']).join('\n\n'));
+      expect(response).not.toContain('Star Junction');
+    });
+    it.each([
+      { version: 'gaming-semantic-v1', evidenceNeed: 'required' },
+      { version: 'gaming-semantic-v1', evidenceNeed: 'required', interpretation },
+      { version: 'gaming-semantic-v2', interpretation, topic: 'The Cousins Bellic',
+        evidenceRequirements: ['Mission objective', 'Required gameplay actions', 'Mission completion condition'] }
+    ])('separates the production mission from research instructions ($version, $interpretation)', async semanticAssistance => {
+      scenario = { ...storyScenario(''), question: missionQuestion, progressPoint: undefined, pages: [{
+        ...storyArticle, body: storyArticle.body.replace('</p>', ' To finish The Cousins Bellic, drive Roman to Hove Beach along the yellow GPS route and park in the destination marker.</p>')
+      }] };
+      const { result } = await submit({ semanticAssistance });
+      const evaluation = evaluations.at(-1)!;
+      expect({ accepted: evaluation.accepted.length, selected: evaluation.knowledge.evidence?.length,
+        missing: result.missingCoverage, state: result.state, reason: result.reason })
+        .toMatchObject({ accepted: 1, selected: 1, missing: [], state: 'answer_ready' });
+      expect(result).toMatchObject({ coverageSatisfied: true, evidenceSelected: true, nextAction: 'answer',
+        answer: { provenance: 'arcanos-trinity', sources: [{ url: storyArticle.url }] } });
+      if (semanticAssistance.version === 'gaming-semantic-v2') {
+        expect(result.answer!.response).toContain('Drive Roman to Hove Beach along the yellow GPS route and park in the destination marker. [1]');
+      } else expect(result.answer!.response).toMatch(scenario.claims[0].answerProbe);
+      expect(result.answer!.response).toContain('[1]');
+      expect(write).not.toHaveBeenCalled();
     });
 
-  it.each([
-    ['extra prose', (id: string) => JSON.stringify({ claims: [id], answer: 'Drive to Star Junction. [1]' })],
-    ['invented ID', () => '{"claims":["fact_invented"]}'],
-    ['duplicate', (id: string) => JSON.stringify({ claims: [id, id] })],
-    ['abstention', () => '{"claims":[]}'],
-    ['unstructured answer', () => 'Skip the journey. [1]']
-  ] as const)('withholds %s without a retry or a prose fallback', async (_label, carrier) => {
-    scenario = walkthrough;
-    selectGameplayFacts = ids => carrier(ids[0]);
-    const { result } = await submit({ semanticAssistance: semanticV2 });
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(result.answer).toBeUndefined();
-    expect(result.nextAction).toBe('stop');
-    expect(JSON.stringify(result)).not.toContain('fact_');
+    const selectedRoute = "### The Cousins Bellic\n1. Get into Roman's car at the East Hook docks. [1]\n"
+      + "2. Drive him to Hove Beach along the yellow GPS route to Roman's apartment, then park in the destination marker. [1]";
+    it('keeps a natural route under an acquired heading without repeating the mission name', async () => {
+      scenario = { ...walkthrough, pages: [{ ...storyArticle, body: '<p>In the game Grand Theft Auto IV, use the minimap to navigate Liberty City.</p>'
+        + '<h2>The Cousins Bellic</h2><p>' + naturalRoute.replace('In The Cousins Bellic, get', 'Get') + '</p>' }] };
+      const { result } = await submit({ semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' } });
+      expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true,
+        answer: { response: selectedRoute } });
+    });
+    it.each(['“The Cousins Bellic” — how do I finish it?', 'I’m stuck on the mission “The Cousins Bellic”. Help!'])(
+      'uses a player-owned title from the v2 proposal while preserving the raw question "%s"', async question => {
+        scenario = { ...walkthrough, question };
+        const { result } = await submit({ semanticAssistance: { ...semanticV2, interpretation: 'The route may go elsewhere.' } });
+        expect(result.answer?.response).toBe(selectedRoute);
+        expect(stages).toEqual(['intake', 'reasoning', 'final']);
+        expect(messageText(sdk.mock.calls[2][0])).toContain(question);
+        expect(sdk.mock.calls[2][0].text.format.name).toBe('gaming_gameplay_selection_v1');
+      });
+    it('keeps a verified route intact when the reasoning stage cannot check current live state', async () => {
+      scenario = walkthrough;
+      replayColonisationTasks = 'live-verification';
+      const { result } = await submit({ semanticAssistance: semanticV2 });
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(result.answer?.response).toBe(selectedRoute + "\n\nI can't verify live game state here.");
+    });
+
+    it('does not use a capability notice to rescue an abstention', async () => {
+      scenario = walkthrough;
+      replayColonisationTasks = 'live-verification';
+      selectGameplayFacts = () => JSON.stringify({ claims: [] });
+      const { result } = await submit({ semanticAssistance: semanticV2 });
+      expect(result.answer).toBeUndefined();
+      expect(result.nextAction).toBe('stop');
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    });
+
+    it('delivers a complete selected route with the server edition and partial-extraction notices intact', async () => {
+      replayColonisationTasks = 'live-verification';
+      scenario = { ...walkthrough, pages: walkthrough.pages.map(page => ({ ...page,
+        body: page.body.replace('A cutscene starts inside the apartment.', 'The mission ends.') + '<p>Edition: base game.</p>' })) };
+      sourceTextLimit = 900;
+      sourceSuffix = '<p>' + 'The station scenery includes nearby landmarks. '.repeat(25) + '</p>';
+      const { result } = await submit({ semanticAssistance: semanticV2 });
+      expect({ state: result.state, reason: result.reason, stages }).toMatchObject({
+        state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', stages: ['intake', 'reasoning', 'final']
+      });
+      expect(result.answer?.response).toBe([editionNotice, partialExtractionWarning, selectedRoute,
+        "I can't verify live game state here."].join('\n\n'));
+    });
+    it.each([
+      ['unassisted', undefined],
+      ['semantic v1', { version: 'gaming-semantic-v1', evidenceNeed: 'required', interpretation }],
+      ['semantic v2', semanticV2]
+    ] as const)('delivers the acquired route without explicit completion wording (%s)', async (_label, semanticAssistance) => {
+      scenario = walkthrough;
+      const { result } = await submit({ semanticAssistance });
+      expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', evidenceSelected: true,
+        coverageSatisfied: true, missingCoverage: [], answer: { provenance: 'arcanos-trinity', sources: [{ url: storyArticle.url }] } });
+      // Both contracts print server-owned text: selected route facts for the
+      // v2 proposal, selected acquired passages otherwise.
+      if (semanticAssistance === semanticV2) expect(result.answer!.response).toBe(selectedRoute);
+      else expect(result.answer!.response).toBe(expectSelectedPassages(result.answer!.response, scenario.claims[0].support).join('\n\n'));
+      const intakeFormat = sdk.mock.calls[0][0].text?.format;
+      if (semanticAssistance === semanticV2) expect(intakeFormat).toMatchObject({ name: 'gaming_intake_card_v1', strict: true });
+      else expect(intakeFormat?.name).toBeUndefined();
+      expect(finalEvidence.some(chunk => chunk.sourceIndex === 1 && chunk.url === storyArticle.url
+        && chunk.text.includes(naturalRoute))).toBe(true);
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    });
+
+    it.each(['out_of_range', 'unknown_url'] as const)('withholds the walkthrough with %s citation', async citation => {
+      scenario = walkthrough;
+      wrongCitation = citation;
+      const { result } = await submit({ semanticAssistance: semanticV2 });
+      // The provider answered and the server rejected its selection: a rejected answer, not an outage.
+      expect(result).toMatchObject({ coverageSatisfied: true, evidenceSelected: true, reason: 'INVALID_GENERATED_ANSWER' });
+      expect(result.answer).toBeUndefined();
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    });
+
+    it.each(['Follow the GPS route.', 'Proceed via the GPS route.', 'Drive by following the GPS route.',
+      'Using the GPS directions, head there.', 'Proceed along the GPS route.', 'Let the satnav guide you.'])(
+      'carries the draft "%s" to independent final selection and returns the source route', async wording => {
+        scenario = { ...walkthrough, claims: [{ ...walkthrough.claims[0], draft: 'Drive to Hove Beach. ' + wording }] };
+        const { result } = await submit({ semanticAssistance: { ...semanticV2,
+          interpretation: 'The player might mean a different destination. Try Star Junction.' } });
+        expect(stages).toEqual(['intake', 'reasoning', 'final']);
+        const reasoning = messageText(sdk.mock.calls[1][0]);
+        expect(reasoning).toContain('associate each objective');
+        expect(reasoning).toContain('Star Junction');
+        const final = messageText(sdk.mock.calls[2][0]);
+        expect(final).toContain(wording);
+        expect(final).toContain(missionQuestion);
+        expect(result.answer?.response).toBe(selectedRoute);
+        expect(JSON.stringify(result)).not.toMatch(/fact_[0-9a-f]{24}|Star Junction|gaming_gameplay_selection/u);
+      });
+
+    it.each([
+      ['extra prose', (id: string) => JSON.stringify({ claims: [id], answer: 'Drive to Star Junction. [1]' })],
+      ['invented ID', () => '{"claims":["fact_invented"]}'],
+      ['duplicate', (id: string) => JSON.stringify({ claims: [id, id] })],
+      ['abstention', () => '{"claims":[]}'],
+      ['unstructured answer', () => 'Skip the journey. [1]']
+    ] as const)('withholds %s without a retry or a prose fallback', async (_label, carrier) => {
+      scenario = walkthrough;
+      selectGameplayFacts = ids => carrier(ids[0]);
+      const { result } = await submit({ semanticAssistance: semanticV2 });
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(result.answer).toBeUndefined();
+      expect(result.nextAction).toBe('stop');
+      expect(JSON.stringify(result)).not.toContain('fact_');
+    });
+
+    it.each([
+      { label: 'short checkpoint and compact reference', progressPoint: 'Just got off the boat.', citation: (source: number) => ` [${source}]` },
+      { label: 'full checkpoint and compact reference', progressPoint: openingProgress, citation: (source: number) => ` [${source}]` },
+      { label: 'full checkpoint and source label', progressPoint: openingProgress, citation: (source: number) => ` [Source ${source}]` },
+      { label: 'full checkpoint and descriptive link', progressPoint: openingProgress, citation: (_source: number, url: string) => ` [Opening walkthrough](${url})` },
+      { label: 'full checkpoint and bare source URL', progressPoint: openingProgress, citation: (_source: number, url: string) => ` ${url}` }
+    ])('delivers the next step from the adjoining route section with a server citation when the draft used $label', async ({ progressPoint, citation }) => {
+      scenario = adjacentOpeningScenario(progressPoint);
+      finalCitationOverride = citation;
+      const result = await submit();
+      const claim = scenario.claims[0];
+      expect(acquired).toEqual([claim.url]);
+      expect(result.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', evidenceSelected: true, coverageSatisfied: true,
+        answer: { provenance: 'arcanos-trinity', sources: [{ url: claim.url }] } });
+      expect(result.result.selectedEvidenceIds).toHaveLength(1);
+      const answer = result.result.answer!;
+      // The citation style of the draft has no channel. After the server's
+      // supplied-guide notice, the acquired passage is printed once with the
+      // number of its source.
+      const [notice, ...printed] = answer.response.split('\n\n');
+      expect(notice).toMatch(/^This answer uses your supplied guide\. /u);
+      expect(printed).toEqual(expectSelectedPassages(answer.response, claim.support));
+      const [{ passage, index: sourceIndex }] = printedClaimSources(answer.response, answer.sources, [claim]);
+      expect(extractLivePreviewNumericCitations(passage ?? '')).toEqual([sourceIndex]);
+      expect(answer.response).not.toMatch(/\[Source \d+\]|Opening walkthrough|https?:/u);
+      expect(answer.sources[sourceIndex - 1]?.url).toBe(claim.url);
+      expect(finalEvidence.some(chunk => chunk.sourceIndex === sourceIndex && chunk.url === claim.url
+        && claim.support.every(probe => probe.test(chunk.text)))).toBe(true);
+      expect(finalEvidence.map(chunk => chunk.text).join(' ')).not.toContain('LATER_MISSION_SENTINEL');
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(sdk).toHaveBeenCalledTimes(3);
+    });
+
+    it.each([
+      { label: 'missing', citation: () => '' },
+      { label: 'an inline quotation', citation: () => ' “Reference [1]”' },
+      { label: 'a block quotation', citation: () => '\n\n> Reference [1]' },
+      { label: 'a continued block quotation', citation: () => '\n\n> Reference\n[1]' },
+      { label: 'a quoted literal URL', citation: (_source: number, url: string) => ` “ ${url} ”` },
+      { label: 'an escaped marker', citation: () => ' \\[1]' },
+      { label: 'an image link', citation: (_source: number, url: string) => ` ![Map](${url})` },
+      { label: 'an HTML attribute', citation: (_source: number, url: string) => ` <a href=${url}>` },
+      { label: 'too many references', citation: () => ' [1]'.repeat(129) },
+      { label: 'a URL label for a different document', citation: (_source: number, url: string) =>
+        ` [https://www.gta4.tv/gta4/guides/other-mission](${url})` }
+    ])('prints the server citation for the opening passage when the draft had $label as its only citation', async ({ citation }) => {
+      scenario = adjacentOpeningScenario(openingProgress);
+      finalCitationOverride = citation;
+      const result = await submit();
+      // A draft citation the server could not have used no longer costs the
+      // player the answer: the selected passage carries the server's own number.
+      expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true, reason: 'ACCEPTED_EVIDENCE' });
+      const claim = scenario.claims[0];
+      const answer = result.result.answer!;
+      const [notice, ...printed] = answer.response.split('\n\n');
+      expect(notice).toMatch(/^This answer uses your supplied guide\. /u);
+      expect(printed).toEqual(expectSelectedPassages(answer.response, claim.support));
+      expect(extractLivePreviewNumericCitations(answer.response)).toEqual([1]);
+      expect(answer.sources).toMatchObject([{ url: claim.url }]);
+      expect(answer.response).not.toMatch(/Reference|!\[Map\]|<a href|other-mission|\\\[1\]|https?:/u);
+      expect(finalOutputs).toHaveLength(1);
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(sdk).toHaveBeenCalledTimes(3);
+    });
   });
 
   it('retains prose alongside complete and ambiguous records, ignoring related-game navigation', async () => {
-    scenario = opening;
+    writeScenario(opening);
     sourceSuffix = '<nav><a href="/gta-v">Grand Theft Auto V walkthrough</a><a href="/red-dead">Red Dead Redemption</a></nav>'
       + '<table><tr><th>Mechanic</th><th>Value</th></tr><tr><td>Parking marker</td><td>Marks the destination.</td></tr></table>'
       + '<table><tr><th>Value</th><th>Value</th></tr><tr><td>AMBIGUOUS_SENTINEL</td><td>Unknown</td></tr></table>';
     const result = await submit();
-    expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
+    expectReviewedAnswer(result.result);
     expect(documents[0].structureDiagnostics).toMatchObject({ completeUnits: 1, ambiguousUnits: 1 });
     const evidence = finalEvidence.map(chunk => chunk.text).join(' ');
     expect(evidence).toMatch(/drive Roman to Hove Beach/iu);
@@ -3464,7 +4446,7 @@ describe('GTA IV opening mission controls', () => {
 
   it.each(['Just arrived by boat.', 'Just got off the boat at the docks.'])
   ('acquires the directly scoped GTA IV mission article at progress %s and reports downstream coverage', async progressPoint => {
-    scenario = storyScenario(progressPoint);
+    writeStory(progressPoint);
     sourceSuffix = '<aside><h2>Grand Theft Auto V - related walkthrough</h2>'
       + '<p>Another article mentions a different installment.</p></aside>';
     const result = await submit();
@@ -3485,35 +4467,10 @@ describe('GTA IV opening mission controls', () => {
       coverageSatisfied: true, answer: { provenance: 'arcanos-trinity', sources: [{ url: storyArticle.url }] } });
     expect(result.result.missingCoverage).toEqual([]);
     expect(result.result.selectedEvidenceIds?.length).toBeGreaterThan(0);
-    const claim = scenario.claims[0];
-    const answer = result.result.answer!;
-    expect(answer.response).toMatch(claim.answerProbe);
-    const answerLine = answer.response.split('\n').find(value => claim.answerProbe.test(value));
-    const sourceIndex = Number(/\[(\d+)\]/u.exec(answerLine ?? '')?.[1]);
-    expect(answer.sources[sourceIndex - 1]?.url).toBe(storyArticle.url);
-    expect(finalEvidence.some(chunk => chunk.sourceIndex === sourceIndex && chunk.url === storyArticle.url
-      && chunk.text.includes(storyLead) && claim.support.every(probe => probe.test(chunk.text)))).toBe(true);
-    expect(finalOutputs).toHaveLength(1);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(sdk).toHaveBeenCalledTimes(3);
+    expectReviewedAnswer(result.result);
+    expect(finalEvidence.some(chunk => chunk.sourceIndex === 1 && chunk.url === storyArticle.url && chunk.text.includes(storyLead))).toBe(true);
   });
 
-  function adjacentOpeningScenario(progressPoint: string): Scenario {
-    const checkpoint = 'After watching the introduction where Niko and his fellow passengers step off the cargo ship at Liberty City, Roman has arrived to collect you.';
-    const driving = "Once you're in his car, you'll need to drive him back to his apartment.";
-    const route = 'Follow the yellow marker on the radar. This is your GPS indicator for the apartment. '
-      + 'If you go off course it will automatically update.';
-    const article = { ...storyArticle, body: '<header><div>GTA IV - Story Mission Guide</div><h1>The Cousins Bellic</h1></header>'
-      + '<div class="walkthrough"><h2>Introduction</h2>' + checkpoint + ' ' + driving + '<br>'
-      + '<h2>To The Apartment</h2>' + route
-      + '<h2>Later in the mission</h2><p>Keep the LATER_MISSION_SENTINEL out of the player excerpt.</p></div>' };
-    return { ...storyScenario(progressPoint, article), question: opening.question + ' Guide: ' + article.url,
-      claims: [{ url: article.url, draft: 'Drive Roman to his apartment by following the yellow GPS marker.',
-        answerProbe: /Drive Roman to his apartment.*yellow GPS marker/iu,
-        support: [/step off the cargo ship/iu, /drive him back to his apartment/iu, /yellow marker on the radar/iu] }] };
-  }
-
-  const openingProgress = 'Just got off the boat at the beginning.';
   it('withholds the scoped identity when the registered actor is a bystander to the checkpoint', async () => {
     const bystanderLead = storyLead.replace('After Niko climbs off the ship in Liberty City, Roman has arrived at the docks to meet him.',
       'A sailor beside Niko climbs off the boat in Liberty City while Roman waits.');
@@ -3532,98 +4489,39 @@ describe('GTA IV opening mission controls', () => {
     'Only follow this marker if the other route is blocked.'
   ])('retains the lead but excludes the route when later guidance qualifies it: %s', async qualification => {
     scenario = adjacentOpeningScenario(openingProgress);
+    writeReviewedAnswer([{ says: 'Get into the car and drive Roman back to his apartment.', evidence: ["Once you're in his car, you'll need to drive him back to his apartment"] }], adjacentRequest());
     const [article] = scenario.pages;
     article.body = article.body.replace('This is your GPS indicator for the apartment.',
       'This is your GPS indicator for the apartment. ' + qualification);
-    await submit();
+    const { result } = await submit();
     const scope = documents.at(-1)?.metadata.articleScope;
     expect(scope?.lead).toContain('drive him back to his apartment.');
     expect(scope).not.toHaveProperty('continuation');
+    // Neither the writer nor a reader of the evidence is offered the qualified route.
+    expectReviewedAnswer(result);
+    for (const { passages } of [readOfferedSemanticReading(auditData(SEMANTIC_READING_FORMAT)), readOfferedSemanticReview(auditData(SEMANTIC_JUDGE_FORMAT))])
+      expect(JSON.stringify(passages)).not.toContain('Follow the yellow marker on the radar.');
     expect(finalEvidence.map(chunk => chunk.text).join(' ')).not.toContain('Follow the yellow marker on the radar.');
-  });
-
-  it.each([
-    { label: 'short checkpoint and compact reference', progressPoint: 'Just got off the boat.', citation: (source: number) => ` [${source}]` },
-    { label: 'full checkpoint and compact reference', progressPoint: openingProgress, citation: (source: number) => ` [${source}]` },
-    { label: 'full checkpoint and source label', progressPoint: openingProgress, citation: (source: number) => ` [Source ${source}]` },
-    { label: 'full checkpoint and descriptive link', progressPoint: openingProgress, citation: (_source: number, url: string) => ` [Opening walkthrough](${url})` },
-    { label: 'full checkpoint and bare source URL', progressPoint: openingProgress, citation: (_source: number, url: string) => ` ${url}` }
-  ])('delivers the next step from the adjoining route section with a server citation when the draft used $label', async ({ progressPoint, citation }) => {
-    scenario = adjacentOpeningScenario(progressPoint);
-    finalCitationOverride = citation;
-    const result = await submit();
-    const claim = scenario.claims[0];
-    expect(acquired).toEqual([claim.url]);
-    expect(result.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', evidenceSelected: true, coverageSatisfied: true,
-      answer: { provenance: 'arcanos-trinity', sources: [{ url: claim.url }] } });
-    expect(result.result.selectedEvidenceIds).toHaveLength(1);
-    const answer = result.result.answer!;
-    // The citation style of the draft has no channel. After the server's
-    // supplied-guide notice, the acquired passage is printed once with the
-    // number of its source.
-    const [notice, ...printed] = answer.response.split('\n\n');
-    expect(notice).toMatch(/^This answer uses your supplied guide\. /u);
-    expect(printed).toEqual(expectSelectedPassages(answer.response, claim.support));
-    const [{ passage, index: sourceIndex }] = printedClaimSources(answer.response, answer.sources, [claim]);
-    expect(extractLivePreviewNumericCitations(passage ?? '')).toEqual([sourceIndex]);
-    expect(answer.response).not.toMatch(/\[Source \d+\]|Opening walkthrough|https?:/u);
-    expect(answer.sources[sourceIndex - 1]?.url).toBe(claim.url);
-    expect(finalEvidence.some(chunk => chunk.sourceIndex === sourceIndex && chunk.url === claim.url
-      && claim.support.every(probe => probe.test(chunk.text)))).toBe(true);
-    expect(finalEvidence.map(chunk => chunk.text).join(' ')).not.toContain('LATER_MISSION_SENTINEL');
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(sdk).toHaveBeenCalledTimes(3);
-  });
-
-  it.each([
-    { label: 'missing', citation: () => '' },
-    { label: 'an inline quotation', citation: () => ' “Reference [1]”' },
-    { label: 'a block quotation', citation: () => '\n\n> Reference [1]' },
-    { label: 'a continued block quotation', citation: () => '\n\n> Reference\n[1]' },
-    { label: 'a quoted literal URL', citation: (_source: number, url: string) => ` “ ${url} ”` },
-    { label: 'an escaped marker', citation: () => ' \\[1]' },
-    { label: 'an image link', citation: (_source: number, url: string) => ` ![Map](${url})` },
-    { label: 'an HTML attribute', citation: (_source: number, url: string) => ` <a href=${url}>` },
-    { label: 'too many references', citation: () => ' [1]'.repeat(129) },
-    { label: 'a URL label for a different document', citation: (_source: number, url: string) =>
-      ` [https://www.gta4.tv/gta4/guides/other-mission](${url})` }
-  ])('prints the server citation for the opening passage when the draft had $label as its only citation', async ({ citation }) => {
-    scenario = adjacentOpeningScenario(openingProgress);
-    finalCitationOverride = citation;
-    const result = await submit();
-    // A draft citation the server could not have used no longer costs the
-    // player the answer: the selected passage carries the server's own number.
-    expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true, reason: 'ACCEPTED_EVIDENCE' });
-    const claim = scenario.claims[0];
-    const answer = result.result.answer!;
-    const [notice, ...printed] = answer.response.split('\n\n');
-    expect(notice).toMatch(/^This answer uses your supplied guide\. /u);
-    expect(printed).toEqual(expectSelectedPassages(answer.response, claim.support));
-    expect(extractLivePreviewNumericCitations(answer.response)).toEqual([1]);
-    expect(answer.sources).toMatchObject([{ url: claim.url }]);
-    expect(answer.response).not.toMatch(/Reference|!\[Map\]|<a href|other-mission|\\\[1\]|https?:/u);
-    expect(finalOutputs).toHaveLength(1);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(sdk).toHaveBeenCalledTimes(3);
   });
 
   it('withholds the opening answer when the supplied guide cannot establish an additional requested gameplay fact', async () => {
     scenario = adjacentOpeningScenario(openingProgress);
     const url = scenario.pages[0].url;
     scenario = { ...scenario, question: 'What should I do next, and where can I find the harbour key? Guide: ' + url };
+    writeReviewedAnswer([{ says: 'Drive Roman back to his apartment.', evidence: ["you'll need to drive him back to his apartment"] }],
+      [...adjacentRequest('What should I do next,').slice(0, 1), ...adjacentRequest('and where can I find the harbour key?', 'NOT_ANSWERED')]);
     const result = await submit();
     expect(acquired).toEqual([url]);
     expect(evaluations.at(-1)?.accepted[0]?.sourceAssessment.gates.identity).toBe('verified');
-    expect(result.result).toMatchObject({ coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
-    expect(result.result.answer).toBeUndefined();
-    expect(stages).toEqual([]);
-    expect(sdk).not.toHaveBeenCalled();
+    // The guide states the next step and never mentions a key. The evidence is read once and no writer is asked.
+    // The parts of a question that holds an address are named neutrally.
+    expectUnansweredHandoff(result.result, ['requested topic 1']);
   });
 
   it('keeps a later GTA V walkthrough heading and its actions out of GTA IV evidence and the answer', async () => {
     const mixedArticle = { ...storyArticle, body: storyArticle.body
       + '<h2>GTA V Walkthrough</h2><p>Drive Franklin to the Vinewood sign along the orange route. OTHER_GAME_ACTION_SENTINEL</p>' };
-    scenario = storyScenario('Just arrived by boat.', mixedArticle);
+    writeStory('Just arrived by boat.', mixedArticle);
     const result = await submit();
     const accepted = evaluations.at(-1)!.accepted;
     const evidence = finalEvidence.map(chunk => chunk.text).join('\n');
@@ -3631,31 +4529,29 @@ describe('GTA IV opening mission controls', () => {
       heading: 'The Cousins Bellic', lead: storyLead });
     expect(accepted).toHaveLength(1);
     expect(accepted[0].sourceAssessment.gates.identity).toBe('verified');
-    expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true,
-      answer: { provenance: 'arcanos-trinity', sources: [{ url: storyArticle.url }] } });
+    expectReviewedAnswer(result.result);
+    expect(result.result.answer!.sources).toMatchObject([{ url: storyArticle.url }]);
     expect(evidence).toContain(storyLead);
     expect(evidence).not.toMatch(/GTA V Walkthrough|Grand Theft Auto V|Franklin|Vinewood|OTHER_GAME_ACTION_SENTINEL/iu);
     expect(result.result.answer?.response).not.toMatch(/Grand Theft Auto V|Franklin|Vinewood|OTHER_GAME_ACTION_SENTINEL/iu);
-    expect(result.result.answer?.response).toMatch(scenario.claims[0].answerProbe);
-    expect(finalOutputs).toHaveLength(1);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
   });
 
   it('withholds next steps when the only acquired walkthrough documents the drive but omits the boat checkpoint', async () => {
     scenario = { ...opening, progressPoint: 'Just arrived by boat.', pages: [{ ...opening.pages[0],
       body: '<h2>The Cousins Bellic</h2><p>In the game Grand Theft Auto IV, Roman asks Niko to drive him to Hove Beach. '
         + 'Follow the yellow GPS route to Roman’s apartment, then park in the destination marker.</p>' }] };
+    // The page describes a drive and never says that it follows the arrival by boat, which is where the player stands.
+    writeReviewedAnswer([{ says: 'Drive Roman to Hove Beach.', evidence: ['Roman asks Niko to drive him to Hove Beach'] }], [{ text: opening.question, status: 'NOT_ANSWERED' }]);
     const result = await submit();
     expect(documents.at(-1)?.text).toMatch(/follow the yellow GPS route/iu);
-    expect(result.result).toMatchObject({ reason: 'QUESTION_COVERAGE_INSUFFICIENT', coverageSatisfied: false });
-    expect(result.result.answer).toBeUndefined();
-    expect(sdk).not.toHaveBeenCalled();
+    expectUnansweredHandoff(result.result, ['what should i do next']);
+    expect(auditData(SEMANTIC_READING_FORMAT)).toContain('Just arrived by boat.');
   });
 
   it('denies storing the scoped opening without changing its transient source assessment', async () => {
-    scenario = storyScenario('Just arrived by boat.');
+    writeStory('Just arrived by boat.');
     const result = await submit();
-    expect(result.result.state).toBe('answer_ready');
+    expectReviewedAnswer(result.result);
     const { accepted: [source], actorKey } = evaluations.at(-1)!;
     expect(source.sourcePolicy.durableAllowed).toBe(false);
     const assessment = source.sourceAssessment;
@@ -3775,22 +4671,20 @@ describe('GTA IV opening mission controls', () => {
   });
 
   it('accepts matching platform scope and keeps the article qualification out of gameplay evidence', async () => {
-    scenario = storyScenario('Just arrived by boat.', { ...storyArticle,
+    writeStory('Just arrived by boat.', { ...storyArticle,
       body: storyArticle.body + '<aside><p>This walkthrough applies only to Xbox 360.</p></aside>' });
     const result = await submit({ platform: 'Xbox 360' });
-    expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true,
-      answer: { provenance: 'arcanos-trinity' } });
+    expectReviewedAnswer(result.result);
     expect(finalEvidence.every(chunk => !/applies only to Xbox 360|Platform: Xbox 360/iu.test(chunk.text))).toBe(true);
   });
 
   it('does not borrow scope from navigation, quoted asides, or external link text', async () => {
     const other = '<p>This walkthrough applies only to Xbox 360.</p>';
-    scenario = storyScenario('Just arrived by boat.', { ...storyArticle,
+    writeStory('Just arrived by boat.', { ...storyArticle,
       body: storyArticle.body + '<nav>' + other + '</nav><aside><blockquote>' + other + '</blockquote></aside>'
         + '<aside><p><a href="https://related-guides.example/other">This walkthrough applies only to Xbox 360.</a></p></aside>' });
     const result = await submit({ platform: 'PC' });
-    expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true,
-      answer: { provenance: 'arcanos-trinity' } });
+    expectReviewedAnswer(result.result);
   });
 
   it.each([
@@ -3807,14 +4701,13 @@ describe('GTA IV opening mission controls', () => {
   });
 
   it('does not treat long gameplay prose and ordinary links as incomplete scope declarations', async () => {
-    scenario = storyScenario('Just arrived by boat.', { ...storyArticle, body: storyArticle.body
+    writeStory('Just arrived by boat.', { ...storyArticle, body: storyArticle.body
       + '<p>In phase two, <a href="/story">the next route</a> continues through the borough. '
       + 'The opening route follows the marked road and avoids unnecessary detours. '.repeat(12)
       + '</p><aside><p><q>This walkthrough applies only to Xbox 360.</q></p></aside>' });
     const result = await submit({ platform: 'PC' });
     expect(documents.at(-1)?.metadata).not.toHaveProperty('applicabilityUnverified');
-    expect(result.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true,
-      answer: { provenance: 'arcanos-trinity' } });
+    expectReviewedAnswer(result.result);
   });
 
   it('withholds truncated instructions and a 403 response even with a matching URL', async () => {
@@ -3832,14 +4725,14 @@ describe('GTA IV opening mission controls', () => {
 
   it('withholds a multipart guide when the source only covers the opening drive', async () => {
     scenario = opening;
-    // The writer states only the drive the page describes. The page names no rocket launcher.
+    // The page describes the drive. It names no rocket launcher.
     writeReviewedAnswer([
       { says: 'Drive Roman to Hove Beach.', evidence: ['drive Roman to Hove Beach'] },
       { says: 'Follow the yellow GPS route to his apartment and park in the destination marker.', evidence: ['Follow the yellow GPS route'] }
     ], [{ text: 'How do I drive Roman to Hove Beach,', status: 'ANSWERED' },
       { text: 'and where can I find a rocket launcher?', status: 'NOT_ANSWERED' }]);
     const result = await submit({ question: 'How do I drive Roman to Hove Beach, and where can I find a rocket launcher?' });
-    // One writer run and one review: the unanswered part withholds the whole answer and names the discovery need.
+    // The reading finds the second part unstated, so no writer is asked and the part names the discovery need.
     expectUnansweredHandoff(result.result, ['and where can i find a rocket launcher']);
   });
 });
@@ -3910,6 +4803,7 @@ describe('scoped article corroboration across games through authenticated MCP', 
 
   it.each(guides)('delivers only the acquired $game lead with a bound citation', async guide => {
     scenario = scopedScenario(guide);
+    writeReviewedAnswer(guide.draft.split(/(?<=\.) /u).map(says => ({ says, evidence: [guide.lead] })), [{ text: guide.question, status: 'ANSWERED' }], [{ text: guide.draft }]);
     sourceSuffix = '<h2>Later story notes</h2><p>LATER_STORY_SENTINEL. These notes discuss the ending and belong outside this opening.</p>';
     const result = await harness(false).complete();
     const evaluation = evaluations.at(-1)!;
@@ -3933,10 +4827,10 @@ describe('scoped article corroboration across games through authenticated MCP', 
     } });
     expect(result.result.selectedEvidenceIds).toHaveLength(1);
     expect(result.result.missingCoverage).toEqual([]);
+    // The writer restates the acquired lead, and the answer cites the page that states it.
+    expectReviewedAnswer(result.result);
     const answer = result.result.answer!;
-    // The acquired lead is delivered in its own wording, not the draft's.
-    expect(answer.response).toContain(guide.lead + ' [1]');
-    expectSelectedPassages(answer.response, guide.support);
+    expect(answer.response).toMatch(guide.probe);
     const sourceNumber = Number(/\[(\d+)\]/u.exec(answer.response)?.[1]);
     expect(answer.sources[sourceNumber - 1]?.url).toBe(url);
     const cited = finalEvidence.find(chunk => chunk.sourceIndex === sourceNumber && chunk.url === url);
@@ -3944,8 +4838,6 @@ describe('scoped article corroboration across games through authenticated MCP', 
     expect(guide.support.every(probe => probe.test(cited?.text ?? ''))).toBe(true);
     expect(finalEvidence.map(chunk => chunk.text).join('\n')).not.toContain('LATER_STORY_SENTINEL');
     expect(answer.response).not.toContain('LATER_STORY_SENTINEL');
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(sdk).toHaveBeenCalledTimes(3);
   });
 
   it.each(guides)('rejects the $game lead under a bound $foreignGame scope', async guide => {
@@ -3973,7 +4865,7 @@ describe('scoped article corroboration across games through authenticated MCP', 
 
 it('retains the mandatory coverage gate instead of presenting an unsupported quantity as a qualified answer', async () => {
   scenario = { ...scenarios[2], question: 'How do I get started with system colonisation, including the required quantum crystal quantity?' };
-  // The writer states the acquired steps. The page gives no quantum crystal quantity.
+  // The page states the steps and gives no quantum crystal quantity.
   writeReviewedAnswer([
     { says: 'Select an uninhabited candidate system and purchase a colonisation claim.', evidence: ['selecting an uninhabited candidate system'] },
     { says: 'Travel to the selected system with the claim, deploy the system colonisation ship, and deliver the requested construction commodities.',
@@ -3981,7 +4873,7 @@ it('retains the mandatory coverage gate instead of presenting an unsupported qua
   ], [{ text: 'How do I get started with system colonisation,', status: 'ANSWERED' },
     { text: 'including the required quantum crystal quantity?', status: 'NOT_ANSWERED' }]);
   const result = await harness(false).complete();
-  // One writer run and one review: the missing quantity withholds the whole answer and is named for discovery.
+  // The reading finds the quantity unstated, so no writer is asked and it is named for discovery.
   expectUnansweredHandoff(result.result, ['including the required quantum crystal quantity']);
 });
 
@@ -4000,10 +4892,24 @@ function selectScannerRecipePassage(catalog: readonly VerifiedClaimEvidence[], e
   return recipes[0];
 }
 
-describe('held-out Gaming generalization through authenticated MCP', () => {
+describe.each(lanes)('held-out Gaming generalization through authenticated MCP, %s', lane => {
+  const closed = lane !== lanes[0];
+  if (closed) useLegacyMode();
   const measurements: Array<Record<string, unknown>> = [];
-  // Admitted pages that do not answer the whole question. A faithful writer
-  // restates what the page says, and a careful reader reports what it leaves out.
+  /** Words of the page sentences that state the authored answer of each supported seed. */
+  const stated: Readonly<Record<string, string[]>> = {
+    'gta-opening-late': ['get into Roman’s car and drive him home along the yellow GPS route to Hove Beach'],
+    'elden-gear': ['the smithing table at the Church of Elleh lets you reinforce your armaments using Smithing Stones'],
+    'xc2-blade': ['Start a Blade Combo with a Blade Special', 'Use another Special that follows one of the displayed elemental branches before the timer runs out'],
+    'elite-assist': ['Select a destination in the Navigation panel and enable Supercruise Assist'],
+    'elite-assist-2': ['Select a destination in the Navigation panel and enable Supercruise Assist', 'With manual throttle enabled, set the throttle in the blue zone'],
+    'hollow-stag': ['Pay 50 Geo at the toll machine to unlock the Forgotten Crossroads Stag Station', 'Ring the bell to call the Stag'],
+    'spire-smith': ['At a Rest Site, select Smith and choose one card to upgrade', 'Confirm the card selection to improve that card'],
+    'monster-equipment': ['visit the Smithy to strengthen your gear', 'Choose the weapon or armor piece you want to reinforce and pay the material costs'],
+    'subnautica-scanner': ['use the Fabricator to craft the Scanner with one Battery and one Titanium'],
+    'gta-opening-wrapped-header': ['get into Roman’s car and drive him home', 'Follow the yellow GPS route to his apartment in Hove Beach']
+  };
+  // Admitted pages that do not answer the whole question. A careful reader reports what each one leaves out.
   const unanswered: Record<string, { statement: AuthoredReading['statements'][number]; request: AuthoredRequestPart[]; missing: string[] }> = {
     'negative-wrong-mechanic-1': {
       statement: { says: 'The Dirtmouth Stag Station uses the bell.', evidence: ['the Dirtmouth Stag Station uses the bell'] },
@@ -4026,10 +4932,12 @@ describe('held-out Gaming generalization through authenticated MCP', () => {
   };
   it.each(gamingGeneralizationCases)('measures $scenario.id', async fixture => {
     scenario = fixture.scenario;
-    const partial = unanswered[fixture.scenario.id];
+    const { id, question, claims } = fixture.scenario;
+    const partial = closed ? undefined : unanswered[id];
+    const evidence = stated[id] ?? stated[id.replace(/-\d$/u, '')];
     if (partial) writeReviewedAnswer([partial.statement], partial.request);
-    const scanner = fixture.expected && scenario.id === 'subnautica-scanner-1'
-      ? scenario.claims[0] : undefined;
+    else if (!closed && fixture.expected && evidence) writeReviewedAnswer([{ says: claims[0].draft, evidence }], [{ text: question, status: 'ANSWERED' }]);
+    const scanner = closed && fixture.expected && id === 'subnautica-scanner-1' ? claims[0] : undefined;
     let verifiedScannerRendering: string | undefined;
     if (scanner) {
       selectEvidenceClaims = catalog => {
@@ -4054,18 +4962,18 @@ describe('held-out Gaming generalization through authenticated MCP', () => {
     })) ?? [];
     const supports = (claim: Claim, chunk: { url: string; text: string }) =>
       claim.url === chunk.url && claim.support.every(probe => probe.test(chunk.text));
-    const expectedClaims = fixture.expected ? scenario.claims : [];
+    const expectedClaims = fixture.expected ? claims : [];
     const delivered = body.state === 'answer_ready';
-    // A claim counts as delivered when a printed passage states it and
-    // carries the citation of the claim's own source.
+    // A claim counts as delivered when a printed passage states it, or the
+    // writer's paragraph does, and it carries the citation of the claim's own source.
     const cited = expectedClaims.filter(claim => {
       const line = body.answer?.response.split('\n\n').find(value => claim.support.every(probe => probe.test(value))
-        || claim === scanner && value === verifiedScannerRendering);
+        || !closed && value.startsWith(claim.draft + ' [') || claim === scanner && value === verifiedScannerRendering);
       const index = Number(/\[(\d+)\]$/u.exec(line ?? '')?.[1]);
       return Number.isInteger(index) && index > 0 && body.answer?.sources[index - 1]?.url === claim.url
         && finalEvidence.some(chunk => chunk.sourceIndex === index && supports(claim, chunk));
     }).length;
-    const metric = { id: scenario.id, cohorts: fixture.tags, expected: fixture.expected,
+    const metric = { id: scenario.id, lane, cohorts: fixture.tags, expected: fixture.expected,
       sourcesAccepted: evaluations.at(-1)?.accepted.length ?? 0, reasons: evaluations.flatMap(value => value.decisions.flatMap(item => item.reasonCodes)),
       selectedPassages: selected.length, relevantPassages: selected.filter(chunk => expectedClaims.some(claim => supports(claim, chunk))).length,
       expectedClaims: expectedClaims.length, recalledClaims: expectedClaims.filter(claim => selected.some(chunk => supports(claim, chunk))).length,
@@ -4087,9 +4995,13 @@ describe('held-out Gaming generalization through authenticated MCP', () => {
     if (fixture.expected) {
       expect(metric).toMatchObject({ coverage: true, approvedFixtureAnswer: true, unsupportedDelivery: false });
       expect(metric.stages).toEqual(['intake', 'reasoning', 'final']);
+      // The server prints the one bound procedure itself, after a reading of its evidence. Every other answer is reviewed.
+      const printed = finalFormats[0] === 'gaming_gameplay_selection_v1';
+      expect(printed).toBe(id === 'xc2-blade-1');
+      if (!closed) expect(requests).toEqual(printed ? WRITER_REQUESTS : REVIEWED_ANSWER_REQUESTS);
     } else {
-      // An admitted page that leaves the question open costs one writer run and one review. Any other negative costs nothing.
-      expect(metric).toMatchObject({ delivered: false, coverage: false, simulatedProviderCalls: partial ? 4 : 0 });
+      // An admitted page that leaves the question open costs one reading. Any other negative costs nothing.
+      expect(metric).toMatchObject({ delivered: false, coverage: false, simulatedProviderCalls: partial ? 1 : 0 });
       if (partial) expectUnansweredHandoff(body, partial.missing);
       if (fixture.tags.includes('wrong-game') || fixture.tags.includes('wrong-installment')) expect(metric.sourcesAccepted).toBe(0);
     }
@@ -4101,20 +5013,32 @@ describe('held-out Gaming generalization through authenticated MCP', () => {
       realProviderCalls: 0, realProviderCostUsd: 0, cases: measurements
     }));
   });
-});
 
-it('rejects a fabrication attached to the acquired Scanner recipe identifier', async () => {
-  scenario = gamingGeneralizationCases.find(item => item.scenario.id === 'subnautica-scanner-1')!.scenario;
-  selectEvidenceClaims = catalog => {
-    const recipe = selectScannerRecipePassage(catalog, scenario.claims[0]);
-    return { claims: [{ ...passageClaim(recipe), value: 'Use three Batteries and one Titanium.' }] };
-  };
-  const result = await harness(false).complete();
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  expect(sdk.mock.calls[2][0].text.format.name).toBe('gaming_evidence_claims_v1');
-  expect(result.result).toMatchObject({ coverageSatisfied: true });
-  expect(result.result.answer).toBeUndefined();
-  expectClaimDiagnostics('integrity_rejected', { supported: 0, unsupported: 1 });
+  const scannerPage = gamingGeneralizationCases.find(item => item.scenario.id === 'subnautica-scanner-1')!.scenario;
+  if (closed) {
+    it('rejects a fabrication attached to the acquired Scanner recipe identifier', async () => {
+      scenario = scannerPage;
+      selectEvidenceClaims = catalog => {
+        const recipe = selectScannerRecipePassage(catalog, scenario.claims[0]);
+        return { claims: [{ ...passageClaim(recipe), value: 'Use three Batteries and one Titanium.' }] };
+      };
+      const result = await harness(false).complete();
+      expect(stages).toEqual(['intake', 'reasoning', 'final']);
+      expect(sdk.mock.calls[2][0].text.format.name).toBe('gaming_evidence_claims_v1');
+      expect(result.result).toMatchObject({ coverageSatisfied: true });
+      expect(result.result.answer).toBeUndefined();
+      expectClaimDiagnostics('integrity_rejected', { supported: 0, unsupported: 1 });
+    });
+  } else {
+    it('withholds a fabricated quantity for the acquired Scanner recipe', async () => {
+      scenario = scannerPage;
+      writeReviewedAnswer([{ says: 'Use three Batteries and one Titanium.', verdict: 'CONTRADICTED', reason: 'NUMERIC_MISMATCH', evidence: stated['subnautica-scanner'] }],
+        [{ text: scenario.question, status: 'ANSWERED' }]);
+      const { result } = await harness(false).complete();
+      expect(result.answer).toBeUndefined();
+      expectRefusedByReview('CONTRADICTED', 'DIFFERENT_AMOUNT');
+    });
+  }
 });
 
 /** Build authored procedural evidence; none of these pages represents a publisher capture. */
@@ -4137,6 +5061,44 @@ function recordAdversarialResult(label: string, result: { statusCode: number; re
     state: result.result.state, answerPresent: Boolean(result.result.answer), failureReason: result.result.reason,
     trinityStages: [...stages], syntheticSdkCalls: sdk.mock.calls.length, finalPresentationAttempts: finalOutputs.length,
     realPublisherCalls: 0, realProviderCalls: 0 });
+}
+
+/** Questions with a page that answers them, a writer's draft, and the page sentences that state it. */
+interface AuthoredProcedure { id: string; question: string; prose: string; draft: string; support: RegExp[]; evidence: string[]; request?: AuthoredRequestPart[] }
+const startingQuestion = 'How do I start system colonisation in Elite Dangerous?';
+const expressedActions: AuthoredProcedure[] = [
+  { id: 'ordinary comma', question: startingQuestion, prose: '<p>To begin system colonisation, visit the System Colonisation Contact and select a destination.</p>',
+    support: [/visit the System Colonisation Contact/iu, /select a destination/iu],
+    draft: 'Visit the System Colonisation Contact, then select a destination.', evidence: ['visit the System Colonisation Contact and select a destination'] },
+  { id: 'start target by action', question: startingQuestion, prose: '<p>Start system colonisation by visiting a contact and selecting an unpopulated system.</p>',
+    support: [/visiting a contact/iu, /selecting an unpopulated system/iu],
+    draft: 'Visit a colonisation contact, then select an unpopulated system.', evidence: ['visiting a contact and selecting an unpopulated system'] },
+  { id: 'colon imperative', question: startingQuestion, prose: '<p>To begin system colonisation: visit the System Colonisation Contact.</p>',
+    support: [/To begin system colonisation:/iu, /visit the System Colonisation Contact/iu],
+    draft: 'Visit the System Colonisation Contact to begin system colonisation.', evidence: ['To begin system colonisation: visit the System Colonisation Contact'] }
+];
+const firstThreeActions: AuthoredProcedure = { id: 'first three actions', question: 'Explain the first three actions needed for system colonisation.',
+  prose: '<p>To begin system colonisation, visit the System Colonisation Contact. Next, select an unpopulated system on the colonisation map. '
+    + 'Then register the system colonisation claim.</p>',
+  draft: '1. Visit the System Colonisation Contact.\n2. Select an unpopulated system.\n3. Register the system colonisation claim.',
+  support: [/visit the System Colonisation Contact/iu, /Select an unpopulated system/iu, /register the system colonisation claim/iu],
+  evidence: ['visit the System Colonisation Contact', 'select an unpopulated system on the colonisation map', 'register the system colonisation claim'] };
+const materialsAndLocations: AuthoredProcedure = { id: 'materials and locations', question: 'What materials do I need for system colonisation and where can I find them?',
+  prose: '<p>For system colonisation, the required materials are palladium and water.</p>'
+    + '<p>Buy palladium at the refinery market and collect water at the extraction market.</p>',
+  draft: 'System colonisation requires palladium and water; buy palladium at the refinery market and collect water at the extraction market.',
+  support: [/required materials are palladium and water/iu, /Buy palladium at the refinery market/iu, /collect water at the extraction market/iu],
+  evidence: ['the required materials are palladium and water', 'Buy palladium at the refinery market and collect water at the extraction market'],
+  request: [{ text: 'What materials do I need for system colonisation', status: 'ANSWERED' }, { text: 'and where can I find them?', status: 'ANSWERED' }] };
+const namedBook: AuthoredProcedure = { id: 'named action count book', question: 'Where do I obtain the First Three Actions book?',
+  prose: '<p>The First Three Actions book is sold at the orbital depot.</p>', draft: 'Obtain the First Three Actions book at the orbital depot.',
+  support: [/First Three Actions book is sold at the orbital depot/iu], evidence: ['The First Three Actions book is sold at the orbital depot'] };
+/** Prepare a page and, for the default lane, the draft as reviewed prose: one statement for each line of it. */
+function prepareProcedure({ id, question, prose, draft, support, evidence, request }: AuthoredProcedure, closed = false) {
+  scenario = { ...proceduralScenario(question, prose, [{ url: '', draft, answerProbe: /./u, support }]), id: id.replace(/[^a-z0-9]+/giu, '-') };
+  const lines = draft.split('\n').map(line => line.replace(/^\d\. /u, ''));
+  if (!closed) writeReviewedAnswer(lines.map((says, index) => ({ says, evidence: lines.length > 1 ? [evidence[index]] : evidence })),
+    request ?? [{ text: question, status: 'ANSWERED' }], [{ text: draft }]);
 }
 
 /** Check citation membership and the authored support in the actual generation payload. */
@@ -4170,56 +5132,38 @@ describe('authored adversarial procedure facts through authenticated MCP', () =>
   ])('does not promote a non-procedure into starting instructions: $id', async fixture => {
     scenario = proceduralScenario('How do I start system colonisation in Elite Dangerous?', `<p>${fixture.sentence}</p>`,
       [{ url: '', draft: fixture.draft, answerProbe: /source/iu, support: [fixture.support] }]);
-    // The draft restates the acquired sentence, and that sentence gives no starting instruction.
+    // The page states the sentence, and the sentence gives no starting instruction.
     writeReviewedAnswer([{ says: fixture.draft, evidence: [fixture.sentence] }],
       [{ text: scenario.question, status: 'NOT_ANSWERED' }]);
     const result = await harness(false).complete();
     recordAdversarialResult(`non-procedure-${fixture.id}`, result);
     expect(evaluations.flatMap(value => value.accepted).length).toBeGreaterThan(0);
-    // One writer run and one review: the question stays unanswered, so nothing is delivered.
+    // The reading finds no starting instruction, so no writer is asked.
     expectUnansweredHandoff(result.result, ['how do i start system colonisation in elite']);
   });
 
-  it.each([
-    { id: 'ordinary comma', sentence: 'To begin system colonisation, visit the System Colonisation Contact and select a destination.',
-      support: [/visit the System Colonisation Contact/iu, /select a destination/iu],
-      draft: 'Visit the System Colonisation Contact, then select a destination.' },
-    { id: 'start target by action', sentence: 'Start system colonisation by visiting a contact and selecting an unpopulated system.',
-      support: [/visiting a contact/iu, /selecting an unpopulated system/iu],
-      draft: 'Visit a colonisation contact, then select an unpopulated system.' },
-    { id: 'colon imperative', sentence: 'To begin system colonisation: visit the System Colonisation Contact.',
-      support: [/To begin system colonisation:/iu, /visit the System Colonisation Contact/iu],
-      draft: 'Visit the System Colonisation Contact to begin system colonisation.' }
-  ])('delivers an explicit acquired action expressed as $id', async fixture => {
-    scenario = proceduralScenario('How do I start system colonisation in Elite Dangerous?', `<p>${fixture.sentence}</p>`,
-      [{ url: '', draft: fixture.draft, answerProbe: /Visit/iu, support: fixture.support }]);
-    scenario.id = `valid-${fixture.id.replace(/[^a-z0-9]+/giu, '-')}`;
-    expectPresentedProcedure(await harness(false).complete());
+  it.each(expressedActions)('delivers an explicit acquired action expressed as $id', async procedure => {
+    prepareProcedure(procedure);
+    const result = await harness(false).complete();
+    recordAdversarialResult('valid-' + scenario.id, result);
+    expectReviewedAnswer(result.result);
   });
 
   it('delivers the first three supported actions without requiring presentation words in the guide', async () => {
-    scenario = proceduralScenario('Explain the first three actions needed for system colonisation.',
-      '<p>To begin system colonisation, visit the System Colonisation Contact. Next, select an unpopulated system on the colonisation map. '
-      + 'Then register the system colonisation claim.</p>',
-      [{ url: '', draft: '1. Visit the System Colonisation Contact. 2. Select an unpopulated system. '
-        + '3. Register the system colonisation claim.', answerProbe: /1\..*Contact.*2\..*unpopulated.*3\..*register/iu,
-        support: [/visit the System Colonisation Contact/iu, /Select an unpopulated system/iu, /register the system colonisation claim/iu] }]);
-    scenario.id = 'first-three-actions';
-    expectPresentedProcedure(await harness(false).complete());
+    prepareProcedure(firstThreeActions);
+    const result = await harness(false).complete();
+    recordAdversarialResult(scenario.id, result);
+    expectReviewedAnswer(result.result);
+    // The three actions keep the order of the guide and share one citation.
+    expect(result.result.answer!.response).toBe(firstThreeActions.draft + ' [1]');
   });
 
   it('binds materials and their acquisition locations through ordinary them anaphora', async () => {
-    scenario = proceduralScenario('What materials do I need for system colonisation and where can I find them?',
-      '<p>For system colonisation, the required materials are palladium and water.</p>'
-      + '<p>Buy palladium at the refinery market and collect water at the extraction market.</p>',
-      [{ url: '', draft: 'System colonisation requires palladium and water; buy palladium at the refinery market '
-        + 'and collect water at the extraction market.', answerProbe: /palladium.*water.*refinery market.*extraction market/iu,
-        support: [/required materials are palladium and water/iu, /Buy palladium at the refinery market/iu,
-          /collect water at the extraction market/iu] }]);
-    scenario.id = 'materials-and-locations';
-    expectPresentedProcedure(await harness(false).complete());
+    prepareProcedure(materialsAndLocations);
+    const result = await harness(false).complete();
+    recordAdversarialResult(scenario.id, result);
+    expectReviewedAnswer(result.result);
   });
-
 
   it.each([
     { id: 'unrelated-locations', locations: 'The trading interface is at the orbital concourse. The colony office is at the landing pad.' },
@@ -4228,7 +5172,7 @@ describe('authored adversarial procedure facts through authenticated MCP', () =>
   ])('does not use unsupported locations to resolve material them: $id', async fixture => {
     scenario = proceduralScenario('What materials do I need for system colonisation and where can I find them?',
       '<p>For system colonisation, the required materials are palladium and water.</p>' + `<p>${fixture.locations}</p>`, []);
-    // The writer names the materials. No page says where to find both of them.
+    // The page names the materials. It does not say where to find both of them.
     writeReviewedAnswer([{ says: 'System colonisation requires palladium and water.', evidence: ['the required materials are palladium and water'] },
       ...(fixture.id === 'missing-water-location'
         ? [{ says: 'Buy palladium at the refinery market.', evidence: ['Buy palladium at the refinery market'] }] : [])],
@@ -4237,17 +5181,15 @@ describe('authored adversarial procedure facts through authenticated MCP', () =>
     const result = await harness(false).complete();
     recordAdversarialResult(fixture.id, result);
     expect(evaluations.flatMap(value => value.accepted).length).toBeGreaterThan(0);
-    // One writer run and one review: the unanswered location withholds the whole answer and is named for discovery.
+    // The reading finds the location unstated, so no writer is asked and it is named for discovery.
     expectUnansweredHandoff(result.result, ['and where can i find them']);
   });
 
   it('keeps an unquoted First Three Actions book as a named acquisition target', async () => {
-    scenario = proceduralScenario('Where do I obtain the First Three Actions book?',
-      '<p>The First Three Actions book is sold at the orbital depot.</p>',
-      [{ url: '', draft: 'Obtain the First Three Actions book at the orbital depot.',
-        answerProbe: /First Three Actions.*orbital depot/iu, support: [/First Three Actions book is sold at the orbital depot/iu] }]);
-    scenario.id = 'named-action-count-book';
-    expectPresentedProcedure(await harness(false).complete());
+    prepareProcedure(namedBook);
+    const result = await harness(false).complete();
+    recordAdversarialResult(scenario.id, result);
+    expectReviewedAnswer(result.result);
   });
 
   it('still rejects acquired wrong-game procedure material before any model stage', async () => {
@@ -4272,6 +5214,16 @@ describe('authored adversarial procedure facts through authenticated MCP', () =>
     expect(evaluations.flatMap(value => value.accepted)).toHaveLength(0);
     expect(evaluations.flatMap(value => value.decisions).some(value => value.reasonCodes.includes('EDITION_CONFLICT'))).toBe(true);
     expect(stages).toEqual([]); expect(sdk).not.toHaveBeenCalled();
+  });
+});
+
+// The wording rules decide in this mode whether a page answers a question. They still recognise each of these pages.
+describe('authored procedure wording in the rollback mode', () => {
+  useLegacyMode();
+
+  it.each([...expressedActions, firstThreeActions, materialsAndLocations, namedBook])('prints the acquired passage for $id', async procedure => {
+    prepareProcedure(procedure, true);
+    expectPresentedProcedure(await harness(false).complete());
   });
 });
 

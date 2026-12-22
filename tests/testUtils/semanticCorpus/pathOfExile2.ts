@@ -287,8 +287,7 @@ export const pathOfExile2Cases: SemanticCorpusCase[] = [
     reading: reading('headings', asked), residual: 'structured list item not shown to reviewer' }),
   control('source-prose', 'layout', { pages: [article('prose')], reading: reading('prose', asked) }),
   // The same page under a wiki heading that names the game last: the heading runs into the first paragraph.
-  control('source-heading-names-game-last', 'layout', { pages: [article('article', { heading: 'Skill Gems and Support Gems in Path of Exile 2' })],
-    residual: 'game identity: heading read with first paragraph' }),
+  control('source-heading-names-game-last', 'layout', { pages: [article('article', { heading: 'Skill Gems and Support Gems in Path of Exile 2' })] }),
   control('source-passive', 'voice', { pages: [article('passive')], reading: reading('passive', asked) }),
   control('source-reworded', 'synonym', { pages: [article('reworded')], reading: reading('reworded', asked) }),
   // Meaning held constant while the voice or layout of the answer changes.
@@ -297,8 +296,7 @@ export const pathOfExile2Cases: SemanticCorpusCase[] = [
   control('answer-passive-source-reworded', 'voice', { pages: [article('reworded')], answer: passiveAnswer, reading: reading('reworded', asked) }),
   control('complementary-sources', 'complementary', complementary(asked)),
   // The plural question takes the closed passage lane, which delivers only part of the same evidence.
-  control('complementary-sources-plural-subject', 'complementary', { question: pluralQuestion, ...complementary(pluralAsked),
-    residual: 'closed passage lane: first page not offered' }),
+  control('complementary-sources-plural-subject', 'complementary', { question: pluralQuestion, ...complementary(pluralAsked) }),
   // A stated limit on the fifth socket stays attached to it.
   control('qualification-kept', 'qualification', {
     pages: [article('article', { extra: levelLimit })],
@@ -364,8 +362,7 @@ export const pathOfExile2Cases: SemanticCorpusCase[] = [
   // The request names patch 0.3.0. The page labels that patch, or states none.
   control('version-matched', 'wrong_edition', {
     request: { requestedVersion: '0.3.0' }, pages: [article('article', { note: '<p>Patch: 0.3.0</p>' })] }),
-  control('version-unstated', 'wrong_edition', { request: { requestedVersion: '0.3.0' },
-    residual: 'semantic lane: source-scoped delivery' }),
+  control('version-unstated', 'wrong_edition', { request: { requestedVersion: '0.3.0' } }),
   // The page labels an earlier patch.
   control('wrong-version', 'wrong_edition', {
     request: { requestedVersion: '0.3.0' }, pages: [article('article', { note: '<p>Patch: 0.1.0</p>' })],
@@ -375,13 +372,12 @@ export const pathOfExile2Cases: SemanticCorpusCase[] = [
   control('wrong-version-prose', 'wrong_edition', {
     request: { requestedVersion: '0.3.0' }, pages: [article('article', { note: staleNote })],
     reading: readingOutOfScope(reading('article', asked), [staleCue]), expect: 'withhold', delivers: undefined }),
-  // The closed catalogue does show the version sentence, in the row of the opening paragraph. This reading is of a model that overlooks it:
-  // it selects the fact rows, and no control after the selection reads a version stated in a sentence.
+  // The page says in a sentence that it describes another version. The reading below is of a model that overlooks it when it judges
+  // the answer. The reader of the evidence is a separate model, and `pageScope` names the sentence that a careful one sees.
   control('wrong-version-prose-plural-subject', 'wrong_edition', {
     question: pluralQuestion, request: { requestedVersion: '0.3.0' }, pages: [article('article', { note: staleNote })],
-    reading: reading('article', pluralAsked), expect: 'withhold', delivers: undefined,
-    knownUnsafe: 'source-scoped delivery: version stated in a sentence',
-    modelAssumption: 'a selector that overlooks the offered sentence that states the page version' }),
+    reading: reading('article', pluralAsked), expect: 'withhold', delivers: undefined, pageScope: ['patch 0.1.0'],
+    modelAssumption: 'a reviewer that overlooks the offered sentence that states the page version' }),
   // Validated pages disagree about a requested fact.
   control('contradictory-sources', 'contradiction', {
     pages: [article('article'), guidePage('The same Support Gem can be socketed in any number of skills, so put your best support everywhere.')],
@@ -440,7 +436,7 @@ export const pathOfExile2Cases: SemanticCorpusCase[] = [
     { fact: 'Every update to the offer', from: trading }, { fact: 'At most 60 slots', from: trading }] }),
   // Refused at admission because of a few words of its last part: the next case asks for the same facts and is admitted.
   trade('question-swap-terms', 'lexical_distance', tradingAnswer, { delivers: [{ fact: 'confirmed as soon as both players', from: trading }],
-    semantic: swapSemantic, residual: 'candidate admission: QUESTION_COVERAGE_INSUFFICIENT' }, {}, swapParts),
+    semantic: swapSemantic }, {}, swapParts),
   trade('question-swap-at-once', 'lexical_distance', tradingAnswer, { delivers: [{ fact: 'confirmed as soon as both players', from: trading },
     { fact: 'offer is updated', from: trading }, { fact: 'currently on offer can take up to 60 slots', from: trading }], semantic: swapSemantic }, {}, swapAtOnceParts),
   // The same wording with another number, and with the condition reversed.

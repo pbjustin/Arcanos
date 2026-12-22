@@ -19,6 +19,8 @@ const pages = new Map<string, string>();
 function html(heading: string, description = 'Measured staff damage against the tutorial practice target.'): string {
   return `<html><title>Copper Vale equipment guide</title><body><article><h1>Copper Vale equipment guide</h1><p>Game: Copper Vale. Platforms: PC. Edition: Base game.</p><p>In Copper Vale, this guide reports the Copper Staff damage statistic value. Read the equipment requirements before choosing a weapon for this route.</p><section><h2>${heading}</h2><table><tr><th>Game</th><th>Item</th><th>Stat</th><th>Value</th><th>Unit</th><th>Scope</th><th>Description</th></tr><tr><td>Copper Vale</td><td>Copper Staff</td><td>damage</td><td>20</td><td>HP</td><td>base-game</td><td>${description}</td></tr></table></section></article></body></html>`;
 }
+const modeFlag = 'ARCANOS_GAMING_EVIDENCE_JUDGE';
+const savedMode = process.env[modeFlag];
 beforeEach(() => {
   http.mockReset(); pages.clear();
   jest.spyOn(logger, 'info').mockImplementation(() => {});
@@ -28,7 +30,10 @@ beforeEach(() => {
     return { status: 200, headers: { 'content-type': 'text/html' }, data: pages.get(target.toString()) ?? '' };
   });
 });
-afterEach(() => { jest.restoreAllMocks(); });
+afterEach(() => {
+  jest.restoreAllMocks();
+  if (savedMode === undefined) delete process.env[modeFlag]; else process.env[modeFlag] = savedMode;
+});
 
 async function run(urlsToSubmit: string[], required = false, hints = {}) {
   let prepared: GamingStoredKnowledgeContext | undefined;
@@ -78,11 +83,14 @@ describe('v2 selected-evidence corroboration handoff', () => {
     expect(knowledge.claimCorroboration?.reasonCodes).toContain('DUPLICATED_CLAIM_REPORTS');
   });
 
-  it('computes reports from the selected set after the normal minimal-source selection', async () => {
+  // The wording-based rollback keeps the fewest sources that cover the question's words. Otherwise every admitted
+  // source that fits is read. The second page copies the first, so reading both adds no independent report.
+  it.each([[undefined, 2], ['legacy', 1]] as const)('computes reports from the selected set alone (mode %s, %i sources)', async (mode, sources) => {
+    if (mode) process.env[modeFlag] = mode;
     pages.set(urls[0], html('Copper Vale staff damage report'));
     pages.set(urls[1], html('Copper Vale equipment statistics'));
     const knowledge = await run(urls);
-    expect(knowledge.sources).toHaveLength(1);
+    expect(knowledge.sources).toHaveLength(sources);
     expect(knowledge.claimCorroboration?.claims.every(claim => claim.status === 'single_source')).toBe(true);
     const selected = new Set(knowledge.sources.map(source => source.sourceId));
     expect(knowledge.claimCorroboration?.claims.every(claim => claim.sourceIds.every(id => selected.has(id)))).toBe(true);

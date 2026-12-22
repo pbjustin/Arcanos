@@ -4,7 +4,7 @@ import { gamingAcquiredGameDeclarationPattern } from './gamingGameDeclaration.js
 import { readGamingAcquiredRelease } from './gamingAcquiredIdentity.js';
 import { resolveGamingRequestEdition, gamingEditionEvidenceMatchesRequest, gamingRequestTargetsExtraContent, canQualifyGamingUnrequestedEdition, normalizeGamingEditionIdentity, normalizeGamingGameIdentity, type GamingEditionRequestContext } from './gamingGameIdentity.js';
 import { readGamingRegistryEditionScope, normalizeGamingRegistryEdition, gamingRegistryEditionKind, gamingRegistrySourceGameMatchesRequest, detectGamingRegistryAlias,
-  gamingApplicabilityAssertionText, gamingApplicabilityAssertionContext } from './gamingGameRegistry.js';
+  gamingApplicabilityAssertionText, gamingApplicabilityAssertionContext, gamingRegistryEditionNames, gamingRegistryLiteralPattern } from './gamingGameRegistry.js';
 import type { GamingEvidenceUnit } from './gamingEvidenceUnits.js';
 import { isGamingDocumentMetadataUnit, readGamingEvidenceUnits, selectGamingEditionScopedEvidence, selectGamingGameScopedDocument } from './gamingStructuralEvidence.js';
 import { runGamingCurrentnessAdapter, combineGamingCurrentnessEvidence, GAMING_CURRENTNESS_ADAPTER_VERSION,
@@ -204,6 +204,11 @@ export function extractGamingFreshnessMetadata(document: { publicUrl: string; ca
       }
       return `Platforms: ${platform}\n`.padStart(sentence.length, ' ');
     });
+  // "Bedrock Edition: Trial Chambers" names a registered edition and then its topic. That colon opens no Edition field.
+  // One whose value is itself a registered edition stays a field, so that a contradiction in it is still found.
+  const editionNames = gamingRegistryEditionNames(context.game).map(gamingRegistryLiteralPattern).join('|');
+  if (editionNames) applicabilityScope.text = applicabilityScope.text.replace(
+    new RegExp(`(?<=(?:^|[^\\p{L}\\p{N}])(?:${editionNames})\\s+Edition):(?!\\s*(?:${editionNames})(?![\\p{L}\\p{N}]))`, 'giu'), ' ');
   const metadataText = applicabilityScope.text.slice(0, GAMING_FRESHNESS_DEFAULTS.maxMetadataChars);
   // The shared document instruction filter normalizes whitespace. Recover only
   // this closed label grammar; do not infer metadata from arbitrary date mentions.

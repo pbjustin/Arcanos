@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, it, expect, jest } from '@jest/globals
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { createGamingAcquisitionStages } from './testUtils/gamingAcquisitionStages.js';
 import { judgeStubbedGamingAnswer } from './testUtils/gamingJudgedGeneration.js';
-import { SEMANTIC_JUDGE_FORMAT } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_AUDIT_FORMATS } from './testUtils/gamingSemanticJudgeModel.js';
 import { GAMING_HYBRID_CONTRACT_VERSION as contractVersion, GAMING_HYBRID_V2_CONTRACT_VERSION, GAMING_HYBRID_LIMITS } from '../src/shared/gaming/gamingHybridContract.js';
 import type { GamingStoredKnowledgeContext } from '../src/services/gamingStoredKnowledge.js';
 import { GAMING_UNSTATED_PARTS } from '../src/shared/gaming/gamingPresentedAnswerBinding.js';
@@ -110,7 +110,7 @@ describe('Gaming hybrid authenticated handoff', () => {
       answer: { provenance: 'arcanos-trinity', requestId: context.requestId, response: 'Use the copper key to open the gate. [1]' } });
     expect(generate).toHaveBeenCalledTimes(1);
     // Model prose is delivered with a verdict from exactly one review request.
-    expect(review.mock.calls.map(([payload]: any) => payload.text?.format?.name)).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(review.mock.calls.map(([payload]: any) => payload.text?.format?.name)).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(evaluateCandidates).not.toHaveBeenCalled();
   });
   it('withholds a retained spoiler-permitting answer when a new query tightens spoiler permission', async () => {
@@ -312,7 +312,7 @@ describe('Gaming hybrid authenticated handoff', () => {
       expect(expired.body.answer).toBeUndefined();
       expect(generate).toHaveBeenCalledTimes(1);
       // The expired replay requests neither another draft nor another review.
-      expect(review).toHaveBeenCalledTimes(1);
+      expect(review).toHaveBeenCalledTimes(SEMANTIC_AUDIT_FORMATS.length);
     } finally { jest.useRealTimers(); }
   });
   it('allows same-key recovery after a database outage without losing payload binding', async () => {

@@ -166,6 +166,9 @@ export interface GamingClearAssessmentInput {
   dimensions: GamingClearDimensions;
   findings?: GamingClearFinding[];
   allowSourceScopedDelivery?: boolean;
+  /** The source names the requested game or edition and these gates are unresolved, not contradicted. The assessment
+   * stays `partial` with the gates unknown, for a reading of the evidence to settle. Never for a durable write. */
+  pendingGates?: ReadonlyArray<'identity' | 'compatibility'>;
   assessmentMethod?: GamingClearAssessmentMethod;
   assessmentStatus?: GamingClearAssessmentStatus;
   evaluatedAt?: string;
@@ -221,8 +224,9 @@ export function createGamingClearAssessment(input: GamingClearAssessmentInput): 
     if (state === 'conflict') append(`${name.toUpperCase()}_CONFLICT`);
     if (state === 'not_applicable' && (name !== 'freshness' || freshnessRequired)) append(`${name.toUpperCase()}_REQUIRED`);
   }
+  // Whether evidence supports a claim is a separate finding, which still blocks acceptance.
   const sourceScope = input.allowSourceScopedDelivery === true && input.profile !== 'answer'
-    && gates.identity === 'verified' && gates.claimSupport === 'verified'
+    && gates.identity === 'verified' && (gates.claimSupport === 'verified' || input.profile === 'evidence')
     && gates.provenance === 'verified' && gates.security === 'verified';
   const requiredUnknown = Object.entries(gates).filter(([name, state]) => state === 'unknown'
     && (name !== 'freshness' || freshnessRequired) && !(sourceScope && (name === 'compatibility' || name === 'freshness')));
@@ -254,7 +258,8 @@ export function createGamingClearAssessment(input: GamingClearAssessmentInput): 
   const unknownOnly = blockingFindings.every(finding => /(?:_UNVERIFIED|DIMENSION_UNEVALUATED)$/u.test(finding.code));
   const decision = status !== 'completed' ? 'unavailable' : hardConflict ? 'reject'
     : blockingFindings.length === 0 ? 'accept'
-      : unknownOnly ? (input.profile === 'source' && requiredUnknown.every(([name]) => name === 'freshness') ? 'partial' : 'clarify') : 'reject';
+      : unknownOnly ? (input.profile === 'source' && requiredUnknown.every(([name]) => name === 'freshness'
+        || input.pendingGates?.some(pending => pending === name)) ? 'partial' : 'clarify') : 'reject';
   return {
     rubricVersion: GAMING_CLEAR_VERSION, profile: identity.profile,
     policyProfile: `${GAMING_CLEAR_POLICY_VERSION}:${identity.questionProfile}:${identity.profile}`,

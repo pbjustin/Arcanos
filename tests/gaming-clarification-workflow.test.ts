@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { SEMANTIC_JUDGE_FORMAT, semanticReviewCompletion, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_READING_FORMAT, semanticReviewCompletion, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import { GAMING_CLEAR_DIMENSIONS } from '../src/shared/gaming/gamingClearPolicy.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
@@ -101,7 +101,8 @@ describe('Gaming user decisions retain the acquired evidence workflow', () => {
     const clarified = await run.submit(initial.body);
     expect(clarified.body).toMatchObject({ workflowId: initial.body.workflowId, revision: 1,
       frontendOutcome: 'clarification_required', nextAction: 'clarify', evidenceSelected: true,
-      coverageSatisfied: true, missingCoverage: [], gapAssessmentStatus: 'assessed', clarification: question,
+      // What the guide states about the question is read once the player has chosen, so nothing is claimed here.
+      coverageSatisfied: false, missingCoverage: [], gapAssessmentStatus: 'not_assessed', clarification: question,
       discovery: { round: 1, recoveryRemaining: 1, remainingCandidateUrls: 5, remainingTotalAcquisitionMs: 23_750,
         searchQueries: [], continuationRequired: false, nextSubmissionCandidateLimit: 0 } });
     expect(clarified.body.selectedCandidateIds).toHaveLength(1);
@@ -115,15 +116,16 @@ describe('Gaming user decisions retain the acquired evidence workflow', () => {
     expect(resumed.body).toMatchObject({ workflowId: initial.body.workflowId, revision: 2,
       frontendOutcome: 'answer_ready', evidenceSelected: true, coverageSatisfied: true, missingCoverage: [],
       selectedCandidateIds: clarified.body.selectedCandidateIds, selectedEvidenceIds: clarified.body.selectedEvidenceIds,
-      requirementSupport: clarified.body.requirementSupport, candidates: clarified.body.candidates });
+      requirementSupport: [{ requirement: 'requested answer', candidateIds: clarified.body.selectedCandidateIds, evidenceIds: clarified.body.selectedEvidenceIds }],
+      candidates: clarified.body.candidates });
     expect(resumed.body.answer!.sources.map(source => source.url)).toEqual([guideUrl]);
     expect(resumed.body.answer!.response).toMatch(/current.?patch compatibility.*(?:not|unverified|could not)/iu);
-    // The build prose is written once and reviewed once.
-    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // The guide is read once, and the build prose is written once and reviewed once.
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(run.retrieve).toHaveBeenCalledTimes(1); expect(run.evaluateCandidates).toHaveBeenCalledTimes(1); expect(mockHttp).toHaveBeenCalledTimes(1);
     expect(await run.workflow.query(continuation, actor)).toEqual(resumed);
     // A replayed continuation returns the stored answer without another draft or review.
-    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAudit).toHaveBeenCalledTimes(1);
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect((await run.submit(resumed.body, 'after-answer')).body.reason).toBe('WORKFLOW_CLOSED');
   });
 
@@ -140,7 +142,7 @@ describe('Gaming user decisions retain the acquired evidence workflow', () => {
     const unchanged = await run.workflow.query(request, actor);
     expect(unchanged.body).toMatchObject({ workflowId: clarified.body.workflowId, revision: 1,
       selectedCandidateIds: clarified.body.selectedCandidateIds, selectedEvidenceIds: clarified.body.selectedEvidenceIds,
-      candidates: clarified.body.candidates, coverageSatisfied: true, discovery: clarified.body.discovery });
+      candidates: clarified.body.candidates, coverageSatisfied: false, discovery: clarified.body.discovery });
     expect(run.retrieve).toHaveBeenCalledTimes(1); expect(mockHttp).toHaveBeenCalledTimes(1);
   });
 
@@ -153,13 +155,13 @@ describe('Gaming user decisions retain the acquired evidence workflow', () => {
       idempotencyKey: 'clarification-first-choice', constraints: ['pure Dexterity'] }, actor);
     expect(second.body).toMatchObject({ workflowId: first.body.workflowId, revision: 2,
       frontendOutcome: 'clarification_required', clarification: 'Do you prefer single katana or dual wield?',
-      evidenceSelected: true, coverageSatisfied: true, selectedCandidateIds: first.body.selectedCandidateIds,
+      evidenceSelected: true, coverageSatisfied: false, selectedCandidateIds: first.body.selectedCandidateIds,
       selectedEvidenceIds: first.body.selectedEvidenceIds, discovery: first.body.discovery });
     const final = await run.workflow.query({ ...request, workflowId: first.body.workflowId, expectedRevision: 2,
       idempotencyKey: 'clarification-second-choice', constraints: ['pure Dexterity', 'single katana'] }, actor);
     expect(final.body).toMatchObject({ workflowId: first.body.workflowId, revision: 3, frontendOutcome: 'answer_ready' });
     // Neither question is written or reviewed. The answer after the second choice is written once and reviewed once.
-    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(mockHttp).toHaveBeenCalledTimes(1); expect(run.retrieve).toHaveBeenCalledTimes(1);
   });
 
@@ -175,8 +177,8 @@ describe('Gaming user decisions retain the acquired evidence workflow', () => {
       { text: 'I am undecided between bleed and pure Dexterity.', status: 'CONTEXT' }] };
     const initial = await run.workflow.query(request, actor);
     const asked = await run.submit(initial.body);
-    // Whether the guide covers the secret cavern is a question of meaning, decided on a written answer. The only
-    // question put to the player is the choice they stated, before any draft. The missing fact is never asked of them.
+    // Whether the guide covers the secret cavern is a question of meaning, decided by reading the guide. The only
+    // question put to the player is the choice they stated, before that. The missing fact is never asked of them.
     expect(asked.body).toMatchObject({ frontendOutcome: 'clarification_required', nextAction: 'clarify',
       clarification: 'Do you prefer bleed or pure Dexterity?', discovery: { round: 1, recoveryRemaining: 1 } });
     expect(asked.body.clarification).not.toMatch(/cavern|upgrade|route/iu);
@@ -192,8 +194,8 @@ describe('Gaming user decisions retain the acquired evidence workflow', () => {
     expect(result.body.clarification).toBeUndefined();
     // The gap names the unanswered part in the player's own words, and nothing else.
     expect(result.body.missingCoverage).toEqual(['and secret cavern upgrade route']);
-    // The review finds the gap, after one draft and one review request.
-    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // The reading finds the gap, before a draft is paid for.
+    expect(mockTrinity).not.toHaveBeenCalled(); expect(auditFormats()).toEqual([SEMANTIC_READING_FORMAT]);
     expect(mockHttp).toHaveBeenCalledTimes(1);
   });
 
@@ -207,7 +209,7 @@ describe('Gaming user decisions retain the acquired evidence workflow', () => {
       nextAction: 'clarify', reason: 'REQUEST_CLARIFICATION_REQUIRED', evidenceSelected: true,
       clarification: 'Do you prefer bleed or pure Dexterity?', discovery: { round: 1, recoveryRemaining: 1 } });
     expect((logger.info as jest.Mock).mock.calls.filter(([event]) => String(event).startsWith('gaming.semantic_lane.'))
-      .map(([event, fields]: any) => [event, fields.reason])).toEqual([['gaming.semantic_lane.entered', 'QUESTION_COVERAGE_INSUFFICIENT']]);
+      .map(([event, fields]: any) => [event, fields.reason])).toEqual([['gaming.semantic_lane.entered', 'ELIGIBLE_REQUEST']]);
     // The player answers before any draft is written or reviewed.
     expect(mockTrinity).not.toHaveBeenCalled(); expect(mockAudit).not.toHaveBeenCalled();
     const continuation = { ...request, workflowId: clarified.body.workflowId, expectedRevision: clarified.body.revision,
@@ -218,10 +220,10 @@ describe('Gaming user decisions retain the acquired evidence workflow', () => {
     expect(resumed.body.clarification).toBeUndefined();
     expect(resumed.body.answer!.sources.map(source => source.url)).toEqual([guideUrl]);
     // The answer is written once and reviewed once, from the guide acquired before the question was asked.
-    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(run.evaluateCandidates).toHaveBeenCalledTimes(1); expect(mockHttp).toHaveBeenCalledTimes(1);
     expect(await run.workflow.query(continuation, actor)).toEqual(resumed);
-    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAudit).toHaveBeenCalledTimes(1);
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
   });
 
   it('answers a useful unspecified-edition Samurai request with an explicit unknown-patch qualification', async () => {
@@ -231,7 +233,7 @@ describe('Gaming user decisions retain the acquired evidence workflow', () => {
     expect(result.body.clarification).toBeUndefined();
     expect(result.body.answer!.response).toMatch(/current.?patch compatibility.*(?:not|unverified|could not)/iu);
     // The build prose is written once and reviewed once.
-    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
   });
 
   it('requires missing material patch evidence before asking an unresolved player preference', async () => {

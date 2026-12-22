@@ -1,7 +1,7 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { judgeStubbedGamingAnswer } from './testUtils/gamingJudgedGeneration.js';
-import { SEMANTIC_JUDGE_FORMAT, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_AUDIT_FORMATS, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 
 const mockHttp = jest.fn();
 jest.unstable_mockModule('axios', () => ({ default: gamingAcquisitionAxios(mockHttp) }));
@@ -83,7 +83,7 @@ describe('scoped rejected official contradictions survive candidate evaluation',
       expect(result.body.state).toBe('answer_ready');
       expect(generate).toHaveBeenCalledTimes(1);
       // Build advice is model prose and is delivered on exactly one semantic review.
-      expect(reviews).toEqual([SEMANTIC_JUDGE_FORMAT]);
+      expect(reviews).toEqual(SEMANTIC_AUDIT_FORMATS);
     }
   });
   it('does not treat frontend publisher claims or an unreviewed path as currentness authority', async () => {

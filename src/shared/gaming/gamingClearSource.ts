@@ -865,7 +865,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   }
   if (ambiguousSubjectScope) {
     gameIdentityVerified = false;
-    return result('unknown', 'GAME_IDENTITY_UNVERIFIED', 'gaming.identity.ambiguous_scope_qualifier', ambiguousSubjectScope);
+    return result('unknown', 'GAME_IDENTITY_UNVERIFIED', GAMING_AMBIGUOUS_SCOPE_RULE, ambiguousSubjectScope);
   }
   if (uncertainArticleGame)
     return result('unknown', 'GAME_IDENTITY_UNVERIFIED', 'gaming.identity.acquired_article_scope_unverified', 'body_heading');
@@ -917,6 +917,55 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
       : 'ACQUIRED_METADATA_AND_BODY_IDENTITY', 'gaming.identity.acquired_anchors_verified', 'acquired_anchors');
 }
 
+/** A subject such as "Classic and Expert Ventures": a mode of the game or a separate release. The page is not
+ * evidence by itself, and no path stores it: its name may be that of another release. */
+export const GAMING_AMBIGUOUS_SCOPE_RULE = 'gaming.identity.ambiguous_scope_qualifier';
+/** Unresolved identities that rest on how a page words its own subject. A
+ * contradiction, an incomplete scan and an unknown owner are not among them. */
+const READABLE_IDENTITY_RULES: ReadonlySet<string> = new Set(['gaming.identity.independent_anchor_required',
+  'gaming.identity.family_scope_unverified', GAMING_AMBIGUOUS_SCOPE_RULE]);
+
+/** The names a page may use for a game, or for one edition of it. */
+export function gamingClearScopeNames(game: string, edition?: string): string[] {
+  const registered = resolveGamingRegistryGame(game);
+  if (edition === undefined) return [game, registered?.name ?? '', ...(registered?.aliases ?? [])].filter(Boolean);
+  const wanted = normalizeGamingRegistryEdition(game, edition);
+  const known = registered?.editions.find(item => wanted !== undefined && normalizeGamingRegistryEdition(game, item.name) === wanted);
+  return [...new Set([edition, known?.name ?? '', ...(known?.aliases ?? [])])].filter(Boolean);
+}
+
+/**
+ * Whether a page names the requested edition without the label the edition
+ * rules read. A page that states another edition only, or none, does not. Like
+ * an unresolved game, this admits nothing by itself.
+ */
+export function gamingClearEditionReadable(document: Pick<ResolvedGamingDocument, 'text' | 'metadata'>, input: { game: string; edition?: string },
+  statedEdition: string | undefined): boolean {
+  if (!input.edition || statedEdition || normalizeGamingEditionIdentity(input.edition) === 'base-game') return false;
+  const text = [document.metadata.title ?? '', document.text].join('\n');
+  return gamingClearScopeNames(input.game, input.edition).some(name => containsIdentity(text, name));
+}
+
+/**
+ * Whether a reading of the evidence may settle what the page is about. The
+ * page's own title or first heading must name the requested game as written. A
+ * mention in the text is not enough, and neither is a name that a colon or a
+ * dash continues: "Name: Subtitle" is how a separate release is titled. A name
+ * that is also an ordinary word proves nothing. The outcome stays unknown: this
+ * only lets a transient request show the page to a reader. Durable ingestion
+ * never asks.
+ */
+export function gamingClearIdentityReadable(identity: GamingSourceIdentityAssessment, document: Pick<ResolvedGamingDocument, 'metadata'>,
+  game: string): boolean {
+  if (identity.status !== 'unknown' || !READABLE_IDENTITY_RULES.has(identity.diagnostic.ruleId)) return false;
+  const names = gamingClearScopeNames(game).filter(name => !gamingIdentityNeedsExplicitContext(name));
+  const subjects = [document.metadata.title, document.metadata.headings?.split(/\s+\|\s+/u, 1)[0]].filter((value): value is string => Boolean(value));
+  const named = (subject: string, name: string, separated: string) =>
+    new RegExp('(?<![\\p{L}\\p{N}])' + gamingRegistryLiteralPattern(name) + '(?![\\p{L}\\p{N}])' + separated, 'iu').test(subject);
+  return names.some(name => subjects.some(subject => named(subject, name, '')))
+    && !names.some(name => subjects.some(subject => named(subject, name, '\\s*[:\\u2013\\u2014-]\\s*\\p{L}')));
+}
+
 /** Keep the owned introduction and separately attributed, complete gameplay claims from the applicable prose. */
 export function gamingClearScopedArticleText(document: Pick<ResolvedGamingDocument, 'metadata'>, scopedText: string,
   game: string): string {
@@ -962,10 +1011,16 @@ export function gamingClearSourceRole(input: Pick<GamingStoredKnowledgeInput, 'm
       : input.mode === 'build' ? 'build_analysis' : 'gameplay_guide';
 }
 
+/** The leverage reason of a page that shares too few words with the question. A reading decides whether it answers it. */
+export const GAMING_RELEVANCE_DEFERRED = 'RELEVANCE_LEFT_TO_READING';
+
 /** All values are backend features after hard acquisition checks. No source-selected policy or model call. */
 export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { region?: string }, document: ResolvedGamingDocument,
   options: { subjectId: string; subjectHash: string; actorScopeHash: string; sourcePolicy: GamingSourcePolicyAssessment;
-    freshness: GamingFreshnessEvidence; now: Date; allowPartialCoverage?: boolean; allowSourceScopedDelivery?: boolean; onIdentityAssessment?: (identity: GamingSourceIdentityAssessment) => void }) {
+    freshness: GamingFreshnessEvidence; now: Date; allowPartialCoverage?: boolean; allowSourceScopedDelivery?: boolean; onIdentityAssessment?: (identity: GamingSourceIdentityAssessment) => void;
+    /** Transient semantic requests only: a reading of the evidence decides whether the source answers the question
+     * and what it is about. Word overlap then orders evidence and refuses none. Such a source is never stored. */
+    evidenceReading?: boolean }) {
   // The source assessment reads the same flat prose view as identity.
   document = { ...document, text: gamingDocumentFlatProse(document.text, document.evidenceUnits) };
   input = { ...input, edition: resolveGamingRequestEdition(input) };
@@ -1008,7 +1063,12 @@ export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { re
   const contribution = options.allowPartialCoverage === true && hasGamingRelevantGuideContribution(supportText, input);
   const partial = options.allowPartialCoverage === true && usable && (coverage >= 0.25 || partialTopic || contribution)
     && !structural.reasonCodes.includes('CONTRADICTORY_STRUCTURAL_RECORDS');
-  const relevant = supporting || (structuredClaim ? structural.claimSupported || independentProse || partial : coverage >= 0.25 || partialTopic || contribution);
+  const matched = supporting || (structuredClaim ? structural.claimSupported || independentProse || partial : coverage >= 0.25 || partialTopic || contribution);
+  const relevant = matched || options.evidenceReading === true && !structural.reasonCodes.includes('CONTRADICTORY_STRUCTURAL_RECORDS');
+  const identityReadable = options.evidenceReading === true && gamingClearIdentityReadable(identity, document, input.game);
+  const editionReadable = options.evidenceReading === true && identity.status !== 'conflict'
+    && gamingClearEditionReadable(document, input, options.freshness.edition);
+  const pendingGates = [...(identityReadable ? ['identity' as const] : []), ...(editionReadable ? ['identity' as const, 'compatibility' as const] : [])];
   const refs = [options.subjectId];
   const evaluated = (score: number, reasonCode: string) => ({ status: 'evaluated' as const, score,
     reasonCodes: [reasonCode], evidenceRefs: refs, unresolvedFacts: [] as string[] });
@@ -1047,7 +1107,8 @@ export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { re
   const substantiveFreshness = options.freshness.sourcePreview ? 'unknown' as const : stable || historical || combinedCurrent ? 'verified' as const : role === 'live_status'
     ? evaluateGamingFreshness({ question: input.prompt, game: input.game, evidence: [options.freshness], now: options.now }).usable
       ? 'verified' as const : 'unknown' as const : supporting ? 'not_applicable' as const : 'unknown' as const;
-  const assessment = createGamingClearAssessment({ profile: 'source', allowSourceScopedDelivery, questionProfile: classifyGamingClearQuestion(input), sourceRole: role,
+  const assessment = createGamingClearAssessment({ profile: 'source', allowSourceScopedDelivery, ...(pendingGates.length ? { pendingGates } : {}),
+    questionProfile: classifyGamingClearQuestion(input), sourceRole: role,
     subjectId: options.subjectId, subjectHash: options.subjectHash,
     contextFingerprint: gamingClearContextFingerprint({ actorScopeHash: options.actorScopeHash, game: input.game, edition: input.edition,
       prompt: input.prompt, mode: input.mode, platform: input.platform, region: input.region, requestedVersion: input.requestedVersion,
@@ -1060,14 +1121,15 @@ export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { re
     dimensions: {
       clarity: evaluated(usable ? structural.hasIntactUsableUnit ? 4 : /[.!?](?:\s|$)/u.test(document.text) ? 4.5 : 4 : 0,
         usable ? structural.hasIntactUsableUnit ? 'INTELLIGIBLE_HEADER_VALUE_RELATIONSHIPS' : 'INTELLIGIBLE_RELEVANT_EXTRACTION' : 'INSUFFICIENT_EXTRACTION'),
-      leverage: evaluated(relevant ? coverage >= 0.5 ? 4.5 : 4 : 1, supporting ? 'SUPPORTING_SOURCE_ROLE' : relevant ? 'QUESTION_ANCHORS_PRESENT' : 'QUESTION_COVERAGE_INSUFFICIENT'),
+      leverage: evaluated(relevant ? coverage >= 0.5 ? 4.5 : 4 : 1, supporting ? 'SUPPORTING_SOURCE_ROLE' : matched ? 'QUESTION_ANCHORS_PRESENT'
+        : relevant ? GAMING_RELEVANCE_DEFERRED : 'QUESTION_COVERAGE_INSUFFICIENT'),
       efficiency: evaluated(!structural.hasIntactUsableUnit && (document.extraction.navigationDensity ?? 0) >= 0.4 ? 3 : 4.5,
         structural.hasIntactUsableUnit ? 'ISOLATED_ATTRIBUTABLE_STRUCTURAL_UNITS' : 'BOUNDED_CHUNK_RETRIEVAL_AVAILABLE'),
       alignment: identity.status === 'verified' ? evaluated(4, identity.reasonCodes[0]) : { status: 'unknown', score: null,
         reasonCodes: identity.reasonCodes, evidenceRefs: refs, unresolvedFacts: [editionIssue ? 'EDITION_APPLICABILITY' : 'GAME_IDENTITY'] },
       resilience: { ...evaluated(document.metrics.truncated ? 3 : 3.5, document.metrics.truncated ? 'EXTRACTION_PARTIAL' : 'TRACEABLE_ACQUIRED_DOCUMENT'),
         unresolvedFacts: ['INDEPENDENT_CORROBORATION_NOT_ESTABLISHED', ...(!stable && !historical && !combinedCurrent ? ['COMBINED_APPLICABILITY_REQUIRED'] : [])] }
-    }, findings: [...(qualifiedSourceEdition ? [{ code: 'SOURCE_EDITION_QUALIFIED', severity: 'warning' as const, evidenceRefs: refs }] : []), ...(options.freshness.metadataWarnings ?? []).map(code => ({ code, severity: 'warning' as const, evidenceRefs: refs })), ...(!supporting && structuredClaim && !structural.claimSupported && !independentProse && !partial ? structural.reasonCodes.map(code => ({ code, severity: 'blocking' as const, evidenceRefs: refs })) : []),
+    }, findings: [...(qualifiedSourceEdition ? [{ code: 'SOURCE_EDITION_QUALIFIED', severity: 'warning' as const, evidenceRefs: refs }] : []), ...(options.freshness.metadataWarnings ?? []).map(code => ({ code, severity: 'warning' as const, evidenceRefs: refs })), ...(!supporting && !relevant && structuredClaim && !structural.claimSupported && !independentProse && !partial ? structural.reasonCodes.map(code => ({ code, severity: 'blocking' as const, evidenceRefs: refs })) : []),
       ...(future || expired || wrongPatch ? [{ code: future ? 'NOT_YET_EFFECTIVE' : expired ? 'NO_LONGER_EFFECTIVE' : 'PATCH_MISMATCH', severity: 'blocking' as const, evidenceRefs: refs }] : []),
       ...(wrongPlatform ? [{ code: 'PLATFORM_MISMATCH', severity: 'blocking' as const, evidenceRefs: refs }] : []),
       ...(wrongRegion ? [{ code: 'REGION_MISMATCH', severity: 'blocking' as const, evidenceRefs: refs }] : []),
@@ -1077,6 +1139,7 @@ export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { re
   });
   // Applicability established for individual records cannot authorize storing the
   // original whole page as base-game content. The existing storage gate enforces this.
+  // Neither does a source whose subject or relevance only a reading can settle.
   return evidenceDocument !== applicableDocument || gameScoped.status === 'projected' || scoped.status === 'verified' || qualifiedSourceEdition
-    ? { ...assessment, qualityEligible: false } : assessment;
+    || pendingGates.length || relevant && !matched ? { ...assessment, qualityEligible: false } : assessment;
 }

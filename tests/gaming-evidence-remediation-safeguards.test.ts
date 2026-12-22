@@ -11,6 +11,8 @@ import type { GamingHybridQuery, GamingSemanticAssistance } from '../src/shared/
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingClaimCounts } from '../src/shared/gaming/liveValidationObservation.js';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { judgeStubbedGamingAnswer } from './testUtils/gamingJudgedGeneration.js';
+import { SEMANTIC_READING_FORMAT, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 
 const game = 'Elden Ring';
 const question = 'What are Sites of Grace used for in Elden Ring?';
@@ -45,8 +47,11 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+/** What a careful reader finds in the page, for a question that reaches the evidence reading. */
+interface Read { reading: AuthoredReading; formats: Array<string | undefined> }
 // The publisher bytes are authored. Acquisition, CLEAR and the hybrid workflow are real.
-async function submitGuide(content: string, overrides: Partial<GamingHybridQuery> = {}, publicUrl = url) {
+// Without a reading the question must be settled before one is requested.
+async function submitGuide(content: string, overrides: Partial<GamingHybridQuery> = {}, publicUrl = url, read?: Read) {
   const requestedGame = overrides.game ?? game;
   const title = requestedGame + ' mechanics guide';
   http.mockReturnValue({ status: 200, headers: { 'content-type': 'text/html' },
@@ -55,7 +60,10 @@ async function submitGuide(content: string, overrides: Partial<GamingHybridQuery
   const evaluateCandidates = jest.fn<typeof evaluateGamingHybridCandidates>(evaluateGamingHybridCandidates);
   const workflow = createGamingHybridWorkflow({
     retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }),
-    generate: forbidden, discover: forbidden, ingest: forbidden, evaluateCandidates, now: () => now
+    generate: read ? async (input, prepared) => await judgeStubbedGamingAnswer(input, prepared, { ok: true, route: 'gaming', mode: 'guide',
+      data: { response: 'A drafted answer that nobody may see. [1]', sources: prepared!.knowledge.sources } } as never, { reading: read.reading,
+      onReview: payload => { read.formats.push((payload as { text?: { format?: { name?: string } } }).text?.format?.name); } }) : forbidden,
+    discover: forbidden, ingest: forbidden, evaluateCandidates, now: () => now
   });
   const first = await workflow.query({ contractVersion, game, question, mode: 'guide',
     idempotencyKey: 'safeguards-query', storagePolicy: 'transient_only', ...overrides }, requestContext);
@@ -86,25 +94,33 @@ describe('evidence validation remediation safeguards', () => {
     ['location-only', locations],
     ['incidental', locations + ' An adjacent merchant restores health and replenishes flasks.']
   ])('withholds gameplay functions when acquisition establishes %s evidence', async (_kind, text) => {
-    const { response, evaluation } = await submitGuide('<p>' + text + '</p>', { semanticAssistance: assistance });
+    // Neither page says what a Site of Grace does. The merchant in the second one is another subject.
+    const read: Read = { reading: { statements: [], request: [{ text: question, status: 'NOT_ANSWERED' }] }, formats: [] };
+    const { response, evaluation } = await submitGuide('<p>' + text + '</p>', { semanticAssistance: assistance }, url, read);
     expect(evaluation.evaluations[0].stages.identity).toMatchObject({ status: 'passed' });
-    expect(response).toMatchObject({ coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT',
-      missingCoverage: ['requested function'], requirementSupport: [{ requirement: 'requested function', evidenceIds: [] }] });
+    // The host's own interpretation states the function. It is no evidence, so the question stays open.
+    expect(response).toMatchObject({ coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT', nextAction: 'search',
+      missingCoverage: ['what are sites of grace used for in'], requirementSupport: [] });
     expect(response.answer).toBeUndefined();
+    expect(read.formats).toEqual([SEMANTIC_READING_FORMAT]);
   });
 
   it('reports an incomplete guide when the source covers only one of two requested actions', async () => {
+    const planks = 'repair the bridge by replacing the damaged planks';
+    const read: Read = { reading: { statements: [{ says: planks, evidence: [planks] }], request: [
+      { text: 'How do I repair the bridge?', status: 'ANSWERED' }, { text: 'Also tell me how to open the gate.', status: 'NOT_ANSWERED' }] }, formats: [] };
     const { response, evaluation } = await submitGuide(
       '<p>In Lantern Voyage, repair the bridge by replacing the damaged planks. Carry spares up from the harbor and fasten the new planks to the bridge.</p>',
       { game: 'Lantern Voyage', question: 'How do I repair the bridge? Also tell me how to open the gate.',
         semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required',
           topic: 'Bridge repair', evidenceRequirements: ['Replacing broken bridge planks'] } },
-      'https://specialist.example/lantern-voyage/damaged-bridge'
+      'https://specialist.example/lantern-voyage/damaged-bridge', read
     );
     expect(evaluation.accepted[0]?.sourceAssessment.gates.identity).toBe('verified');
     expect(response).toMatchObject({ coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
-    expect(response.missingCoverage).toHaveLength(1);
+    expect(response.missingCoverage).toEqual(['also tell me how to open the gate']);
     expect(response.answer).toBeUndefined();
+    expect(read.formats).toEqual([SEMANTIC_READING_FORMAT]);
   });
 
   it('rejects an independently identified exact-source pre-release guide before generation', async () => {

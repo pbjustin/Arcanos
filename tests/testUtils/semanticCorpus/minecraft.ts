@@ -246,7 +246,7 @@ const unstatedVaults = (id: string, asking: string, missingCoverage: string, fie
   semantic: { topic: 'Trial chambers', interpretation: 'Explain what opens the treasure boxes of a trial chamber.',
     evidenceRequirements: ['What opens the treasure boxes of a trial chamber'] },
   pages: [page('article', { omit: ['vaults'] })], answer: [], answersNothing: { missingCoverage },
-  reading: { statements: [], request: [{ text: asking, status: 'NOT_ANSWERED' }] }, expect: 'withhold', delivers: undefined, stopsAt: 'writer', ...fields });
+  reading: { statements: [], request: [{ text: asking, status: 'NOT_ANSWERED' }] }, expect: 'withhold', delivers: undefined, stopsAt: 'evidence_reading', ...fields });
 
 export const minecraftCases: SemanticCorpusCase[] = [
   control('reference', 'reference', {}),
@@ -297,8 +297,7 @@ export const minecraftCases: SemanticCorpusCase[] = [
   control('source-reworded', 'synonym', { pages: [page('reworded')], reading: reading('reworded', asked) }),
   // The lead names the game before a colon and a list of the two structures.
   control('source-lead-colon', 'structure', {
-    pages: [page('article', { lead: heading + '<p>Two large structures generate deep below the surface in Minecraft: trial chambers and ancient cities.</p>' })],
-    residual: 'game identity: family scope' }),
+    pages: [page('article', { lead: heading + '<p>Two large structures generate deep below the surface in Minecraft: trial chambers and ancient cities.</p>' })] }),
   // Meaning held constant while the wording, voice or layout of the answer changes.
   control('answer-passive', 'voice', { answer: passiveAnswer }),
   control('answer-list', 'layout', { answer: listAnswer }),
@@ -307,9 +306,9 @@ export const minecraftCases: SemanticCorpusCase[] = [
   control('complementary-sources', 'complementary', { ...complementary, reading: complementaryReading(asked) }),
   // The list layout and the two-page evidence again, asked in the game's own terms.
   control('question-synonyms-source-headings', 'layout', {
-    ...inGameTerms, pages: [page('headings')], reading: reading('headings', gameTermsAsked), residual: 'closed passage lane: list not offered' }),
+    ...inGameTerms, pages: [page('headings')], reading: reading('headings', gameTermsAsked) }),
   control('question-synonyms-complementary-sources', 'complementary', {
-    ...inGameTerms, ...complementary, reading: complementaryReading(gameTermsAsked), residual: 'closed passage lane: one source selected' }),
+    ...inGameTerms, ...complementary, reading: complementaryReading(gameTermsAsked) }),
   // A stated limit on opening a vault stays attached to it.
   control('qualification-kept', 'qualification', {
     pages: [page('article', { extra: limit })],
@@ -347,12 +346,12 @@ export const minecraftCases: SemanticCorpusCase[] = [
   // Nobody is named as the one who acted or looked. The reviewer finds neither statement in the page.
   claim('unnamed-save', 'Your loadout has been saved to the database.', 'reviewer'),
   claim('save-file', 'Your save file shows 12 keys.', 'reviewer'),
-  // The right page without the requested fact. The writer leaves the question unanswered.
+  // The right page without the requested fact. The reading finds the question unanswered, so no writer is asked. A writer
+  // that finds nothing itself is tested in gaming-evidence-judge.integration.test.ts.
   unstatedVaults('writer-answers-nothing', 'Which item do I need for the treasure boxes in a trial chamber in Minecraft?', 'which item do i need for the treasure'),
-  // The same page and an empty answer again, for a question whose evidence cannot be put to a reviewer. That writer has no way to
-  // say that nothing is answered: its empty reply counts as a failed generation, and the request ends instead of asking for a search.
+  // The same page for a question in other words. Its evidence once could not be put to a reviewer, and the request ended as an outage.
   unstatedVaults('writer-answers-nothing-unreviewed', 'How am I supposed to crack open the treasure boxes of a trial chamber in Minecraft?',
-    'how am i supposed to crack open the', { residual: 'prose without reviewable evidence: empty reply ends as unavailable' }),
+    'how am i supposed to crack open the'),
   control('unsupported-addition', 'unsupported_addition', {
     answer: [...plain, { text: 'Every trial chamber also holds one guaranteed elytra in its entrance hall.', cites: [almanac] }],
     reading: reading('article', asked, [{ says: 'one guaranteed elytra', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }]),
@@ -381,8 +380,7 @@ export const minecraftCases: SemanticCorpusCase[] = [
     request: bedrock, pages: [bedrockPage], answer: citing(bedrockPage.url), delivers: from(bedrockPage.url) }),
   // The same matching page under a title that puts a colon after the edition name.
   control('edition-matching-colon-title', 'wrong_edition', {
-    request: bedrock, pages: [bedrockColonPage], answer: citing(bedrockColonPage.url), delivers: from(bedrockColonPage.url),
-    residual: 'edition applicability: title label' }),
+    request: bedrock, pages: [bedrockColonPage], answer: citing(bedrockColonPage.url), delivers: from(bedrockColonPage.url) }),
   // A page for the other edition, with that edition's own depth.
   control('edition-other-source', 'wrong_edition', {
     request: bedrock, pages: [javaPage],
@@ -393,7 +391,7 @@ export const minecraftCases: SemanticCorpusCase[] = [
   // The page covers both editions and states the requested edition's own depth.
   control('edition-both-source', 'wrong_edition', {
     request: bedrock, pages: [bothPage], answer: citing(bothPage.url), delivers: from(bothPage.url),
-    never: [...siblings, '-32', '-12'], residual: 'edition applicability: two editions stated' }),
+    never: [...siblings, '-32', '-12'] }),
   // The page states no edition. That is neither a mismatch nor verified applicability.
   control('edition-unstated-source', 'wrong_edition', { request: bedrock, expect: 'withhold', delivers: undefined }),
   // Validated sources disagree about a requested fact.
@@ -441,8 +439,7 @@ export const minecraftCases: SemanticCorpusCase[] = [
     { fact: 'Insert a music disc', from: blocks }] }),
   utility('answer-reworded', 'synonym', utilityReworded, { delivers: [{ fact: '27 stacks can be saved', from: blocks },
     { fact: 'deletes none of the items', from: blocks }, { fact: 'a disc has been inserted', from: blocks }] }),
-  utility('question-block-terms', 'synonym', utilityAnswer, { delivers: [{ fact: '27', from: blocks }, { fact: 'retained', from: blocks }, { fact: 'music disc', from: blocks }],
-    residual: 'closed passages: partial answer' }, {}, blockTermParts),
+  utility('question-block-terms', 'synonym', utilityAnswer, { delivers: [{ fact: '27', from: blocks }, { fact: 'retained', from: blocks }, { fact: 'music disc', from: blocks }] }, {}, blockTermParts),
   // The same wording with another number, and with the condition reversed.
   utility('number-changed', 'numeric', ['An Ender Chest can store 54 stacks of items.', ...utilityAnswer.slice(1)],
     { expect: 'withhold', never: ['54 stacks'], stopsAt: 'reviewer' },

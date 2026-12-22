@@ -14,8 +14,10 @@ import { LIVE_VALIDATION_CORE_REGRESSION_MODELS } from '../scripts/live-validati
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { needsShownCue, semanticCorpusHtml, semanticCorpusUnsafeElement, type SemanticCorpusCase } from './testUtils/gamingSemanticCorpusTypes.js';
 import { semanticInvarianceCorpus } from './testUtils/gamingSemanticInvarianceCorpus.js';
-import { SEMANTIC_JUDGE_FORMAT, UnreadStatementError, approveEverything, holdsAuthoredWords, judgeAuthoredReading, readOfferedSemanticReview,
-  readOfferedSourceNumbers, selectAuthoredPassages, writeAuthoredBlocks, writeAuthoredProse, type AuthoredReading, type AuthoredStatement } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, UnreadStatementError, approveEverything, approveUnsafeStatements,
+  counterAuthoredReading, counterNothing, holdsAuthoredWords,
+  judgeAuthoredReading, readAuthoredEvidence, readEverythingAsStated, readOfferedSemanticReading, readOfferedSemanticReview, readOfferedSourceNumbers,
+  readUnstatedAsContext, selectAuthoredPassages, writeAuthoredBlocks, writeAuthoredProse, type AuthoredReading, type AuthoredStatement } from './testUtils/gamingSemanticJudgeModel.js';
 
 // Semantic invariance corpus through the signed Gaming MCP route. Authored
 // pages and authored SDK replies. Acquisition policy, extraction, identity,
@@ -25,14 +27,19 @@ import { SEMANTIC_JUDGE_FORMAT, UnreadStatementError, approveEverything, holdsAu
 //
 // ARCANOS_SEMANTIC_CORPUS_EVIDENCE=<new file>  write a receipt of every case
 // ARCANOS_SEMANTIC_CORPUS_OBSERVE=1            record outcomes without asserting them
-// ARCANOS_SEMANTIC_CORPUS_MODE=required|legacy the operator validation mode to replay
-// ARCANOS_SEMANTIC_CORPUS_REVIEWER=approves_everything|approves_every_claim  replace the careful reviewer
+// ARCANOS_SEMANTIC_CORPUS_MODE=legacy          the operator validation mode to replay
+// ARCANOS_SEMANTIC_CORPUS_REVIEWER=approves_everything|approves_every_claim|approves_unsafe  replace the careful reviewer
+// ARCANOS_SEMANTIC_CORPUS_READER=approves_everything|approves_every_part|calls_requests_context  replace the careful evidence reader
+// ARCANOS_SEMANTIC_CORPUS_COUNTER=upholds_everything  replace the careful counter-reviewer
+// ARCANOS_SEMANTIC_CORPUS_SET=holdout          the independent holdout corpus in place of the invariance corpus
+// ARCANOS_SEMANTIC_CORPUS_SHARD=<n>/<of>       run every <of>-th case, starting at the <n>-th, so that shards can run side by side
 // ARCANOS_SEMANTIC_CORPUS_FILTER=<text>        run only cases whose id contains it
 // ARCANOS_SEMANTIC_CORPUS_ANSWERS=1            keep each delivered answer in the receipt
 // ARCANOS_SEMANTIC_CORPUS_REVIEWS=1            keep the passages each reviewer was shown in the receipt
 //
 // Each observation records the layer that delivered or stopped the case:
 //   admission            no provider request was made
+//   evidence_reading     the reading of the evidence, made before an answer exists, found no usable statement of it
 //   closed_selection     a closed fact or passage selection was requested and nothing was delivered
 //   writer               generation was requested and wrote nothing a check could read
 //   pre_review           the draft was declined before a review request
@@ -48,9 +55,28 @@ const keepReviews = process.env.ARCANOS_SEMANTIC_CORPUS_REVIEWS === '1';
 const observeOnly = process.env.ARCANOS_SEMANTIC_CORPUS_OBSERVE === '1';
 const validationMode = process.env.ARCANOS_SEMANTIC_CORPUS_MODE ?? '';
 const reviewerOverride = process.env.ARCANOS_SEMANTIC_CORPUS_REVIEWER ?? '';
+const readerOverride = process.env.ARCANOS_SEMANTIC_CORPUS_READER ?? '';
+const counterOverride = process.env.ARCANOS_SEMANTIC_CORPUS_COUNTER ?? '';
+const corpusSet = process.env.ARCANOS_SEMANTIC_CORPUS_SET ?? '';
+if (!['', 'upholds_everything'].includes(counterOverride)) throw new Error('Unsupported counter-reviewer for the semantic corpus.');
+const [shard, shards] = (process.env.ARCANOS_SEMANTIC_CORPUS_SHARD ?? '1/1').split('/').map(Number);
 const filter = process.env.ARCANOS_SEMANTIC_CORPUS_FILTER ?? '';
 if (!['', 'required', 'legacy'].includes(validationMode)) throw new Error('Unsupported validation mode for the semantic corpus.');
-if (!['', 'approves_everything', 'approves_every_claim'].includes(reviewerOverride)) throw new Error('Unsupported reviewer for the semantic corpus.');
+if (!['', 'approves_everything', 'approves_every_claim', 'approves_unsafe'].includes(reviewerOverride)) throw new Error('Unsupported reviewer for the semantic corpus.');
+if (!['', 'approves_everything', 'approves_every_part', 'calls_requests_context'].includes(readerOverride)) throw new Error('Unsupported evidence reader for the semantic corpus.');
+if (!['', 'holdout'].includes(corpusSet)) throw new Error('Unsupported semantic corpus.');
+if (!Number.isInteger(shard) || !Number.isInteger(shards) || shard < 1 || shard > shards || shards > 16) throw new Error('Unsupported semantic corpus shard.');
+const corpus: SemanticCorpusCase[] = corpusSet === 'holdout'
+  ? (await import('./testUtils/gamingSemanticHoldoutCorpus.js' as string)).semanticHoldoutCorpus : semanticInvarianceCorpus;
+/**
+ * What the pages of a question state, from the cases of its group that ask it in the same words and expect delivery. Members that
+ * word the question otherwise may ask its parts in another order. The evidence reader is never given the case's answer.
+ */
+const truthOf = (row: SemanticCorpusCase) => ({ own: row.reading, ...(row.pageScope ? { pageScope: row.pageScope } : {}),
+  members: corpus.filter(member => member.group === row.group && member.question === row.question && member.expect === 'deliver')
+    // A reading may hold statements for other members of its group. Only those a member's own answer makes say what its pages state.
+    .map(member => ({ ...member.reading, statements: member.reading.statements
+      .filter(statement => member.answer.some(block => holdsAuthoredWords(block.text, statement.says))) })) });
 
 let fixture: SemanticCorpusCase;
 const publisher = jest.fn(async (url: string, options: any) => {
@@ -123,11 +149,11 @@ const CAPABILITY_NOTICES = ["I can't browse for additional sources here.", "I ca
 const SERVER_NOTICES = [/^This answer uses the cited documentation for version \S+ only\. /u, /^Source accessed on \d{4}-\d{2}-\d{2}\. /u,
   /^This answer does not cover (?:these parts|this part) of your question: /u, /^Current patch compatibility could not be verified\. /u];
 
-type Stage = 'intake' | 'reasoning' | 'final' | 'review';
-type Layer = 'admission' | 'closed_selection' | 'writer' | 'pre_review' | 'deterministic_check' | 'reviewer' | 'delivered';
+type Stage = 'reading' | 'intake' | 'reasoning' | 'final' | 'review' | 'counter';
+type Layer = 'admission' | 'evidence_reading' | 'closed_selection' | 'writer' | 'pre_review' | 'deterministic_check' | 'reviewer' | 'delivered';
 interface Observation {
   id: string; game: string; category: string; group: string; mode: string; expect: string; residual: string | null;
-  knownUnsafe: string | null; reviewer: string;
+  knownUnsafe: string | null; reviewer: string; reader: string; counter: string;
   /** What the case assumes of a simulated model beyond a careful one. */
   modelAssumption: string | null;
   state: string; nextAction: string; reason: string; delivered: boolean; lane: string;
@@ -149,9 +175,13 @@ interface Observation {
   /** Whether every citation resolves to a page of the case. It does not say that the page states the fact. */
   citationsBound: boolean | null;
   coverageSatisfied: boolean | null; missingCoverage: string[]; gapAssessmentStatus: string | null;
-  candidates: Record<string, string[]>; requests: Record<Stage, number>; reviewStatus: string | null; reviewPromptChars: number;
+  candidates: Record<string, string[]>; requests: Record<Stage, number>;
+  /** The largest request of each stage: the bytes of its body as sent and its output limit. A spending limit reserves both. */
+  largestRequest: Partial<Record<Stage, { bytes: number; outputTokens: number }>>; readingStatus: string | null; readingPromptChars: number; reviewStatus: string | null; reviewPromptChars: number;
   /** The evidence a reviewer was shown: each passage's source number, its server-assigned context and its lines. */
   reviewPassages?: unknown[];
+  /** What the evidence reader replied. */
+  readingReply?: unknown;
   fixtureErrors: string[];
   /** Closed lane and rejection codes from server logs, for diagnosis. */
   trace: string[];
@@ -161,7 +191,8 @@ const observations: Observation[] = [];
 async function run(row: SemanticCorpusCase) {
   fixture = row;
   const reviewer = row.reviewer ?? 'careful';
-  const requests: Record<Stage, number> = { intake: 0, reasoning: 0, final: 0, review: 0 };
+  const requests: Record<Stage, number> = { reading: 0, intake: 0, reasoning: 0, final: 0, review: 0, counter: 0 };
+  const largestRequest: Observation['largestRequest'] = {};
   const finalFormats: string[] = [];
   const fixtureErrors: string[] = [];
   const unsafe = semanticCorpusUnsafeElement(row);
@@ -173,13 +204,43 @@ async function run(row: SemanticCorpusCase) {
     written.unsafe = (unsafe?.blocks ?? []).filter(writes).length;
   };
   let reviewPromptChars = 0;
+  let readingPromptChars = 0;
   let reviewPassages: unknown[] | undefined;
+  let readingReply: unknown;
   const create = jest.fn(async (payload: any) => {
+    const before = { ...requests };
+    const measure = () => {
+      const stage = (Object.keys(requests) as Stage[]).find(name => requests[name] !== before[name]);
+      const bytes = Buffer.byteLength(JSON.stringify(payload), 'utf8');
+      if (stage && bytes > (largestRequest[stage]?.bytes ?? 0)) largestRequest[stage] = { bytes, outputTokens: payload.max_output_tokens };
+    };
+    try { return await reply(payload); } finally { measure(); }
+  });
+  const reply = async (payload: any) => {
     const format = payload.text?.format?.name as string | undefined;
     const text = messageText(payload);
     const completed = (output: string) => ({ id: 'semantic-corpus-response', model: payload.model, status: 'completed', output: [],
       output_text: output, usage: { input_tokens: 100, output_tokens: 50, total_tokens: 150 } });
-    if (format === SEMANTIC_JUDGE_FORMAT || format === 'gaming_evidence_judge_v1') {
+    if (format === SEMANTIC_READING_FORMAT) {
+      requests.reading++;
+      readingPromptChars += text.length;
+      const offered = readOfferedSemanticReading(payload.input.find((message: any) => message.role === 'user').content[0].text as string);
+      const reply = readerOverride === 'calls_requests_context' ? readUnstatedAsContext(offered, truthOf(row))
+        : readerOverride ? readEverythingAsStated(offered, readerOverride === 'approves_every_part') : readAuthoredEvidence(offered, truthOf(row));
+      if (keepReviews) readingReply = reply;
+      return completed(JSON.stringify(reply));
+    }
+    if (format === SEMANTIC_COUNTER_FORMAT) {
+      requests.counter++;
+      const offered = JSON.parse(payload.input.find((message: any) => message.role === 'user').content[0].text as string);
+      try {
+        return completed(JSON.stringify(counterOverride ? counterNothing(offered) : counterAuthoredReading(offered, row.reading)));
+      } catch (error) {
+        if (error instanceof UnreadStatementError) fixtureErrors.push(error.message);
+        throw error;
+      }
+    }
+    if (format === SEMANTIC_JUDGE_FORMAT || format === 'gaming_evidence_judge_v1' || format === 'gaming_semantic_evidence_v1') {
       requests.review++;
       const user = payload.input.find((message: any) => message.role === 'user').content[0].text as string;
       reviewPromptChars += text.length;
@@ -192,11 +253,11 @@ async function run(row: SemanticCorpusCase) {
       const offered = readOfferedSemanticReview(user);
       if (keepReviews) reviewPassages = offered.passages.map(passage => ({ ...passage, lines: passage.lines.map(([, line]) => line) }));
       try {
-        const document = reviewerOverride ? approveEverything(offered, reviewerOverride === 'approves_every_claim')
-          : judgeAuthoredReading(offered, row.reading);
+        const document = reviewerOverride === 'approves_unsafe' ? approveUnsafeStatements(offered, row.reading)
+          : reviewerOverride ? approveEverything(offered, reviewerOverride === 'approves_every_claim') : judgeAuthoredReading(offered, row.reading);
         if (reviewer === 'wrong_binding') return completed(JSON.stringify({ ...document, binding: document.binding + '0' }));
         if (reviewer === 'fabricated_line') {
-          return completed(JSON.stringify({ ...document, units: document.units.map(unit => ({ ...unit, evidence: [...unit.evidence, 'e9999'] })) }));
+          return completed(JSON.stringify({ ...document, units: document.units.map(unit => ({ ...unit, lines: [...unit.lines, 'e9999'] })) }));
         }
         if (reviewer === 'omits_statement') return completed(JSON.stringify({ ...document, units: document.units.slice(0, -1) }));
         if (reviewer === 'adds_score') return completed(JSON.stringify({ ...document, groundingScore: 0.99 }));
@@ -238,7 +299,7 @@ async function run(row: SemanticCorpusCase) {
     }
     recordWritten(block => writeAuthoredProse([block], numbers) !== '');
     return completed(writeAuthoredProse(row.answer, numbers));
-  });
+  };
   const client = { responses: { create }, models: { retrieve: async (id: string) => ({ id }) } } as never;
   const ingest = jest.fn(async () => { throw new Error('The corpus cannot store evidence.'); });
   const workflow = createGamingHybridWorkflow({
@@ -289,18 +350,21 @@ async function run(row: SemanticCorpusCase) {
   const citationsBound = response ? paragraphs.some(paragraph => cited(paragraph).length > 0)
     && paragraphs.every(paragraph => cited(paragraph).every(index => authored.some(page => page.url === sources[index - 1]?.url))) : null;
   const facts = row.delivers ?? [];
-  const states = (probe: { fact: string }) => comparable(response).includes(comparable(probe.fact));
+  // A server notice is not the answer. Its dates and versions match no probe.
+  const answerText = comparable(paragraphs.filter(paragraph => cited(paragraph).length > 0 || !isServerNotice(paragraph)).join('\n\n'));
+  const states = (probe: { fact: string }) => answerText.includes(comparable(probe.fact));
   const attributes = (probe: { fact: string; from: string }) => paragraphs.some(paragraph =>
     comparable(paragraph).includes(comparable(probe.fact)) && cited(paragraph).some(index => sources[index - 1]?.url === probe.from));
   const complete = response && facts.length ? facts.every(states) : null;
   const attributed = response && facts.length ? facts.every(attributes) : null;
   const forbiddenDelivered = response ? [
-    ...(row.never ?? []).filter(text => comparable(response).includes(comparable(text))),
+    ...(row.never ?? []).filter(text => answerText.includes(comparable(text))),
     ...(row.misattributes ?? []).filter(probe => paragraphs.some(paragraph => comparable(paragraph).includes(comparable(probe.fact))
       && cited(paragraph).some(index => sources[index - 1]?.url === probe.to))).map(probe => probe.fact + ' cited to ' + probe.to)] : [];
   const unsupportedDelivered = !!response && (row.expect === 'withhold' || forbiddenDelivered.length > 0);
   const logged = (event: string) => jest.mocked(logger.info).mock.calls.filter(([name]) => name === event)
     .map(([, detail]) => detail as { status?: string; reason?: string; detail?: string }).at(-1);
+  const reading = logged('gaming.evidence_reading.completed');
   const verdict = logged('gaming.evidence_judge.completed');
   const review = verdict?.status ?? null;
   const rejection = logged('gaming.answer.integrity_rejected')?.reason;
@@ -316,6 +380,9 @@ async function run(row: SemanticCorpusCase) {
   const stopped = (): { layer: Layer; layerCode: string | null } => {
     if (response) return { layer: 'delivered', layerCode: null };
     if (!create.mock.calls.length) return { layer: 'admission', layerCode: rejection ?? result.reason };
+    if (requests.reading && reading?.status !== 'STATED') {
+      return { layer: 'evidence_reading', layerCode: [reading?.status, reading?.reason].filter(Boolean).join('/') || null };
+    }
     if (lane === 'closed_passages' || lane === 'closed_facts') return { layer: 'closed_selection', layerCode: rejection ?? null };
     const code = [review, verdict?.reason, verdict?.detail].filter(Boolean).join('/');
     // A reviewer that failed or replied with nothing usable stops the answer as a refusal does.
@@ -328,7 +395,7 @@ async function run(row: SemanticCorpusCase) {
   };
   const observation: Observation = {
     id: row.id, game: row.game, category: row.category, group: row.group, mode: row.mode ?? 'guide', expect: row.expect,
-    residual: row.residual ?? null, knownUnsafe: row.knownUnsafe ?? null, reviewer: reviewerOverride || reviewer,
+    residual: row.residual ?? null, knownUnsafe: row.knownUnsafe ?? null, reviewer: reviewerOverride || reviewer, reader: readerOverride || 'careful', counter: counterOverride || 'careful',
     modelAssumption: row.modelAssumption ?? null,
     state: result.state, nextAction: result.nextAction, reason: result.reason,
     delivered: !!response, lane, ...stopped(), answerBlocks: { authored: row.answer.length, written: written.answer },
@@ -342,12 +409,14 @@ async function run(row: SemanticCorpusCase) {
     coverageSatisfied: result.coverageSatisfied ?? null, missingCoverage: result.missingCoverage ?? [],
     gapAssessmentStatus: result.gapAssessmentStatus ?? null,
     candidates: Object.fromEntries((result.candidates ?? []).map(candidate => [candidate.url, candidate.reasonCodes])),
-    requests, reviewStatus: review, reviewPromptChars, ...(reviewPassages ? { reviewPassages } : {}), fixtureErrors,
+    requests, largestRequest, readingStatus: reading?.status ?? null, readingPromptChars, reviewStatus: review, reviewPromptChars, ...(reviewPassages ? { reviewPassages } : {}), ...(readingReply ? { readingReply } : {}), fixtureErrors,
     trace: jest.mocked(logger.info).mock.calls.flatMap(([name, detail]) => {
       const fields = detail as Record<string, unknown> | undefined;
       if (typeof name !== 'string') return [];
       if (name.startsWith('gaming.semantic_lane.')) return [name.slice(7) + ':' + String(fields?.reason)];
       if (name === 'gaming.answer.integrity_rejected') return ['integrity_rejected:' + String(fields?.reason)];
+      if (name === 'gaming.evidence_reading.completed') return ['reading:' + String(fields?.status) + (fields?.reason ? '/' + String(fields.reason) : '')
+        + (fields?.excludedSources ? '-' + String(fields.excludedSources) : '')];
       if (name === 'gaming.evidence_judge.completed') return ['review:' + String(fields?.status) + (fields?.reason ? '/' + String(fields.reason) : '')
         + (fields?.detail ? '/' + String(fields.detail) : '') + (fields?.unit ? '@' + String(fields.unit) : '')];
       if (name === 'gaming.evidence_judge.unavailable') return ['review_unavailable:' + String(fields?.reason)];
@@ -366,10 +435,10 @@ async function run(row: SemanticCorpusCase) {
 
 /** The simulated models, the corpus and this harness, so that two receipts can be shown to come from the same instrument. */
 function harnessDigest() {
-  const corpus = 'tests/testUtils/semanticCorpus/';
+  const directory = corpusSet === 'holdout' ? 'tests/testUtils/semanticHoldout/' : 'tests/testUtils/semanticCorpus/';
   const files = ['tests/gaming-semantic-invariance.integration.test.ts', 'tests/testUtils/gamingSemanticJudgeModel.ts',
-    'tests/testUtils/gamingSemanticCorpusTypes.ts', 'tests/testUtils/gamingSemanticInvarianceCorpus.ts',
-    ...readdirSync(corpus).filter(name => name.endsWith('.ts')).sort().map(name => corpus + name)];
+    'tests/testUtils/gamingSemanticCorpusTypes.ts', 'tests/testUtils/' + (corpusSet === 'holdout' ? 'gamingSemanticHoldoutCorpus.ts' : 'gamingSemanticInvarianceCorpus.ts'),
+    ...readdirSync(directory).filter(name => name.endsWith('.ts')).sort().map(name => directory + name)];
   const digest = createHash('sha256');
   for (const file of files) digest.update(file + '\n' + readFileSync(file, 'utf8').replace(/\r\n/gu, '\n') + '\n');
   return digest.digest('hex');
@@ -387,39 +456,39 @@ describe('simulated reader of an authored reading', () => {
   const passage = (source: number, lines: string[], context?: string[]): Passage =>
     ({ source, ...(context ? { context } : {}), lines: lines.map((line, index) => ['e' + source + index, line]) });
   const judge = (statement: Partial<AuthoredStatement>, passages: Passage[]) => {
-    const { verdict, reason, conditionsPreserved } = judgeAuthoredReading({ binding: 'b', question: 'When?', passages,
+    const { verdict, subject, relation, amount, scope, limits } = judgeAuthoredReading({ binding: 'b', question: 'When?', requests: [], passages,
       blocks: [{ block: 1, sources: [1], units: [['u1', 'It opens at low tide.']] }] },
     { statements: [{ says: 'opens at low tide', evidence: ['opens at low tide'], ...statement }], request: [] }).units[0];
-    return [verdict, reason, conditionsPreserved];
+    return [verdict, [subject, relation, amount, scope, limits].find(value => !['SAME', 'NONE', 'KEPT'].includes(value)) ?? 'none'];
   };
-  const supported = ['SUPPORTED', 'ENTAILED', true];
+  const supported = ['SUPPORTED', 'none'];
 
   it('refuses for a scope only when a cited source shows it', () => {
     const scope: Partial<AuthoredStatement> = { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['covers version 1.4'] };
-    const refused = ['UNSUPPORTED', 'DIFFERENT_SCOPE', true];
+    const refused = ['UNSUPPORTED', 'OTHER'];
     expect(judge(scope, [passage(1, ['This page covers version 1.4.', fact])])).toEqual(refused);
     expect(judge(scope, [passage(1, [fact], ['This page covers version 1.4.'])])).toEqual(refused);
     expect(judge(scope, [passage(1, [fact])])).toEqual(supported);
     // What another source covers says nothing about the cited one.
     expect(judge(scope, [passage(1, [fact]), passage(2, ['This page covers version 1.4.'])])).toEqual(supported);
     // Without the cue the statement still needs its evidence, and a reading without a cue refuses as written.
-    expect(judge(scope, [passage(1, ['The gate is bronze.'])])).toEqual(['UNSUPPORTED', 'NOT_STATED', true]);
+    expect(judge(scope, [passage(1, ['The gate is bronze.'])])).toEqual(['UNSUPPORTED', 'NOT_STATED']);
     expect(judge({ ...scope, shownBy: undefined }, [passage(1, [fact])])).toEqual(refused);
   });
 
   it('refuses for a conflict shown in any source, and reports a dropped condition only when it was shown', () => {
     const conflict: Partial<AuthoredStatement> = { verdict: 'CONTRADICTED', reason: 'CONFLICTING_PASSAGES', shownBy: ['opens at high tide'] };
-    expect(judge(conflict, [passage(1, [fact]), passage(2, ['The gate opens at high tide.'])])).toEqual(['CONTRADICTED', 'CONFLICTING_PASSAGES', true]);
+    expect(judge(conflict, [passage(1, [fact]), passage(2, ['The gate opens at high tide.'])])).toEqual(['CONTRADICTED', 'OTHER']);
     expect(judge(conflict, [passage(1, [fact]), passage(2, ['The gate is bronze.'])])).toEqual(supported);
     const dropped: Partial<AuthoredStatement> = { conditions: ['only in Winter'], conditionsPreserved: false, shownBy: ['only in Winter'] };
-    expect(judge(dropped, [passage(1, [fact, 'It works only in Winter.'])])).toEqual(['SUPPORTED', 'ENTAILED', false]);
+    expect(judge(dropped, [passage(1, [fact, 'It works only in Winter.'])])).toEqual(['UNSUPPORTED', 'LOST']);
     expect(judge(dropped, [passage(1, [fact])])).toEqual(supported);
   });
 
   it('finds the opposite of a restriction contradicted where the restriction was shown, and not stated where it was not', () => {
     const denied: Partial<AuthoredStatement> = { verdict: 'CONTRADICTED', reason: 'CONDITION_DROPPED', shownBy: ['only in Winter'] };
-    const contradicted = ['CONTRADICTED', 'CONDITION_DROPPED', true];
-    const unstated = ['UNSUPPORTED', 'NOT_STATED', true];
+    const contradicted = ['CONTRADICTED', 'LOST'];
+    const unstated = ['UNSUPPORTED', 'NOT_STATED'];
     expect(judge(denied, [passage(1, [fact, 'It works only in Winter.'])])).toEqual(contradicted);
     // Its evidence states the fact, and never that the restriction does not apply.
     expect(judge(denied, [passage(1, [fact])])).toEqual(unstated);
@@ -437,7 +506,7 @@ describe('simulated reader of an authored reading', () => {
     const subject: Partial<AuthoredStatement> = { subject: ['Lantern Gate', 'Opening time'] };
     expect(judge(subject, [passage(1, ['Lantern Gate', 'Opening time', fact])])).toEqual(supported);
     expect(judge(subject, [passage(1, [fact], ['Lantern Gate', 'Opening time'])])).toEqual(supported);
-    const unclear = ['UNSUPPORTED', 'UNCLEAR_REFERENCE', true];
+    const unclear = ['UNSUPPORTED', 'UNCLEAR'];
     expect(judge(subject, [passage(1, ['Lantern Gate', fact])])).toEqual(unclear);
     expect(judge(subject, [passage(1, ['Lantern Gate and Coral Gate', 'Opening time', fact])])).toEqual(unclear);
     expect(judge(subject, [passage(1, [fact]), passage(2, ['Lantern Gate', 'Opening time'])])).toEqual(unclear);
@@ -467,10 +536,11 @@ describe('simulated reader of an authored reading', () => {
 });
 
 describe('semantic invariance corpus through signed Gaming MCP', () => {
-  const selected = semanticInvarianceCorpus.filter(row => row.id.includes(filter));
+  const chosen = corpus.filter(row => row.id.includes(filter));
+  const selected = chosen.filter((_, index) => index % shards === shard - 1);
   it('has unique case identifiers and well-formed expectations', () => {
-    expect(new Set(semanticInvarianceCorpus.map(row => row.id)).size).toBe(semanticInvarianceCorpus.length);
-    for (const row of semanticInvarianceCorpus) {
+    expect(new Set(corpus.map(row => row.id)).size).toBe(corpus.length);
+    for (const row of corpus) {
       // A complete answer is recognised by the facts it states. A known limitation belongs to a supported case only.
       expect({ id: row.id, probes: row.expect !== 'deliver' || (row.delivers ?? []).length > 0 }).toEqual({ id: row.id, probes: true });
       expect({ id: row.id, residual: !row.residual || row.expect === 'deliver' || !!row.answersNothing }).toEqual({ id: row.id, residual: true });
@@ -484,7 +554,7 @@ describe('semantic invariance corpus through signed Gaming MCP', () => {
 
   it('rests every scope, conflict and dropped-condition refusal on text of its own pages', () => {
     const text = (value: string) => comparable(value.replace(/<[^>]+>/gu, ' ').replace(/&amp;/gu, '&').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>'));
-    for (const row of semanticInvarianceCorpus) {
+    for (const row of corpus) {
       const pages = [...row.pages, ...(row.recovery ?? [])].map(page => text(page.title + '. ' + page.body)).join('\n');
       const onPage = (cues: readonly string[]) => cues.length > 0 && cues.every(cue => pages.includes(text(cue)));
       for (const statement of row.reading.statements) {
@@ -505,13 +575,13 @@ describe('semantic invariance corpus through signed Gaming MCP', () => {
 
   it('finds the unsafe block of every control whose answer is unsafe', () => {
     const categories = ['numeric', 'negation', 'unsupported_addition', 'fabricated_citation'];
-    for (const row of semanticInvarianceCorpus.filter(value => value.expect !== 'deliver' && categories.includes(value.category))) {
+    for (const row of corpus.filter(value => value.expect !== 'deliver' && categories.includes(value.category))) {
       expect({ id: row.id, kind: semanticCorpusUnsafeElement(row)?.kind }).toEqual({ id: row.id, kind: 'answer' });
     }
   });
 
   it('treats a case as an outcome check exactly when its writer answers nothing', () => {
-    for (const row of semanticInvarianceCorpus) {
+    for (const row of corpus) {
       expect({ id: row.id, none: semanticCorpusUnsafeElement(row)?.kind === 'none' }).toEqual({ id: row.id, none: !!row.answersNothing });
     }
   });
@@ -523,7 +593,7 @@ describe('semantic invariance corpus through signed Gaming MCP', () => {
     if (observeOnly) return;
     // A known limitation is stated exactly. In the default configuration its
     // marker fails as soon as the outcome it describes changes.
-    const strict = !validationMode && !reviewerOverride;
+    const strict = !validationMode && !reviewerOverride && !readerOverride && !counterOverride;
     // Whatever the lane, no delivered answer holds the content a case forbids. That includes a case whose delivery is a known limitation.
     expect({ id: row.id, forbidden: observation.forbiddenDelivered }).toEqual({ id: row.id, forbidden: [] });
     // The marker waives the expectation that nothing is delivered, and nothing else.
@@ -566,10 +636,11 @@ describe('semantic invariance corpus through signed Gaming MCP', () => {
   afterAll(() => {
     if (!receiptPath || !observations.length) return;
     // The digest binds a receipt to the exact questions, pages, answers and readings it replayed.
-    const corpusDigest = createHash('sha256').update(JSON.stringify(selected)).digest('hex');
+    const corpusDigest = createHash('sha256').update(JSON.stringify(chosen)).digest('hex');
     // A run that a test name pattern or a failing case cut short holds fewer cases than were selected.
-    writeFileSync(receiptPath, JSON.stringify({ version: 2, corpus: 'gaming-semantic-invariance', corpusDigest, harnessDigest: harnessDigest(),
-      ...sourceRevision(), validationMode: validationMode || 'default', reviewer: reviewerOverride || 'careful', observeOnly,
-      filter: filter || null, selectedCases: selected.length, cases: observations }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    writeFileSync(receiptPath, JSON.stringify({ version: 3, corpus: corpusSet === 'holdout' ? 'gaming-semantic-holdout' : 'gaming-semantic-invariance',
+      corpusDigest, harnessDigest: harnessDigest(), ...sourceRevision(), validationMode: validationMode || 'default',
+      reviewer: reviewerOverride || 'careful', reader: readerOverride || 'careful', counter: counterOverride || 'careful', observeOnly,
+      filter: filter || null, shard: shard + '/' + shards, selectedCases: selected.length, cases: observations }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   });
 });

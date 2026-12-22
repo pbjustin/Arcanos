@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { GAMING_CLEAR_DIMENSIONS } from '../src/shared/gaming/gamingClearPolicy.js';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { SEMANTIC_JUDGE_FORMAT, semanticReviewCompletion } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_AUDIT_FORMATS, semanticReviewCompletion } from './testUtils/gamingSemanticJudgeModel.js';
 
 const fetch = jest.fn();
 const trinity = jest.fn();
@@ -91,7 +91,7 @@ describe('acquired generic Samurai topic identity', () => {
     expect(answer.body.answer!.sources.map(source => source.url)).toEqual([url]);
     expect(trinity).toHaveBeenCalledTimes(1);
     // Build advice is model prose: one semantic review and no other audit request.
-    expect(audit.mock.calls.map(([, params]: any) => params.responsesTextFormat?.name)).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(audit.mock.calls.map(([, params]: any) => params.responsesTextFormat?.name)).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(ingest).not.toHaveBeenCalled();
   });
   it.each(['Samurai Blade Build Guide', 'Katana Build Guide', 'Early Game Samurai Blade Guide'])('requires acquired game scope for the closed topic title %s', title => {

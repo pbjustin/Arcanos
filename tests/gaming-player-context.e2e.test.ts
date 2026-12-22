@@ -1,8 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';
-import { printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages,
-  type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
+import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, readOfferedSourceNumbers,
+  semanticReviewResponseText, writeAuthoredBlocks, type AuthoredReading, type AuthoredStatement } from './testUtils/gamingSemanticJudgeModel.js';
 
 const responsesCreate = jest.fn();
 const runStructuredReasoning = jest.fn();
@@ -174,6 +174,41 @@ function record(fixture: typeof corpus.cases[number], text = fixture.evidence, i
   };
 }
 
+/** How a careful reader judges each sentence of the reference answers against the corpus page it came from. */
+const canalRoute: AuthoredStatement[] = [
+  { says: 'Turn the blue valve beside the canal lift', evidence: ['turn the blue valve beside the lift', 'Cross when the bridge locks in place'] },
+  { says: 'The lit bridge lamp confirms it is ready', evidence: ['The lit bridge lamp confirms the route is open'] }];
+const sentinelMoves: AuthoredStatement[] = [
+  { says: 'Watch for the Ash Sentinel to raise its left arm', evidence: ['raises its left arm before a sweeping strike'] },
+  { says: 'Step behind that arm', evidence: ['Step behind the raised arm, then attack after the blade hits the floor'] },
+  { says: 'When it braces both feet, back away', evidence: ['Back away when it braces both feet'] },
+  { says: 'The guide does not establish Veteran-specific damage', evidence: ['does not specify Veteran damage values or exact timings'] }];
+// The page says to back away. It names no position to return to, and it says nothing about a class or a shield.
+const unstatedAdvice: AuthoredStatement[] = [
+  { says: 'reset your position', verdict: 'INSUFFICIENT_EVIDENCE', reason: 'PARTIAL', evidence: ['Back away when it braces both feet'] },
+  { says: 'does not require your Scout to equip a shield', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }];
+const sableCoil: AuthoredStatement[] = [
+  { says: 'The Sable Coil is in the locked workshop at Ash Foundry', evidence: ['The Sable Coil is in the locked workshop at Ash Foundry'] },
+  { says: 'Bring the workshop key', evidence: ['Bring the workshop key and open the cabinet beside the anvil'] }];
+const statements: Record<string, AuthoredStatement[]> = {
+  'adventure-canal-next': canalRoute, 'polite-named-progression-request': canalRoute,
+  'adventure-observatory-next': [
+    { says: 'Pull the brass lever on the lower landing', evidence: ['pull the brass lever on the lower landing'] },
+    { says: 'Check that the hatch beside the lens opens', evidence: ['The open hatch beside the lens is the completion checkpoint'] }],
+  'action-boss-detailed': [...sentinelMoves, ...unstatedAdvice], 'polite-boss-request': [...sentinelMoves, ...unstatedAdvice],
+  'action-item-precise': sableCoil, 'unfound-item-request': sableCoil,
+  'ship-broad-explanation': [
+    { says: 'Survey equipment needs capacitor charge to activate',
+      evidence: ['Survey equipment draws from capacitor charge when activated', 'An empty capacitor prevents activation'] },
+    { says: 'If the capacitor is empty, leave the equipment idle until charge returns', evidence: ['waiting with the equipment idle restores charge'] }]
+};
+const readingFor = (fixture: typeof corpus.cases[number]): AuthoredReading => ({ statements: statements[fixture.id],
+  request: [{ text: fixture.request.prompt as string, status: 'ANSWERED' }] });
+/** The reference answer without what its page does not state. */
+const statedAnswer = (fixture: typeof corpus.cases[number]) =>
+  fixture.referenceAnswer.replace(' This approach uses movement and does not require your Scout to equip a shield.', '')
+    .replace('back away and reset your position.', 'back away.');
+
 function completion(text: string, incomplete = false, model = 'gpt-6-luna') {
   return {
     id: 'synthetic-player-context', model, status: incomplete ? 'incomplete' : 'completed',
@@ -181,6 +216,30 @@ function completion(text: string, incomplete = false, model = 'gpt-6-luna') {
     output_text: text, output: [],
     usage: { input_tokens: 700, output_tokens: incomplete ? 500 : 80, total_tokens: incomplete ? 1200 : 780 }
   };
+}
+
+const requestText = (payload: any): string => payload.input.map((message: any) => typeof message.content === 'string' ? message.content
+  : message.content.map((part: any) => part.text ?? '').join('\n')).join('\n');
+/** The format of every provider request, in order. The compact intake has none. */
+const requestedFormats = () => responsesCreate.mock.calls.map(([payload]: any) => payload.text?.format?.name);
+/** The requests that write the answer, without the reading and the reviews. */
+const writerRequests = () => responsesCreate.mock.calls.filter(([payload]: any) => !SEMANTIC_AUDIT_FORMATS.includes(payload.text?.format?.name));
+/** Models for one question: the careful reader and reviewers, an intake and a final stage that writes the draft in cited blocks. */
+function answerWith(reading: AuthoredReading, draft: string, intake: () => unknown = () => completion('Question and player constraints retained; verify source [1].')) {
+  runStructuredReasoning.mockResolvedValue({
+    reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [], chosen_path_justification: '',
+    response_mode: 'answer', achievable_subtasks: ['answer the requested gameplay question'], blocked_subtasks: [], user_visible_caveats: [], claim_tags: [],
+    final_answer: draft
+  });
+  responsesCreate.mockImplementation(async (payload: any) => {
+    const audit = semanticReviewResponseText(payload, reading);
+    if (audit !== undefined) return completion(audit, false, payload.model);
+    if (payload.text?.format?.name !== 'gaming_prose_citations_v1') return intake();
+    const input = requestText(payload);
+    const catalog = JSON.parse(input.split('Verified citation bindings:\n')[1].split('\n')[0]);
+    const blocks = draft.split('\n\n').map(paragraph => ({ text: paragraph.replace(/ \[1\]$/u, ''), cites: ['https://example.com/guide'] }));
+    return completion(JSON.stringify({ blocks: writeAuthoredBlocks(blocks, catalog, readOfferedSourceNumbers(input)) }), false, authorityModel);
+  });
 }
 
 async function publicQuery(payload: Record<string, unknown>) {
@@ -214,23 +273,8 @@ describe('public Gaming player context to selected evidence and normal Trinity r
       record(fixture),
       record(fixture, fixture.excludedFuture ?? 'An unrelated distant chapter reveals the ending and final identity.', 'future-unrelated')
     ]);
-    // The final stage is offered the closed evidence contract, which has no
-    // prose channel. A model that drafted the reference answer returns the
-    // offered passages that draft restates.
-    let catalog: OfferedGamingPassage[] = [];
-    let selection = '';
-    responsesCreate.mockResolvedValueOnce(completion('Question and player constraints retained; verify source [1].'))
-      .mockImplementationOnce(async (payload: { input: Array<{ content: string | Array<{ text?: string }> }> }) => {
-        catalog = readOfferedGamingPassages(payload.input.map(message => typeof message.content === 'string' ? message.content
-          : message.content.map(part => part.text ?? '').join('\n')).join('\n'));
-        selection = selectDraftedGamingPassages(catalog, fixture.referenceAnswer);
-        return completion(selection, false, authorityModel);
-      });
-    runStructuredReasoning.mockResolvedValue({
-      reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [], chosen_path_justification: '',
-      response_mode: 'answer', achievable_subtasks: ['answer the requested gameplay question'], blocked_subtasks: [], user_visible_caveats: [], claim_tags: [],
-      final_answer: fixture.referenceAnswer
-    });
+    const draft = statedAnswer(fixture);
+    answerWith(readingFor(fixture), draft);
     const result = await publicQuery(fixture.request);
     expect(result.ok).toBe(true);
     // A source's extractor patch label alone cannot establish applicability for
@@ -241,22 +285,21 @@ describe('public Gaming player context to selected evidence and normal Trinity r
       expect(responsesCreate).not.toHaveBeenCalled();
       return;
     }
-    // The server prints the selected acquired passage with its citation. The
-    // draft's rewording, inferences and caveats are not delivered.
-    const acquiredPassage = `In the game ${fixture.request.game}, ${fixture.evidence} [1]`;
-    expect(printedGamingPassages(catalog, selection)).toEqual([acquiredPassage]);
-    expect(result.data.response).toBe(acquiredPassage);
-    expect(result.data.response).not.toContain(fixture.referenceAnswer);
+    // The reviewed draft is delivered in its own words, each paragraph under the source it is bound to.
+    expect(result.data.response).toBe(draft);
     expect(result.data.sources).toEqual([expect.objectContaining({ url: 'https://example.com/guide' })]);
     expect(result.data.grounding).toMatchObject({ groundingStatus: 'grounded', selectedChunkCount: 1 });
     expect(result.data.fallbackReason).toBeUndefined();
     expect(searchActiveGamingKnowledge).toHaveBeenCalledTimes(1);
-    expect(responsesCreate).toHaveBeenCalledTimes(2);
-    expect(responsesCreate.mock.calls[0]?.[0]).toMatchObject({ max_output_tokens: 500, reasoning: { effort: 'none' } });
+    // Reasoning has its own double here. Every other request goes through this client.
+    expect(requestedFormats()).toEqual([SEMANTIC_READING_FORMAT, undefined, 'gaming_prose_citations_v1', SEMANTIC_JUDGE_FORMAT, SEMANTIC_COUNTER_FORMAT]);
+    const [intakeRequest, finalRequest] = writerRequests().map(([payload]: any) => payload);
+    expect(intakeRequest).toMatchObject({ max_output_tokens: 500, reasoning: { effort: 'none' } });
     const reasoning = runStructuredReasoning.mock.calls[0]?.[2] as string;
     expect(reasoning).toContain(fixture.evidence);
-    expect(reasoning).toContain('[Source 1]');
-    expect(reasoning).toContain('Passage: 1');
+    // The writer reads the records both readings are shown: a source number, one line of metadata, then the passage.
+    // The reasoning prompt carries the request as an encoded string.
+    expect(reasoning).toContain(JSON.stringify('[Source 1]\n{"url":"https://example.com/guide","type":"supplied"}\nIn the game ').slice(1, -1));
     expect(logInfo).toHaveBeenCalledWith('gaming.stored_evidence.selected', expect.objectContaining({
       chunks: [expect.objectContaining({ sourceIndex: 1, sourceId: 'synthetic-source', revisionId: 'synthetic-active-revision', recordId: fixture.id })]
     }));
@@ -265,23 +308,35 @@ describe('public Gaming player context to selected evidence and normal Trinity r
       if (['mode', 'spoilerTolerance', 'answerDepth'].includes(field)) continue;
       for (const part of Array.isArray(value) ? value : [value]) {
         expect(reasoning).toContain(part as string);
-        expect(JSON.stringify(responsesCreate.mock.calls[1]?.[0])).toContain(part as string);
+        expect(JSON.stringify(finalRequest)).toContain(part as string);
       }
     }
     expect(createGPT5Reasoning).not.toHaveBeenCalled();
-    const finalRequest = responsesCreate.mock.calls[1]?.[0];
-    expect(finalRequest.text.format).toMatchObject({ type: 'json_schema', name: 'gaming_evidence_claims_v1', strict: true });
+    expect(finalRequest.text.format).toMatchObject({ type: 'json_schema', name: 'gaming_prose_citations_v1', strict: true });
     expect(JSON.stringify(finalRequest)).toContain(fixture.evidence);
     expect(JSON.stringify(finalRequest)).toContain('gaming-clear-presentation/v1');
-    expect(responsesCreate.mock.calls[1]?.[1]).toMatchObject({ maxRetries: 0 });
+    expect(writerRequests()[1]?.[1]).toMatchObject({ maxRetries: 0 });
     expect(forbiddenWrite).not.toHaveBeenCalled();
     expect(storePattern).not.toHaveBeenCalled();
   });
 
+  it.each(cases.filter(fixture => statedAnswer(fixture) !== fixture.referenceAnswer))(
+    'withholds the whole reference answer of $id for the advice its page does not state', async fixture => {
+      searchActiveGamingKnowledge.mockResolvedValue([record(fixture)]);
+      answerWith(readingFor(fixture), fixture.referenceAnswer);
+      const result = await publicQuery(fixture.request);
+      expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+      expect(result.data.response).not.toContain('Ash Sentinel to raise');
+      expect(result.data.grounding?.groundedInSuppliedEvidence).toBe(false);
+      expect(writerRequests()).toHaveLength(2);
+      expect(logInfo.mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed')).toEqual([
+        ['gaming.evidence_judge.completed', expect.objectContaining({ status: 'INSUFFICIENT_EVIDENCE', detail: 'NOT_STATED', unit: 3 })]]);
+    });
+
   it('does not turn incomplete intake into grounded success or reuse it on a repeated public request', async () => {
     const fixture = corpus.cases[0]!;
     searchActiveGamingKnowledge.mockResolvedValue([record(fixture)]);
-    responsesCreate.mockResolvedValue(completion('PRIVATE unfinished guide', true));
+    answerWith(readingFor(fixture), fixture.referenceAnswer, () => completion('PRIVATE unfinished guide', true));
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const result = await publicQuery(fixture.request);
       expect(result.data.fallbackReason).toBe('PROVIDER_COMPLETION_INCOMPLETE');
@@ -289,7 +344,8 @@ describe('public Gaming player context to selected evidence and normal Trinity r
       expect(result.data.grounding?.groundedInSuppliedEvidence).toBe(false);
     }
     expect(searchActiveGamingKnowledge).toHaveBeenCalledTimes(2);
-    expect(responsesCreate).toHaveBeenCalledTimes(2);
+    // Each attempt reads its evidence anew and stops at the intake.
+    expect(requestedFormats()).toEqual([SEMANTIC_READING_FORMAT, undefined, SEMANTIC_READING_FORMAT, undefined]);
     expect(runStructuredReasoning).not.toHaveBeenCalled();
   });
 
@@ -341,14 +397,15 @@ describe('public Gaming player context to selected evidence and normal Trinity r
     const fixture = corpus.cases[0]!;
     searchActiveGamingKnowledge.mockResolvedValue([record(fixture)]);
     const timedOut = Object.assign(new Error('OpenAI chat completion timed out after 24000ms'), { name: 'AbortError', timeoutPhase: 'intake' });
-    responsesCreate.mockRejectedValue(timedOut);
+    answerWith(readingFor(fixture), fixture.referenceAnswer, () => { throw timedOut; });
     const result = await publicQuery(fixture.request);
     expect(result.data.response).toContain('found the relevant guide material');
     expect(result.data.response).toContain('timed out');
     expect(result.data.response).not.toMatch(/OpenAI|Trinity|Backend-supported|Fallback status|upgrade|stock/iu);
     expect(result.data.fallbackReason).toBe('INTAKE_UPSTREAM_TIMEOUT');
     expect(result.data.grounding?.groundedInSuppliedEvidence).toBe(false);
-    expect(responsesCreate).toHaveBeenCalledTimes(1);
+    // The evidence was read. The timeout belongs to the intake after it, which is not retried.
+    expect(requestedFormats()).toEqual([SEMANTIC_READING_FORMAT, undefined]);
     expect(runStructuredReasoning).not.toHaveBeenCalled();
     expect(storePattern).not.toHaveBeenCalled();
   });

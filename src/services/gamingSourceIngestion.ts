@@ -25,7 +25,7 @@ import { normalizeGamingGameIdentity } from '@shared/gaming/gamingGameIdentity.j
 import { gamingSourceRequiresAuthorityReassessment } from '@shared/gaming/gamingSourceAuthority.js';
 import { GAMING_STORED_APPLICABILITY_VERSION } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { assessGamingSourcePolicy, evaluateGamingFreshness, extractGamingFreshnessMetadata, GAMING_FRESHNESS_POLICY_VERSION, GAMING_SOURCE_POLICY_VERSION, type GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
-import { assessGamingClearSourceIdentity, gamingClearHistoricalSourceVerified } from '@shared/gaming/gamingClearSource.js';
+import { assessGamingClearSourceIdentity, GAMING_AMBIGUOUS_SCOPE_RULE, gamingClearHistoricalSourceVerified } from '@shared/gaming/gamingClearSource.js';
 import { assessGamingStructuralUsability } from '@shared/gaming/gamingStructuralEvidence.js';
 import { GAMING_EVIDENCE_UNIT_POLICY_VERSION } from '@shared/gaming/gamingEvidenceUnits.js';
 import { isGamingApprovedArtifactCurrent } from '@shared/gaming/gamingHybridPolicyCore.js';
@@ -1378,7 +1378,8 @@ async function ingestOneSource(
     const identity = source.hybridApproval ? undefined : assessGamingClearSourceIdentity(document,
       { game: policyGame, mode: 'guide', prompt: '' }, finalPolicy);
     const unapprovedGameIdentityVerified = !identity || identity.status === 'verified';
-    if (identity?.status === 'conflict' && source.origin !== 'refresh') {
+    // A name that may be that of a separate release is refused like a stated one. Storage cannot ask a reader.
+    if ((identity?.status === 'conflict' || identity?.diagnostic.ruleId === GAMING_AMBIGUOUS_SCOPE_RULE) && source.origin !== 'refresh') {
       return {
         submittedIndex: source.submittedIndex,
         status: 'rejected',

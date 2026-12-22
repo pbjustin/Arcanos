@@ -1,11 +1,10 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { deliverDraftedGamingAnswer } from './testUtils/gamingEvidenceSelectionModel.js';
+import { judgeStubbedGamingAnswer } from './testUtils/gamingJudgedGeneration.js';
+import type { AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import { assessGamingClearSourceIdentity } from '../src/shared/gaming/gamingClearSource.js';
 import { assessGamingSourcePolicy, extractGamingFreshnessMetadata, evaluateGamingFreshness } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { assessGamingClearEvidence } from '../src/shared/gaming/gamingClearEvidence.js';
-import { gamingClearHash } from '../src/shared/gaming/gamingClearPolicy.js';
-import { GAMING_PRESENTED_ANSWER } from '../src/shared/gaming/gamingPresentedAnswerBinding.js';
 import { resolveGamingRequestEdition } from '../src/shared/gaming/gamingGameIdentity.js';
 import type { ResolvedGamingDocument } from '../src/services/gamingDocumentResolution.js';
 
@@ -18,7 +17,6 @@ jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
 } }));
 const { evaluateGamingHybridCandidates, assertGamingHybridEvidenceMembership } = await import('../src/services/gamingHybridCandidates.js');
 const { createGamingHybridWorkflow } = await import('../src/services/gamingHybridKnowledge.js');
-const { createGamingEvidenceClaims } = await import('../src/services/gamingAnswerIntegrity.js');
 const actor = { actorKey: 'minecraft-scope-caller', workflowId: 'minecraft-scope-workflow', requestId: 'minecraft-scope-request' };
 const url = 'https://guides.example.org/minecraft-crafting';
 const question = 'How do I craft a crafting table?';
@@ -37,24 +35,16 @@ function serve(text = java, title = 'Minecraft Java crafting guide', heading = '
 }
 const identity = (doc = document(), changes = {}) => assessGamingClearSourceIdentity(doc, { ...input, ...changes }, assessGamingSourcePolicy(url, 'Minecraft'));
 
+/** A writer that restates the acquired recipe, with the reading and the reviews the pipeline would have made of it. */
+const drafted = 'Use four wooden planks in the crafting grid to craft a crafting table. [1]';
+const recipe: AuthoredReading = { statements: [{ says: 'Use four wooden planks in the crafting grid',
+  evidence: ['Place four wooden planks in the two-by-two crafting grid to craft a crafting table'] }], request: [{ text: question, status: 'ANSWERED' }] };
 function approvedGeneration(includeQualification = true) {
-  return jest.fn(async (request: any, prepared: any) => {
-      // An approved guide answer is not drafted prose: the pipeline offers the prepared
-      // passages for selection and delivers the server's rendering of the ones the draft restates.
-      const gamingEvidenceClaims = createGamingEvidenceClaims(request, prepared.knowledge, prepared.passageSelectionCoverage, [],
-        () => undefined, () => undefined, Boolean(prepared.qualification))!;
-      const printed = deliverDraftedGamingAnswer({ gamingEvidenceClaims }, 'Use four wooden planks in the crafting grid to craft a crafting table. [1]');
-      const response = `${includeQualification ? `${prepared.qualification}\n\n` : ''}${printed}`;
-      const evidence = assessGamingClearEvidence(request, prepared.knowledge, { actorScopeHash: prepared.actorScopeHash, requireRequestCoverage: true });
-      const binding = { policyVersion: 'gaming-clear-presentation/v1', subjectHash: gamingClearHash(response),
-        contextFingerprint: evidence.contextFingerprint, evidenceSubjectHash: evidence.subjectHash,
-        factualIntegrity: 'evidence_claims_v1' as const, claimDelivery: gamingEvidenceClaims.delivery };
-      const data = { response, sources: prepared.knowledge.sources,
-        grounding: { groundingStatus: 'grounded' as const, requestedSourceCount: 0, fetchedSourceCount: 1, fetchedSuppliedSourceCount: 0,
-          usableSourceCount: 1, citableSourceCount: 1, selectedChunkCount: 1, suppliedEvidenceSourceCount: 0, groundedInSuppliedEvidence: false } };
-      Object.defineProperty(data, GAMING_PRESENTED_ANSWER, { value: binding, enumerable: false });
-      return { ok: true as const, route: 'gaming' as const, mode: 'guide' as const, data };
-    });
+  return jest.fn(async (request: any, prepared: any) => await judgeStubbedGamingAnswer(request, prepared, { ok: true as const, route: 'gaming' as const, mode: 'guide' as const,
+    data: { response: (includeQualification ? prepared.qualification + '\n\n' : '') + drafted, sources: prepared.knowledge.sources,
+      grounding: { groundingStatus: 'grounded' as const, requestedSourceCount: 0, fetchedSourceCount: 1, fetchedSuppliedSourceCount: 0,
+        usableSourceCount: 1, citableSourceCount: 1, selectedChunkCount: 1, suppliedEvidenceSourceCount: 0, groundedInSuppliedEvidence: false } } },
+  { reading: { ...recipe, request: [{ text: request.prompt, status: 'ANSWERED' }] } }) as any);
 }
 
 describe('closed acquired Minecraft edition scope', () => {
@@ -227,9 +217,8 @@ describe('independently acquired Minecraft guides', () => {
     expect(result.body.qualification).toMatch(/java/iu);
     expect(result.body.qualification).toContain('other editions');
     expect(result.body.answer?.response).toMatch(/java/iu);
-    // After the qualification the answer is the acquired passage with the server's citation, not the draft's wording.
-    expect(result.body.answer?.response.endsWith('Place four wooden planks in the two-by-two crafting grid to craft a crafting table. A crafting table opens a three-by-three crafting grid. [1]')).toBe(true);
-    expect(result.body.answer?.response).not.toContain('Use four wooden planks');
+    // The reviewed prose follows the qualification, with its citation.
+    expect(result.body.answer?.response.endsWith('\n\n' + drafted)).toBe(true);
     expect(result.body.answer?.sources[0].url).toBe(url);
     expect(generate).toHaveBeenCalledTimes(1);
     expect(generate.mock.calls[0][0]).toMatchObject({ game: 'Minecraft' });

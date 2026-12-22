@@ -30,8 +30,9 @@ import { assessGamingClaimCorroboration } from '@shared/gaming/gamingClaimCorrob
 import { GAMING_PRESENTED_ANSWER, GAMING_UNSTATED_PARTS, hasBoundGamingPresentedAnswer,
   type GamingPresentedAnswerCarrier, type GamingUnstatedPartsCarrier } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
-import { gamingEvidenceValidationMode, gamingJudgeGenerationContext, hasCurrentGamingJudgment } from './gamingEvidenceJudge.js';
-import { gamingClaimSupportPending, gamingGameplayEvidenceMissing, gamingSemanticLaneEligible, gamingUnansweredPartLabels } from '@shared/gaming/gamingSemanticLane.js';
+import { namedVersions } from '@shared/evidence/semanticFigures.js';
+import { gamingEvidenceValidationMode, hasCurrentGamingJudgment, hasCurrentGamingReading } from './gamingEvidenceJudge.js';
+import { gamingClaimSupportPending, gamingGameplayEvidenceMissing, gamingSemanticLaneEligible, gamingSemanticLaneServes, gamingUnansweredPartLabels } from '@shared/gaming/gamingSemanticLane.js';
 import { gamingSourceAuthorityGameKeys } from '@shared/gaming/gamingSourceAuthority.js';
 import { DEFAULT_GAMING_STAGE_TIMEOUT_MS, DEFAULT_GAMING_GUIDE_STAGE_TIMEOUT_MS,
   GAMING_GENERATION_FINAL_STAGE_RESERVE_MS,
@@ -114,6 +115,9 @@ function gamingResearchInterpretation(hints?: GamingSemanticAssistance) {
   return { ...(interpretation ? { interpretation } : {}), ...(topic ? { topic } : {}),
     ...(evidenceRequirements?.length ? { evidenceRequirements } : {}) };
 }
+
+/** Whether every answer to this request rests on a reading of its evidence. Each passage then needs an intact witness. */
+const readsGamingEvidence = (input: GamingPipelineInput): boolean => gamingEvidenceValidationMode() !== 'legacy' && gamingSemanticLaneServes(input);
 
 /** Admit optional acquisition only with a full intake allowance, an ordinary
  * stage window for reasoning, downstream reserves and existing outer headroom.
@@ -621,13 +625,13 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         remainingCandidateUrls: Math.max(0, GAMING_HYBRID_V2_LIMITS.totalCandidateUrls - workflow.submittedUrls.size) } } };
   }
   /**
-   * A request enters the semantic lane when word overlap between the question
-   * and the admitted evidence could not build a closed selection. That measure
-   * routes a request. It never decides that admitted evidence does not answer
-   * it: the answer is written from the evidence read whole and is delivered
-   * only with a current semantic verdict. `lexicalExit` is the response the
-   * wording-based lane had reached, kept for a request the semantic lane does
-   * not serve.
+   * Every eligible request takes the semantic lane: its evidence is read whole,
+   * a reading of that evidence decides what it states, and the answer is
+   * delivered only with a current review. Word overlap between the question and
+   * the evidence orders records there and decides nothing. A bound procedure
+   * and a patch report try their closed renderer first, and a procedure that
+   * has none continues here. `lexicalExit` is the response for a request whose
+   * evidence the lane cannot read.
    */
   async function answer(context: GamingHybridCallContext, workflow: Workflow, knowledge: GamingStoredKnowledgeContext,
     candidateFreshness: GamingFreshnessEvidence[] = [], acceptedCandidates: readonly GamingHybridAcceptedCandidate[] = workflow.accepted,
@@ -647,7 +651,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       if (acquiredMetadata) source.freshnessMetadata = { ...acquiredMetadata };
     }
     if (v2) assertGamingHybridEvidenceMembership(knowledge, acceptedCandidates,
-      { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now(), semanticEvidence: semanticLane });
+      { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now(), semanticEvidence: semanticLane,
+        evidenceReading: readsGamingEvidence(workflow.pipeline) });
     const verificationContextHash = hash([workflow.actor, workflow.id, input.game, input.edition, input.platform, input.region,
       input.requestedVersion, GAMING_HYBRID_CONTRACT_VERSION]);
     const gameplayCandidates = acceptedCandidates.filter(item => !['current_index', 'live_status'].includes(item.freshness.currentness)
@@ -675,7 +680,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     const routeToSemanticLane = (exit: () => GamingHybridResult, lexicalReason: string): Promise<GamingHybridResult> | undefined => {
       if (semanticLane || !v2) return;
       if (gamingEvidenceValidationMode() === 'legacy') return void semanticLaneEvent('unavailable', 'LEGACY_MODE');
-      if (!gamingSemanticLaneEligible(workflow.pipeline)) return void semanticLaneEvent('unavailable', 'CLOSED_CONTRACT_REQUEST');
+      if (!gamingSemanticLaneServes(workflow.pipeline)) return void semanticLaneEvent('unavailable', 'CLOSED_CONTRACT_REQUEST');
       const acceptedIds = new Set(acceptedCandidates.map(candidate => candidate.candidateId));
       const live = acceptedCandidates.length ? selectGamingHybridAcceptedEvidence(
         { ...workflow.pipeline, game: input.game, semanticEvidence: true }, acceptedCandidates,
@@ -719,6 +724,11 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       if (unspecifiedExpansionContent)
         return { status: 200, body: { ...body, state: 'clarification_required', nextAction: 'clarify',
           reason: 'EDITION_REQUIRED', clarification: `Should this request use ${expansionEditions.map(edition => edition.aliases[0] ?? edition.name).join(' or ')} content, or stay within the ${input.game} base game?` } };
+      // The closed renderers come first only for the requests they exist for.
+      if (!semanticLane && gamingSemanticLaneEligible(workflow.pipeline)) {
+        const direct = routeToSemanticLane(() => discovery(context, workflow, { ...body, reason: 'QUESTION_COVERAGE_INSUFFICIENT' }), 'ELIGIBLE_REQUEST');
+        if (direct) return direct;
+      }
       const genericBuildTerms = new Set(['give', 'make', 'recommend', 'suggest', 'provide', 'best', 'good', 'some', 'build', 'character']);
       if ((input.mode === 'build' || /\bbuild\b/iu.test(input.question)) && !input.class && !input.role && !input.constraints?.length
         && !buildGamingRetrievalTerms(workflow.pipeline).requestTerms.some(term => !genericBuildTerms.has(term)))
@@ -806,12 +816,6 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     }) : [];
     const sourceScopedDelivery = sourceScopedEvidence.length > 0
       && requiredSourceIds.every(id => sourceScopedEvidence.some(item => item.id === id));
-    // Source-scoped delivery prints closed passages only. It keeps that
-    // renderer and the outcome the wording-based lane reached for it.
-    if (lexicalExit && sourceScopedDelivery) {
-      semanticLaneEvent('returned', 'SOURCE_SCOPED_DELIVERY');
-      return lexicalExit();
-    }
     const advisory = !sourceScopedDelivery && disposition === 'ADVISORY' && !freshness.usable
       ? selectGamingAdvisoryGameplayEvidence({ game: input.game, freshness, evidence, now: new Date(deps.now()) }) : undefined;
     // Ordinary v2 guides can qualify unknown compatibility immediately. An
@@ -944,7 +948,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       ].filter(Boolean).join(' ')) : []),
       'Official changes establish announced mechanics, not the best strategy. Keep community recommendations distinct from official facts.'
     ].filter(Boolean).join(' ').slice(0, 1_000);
-    const sourceDateEvidence = suppliedStableGuide ? evidence.filter(item => selected.has(item.id)) : sourceScopedEvidence;
+    const sourceDateEvidence = (suppliedStableGuide ? evidence.filter(item => selected.has(item.id)) : sourceScopedEvidence)
+      .map(item => ({ ...item, versions: [...new Set(knowledge.sources.find(source => source.sourceId === item.id)?.scopeLines?.flatMap(namedVersions))] }));
     const scopedNoticeBudget = sourceDateEvidence
       .map(item => gamingSourceScopedGuideNotice([item], input.requestedVersion, now, suppliedStableGuide).length + 16)
       .sort((a, b) => b - a).slice(0, 8).reduce((sum, length) => sum + length, 0);
@@ -981,7 +986,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         return routeToSemanticLane(exit, 'QUESTION_COVERAGE_INSUFFICIENT') ?? exit();
       }
       assertGamingHybridEvidenceMembership(usable, acceptedCandidates,
-        { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now(), semanticEvidence: semanticLane });
+        { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now(), semanticEvidence: semanticLane,
+        evidenceReading: readsGamingEvidence(workflow.pipeline) });
     }
     // Keep the selected set's backend applicability facts beside its passages so
     // the final pipeline can independently bind and reassess the same evidence.
@@ -1064,7 +1070,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     const clearEvidenceAssessment = assessGamingClearEvidence({ ...workflow.pipeline, game: input.game }, usable, {
       freshness, freshnessEvidence: evidence.filter(item => selected.has(item.id)),
       identityVerified: true, actorScopeHash: workflow.actor, now, allowAdvisoryFreshness: Boolean(advisory),
-      allowSourceScopedDelivery: sourceScopedDelivery, ...(v2 ? { requireRequestCoverage: true } : {})
+      allowSourceScopedDelivery: sourceScopedDelivery, ...(v2 ? { requireRequestCoverage: true } : {}),
+      ...(semanticLane ? { evidenceReading: true } : {})
     });
     logger.info('gaming.clear.evidence.completed', {
       requestId: context.requestId, workflowId: workflow.id,
@@ -1160,9 +1167,14 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       || (advisoryAllowed || scopedNotice) && gamingAnswerClaimsVerifiedCurrentness(generated.data.response)) {
       // The final selection read the selected passages and reported the
       // question unanswered in them. That is a coverage gap like any other.
+      if (unstated?.conflict) return discovery(context, workflow, { ...body, evidenceSelected: false, coverageSatisfied: false,
+        reason: 'CONTRADICTORY_EVIDENCE' });
+      // The reading found the player's own guide to be about something else, as admission does for a guide it rejects.
+      if (unstated?.suppliedGuideOutOfScope) return discovery(context, workflow, { ...body, evidenceSelected: false, coverageSatisfied: false,
+        missingCoverage: ['required_supplied_guide'], gapAssessmentStatus: 'assessed', reason: 'REQUIRED_SUPPLIED_GUIDE_NOT_SELECTED' });
       if (unstated && !unstated.notice && generated.data.fallbackReason === 'GAMING_ANSWER_REJECTED')
-        return discovery(context, workflow, { ...body, coverageSatisfied: false, missingCoverage: gamingUnansweredPartLabels(unstated.parts, input.question),
-          gapAssessmentStatus: 'assessed', reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+        return discovery(context, workflow, { ...body, ...(unstated.outOfScope ? { evidenceSelected: false } : {}), coverageSatisfied: false,
+          missingCoverage: gamingUnansweredPartLabels(unstated.parts, input.question), gapAssessmentStatus: 'assessed', reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
       // A withheld answer is reported as such. Only a provider failure is an outage.
       const reason = v2 && generated.data.fallbackReason === 'GAMING_ANSWER_REJECTED' ? 'INVALID_GENERATED_ANSWER'
         : generated.data.fallbackReason || !v2 ? resolveGamingGenerationFailureReason({
@@ -1172,23 +1184,18 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     }
     const binding = (generated.data as typeof generated.data & GamingPresentedAnswerCarrier)[GAMING_PRESENTED_ANSWER];
     const judged = binding?.factualIntegrity === 'semantic_evidence_v1';
-    // Model-written prose needs a semantic verdict wherever the reviewer can be
-    // shown its evidence. Evidence it cannot be shown keeps, for now, the
-    // checks it had. The semantic lane has no other check and always needs one.
-    const validationMode = gamingEvidenceValidationMode();
-    const requiresJudgment = validationMode !== 'legacy' && !gamingGameplaySelection && !gamingPatchSelection
-      && !reviewGamingClaim && !evidenceClaimCoverage && !sourceScopedDelivery && binding?.factualIntegrity !== 'evidence_claims_v1'
-      // The pipeline builds its own closed selection for a bound procedure. That renderer needs no review.
-      && binding?.factualIntegrity !== 'gameplay_selection_v1'
-      && (semanticLane || validationMode === 'required'
-        || gamingJudgeGenerationContext(usable, getGamingWebContextMaxChars()) !== undefined);
-    if (requiresJudgment && !judged || judged && response !== generated.data.response) {
+    // Only the closed procedure renderer and a patch report bound to the
+    // publisher's release are delivered without a review of the prose. The
+    // procedure still needs the reading of its evidence, checked below.
+    const semanticMode = gamingEvidenceValidationMode() !== 'legacy' && !gamingPatchSelection && !reviewGamingClaim;
+    const printedProcedure = binding?.factualIntegrity === 'gameplay_selection_v1';
+    if (semanticMode && !judged && !printedProcedure || judged && response !== generated.data.response) {
       return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
     }
     if (v2 || judged) {
       const finalPipelineEvidenceAssessment = assessGamingClearEvidence({ ...workflow.pipeline, game: input.game }, usable,
         { actorScopeHash: workflow.actor, allowAdvisoryFreshness: advisoryAllowed, allowVersionScope: Boolean(scopedNotice) && !sourceScopedDelivery,
-          allowSourceScopedDelivery: sourceScopedDelivery, requireRequestCoverage: v2 });
+          allowSourceScopedDelivery: sourceScopedDelivery, requireRequestCoverage: v2, ...(semanticLane ? { evidenceReading: true } : {}) });
       // Pending claim support is admissible only beside the current verdict checked below.
       const admitted = finalPipelineEvidenceAssessment.decision === 'accept'
         || semanticLane && judged && gamingClaimSupportPending(finalPipelineEvidenceAssessment);
@@ -1197,7 +1204,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         || binding.evidenceSubjectHash !== finalPipelineEvidenceAssessment.subjectHash)
         return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
       if (v2) assertGamingHybridEvidenceMembership(usable, acceptedCandidates,
-        { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now(), semanticEvidence: semanticLane });
+        { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now(), semanticEvidence: semanticLane,
+        evidenceReading: readsGamingEvidence(workflow.pipeline) });
       // A failed presentation binding must never get another chance under
       // the looser paraphrase comparison used for unbound guide prose.
       const evidenceClaimsUsed = binding.factualIntegrity === 'evidence_claims_v1';
@@ -1206,17 +1214,20 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const requiresClaimBinding = evidenceClaimCoverage || evidenceClaimsUsed;
       // A current semantic approval has already evaluated every cited span. Do
       // not regrade its wording. Missing or drifted proof cannot fall back.
-      const decisions = !judged && !gamingGameplaySelection && !requiresClaimBinding && finalCoverage
+      const decisions = !judged && !printedProcedure && !gamingGameplaySelection && !requiresClaimBinding && finalCoverage
         ? assessGamingAnswerCoverage(response, workflow.pipeline, usable, finalCoverage, releaseIndex, article,
           gamingAnswerQualifications(workflow.pipeline, usable, advisoryAllowed ? qualification : undefined, scopedNotice),
           undefined, binding.typedCoverageDeferred === true) : undefined;
-      if (gamingGameplaySelection ? !gamingGameplaySelection.matchesDelivery(response)
+      if (semanticMode && !hasCurrentGamingReading(binding.evidenceReading, { input: workflow.pipeline, knowledge: usable,
+        assessment: finalPipelineEvidenceAssessment, sources: generated.data.sources }))
+        return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
+      if (gamingGameplaySelection && !judged ? !gamingGameplaySelection.matchesDelivery(response)
         : requiresClaimBinding ? !claimsBound
         : judged ? !hasCurrentGamingJudgment(binding.judgeProof, {
           input: workflow.pipeline, answer: response, knowledge: usable, assessment: finalPipelineEvidenceAssessment,
           sources: generated.data.sources
         })
-        : !hasGamingAnswerClaimCoverage(decisions ?? [])) {
+        : !printedProcedure && !hasGamingAnswerClaimCoverage(decisions ?? [])) {
         if (decisions) deps.onCoverageRejected?.(decisions);
         return { status: 503, body: { ...body, coverageSatisfied: false, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
       }
@@ -1563,7 +1574,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           if (!knowledge) return failure(context, 'EVIDENCE_REVALIDATION_REQUIRED', 409, workflow);
           if (workflow.accepted.length) {
             const selected = selectGamingHybridAcceptedEvidence({ ...workflow.pipeline, game: workflow.input.game }, workflow.accepted,
-              { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
+              { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now(), evidenceReading: readsGamingEvidence(workflow.pipeline) });
             const acceptedIds = new Set(workflow.accepted.map(candidate => candidate.candidateId));
             knowledge = { ...knowledge, ...selected, sourceKnown: knowledge.sourceKnown,
               sources: [...selected.sources, ...knowledge.sources.filter(source => !acceptedIds.has(source.sourceId))],
@@ -1764,6 +1775,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
             ...(v2 ? { protocolVersion: GAMING_HYBRID_V2_CONTRACT_VERSION } : {}) },
           { ...context, workflowId: workflow.id, storagePolicy: workflow.input.storagePolicy,
             retainUnverified: workflow.input.storagePolicy === 'ask_before_store',
+            ...(readsGamingEvidence(workflow.pipeline) ? { evidenceReading: true } : {}),
             ...(v2 ? { onRequestUrl: (url: string) => {
               const admission = sanitizeGamingDiscoveryCandidateUrl(url);
               if (admission.url && !admission.rejected) {
@@ -1801,7 +1813,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         });
         if (v2) {
           const retained = selectGamingHybridAcceptedEvidence({ ...workflow.pipeline, game: workflow.input.game }, artifacts,
-            { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
+            { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now(), evidenceReading: readsGamingEvidence(workflow.pipeline) });
           // Re-select complete backend artifacts so incomplete accepted documents
           // remain available to complement recovery. Retention capacity never
           // bypasses full-pool conflict inspection for transient artifacts.

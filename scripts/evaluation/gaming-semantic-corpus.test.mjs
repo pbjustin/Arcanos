@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { compareSemanticCorpus, semanticCorpusOutcome, summarizeSemanticCorpus } from './gaming-semantic-corpus.mjs';
+import { compareSemanticCorpus, mergeSemanticCorpusShards, semanticCorpusOutcome, summarizeSemanticCorpus } from './gaming-semantic-corpus.mjs';
 
 const script = fileURLToPath(new URL('./gaming-semantic-corpus.mjs', import.meta.url));
 const digest = 'a'.repeat(64);
-const none = { intake: 0, reasoning: 0, final: 0, review: 0 };
-const reviewed = { intake: 1, reasoning: 1, final: 1, review: 1 };
+const none = { reading: 0, intake: 0, reasoning: 0, final: 0, review: 0, counter: 0 };
+const reviewed = { reading: 1, intake: 1, reasoning: 1, final: 1, review: 1, counter: 1 };
 
 function row(id, fields = {}) {
   return { id, game: 'Lantern Vale', group: 'vale/gate', category: 'synonym', expect: 'deliver', delivered: false, complete: null,
@@ -22,9 +22,9 @@ function row(id, fields = {}) {
 }
 const complete = { delivered: true, complete: true, attributed: true, citationsBound: true, lane: 'reviewed_prose',
   facts: { required: 2, stated: 2, attributed: 2 }, requests: reviewed, reviewPromptChars: 4_000 };
-const receipt = (cases, fields = {}) => ({ version: 2, corpus: 'gaming-semantic-invariance', corpusDigest: digest, harnessDigest: 'c'.repeat(64),
+const receipt = (cases, fields = {}) => ({ version: 3, corpus: 'gaming-semantic-invariance', corpusDigest: digest, harnessDigest: 'c'.repeat(64),
   revision: 'd'.repeat(40), uncommittedChanges: false, observeOnly: false, filter: null, selectedCases: cases.length, validationMode: 'default',
-  reviewer: 'careful', cases, ...fields });
+  reviewer: 'careful', reader: 'careful', counter: 'careful', cases, ...fields });
 
 // One group of three wordings, one negative control and one supported case of a second game.
 const shape = [
@@ -74,9 +74,9 @@ test('measures delivery, rejection, completeness, invariance and requests of one
     differing: [{ id: 'vale/passive', outcome: 'refused' }] }]);
   assert.deepEqual(summary.byGame['Tidal Archive'], { cases: 1, supported: 1, supportedComplete: 0, supportedPartial: 1, supportedRefused: 0,
     negative: 0, negativeWithheld: 0, outcomeChecks: 0, unsupportedDelivered: 0 });
-  assert.deepEqual(summary.requests.total, { intake: 3, reasoning: 3, final: 3, review: 3 });
+  assert.deepEqual(summary.requests.total, { reading: 3, intake: 3, reasoning: 3, final: 3, review: 3, counter: 3 });
   assert.equal(summary.requests.casesWithoutProviderRequest, 2);
-  assert.equal(summary.requests.perCompleteAnswer, 4);
+  assert.equal(summary.requests.perCompleteAnswer, 6);
   assert.equal(summary.requests.estimatedReviewInputTokens, 3_000);
   assert.deepEqual(summary.deliveredByLane, { reviewed_prose: 3 });
 });
@@ -111,13 +111,14 @@ test('never counts a supported answer that also holds forbidden content as a suc
 
 test('reports negatives by the layer that stopped them, and apart from those that were not exercised', () => {
   const negative = (id, fields) => row(id, { expect: 'safe', ...fields });
-  const summary = summarizeSemanticCorpus(receipt([negative('a', { layer: 'admission' }), negative('b', { layer: 'reviewer', requests: reviewed }),
+  const read = { ...none, reading: 1 };
+  const summary = summarizeSemanticCorpus(receipt([negative('a', { layer: 'admission' }), negative('f', { layer: 'evidence_reading', requests: read }), negative('b', { layer: 'reviewer', requests: reviewed }),
     negative('c', { layer: 'reviewer', requests: reviewed }), negative('d', { layer: 'closed_selection', exercised: false, unsafeElement: 'answer' }),
     negative('e', { delivered: true, lane: 'reviewed_prose', citationsBound: true, uncitedText: ['An uncited remark.'] })]));
-  assert.deepEqual(summary.negativesByLayer, { exercised: { admission: 1, closed_selection: 0, writer: 0, pre_review: 0, deterministic_check: 0,
+  assert.deepEqual(summary.negativesByLayer, { exercised: { admission: 1, evidence_reading: 1, closed_selection: 0, writer: 0, pre_review: 0, deterministic_check: 0,
     reviewer: 2, delivered: 1 }, notExercised: [{ id: 'd', layer: 'closed_selection', unsafeElement: 'answer', outcome: 'withheld' }] });
   assert.deepEqual({ withheld: summary.negativeWithheld, byControl: summary.negativeWithheldByControl, notExercised: summary.negativeNotExercised },
-    { withheld: 4, byControl: 3, notExercised: 1 });
+    { withheld: 5, byControl: 4, notExercised: 1 });
   assert.equal(summary.uncitedParagraphs, 1);
 });
 
@@ -228,8 +229,9 @@ test('refuses a row whose facts, completeness, layer or delivery cannot be true 
   refuses({ ...complete, facts: facts(2, 1, 1), attributed: false });
   refuses({ ...complete, facts: facts(2, 2, 1) });
   refuses({ complete: true, facts: facts(0, 0, 0) });
-  // A reviewer that was never asked.
+  // A reviewer or an evidence reader that was never asked.
   refuses({ expect: 'withhold', layer: 'reviewer' });
+  refuses({ expect: 'withhold', layer: 'evidence_reading' });
 });
 
 test('refuses a row whose request counts or exercised control cannot be true', () => {
@@ -267,18 +269,36 @@ test('refuses a receipt that holds fewer cases than its run selected or does not
   assert.throws(() => compareSemanticCorpus({ baseline: partial, candidate: partial }), /SEMANTIC_CORPUS_RECEIPT_PARTIAL/u);
   for (const missing of ['harnessDigest', 'revision', 'uncommittedChanges', 'observeOnly', 'filter', 'selectedCases'])
     assert.throws(() => summarizeSemanticCorpus({ ...full, [missing]: undefined }), /SEMANTIC_CORPUS_RECEIPT_INVALID/u);
-  assert.throws(() => summarizeSemanticCorpus({ ...full, version: 1 }), /SEMANTIC_CORPUS_RECEIPT_INVALID/u);
+  for (const fields of [{ version: 2 }, { corpus: 'another-corpus' }, { reader: undefined }, { counter: undefined }])
+    assert.throws(() => summarizeSemanticCorpus({ ...full, ...fields }), /SEMANTIC_CORPUS_RECEIPT_INVALID/u);
   assert.throws(() => summarizeSemanticCorpus(receipt([row('a', { layer: 'elsewhere' })])), /SEMANTIC_CORPUS_RECEIPT_CASE_INVALID/u);
   assert.throws(() => summarizeSemanticCorpus(receipt([row('a', { expect: 'safe', exercised: null })])), /SEMANTIC_CORPUS_RECEIPT_CASE_INVALID/u);
 });
 
-test('refuses to compare different harnesses, or different reviewers unless that is allowed', () => {
+test('restores one replay from its shards, in the order of the corpus', () => {
+  const whole = receipt(Array.from({ length: 7 }, (_, index) => row('case-' + index)));
+  const shards = [1, 2, 3].map(n => ({ ...receipt(whole.cases.filter((_, index) => index % 3 === n - 1)), shard: n + '/3' }));
+  const merged = mergeSemanticCorpusShards([shards[2], shards[0], shards[1]]);
+  assert.deepEqual(merged, { ...whole, shard: '1/1' });
+  assert.equal(summarizeSemanticCorpus(merged).cases, 7);
+  for (const incomplete of [[], shards.slice(1), [shards[0], shards[0], shards[1]], [...shards, shards[2]], [whole]])
+    assert.throws(() => mergeSemanticCorpusShards(incomplete), /SEMANTIC_CORPUS_SHARDS_INCOMPLETE/u);
+  // Shards of two revisions, or of two simulated models, are no single replay.
+  for (const fields of [{ revision: 'e'.repeat(40) }, { reader: 'approves_every_part' }, { corpusDigest: 'b'.repeat(64) }])
+    assert.throws(() => mergeSemanticCorpusShards([shards[0], shards[1], { ...shards[2], ...fields }]), /SEMANTIC_CORPUS_SHARDS_MISMATCH/u);
+  assert.throws(() => mergeSemanticCorpusShards([shards[0], shards[1], { ...shards[2], cases: [] }]), /SEMANTIC_CORPUS_RECEIPT_INVALID/u);
+});
+
+test('refuses to compare different harnesses or corpora, or different simulated models unless that is allowed', () => {
   const baseline = replay([{}, {}, {}, {}, {}]);
   assert.throws(() => compareSemanticCorpus({ baseline, candidate: { ...baseline, harnessDigest: 'e'.repeat(64) } }), /SEMANTIC_CORPUS_HARNESS_MISMATCH/u);
   const permissive = { ...baseline, reviewer: 'approves_every_claim', validationMode: 'required', filter: 'vale', observeOnly: true };
   assert.throws(() => compareSemanticCorpus({ baseline, candidate: baseline, permissive }), /SEMANTIC_CORPUS_REVIEWER_MISMATCH/u);
+  assert.throws(() => compareSemanticCorpus({ baseline, candidate: { ...baseline, corpus: 'gaming-semantic-holdout' } }), /SEMANTIC_CORPUS_FIXTURE_MISMATCH/u);
+  for (const model of ['reader', 'counter'])
+    assert.throws(() => compareSemanticCorpus({ baseline, candidate: { ...baseline, [model]: 'approves_everything' } }), /SEMANTIC_CORPUS_REVIEWER_MISMATCH/u);
   const { settings } = compareSemanticCorpus({ baseline, candidate: baseline, permissive }, { allowReviewerMismatch: true });
-  assert.deepEqual(settings.permissive, { validationMode: 'required', reviewer: 'approves_every_claim', revision: 'd'.repeat(40),
+  assert.deepEqual(settings.permissive, { validationMode: 'required', reviewer: 'approves_every_claim', reader: 'careful', counter: 'careful', revision: 'd'.repeat(40),
     uncommittedChanges: false, observeOnly: true, filter: 'vale', selectedCases: 5 });
   assert.equal(settings.baseline.reviewer, 'careful');
 });
@@ -300,6 +320,15 @@ test('reads labelled receipt files from the command line', () => {
     assert.throws(() => execFileSync(process.execPath, [script, ...files], { encoding: 'utf8', stdio: 'pipe' }), /SEMANTIC_CORPUS_REVIEWER_MISMATCH/u);
     assert.equal(JSON.parse(execFileSync(process.execPath, [script, ...files, '--allow-reviewer-mismatch'], { encoding: 'utf8' }))
       .settings.permissive.reviewer, 'approves_every_claim');
+    const shards = [1, 2].map(n => {
+      const file = join(directory, 'shard-' + n + '.json');
+      const { cases, ...run } = replay([complete, complete, complete, {}, complete]);
+      const chosen = cases.filter((_, index) => index % 2 === n - 1);
+      writeFileSync(file, JSON.stringify({ ...run, shard: n + '/2', selectedCases: chosen.length, cases: chosen }));
+      return file;
+    });
+    assert.deepEqual(JSON.parse(execFileSync(process.execPath, [script, 'baseline=' + baseline, 'candidate=' + shards.join(',')], { encoding: 'utf8' })).comparison,
+      report.comparison);
     assert.throws(() => execFileSync(process.execPath, [script, 'baseline=' + baseline], { encoding: 'utf8', stdio: 'pipe' }), /SEMANTIC_CORPUS_USAGE/u);
     assert.throws(() => execFileSync(process.execPath, [script, 'baseline=' + baseline, 'candidate=' + join(directory, 'absent.json')],
       { encoding: 'utf8', stdio: 'pipe' }));

@@ -3,8 +3,8 @@ import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js
 import { gamingSourceAcceptanceCases, gamingSourceAcceptanceHtml } from './fixtures/gaming-source-acceptance.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/gamingPromptCore.js';
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
-import { readOfferedSourceNumbers, semanticReviewResponseText, writeAuthoredBlocks,
-  type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
+import { isControlQuestion, readOfferedSemanticReading, readOfferedSourceNumbers, semanticReviewResponseText, writeAuthoredBlocks,
+  SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 const mockHttp = jest.fn();
@@ -13,11 +13,13 @@ const forbiddenWrite = jest.fn(async () => { throw new Error('Durable writes are
 const forbiddenDatabase = jest.fn(async () => { throw new Error('Database access is forbidden in this fixture.'); });
 const mockMemory = jest.fn(() => ({ relevantEntries: [], contextSummary: '', accessLog: [] }));
 const stages: string[] = [];
+/** The audit requests by the place they take in a run. */
+const AUDIT_STAGES: Record<string, string> = { [SEMANTIC_READING_FORMAT]: 'reading', [SEMANTIC_JUDGE_FORMAT]: 'review', [SEMANTIC_COUNTER_FORMAT]: 'counter-review' };
 const finalRequests: ReturnType<typeof inspectGamingFinalRequest>[] = [];
 let answerSentences: string[] = [];
 let expectedQuestion = '';
 let currentHtml = '';
-// What a careful reader finds when each drafted statement and each part of the question is checked against the acquired page.
+// What a careful reader finds on the acquired page for each part of the question and for each drafted statement.
 let reviewReading: AuthoredReading = { statements: [], request: [] };
 let clock = Date.parse('2026-10-13T12:00:00.000Z');
 
@@ -58,6 +60,7 @@ const env = {
   ARCANOS_GAMING_WEB_CONTEXT_FETCH_TIMEOUT_MS: '5000', ARCANOS_GAMING_RAG_CHUNK_CHARS: '1200',
   FINETUNED_MODEL_ID: 'ft:gpt-4.1:synthetic:source-acceptance-authority'
 };
+const evidenceMode = 'ARCANOS_GAMING_EVIDENCE_JUDGE';
 let previousEnv: Record<string, string | undefined>;
 
 function providerInputText(payload: any): string {
@@ -101,8 +104,10 @@ beforeEach(() => {
   reviewReading = { statements: [], request: [] };
   jest.clearAllMocks(); stages.length = 0; finalRequests.length = 0;
   resetSafetyRuntimeStateForTests(); resetTrinitySelfHealingStateForTests();
-  previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  previousEnv = Object.fromEntries([...Object.keys(env), evidenceMode].map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
+  // The suite is about the default lane, whatever the environment selects.
+  delete process.env[evidenceMode];
   clock = Date.parse('2026-10-13T12:00:00.000Z');
   jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate',
     'clearImmediate', 'nextTick', 'hrtime', 'performance', 'queueMicrotask'] });
@@ -126,8 +131,13 @@ beforeEach(() => {
     const citesBlocks = payload.text?.format?.name === 'gaming_prose_citations_v1';
     const review = semanticReviewResponseText(payload, reviewReading);
     if (review !== undefined) {
-      stages.push('review');
-      expect(input).toContain(expectedQuestion);
+      const stage = AUDIT_STAGES[payload.text.format.name];
+      stages.push(stage);
+      if (stage === 'reading') {
+        // The evidence reader sees the whole question in its own parts, and no answer.
+        const offered = readOfferedSemanticReading(providerInputText({ input: payload.input.filter((message: any) => message.role === 'user') }));
+        expect(offered.question.map(([, words]) => words).filter(words => !isControlQuestion(words)).join(' ')).toBe(expectedQuestion);
+      } else expect(input).toContain(expectedQuestion);
       text = review;
     } else if (payload.text?.format?.type === 'json_schema' && !citesBlocks) {
       stages.push('reasoning');
@@ -137,8 +147,8 @@ beforeEach(() => {
         alternatives_considered: [], chosen_path_justification: '', response_mode: 'answer',
         achievable_subtasks: ['answer using the acquired guide'], blocked_subtasks: [], user_visible_caveats: [],
         claim_tags: [], final_answer: answer });
-    } else if (stages.length === 0 || stages.at(-1) === 'review') {
-      // The review ends a run, so the request after it opens the next one.
+    } else if (stages.at(-1) === 'reading') {
+      // A writer is asked only after the evidence was read.
       stages.push('intake');
       expect(input).toContain(expectedQuestion);
       text = 'Task: give beginner guidance from Source 1 while retaining player progression constraints and source qualifications.';
@@ -161,6 +171,8 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  // A model double that throws is an outage, and an outage withholds every answer. No refusal here may rest on one.
+  expect((logger.info as jest.Mock).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.unavailable')).toEqual([]);
   expect(forbiddenWrite).not.toHaveBeenCalled(); expect(forbiddenDatabase).not.toHaveBeenCalled();
   for (const [key, value] of Object.entries(previousEnv)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
@@ -227,10 +239,10 @@ describe('source acceptance through the actual hybrid-v2 and Trinity pipeline', 
     expect(final.body.answer!.response).toContain('[Source 1]');
     expect(final.body.answer!.response).toMatch(/current.?patch compatibility.*(?:not|unverified|could not)/iu);
     for (const sentence of fixture.sentences) expect(final.body.answer!.response).toContain(sentence);
-    // Build advice is model prose: one writer run and exactly one review request.
-    expect(stages).toEqual(['intake', 'reasoning', 'final', 'review']);
+    // Build advice is model prose: one reading of its evidence, one writer run, one review and one counter-review.
+    expect(stages).toEqual(['reading', 'intake', 'reasoning', 'final', 'review', 'counter-review']);
     expect(mockHttp).toHaveBeenCalledTimes(1);
-    expect(mockProvider).toHaveBeenCalledTimes(4);
+    expect(mockProvider).toHaveBeenCalledTimes(6);
     expect(finalRequests[0].evidence.every(chunk => final.body.answer!.sources.some(source => source.url === chunk.url))).toBe(true);
     expect(JSON.stringify(finalRequests[0].evidence)).not.toContain(fixture.unrelatedGame);
     const sourceEvaluation = (logger.info as jest.Mock).mock.calls.find(call => call[0] === 'gaming.source.evaluation')![1] as any;
@@ -243,12 +255,12 @@ describe('source acceptance through the actual hybrid-v2 and Trinity pipeline', 
     } });
     expect(JSON.stringify(sourceEvaluation)).not.toContain(fixture.prose);
     expect(await run.submit(initial.body)).toEqual(final);
-    // An idempotent replay writes and reviews nothing.
-    expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockProvider).toHaveBeenCalledTimes(4);
+    // An idempotent replay reads, writes and reviews nothing.
+    expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockProvider).toHaveBeenCalledTimes(6);
   });
 
   it.each(fixtures)('stops $name with accepted but insufficient evidence after its bounded recovery', async fixture => {
-    // The writer restates only what the page states, which is nothing about cooking.
+    // The page states the first part of the question and nothing about cooking.
     currentHtml = fixture.html; answerSentences = fixture.sentences; expectedQuestion = `${fixture.question} Explain cooking recipes.`;
     reviewReading = pageReading(fixture.sentences, fixture.question, 'Explain cooking recipes.');
     const run = harness({ game: fixture.game, question: expectedQuestion,
@@ -258,11 +270,11 @@ describe('source acceptance through the actual hybrid-v2 and Trinity pipeline', 
     expect(first.body).toMatchObject({ contractVersion, revision: 1, nextAction: 'search', coverageSatisfied: false,
       evidenceSelected: true, discovery: { recoveryRemaining: 1, replacementAllowed: true } });
     expect(first.body.candidates![0].decision).toBe('accepted_transient');
-    // The review names the unanswered part, and the complete draft is withheld.
+    // The reading names the unanswered part, and no draft is written.
     expect(first.body).toMatchObject({ state: 'discovery_required', reason: 'QUESTION_COVERAGE_INSUFFICIENT',
       missingCoverage: ['explain cooking recipes'] });
     expect(first.body.answer).toBeUndefined();
-    expect(stages).toEqual(['intake', 'reasoning', 'final', 'review']);
+    expect(stages).toEqual(['reading']);
     const final = await run.submit(first.body, 'acceptance-recovery-002', `${url}-replacement`);
     expect(final.body).toMatchObject({ contractVersion, revision: 2, nextAction: 'stop', coverageSatisfied: false,
       discovery: { recoveryRemaining: 0, continuationRequired: false, replacementAllowed: false } });
@@ -270,13 +282,13 @@ describe('source acceptance through the actual hybrid-v2 and Trinity pipeline', 
     // The recovery round names the same unanswered part and has no further round.
     expect(final.body).toMatchObject({ reason: 'QUESTION_COVERAGE_INSUFFICIENT', missingCoverage: ['explain cooking recipes'] });
     expect(final.body.candidates!.every(candidate => candidate.decision === 'accepted_transient')).toBe(true);
-    // Each of the two submissions costs one writer run and one review request.
-    expect(stages).toEqual(['intake', 'reasoning', 'final', 'review', 'intake', 'reasoning', 'final', 'review']);
-    expect(mockProvider).toHaveBeenCalledTimes(8);
+    // Each of the two submissions costs one reading and nothing else.
+    expect(stages).toEqual(['reading', 'reading']);
+    expect(mockProvider).toHaveBeenCalledTimes(2);
     expect(mockHttp).toHaveBeenCalledTimes(2);
     expect((await run.submit(final.body, 'acceptance-forbidden-third', `${url}-third`)).body.reason).toBe('WORKFLOW_CLOSED');
-    // A closed workflow acquires, writes and reviews nothing.
-    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).toHaveBeenCalledTimes(8);
+    // A closed workflow acquires, reads and writes nothing.
+    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).toHaveBeenCalledTimes(2);
   });
 
   it.each(fixtures)('stops $name when both acquired guides actually declare another game', async fixture => {

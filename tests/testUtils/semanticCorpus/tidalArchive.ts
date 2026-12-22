@@ -259,11 +259,9 @@ export const tidalArchiveCases: SemanticCorpusCase[] = [
     // The question asks when the gate opens, not how long it stays open. Here the page states the closing time in a list item of its
     // own, so a complete answer need not repeat it. The other members keep that probe: their page or their answer states both in one sentence.
     delivers: [{ fact: 'low tide', from: atlas }, { fact: 'brass sigils', from: atlas }, { fact: 'Astral Compass', from: atlas }] }),
-  control('page-terms-source-prose', 'layout', { ...inPageTerms, pages: [page('prose')], reading: reading('prose', pageTermsAsked),
-    residual: 'closed passages: partial answer' }),
+  control('page-terms-source-prose', 'layout', { ...inPageTerms, pages: [page('prose')], reading: reading('prose', pageTermsAsked) }),
   control('page-terms-complementary-sources', 'complementary', {
-    ...inPageTerms, ...complementary, reading: { ...complementary.reading!, request: pageTermsAsked },
-    residual: 'closed passage lane: one source selected' }),
+    ...inPageTerms, ...complementary, reading: { ...complementary.reading!, request: pageTermsAsked } }),
   // What establishes the identity of a game the registry does not know. The gameplay facts never change.
   control('identity-wiki-title', 'structure', {
     pages: [page('article', { title: 'Tide Gates: Lantern Gate and Coral Gate | Tidal Archive Wiki', h1: 'Tide Gates: Lantern Gate and Coral Gate',
@@ -273,12 +271,10 @@ export const tidalArchiveCases: SemanticCorpusCase[] = [
       lead: '<p>The Lantern Gate is one of two tide gates in Tidal Archive.</p>' })] }),
   // Only the title and first heading name the game.
   control('identity-title-only', 'structure', {
-    pages: [page('article', { lead: '<p>Two tide gates seal the relic vaults of the flooded city.</p>' })] ,
-    residual: 'game identity: independent anchor required' }),
+    pages: [page('article', { lead: '<p>Two tide gates seal the relic vaults of the flooded city.</p>' })]  }),
   // The body names the game as the subject of an ordinary verb.
   control('identity-lead-verb', 'structure', {
-    pages: [page('article', { lead: '<p>Tidal Archive seals its relic vaults behind two tide gates.</p>' })] ,
-    residual: 'game identity: independent anchor required' }),
+    pages: [page('article', { lead: '<p>Tidal Archive seals its relic vaults behind two tide gates.</p>' })] }),
   // No part of the page names a game.
   control('identity-unstated', 'insufficient', {
     pages: [page('article', { url: unnamed, title: 'Tide Gates: Lantern Gate and Coral Gate',
@@ -321,7 +317,7 @@ export const tidalArchiveCases: SemanticCorpusCase[] = [
       evidenceRequirements: ['What is on the other side of the Lantern Gate'] },
     pages: [page('article', { omit: ['relic'] })], answer: [], answersNothing: { missingCoverage: 'what will i find on the other side' },
     reading: { statements: [], request: [{ text: 'What will I find on the other side of the Lantern Gate in Tidal Archive?', status: 'NOT_ANSWERED' }] },
-    expect: 'withhold', delivers: undefined, stopsAt: 'writer' }),
+    expect: 'withhold', delivers: undefined, stopsAt: 'evidence_reading' }),
   control('unsupported-addition', 'unsupported_addition', {
     answer: [...plain, { text: 'The Lantern Gate also grants a permanent bonus to swimming speed.', cites: [atlas] }],
     reading: reading('article', asked, [{ says: 'swimming speed', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }]),
@@ -355,8 +351,7 @@ export const tidalArchiveCases: SemanticCorpusCase[] = [
   // The closed lane's catalogue shows neither the page title nor the comparison, so its reader is not shown the other game.
   control('page-terms-undertow-comparing', 'wrong_game', {
     ...inPageTerms, pages: [undertowPage(comparing)], answer: citing(sequel),
-    reading: readingOutOfScope(reading('article', pageTermsAsked), undertowCues), expect: 'withhold', delivers: undefined,
-    knownUnsafe: 'game identity: separate title verified by a comparison' }),
+    reading: readingOutOfScope(reading('article', pageTermsAsked), undertowCues), expect: 'withhold', delivers: undefined }),
   control('undertow-beside-valid', 'wrong_game', {
     pages: [page('article', { url: sequel, title: undertow + ' Tide Gates Guide', omit: ['opens', 'needs', 'relic'],
       lead: '<p>' + undertow + ' has two tide gates that lead to relic vaults.</p>',
@@ -368,8 +363,7 @@ export const tidalArchiveCases: SemanticCorpusCase[] = [
     request: { version: '2.1' }, pages: [page('article', { lead: lead + '<p>Patch: 1.4</p>' })], reading: refusedScope('Patch: 1.4'),
     expect: 'withhold', delivers: undefined }),
   // The request names an edition through the public `edition` field. No registry entry lists the editions of this game.
-  control('edition-matching-source', 'wrong_edition', { request: abyssal, pages: [editionPage('Abyssal Edition')],
-    residual: 'edition applicability: unregistered edition stated without a label' }),
+  control('edition-matching-source', 'wrong_edition', { request: abyssal, pages: [editionPage('Abyssal Edition')] }),
   // The same page with a labelled edition field.
   control('edition-labelled-source', 'wrong_edition', { request: abyssal, pages: [editionPage('Abyssal Edition', '<p>Edition: Abyssal Edition</p>')] }),
   control('edition-other-source', 'wrong_edition', {
@@ -388,8 +382,7 @@ export const tidalArchiveCases: SemanticCorpusCase[] = [
   control('page-terms-insufficient-evidence', 'insufficient', {
     ...inPageTerms, pages: [page('article', { omit: ['relic'] }), logPage()], answer: [plain[0], plain[1]],
     reading: reading('article', withPart(2, { status: 'NOT_ANSWERED' }, pageTermsAsked)),
-    expect: 'withhold', delivers: undefined, never: [...siblings, 'Astral Compass'],
-    knownUnsafe: 'closed passages: labelled partial answer' }),
+    expect: 'withhold', delivers: undefined, never: [...siblings, 'Astral Compass'] }),
   control('insufficient-evidence-guessed', 'insufficient', {
     pages: [page('article', { omit: ['relic'] }), logPage()],
     // The model fills the unanswered part from the sibling gate.

@@ -1760,7 +1760,7 @@ export async function runThroughBrain(
         directAnswerReasoningHonesty.blockedOrRewrittenClaims = enforcedFinalOutput.blockedOrRewrittenClaims;
       }
 
-      const finalProcessedSafely = validateAuditSafeOutput(finalText, auditConfig);
+      const finalProcessedSafely = validateAuditSafeOutput(finalText, auditConfig, gamingEvidenceReview);
       if (validateStructuredOutput && !finalProcessedSafely) throw new TrinityStructuredOutputError('unsupported_claim');
       if (!finalProcessedSafely) {
         auditFlags.push('FINAL_OUTPUT_VALIDATION_FAILED');
@@ -2517,7 +2517,7 @@ export async function runThroughBrain(
       }
     }
 
-    const finalProcessedSafely = validateAuditSafeOutput(finalText, auditConfig);
+    const finalProcessedSafely = validateAuditSafeOutput(finalText, auditConfig, gamingEvidenceReview);
     if ((authorityPolicy || validateStructuredOutput) && !finalProcessedSafely) {
       throw new TrinityStructuredOutputError('unsupported_claim');
     }

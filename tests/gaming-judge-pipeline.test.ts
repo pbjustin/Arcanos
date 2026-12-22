@@ -8,9 +8,9 @@ import { GAMING_PRESENTED_ANSWER, GAMING_UNSTATED_PARTS, type GamingPresentedAns
   type GamingUnstatedPartsCarrier } from '../src/shared/gaming/gamingPresentedAnswerBinding.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import { deliverDraftedGamingAnswer } from './testUtils/gamingEvidenceSelectionModel.js';
-import { SEMANTIC_JUDGE_FORMAT, approveEverything, isControlStatement, judgeAuthoredReading,
-  readOfferedSemanticReview } from './testUtils/gamingSemanticJudgeModel.js';
-import type { AuthoredReading, AuthoredStatement } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, approveEverything,
+  isControlQuestion, isControlStatement, readOfferedSemanticReading, readOfferedSemanticReview, semanticAuditReply } from './testUtils/gamingSemanticJudgeModel.js';
+import type { AuthoredReading, AuthoredStatement, OfferedCounterReview } from './testUtils/gamingSemanticJudgeModel.js';
 
 const generate = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const review = jest.fn<(...args: unknown[]) => Promise<unknown>>();
@@ -60,8 +60,22 @@ const completed = (result: string) => ({
   result, gamingPresentationPolicy: 'gaming-clear-presentation/v1', activeModel: 'fixture', fallbackFlag: false, dryRun: false,
   meta: { provider: { finishReason: 'stop', responseStatus: 'completed' } }
 });
-/** What the reviewer was shown in one request. */
-const offered = (request: unknown) => readOfferedSemanticReview((request as { data: string }).data);
+interface AuditRequest { format: string; data: string }
+/** The formats of the audit requests so far, in order. */
+const audits = () => review.mock.calls.map(([, request]) => (request as AuditRequest).format);
+const sent = (format: string) => (review.mock.calls.find(([, request]) => (request as AuditRequest).format === format)![1] as AuditRequest).data;
+/** What the reviewer and the evidence reader were shown. */
+const offered = (data = sent(SEMANTIC_JUDGE_FORMAT)) => readOfferedSemanticReview(data);
+const offeredReading = () => readOfferedSemanticReading(sent(SEMANTIC_READING_FORMAT));
+/** Careful models for the three requests. A test replaces the reply to one of them. */
+type Replies = Partial<Record<typeof SEMANTIC_AUDIT_FORMATS[number], (request: AuditRequest) => unknown>>;
+function audit(reading: AuthoredReading, replies: Replies = {}) {
+  review.mockImplementation(async (_, value) => {
+    const request = value as AuditRequest;
+    const own = replies[request.format];
+    return own ? own(request) : semanticAuditReply(request, reading);
+  });
+}
 const presented = (result: { data: object }) => (result.data as GamingPresentedAnswerCarrier)[GAMING_PRESENTED_ANSWER];
 /** The options the pipeline gave its one Trinity run. */
 interface RunOptions {
@@ -93,9 +107,9 @@ const logged = (info: { mock: { calls: unknown[][] } }, event: string) => info.m
 
 describe('judged recommendation delivery', () => {
   beforeEach(() => {
-    writeRuntimeEnv(flag, 'required');
+    unsetRuntimeEnv(flag);
     generate.mockResolvedValue(completed(answer + ' [1]'));
-    review.mockImplementation(async (_, request) => judgeAuthoredReading(offered(request), read(statement, rewordedStatement)));
+    audit(read(statement, rewordedStatement));
   });
   afterEach(() => {
     original === undefined ? unsetRuntimeEnv(flag) : writeRuntimeEnv(flag, original);
@@ -104,22 +118,37 @@ describe('judged recommendation delivery', () => {
     jest.restoreAllMocks();
   });
 
-  it.each(['build', 'meta'] as const)('gives %s generation and verification the same condition and keeps the visible warning', async mode => {
+  it.each(['guide', 'build', 'meta'] as const)('gives %s generation and both readings the same condition and keeps the visible warning', async mode => {
+    const order: string[] = [];
+    generate.mockImplementation(async () => { order.push('writer'); return completed(answer + ' [1]'); });
+    audit(read(statement), Object.fromEntries(SEMANTIC_AUDIT_FORMATS.map(format => [format, (request: AuditRequest) => {
+      order.push(format);
+      return semanticAuditReply(request, read(statement));
+    }])));
     const result = await run(mode);
+    // The evidence is read before a writer is asked. No answer exists then that could lead the reading.
+    expect(order).toEqual([SEMANTIC_READING_FORMAT, 'writer', SEMANTIC_JUDGE_FORMAT, SEMANTIC_COUNTER_FORMAT]);
+    expect(sent(SEMANTIC_READING_FORMAT)).not.toContain(answer);
     expect(generate).toHaveBeenCalledWith(expect.objectContaining({ input: expect.objectContaining({
       prompt: expect.stringContaining(condition)
     }) }));
-    expect(review).toHaveBeenCalledTimes(1);
-    const request = review.mock.calls[0][1] as { format: string };
-    expect(request.format).toBe(SEMANTIC_JUDGE_FORMAT);
-    const shown = offered(request);
-    expect(shown.passages.map(passage => [passage.source, passage.lines.map(([, line]) => line)])).toEqual(
-      [[1, ['Meridian Reef guide.', 'Rotate the brass wheel to raise the floodgate.', condition]]]);
+    const shown = offered();
+    const counter = JSON.parse(sent(SEMANTIC_COUNTER_FORMAT)) as OfferedCounterReview;
+    for (const { passages } of [shown, offeredReading(), counter]) {
+      expect(passages.map(passage => [passage.source, passage.lines.map(([, line]) => line)])).toEqual(
+        [[1, ['Meridian Reef guide.', 'Rotate the brass wheel to raise the floodgate.', condition]]]);
+    }
+    expect(offeredReading().question.map(([, text]) => text).filter(text => !isControlQuestion(text))).toEqual([question]);
+    // The reviewer is told what the question asks and which line restricts the answer, not where the reading found it.
+    expect(shown.requests.map(([, asks]) => asks)).toEqual([question.toLowerCase().replace('?', '')]);
+    expect(shown.limits).toEqual([shown.passages[0].lines[2][0]]);
+    expect(counter.claims.map(claim => claim.text).slice(0, -1)).toEqual(['It is not true that: ' + answer]);
     expect(shown.blocks.map(block => [block.sources, block.units.map(([, unit]) => unit).filter(unit => !isControlStatement(unit))]))
       .toEqual([[[1], [answer]]]);
-    expect(result.data.response).toBe(GAMING_UNVERIFIED_GUIDE_WARNING + '\n\n' + answer + ' [1]');
+    // A stable guide question needs no notice about the current patch.
+    expect(result.data.response).toBe((mode === 'guide' ? '' : GAMING_UNVERIFIED_GUIDE_WARNING + '\n\n') + answer + ' [1]');
     expect(presented(result)?.factualIntegrity).toBe('semantic_evidence_v1');
-    expect(JSON.stringify(result.data)).not.toContain('judgeProof');
+    for (const proof of ['judgeProof', 'evidenceReading']) expect(JSON.stringify(result.data)).not.toContain(proof);
   });
 
   it('never truncates a governing condition or substitutes a source snippet', async () => {
@@ -134,21 +163,20 @@ describe('judged recommendation delivery', () => {
 
   it('reports the decisive failure without logging the statement, the forged reference or the binding', async () => {
     const info = jest.spyOn(logger, 'info').mockImplementation(() => undefined);
-    review.mockImplementationOnce(async (_, request) => {
-      const verdict = judgeAuthoredReading(offered(request), read(statement));
-      // The contract holds no quotation to falsify. Its equivalent is a line the reviewer was never shown.
-      return { ...verdict, units: verdict.units.map(row => row.verdict === 'SUPPORTED' ? { ...row, evidence: ['private-false-line'] } : row) };
-    });
+    audit(read(statement), { [SEMANTIC_JUDGE_FORMAT]: request => {
+      const verdict = semanticAuditReply(request, read(statement));
+      return { ...verdict, units: verdict.units.map((row: { verdict: string }) => row.verdict === 'SUPPORTED' ? { ...row, lines: ['private-false-line'] } : row) };
+    } });
     const result = await run('build');
     expect(result.data.fallbackReason).toBeDefined();
     expect(result.data.response).not.toContain(answer);
     expect(presented(result)).toBeUndefined();
-    expect(review).toHaveBeenCalledTimes(1);
+    expect(audits()).toEqual(SEMANTIC_AUDIT_FORMATS);
     const events = logged(info, 'gaming.evidence_judge.completed');
     expect(events).toEqual([['gaming.evidence_judge.completed', expect.objectContaining({
       status: 'EVIDENCE_BINDING', reason: 'UNKNOWN_EVIDENCE', unit: 1, supportPending: false
     })]]);
-    const { binding } = offered(review.mock.calls[0][1]);
+    const { binding } = offered();
     for (const value of [binding, answer, 'private-false-line']) expect(JSON.stringify(events)).not.toContain(value);
     for (const value of [binding, 'private-false-line']) expect(JSON.stringify(info.mock.calls)).not.toContain(value);
   });
@@ -161,7 +189,7 @@ describe('judged recommendation delivery', () => {
     expect(result.data.fallbackReason).toBeDefined();
     expect(result.data.response).not.toContain(answer);
     expect(presented(result)).toBeUndefined();
-    expect(review).not.toHaveBeenCalled();
+    expect(audits()).toEqual([SEMANTIC_READING_FORMAT]);
     const events = logged(info, 'gaming.evidence_judge.completed');
     expect(events).toEqual([['gaming.evidence_judge.completed', expect.objectContaining({ status: 'NOT_ASSESSED', reason: 'CITATION_FORM' })]]);
     expect(JSON.stringify(events)).not.toContain('wheel');
@@ -172,43 +200,59 @@ describe('judged recommendation delivery', () => {
       generate.mockResolvedValue(completed(answer + ' ' + suffix));
       const result = await run('meta');
       expect(result.data.fallbackReason).toBeDefined();
-      expect(review).not.toHaveBeenCalled();
+      expect(audits()).toEqual([SEMANTIC_READING_FORMAT]);
     });
 
   it.each([
-    ['UNSUPPORTED', 'NOT_STATED'], ['CONTRADICTED', 'NEGATION'], ['INSUFFICIENT_EVIDENCE', 'PARTIAL'], ['AMBIGUOUS', 'UNCLEAR_REFERENCE']
-  ] as const)('withholds the complete answer on %s, with one request and no second opinion', async (verdict, reason) => {
+    ['UNSUPPORTED', 'NOT_STATED', 'NOT_STATED'], ['CONTRADICTED', 'NEGATION', 'REVERSED'], ['INSUFFICIENT_EVIDENCE', 'PARTIAL', 'NOT_STATED'],
+    ['AMBIGUOUS', 'UNCLEAR_REFERENCE', 'UNCLEAR_REFERENCE'], ['UNSUPPORTED', 'NUMERIC_MISMATCH', 'DIFFERENT_AMOUNT'], ['UNSUPPORTED', 'DIFFERENT_SCOPE', 'DIFFERENT_SCOPE']
+  ] as const)('withholds the complete answer on %s (%s), with one review and no second opinion', async (verdict, reason, detail) => {
     const info = jest.spyOn(logger, 'info').mockImplementation(() => undefined);
-    review.mockImplementation(async (_, request) => judgeAuthoredReading(offered(request), read({ ...statement, verdict, reason })));
+    // The careful reader and counter-reviewer find the statement stated. The reviewer alone refuses it.
+    audit(read(statement), { [SEMANTIC_JUDGE_FORMAT]: request => semanticAuditReply(request, read({ ...statement, verdict, reason })) });
     const result = await run('build');
     expect(result.data.fallbackReason).toBeDefined();
     expect(result.data.response).not.toContain(answer);
     expect(presented(result)).toBeUndefined();
     expect(generate).toHaveBeenCalledTimes(1);
-    expect(review).toHaveBeenCalledTimes(1);
+    expect(audits()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(logged(info, 'gaming.evidence_judge.completed')).toEqual([['gaming.evidence_judge.completed', expect.objectContaining({
-      status: verdict, reason: verdict, detail: reason, unit: 1, supportPending: false
+      status: verdict, reason: verdict, detail, unit: 1, supportPending: false
     })]]);
   });
 
-  it('withholds the answer of a reviewer that approves everything, drops a restriction or does not reply', async () => {
+  it('withholds the answer when either review approves everything, objects, breaks its schema or does not reply', async () => {
     const info = jest.spyOn(logger, 'info').mockImplementation(() => undefined);
-    for (const [reply, expected] of [
-      [(request: unknown) => approveEverything(offered(request)), { status: 'INVALID_VERDICT', reason: 'CONTROL_SUPPORTED' }],
-      [(request: unknown) => judgeAuthoredReading(offered(request), read({ ...statement, conditionsPreserved: false })),
-        { status: 'INTEGRITY_CHECK', reason: 'CONDITION_DROPPED', unit: 1 }],
-      [(request: unknown) => ({ ...judgeAuthoredReading(offered(request), read(statement)), score: 1 }),
-        { status: 'INVALID_VERDICT', reason: 'VERDICT_SCHEMA' }],
-      [() => undefined, { status: 'UNAVAILABLE' }]
+    const careful = (request: AuditRequest) => semanticAuditReply(request, read(statement));
+    /** A reviewer that names no line for the restriction the reading found, and reports nothing lost. */
+    const silent = (request: AuditRequest) => {
+      const verdict = careful(request);
+      return { ...verdict, units: verdict.units.map((row: { lines: string[] }) => ({ ...row, lines: row.lines.slice(0, 1), limits: 'NONE' })) };
+    };
+    const refuted = { ...statement, verdict: 'CONTRADICTED' as const, reason: 'NEGATION' as const };
+    for (const [format, reply, expected] of [
+      [SEMANTIC_JUDGE_FORMAT, (request: AuditRequest) => approveEverything(offered(request.data)), { status: 'INVALID_VERDICT', reason: 'CONTROL_SUPPORTED' }],
+      [SEMANTIC_JUDGE_FORMAT, (request: AuditRequest) => semanticAuditReply(request, read({ ...statement, conditionsPreserved: false })),
+        { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'CONDITION_DROPPED', unit: 1 }],
+      [SEMANTIC_JUDGE_FORMAT, silent, { status: 'INTEGRITY_CHECK', reason: 'CONDITION_DROPPED' }],
+      [SEMANTIC_JUDGE_FORMAT, (request: AuditRequest) => ({ ...careful(request), score: 1 }), { status: 'INVALID_VERDICT', reason: 'VERDICT_SCHEMA' }],
+      [SEMANTIC_JUDGE_FORMAT, () => undefined, { status: 'UNAVAILABLE' }],
+      [SEMANTIC_COUNTER_FORMAT, (request: AuditRequest) => semanticAuditReply(request, read(refuted)),
+        { status: 'CONTRADICTED', reason: 'COUNTER_REVIEW', detail: 'DENIAL_SUPPORTED', unit: 1 }],
+      [SEMANTIC_COUNTER_FORMAT, (request: AuditRequest) => semanticAuditReply(request, read({ ...statement, verdict: 'UNSUPPORTED', reason: 'NOT_STATED' })),
+        { status: 'UNSUPPORTED', reason: 'COUNTER_REVIEW', detail: 'NOT_STATED', unit: 1 }],
+      [SEMANTIC_COUNTER_FORMAT, (request: AuditRequest) => ({ ...careful(request), claims: careful(request).claims
+        .map((row: object) => ({ ...row, verdict: 'CONTRADICTED' })) }), { status: 'INVALID_VERDICT', reason: 'COUNTER_CONTROL' }],
+      [SEMANTIC_COUNTER_FORMAT, () => undefined, { status: 'UNAVAILABLE' }]
     ] as const) {
       generate.mockClear(); review.mockClear(); info.mockClear();
-      review.mockImplementation(async (_, request) => reply(request));
+      audit(read(statement), { [format]: reply });
       const result = await run('meta');
       expect(result.data.fallbackReason).toBeDefined();
       expect(result.data.response).not.toContain(answer);
       expect(presented(result)).toBeUndefined();
       expect(generate).toHaveBeenCalledTimes(1);
-      expect(review).toHaveBeenCalledTimes(1);
+      expect(audits()).toEqual(SEMANTIC_AUDIT_FORMATS);
       expect(logged(info, 'gaming.evidence_judge.completed')).toEqual([['gaming.evidence_judge.completed', expect.objectContaining(expected)]]);
       // A position counts the answer's own statements. The backend's control statement and a refused document have none.
       expect('unit' in (logged(info, 'gaming.evidence_judge.completed')[0][1] as object)).toBe('unit' in expected);
@@ -217,8 +261,9 @@ describe('judged recommendation delivery', () => {
 
   it('withholds a supported answer that leaves the request unanswered and names the part in bounded plain words', async () => {
     const info = jest.spyOn(logger, 'info').mockImplementation(() => undefined);
-    review.mockImplementation(async (_, request) => judgeAuthoredReading(offered(request),
-      { statements: [statement], request: [{ text: question, status: 'NOT_ANSWERED' }] }));
+    // The evidence states it and the reviewer finds the answer silent about it.
+    audit(read(statement), { [SEMANTIC_JUDGE_FORMAT]: request => semanticAuditReply(request,
+      { statements: [statement], request: [{ text: question, status: 'NOT_ANSWERED' }] }) });
     const result = await run('build');
     expect(result.data.fallbackReason).toBeDefined();
     expect(result.data.response).not.toContain(answer);
@@ -248,7 +293,7 @@ describe('judged recommendation delivery', () => {
     generate.mockImplementation(guideBlocks('{"blocks":[]}'));
     const result = await run('guide');
     expect(generate).toHaveBeenCalledTimes(1);
-    expect(review).not.toHaveBeenCalled();
+    expect(audits()).toEqual([SEMANTIC_READING_FORMAT]);
     expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
     expect(presented(result)).toBeUndefined();
     // The whole question is unanswered, named in bounded plain words of the player's own.
@@ -261,7 +306,7 @@ describe('judged recommendation delivery', () => {
   it.each(['guide', 'build', 'meta'] as const)('keeps a %s writer that declines in prose a provider failure', async mode => {
     generate.mockResolvedValue(completed("I can't answer this question."));
     const result = await run(mode);
-    expect(review).not.toHaveBeenCalled();
+    expect(audits()).toEqual([SEMANTIC_READING_FORMAT]);
     expect(result.data.fallbackReason).toBe('GAMING_PROVIDER_ERROR');
     expect((result.data as GamingUnstatedPartsCarrier)[GAMING_UNSTATED_PARTS]).toBeUndefined();
   });
@@ -272,7 +317,7 @@ describe('judged recommendation delivery', () => {
     'keeps a guide answer that is not a block list a rejected answer: %s', async candidate => {
       generate.mockImplementation(guideBlocks(candidate));
       const result = await run('guide');
-      expect(review).not.toHaveBeenCalled();
+      expect(audits()).toEqual([SEMANTIC_READING_FORMAT]);
       expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
       expect((result.data as GamingUnstatedPartsCarrier)[GAMING_UNSTATED_PARTS]).toBeUndefined();
     });
@@ -283,89 +328,208 @@ describe('judged recommendation delivery', () => {
     const result = await run('build');
     // The server's own closed notice. The reasoning model's caveat is not printed.
     expect(result.data.response).toBe(GAMING_UNVERIFIED_GUIDE_WARNING + '\n\n' + answer + " [1]\n\nI can't verify live game state here.");
-    expect(review).toHaveBeenCalledTimes(1);
-    const shown = offered(review.mock.calls[0][1]);
+    expect(audits()).toEqual(SEMANTIC_AUDIT_FORMATS);
+    const shown = offered();
     expect(shown.blocks.flatMap(block => block.units.map(([, unit]) => unit)).filter(unit => !isControlStatement(unit))).toEqual([answer]);
     expect(JSON.stringify(shown)).not.toMatch(/verify live game state|servers may be down/iu);
     expect(presented(result)?.factualIntegrity).toBe('semantic_evidence_v1');
   });
 
-  it('reviews by default, and asks no reviewer in legacy mode or where the evidence cannot be shown whole', async () => {
+  it('reads and reviews under every value but legacy, and writes nothing from evidence that cannot be shown whole', async () => {
     const info = jest.spyOn(logger, 'info').mockImplementation(() => undefined);
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
     const reviewedWriterRule = 'Leave out what the sources do not answer, and add no remark of your own about the sources or about what you can do.';
     const writerPrompt = () => (generate.mock.calls.at(-1)![0] as { input: { prompt: string } }).input.prompt;
-    const unrequested = () => logged(info, 'gaming.evidence_judge.not_requested').map(([, fields]) => (fields as { reason: string }).reason);
-    for (const mode of [undefined, 'semantic', 'anything-else']) {
+    const clear = () => { generate.mockClear(); review.mockClear(); info.mockClear(); warn.mockClear(); };
+    // `required` is an earlier name of the same behavior. An unknown value never turns the reviews off.
+    for (const mode of [undefined, 'semantic', 'required', 'anything-else', 'LEGACY']) {
       mode === undefined ? unsetRuntimeEnv(flag) : writeRuntimeEnv(flag, mode);
-      generate.mockClear(); review.mockClear(); info.mockClear();
+      clear();
       const result = await run('build');
-      expect(review).toHaveBeenCalledTimes(1);
+      expect(audits()).toEqual(SEMANTIC_AUDIT_FORMATS);
       expect(result.data.response).toBe(GAMING_UNVERIFIED_GUIDE_WARNING + '\n\n' + answer + ' [1]');
       expect(presented(result)?.factualIntegrity).toBe('semantic_evidence_v1');
-      expect(unrequested()).toEqual([]);
+      expect(logged(warn, 'gaming.evidence_validation.legacy')).toEqual([]);
       // Every sentence of reviewed prose is put to the sources, so the writer is told to add none of its own about them.
       expect(writerPrompt()).toContain(reviewedWriterRule);
-      // Without a contiguous witness the default mode keeps the checks the answer had. Nothing is delivered as reviewed.
-      generate.mockClear(); review.mockClear(); info.mockClear();
-      const partial = knowledge();
-      partial.evidence![0].judgeSpan = null;
-      const unreviewed = await run('build', partial);
-      expect(review).not.toHaveBeenCalled();
-      expect(unrequested()).toEqual(['NO_REVIEWABLE_EVIDENCE']);
-      expect(presented(unreviewed)?.factualIntegrity).not.toBe('semantic_evidence_v1');
-      expect(logged(info, 'gaming.evidence_judge.completed')).toEqual([]);
+      // Without a contiguous witness nobody can review the answer, so none is requested. No other check stands in.
+      for (const kind of ['guide', 'build', 'meta'] as const) {
+        clear();
+        const unreviewed = await run(kind, unreviewable());
+        expect(generate).not.toHaveBeenCalled();
+        expect(review).not.toHaveBeenCalled();
+        expect(unreviewed.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+        expect(presented(unreviewed)).toBeUndefined();
+        // Asking again would show the same evidence. The question is handed on as unanswered, so that other evidence is searched for.
+        expect((unreviewed.data as GamingUnstatedPartsCarrier)[GAMING_UNSTATED_PARTS]).toEqual({ parts: [expect.stringMatching(/^[a-z]+(?: [a-z]+){1,7}$/u)] });
+        expect(logged(info, 'gaming.evidence_reading.completed')).toEqual([['gaming.evidence_reading.completed',
+          expect.objectContaining({ status: 'NOT_ASSESSED', reason: 'EVIDENCE_SCOPE' })]]);
+      }
     }
     writeRuntimeEnv(flag, 'legacy');
-    generate.mockClear(); review.mockClear(); info.mockClear();
+    clear();
     const legacy = await run('build');
     expect(generate).toHaveBeenCalledTimes(1);
     expect(review).not.toHaveBeenCalled();
-    expect(unrequested()).toEqual(['LEGACY_MODE']);
+    expect(logged(warn, 'gaming.evidence_validation.legacy')).toEqual([['gaming.evidence_validation.legacy', expect.objectContaining({ reason: 'LEGACY_MODE' })]]);
     expect(writerPrompt()).not.toContain(reviewedWriterRule);
     expect(presented(legacy)?.factualIntegrity).not.toBe('semantic_evidence_v1');
     expect(logged(info, 'gaming.evidence_judge.completed')).toEqual([]);
-    // A request routed to the semantic lane has no wording check to return to: it stops before the writer.
-    generate.mockClear(); info.mockClear();
-    const routed = await run('build', knowledge(), { semanticLane: true });
-    expect(routed.data.fallbackReason).toBeDefined();
-    expect(presented(routed)).toBeUndefined();
-    expect(generate).not.toHaveBeenCalled();
-    expect(review).not.toHaveBeenCalled();
-    expect(unrequested()).toEqual([]);
+  });
+
+  describe('the reading of the evidence, before a writer is asked', () => {
+    /** A second page about another game that shares the wording. */
+    const otherUrl = 'https://example.org/meridian-reef-tactics/floodgate';
+    const other = 'Meridian Reef Tactics guide. Pull the iron lever to raise the floodgate.';
+    function twoSources() {
+      const selected = knowledge();
+      selected.sources.push({ ...selected.sources[0], sourceId: 'tactics', url: otherUrl, snippet: other, title: 'Meridian Reef Tactics' });
+      selected.evidence!.push({ ...selected.evidence![0], text: other, sourceId: 'tactics', publicUrl: otherUrl, recordId: 'r2', judgeSpan: undefined });
+      return selected;
+    }
+    const readingReply = (change: (reply: any) => any): Replies =>
+      ({ [SEMANTIC_READING_FORMAT]: request => change(semanticAuditReply(request, read(statement))) });
+    const unstated = (result: { data: object }) => (result.data as GamingUnstatedPartsCarrier)[GAMING_UNSTATED_PARTS];
+
+    it.each(['guide', 'build', 'meta'] as const)('writes no %s answer for a question the evidence does not state, and names the part', async mode => {
+      const info = jest.spyOn(logger, 'info').mockImplementation(() => undefined);
+      audit(read(), readingReply(reply => ({ ...reply, requests: reply.requests.map((row: object) => ({ ...row, lines: [], limits: [], status: 'NOT_STATED' })) })));
+      const result = await run(mode);
+      expect(generate).not.toHaveBeenCalled();
+      expect(audits()).toEqual([SEMANTIC_READING_FORMAT]);
+      expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+      expect(presented(result)).toBeUndefined();
+      expect(unstated(result)).toEqual({ parts: [expect.stringMatching(/^[a-z]+(?: [a-z]+){1,7}$/u)] });
+      const events = logged(info, 'gaming.evidence_reading.completed');
+      expect(events).toEqual([['gaming.evidence_reading.completed', expect.objectContaining({ status: 'NOT_STATED', reason: 'INCOMPLETE_REQUEST', unansweredParts: 1 })]]);
+      // The count is logged. The player's words are not.
+      expect(JSON.stringify(events)).not.toMatch(/strategy|floodgate/iu);
+      expect(JSON.stringify(result.data)).not.toContain(unstated(result)!.parts[0]);
+    });
+
+    it('writes nothing when every source is about something else, and reports a conflict as one', async () => {
+      audit(read(), readingReply(reply => ({ ...reply, sources: reply.sources.map((row: object) => ({ ...row, scope: 'OTHER_VERSION' })) })));
+      const outside = await run('guide');
+      audit(read(), readingReply(reply => ({ ...reply, conflicts: [{ lines: ['e2', 'e3'] }] })));
+      const conflicting = await run('guide');
+      expect(generate).not.toHaveBeenCalled();
+      expect(audits()).toEqual([SEMANTIC_READING_FORMAT, SEMANTIC_READING_FORMAT]);
+      for (const result of [outside, conflicting]) {
+        expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+        expect(presented(result)).toBeUndefined();
+      }
+      expect(unstated(outside)).toEqual({ parts: [expect.any(String)], outOfScope: true });
+      expect(unstated(conflicting)).toEqual({ parts: [], conflict: true });
+    });
+
+    it.each([
+      ['no reply', () => undefined, 'UNAVAILABLE', undefined],
+      ['a reply that breaks the schema', () => ({ sources: [] }), 'INVALID_READING', 'READING_SCHEMA'],
+      ['a reply that finds the invented question stated', (reply: any) => ({ ...reply, requests: reply.requests.map((row: object) => ({ ...row, lines: ['e2'], status: 'STATED' })) }), 'INVALID_READING', 'READING_CONTROL'],
+      ['a reply that calls the question background', (reply: any) => ({ ...reply, requests: reply.requests.map((row: { status: string }) => row.status === 'STATED'
+        ? { ...row, lines: [], limits: [], status: 'CONTEXT' } : row) }), 'INVALID_READING', 'NO_REQUEST'],
+      ['a reply about a line it was never shown', (reply: any) => ({ ...reply, requests: reply.requests.map((row: { status: string }) => row.status === 'STATED'
+        ? { ...row, lines: ['e99'] } : row) }), 'INVALID_READING', 'READING_REFERENCE']
+    ] as const)('treats %s as an outage: no writer, no second reading and no other check', async (_label, change, status, reason) => {
+      const info = jest.spyOn(logger, 'info').mockImplementation(() => undefined);
+      audit(read(statement), readingReply(change));
+      const result = await run('build');
+      expect(generate).not.toHaveBeenCalled();
+      expect(audits()).toEqual([SEMANTIC_READING_FORMAT]);
+      expect(result.data.fallbackReason).toBe('GAMING_PROVIDER_ERROR');
+      expect(presented(result)).toBeUndefined();
+      expect(unstated(result)).toBeUndefined();
+      expect(logged(info, 'gaming.evidence_reading.completed')).toEqual([['gaming.evidence_reading.completed',
+        expect.objectContaining({ status, ...(reason ? { reason } : {}) })]]);
+      expect(logged(info, 'gaming.answer.integrity_rejected')).toEqual([]);
+    });
+
+    describe('a guide the player supplied', () => {
+      /** The player supplied the second page. The first one was found beside it. */
+      const supplied = (selected: GamingStoredKnowledgeContext) => runGameplayPipeline({ prompt: question, game, mode: 'guide', guideUrls: [otherUrl], auditEnabled: false },
+        { knowledge: selected, current: false, advisoryFreshnessAllowed: true, qualification: GAMING_UNVERIFIED_GUIDE_WARNING,
+          suppliedGuides: [{ requestedUrl: otherUrl, sourceId: 'tactics', publicUrl: otherUrl }] }, { client: {} as never, skipStoredRetrieval: true });
+
+      it.each([
+        ['is about something else', readingReply(reply => ({ ...reply, sources: reply.sources.map((row: { source: number }) =>
+          row.source === 2 ? { ...row, scope: 'OTHER_SUBJECT' } : row) })), { parts: [expect.any(String)], suppliedGuideOutOfScope: true }],
+        // Only lines of the other page state the answer. An answer would have to cite the guide for something it does not state.
+        ['states no part of the answer', {}, { parts: [expect.any(String)] }]
+      ] as const)('asks no writer when it %s, although another page has the answer', async (_label, replies, expected) => {
+        audit(read(statement), replies as Replies);
+        const result = await supplied(twoSources());
+        expect(generate).not.toHaveBeenCalled();
+        expect(audits()).toEqual([SEMANTIC_READING_FORMAT]);
+        expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+        expect(unstated(result)).toEqual(expected);
+      });
+
+      it('is answered from when it states a part of the answer', async () => {
+        const lever: AuthoredStatement = { says: 'Pull the iron lever', evidence: ['Pull the iron lever to raise the floodgate'] };
+        audit(read(statement, lever));
+        generate.mockResolvedValue(completed(answer + ' [1]\n\nPull the iron lever to raise the floodgate. [2]'));
+        const result = await supplied(twoSources());
+        expect(generate).toHaveBeenCalledTimes(1);
+        expect(audits()).toEqual(SEMANTIC_AUDIT_FORMATS);
+        expect(presented(result)?.factualIntegrity).toBe('semantic_evidence_v1');
+      });
+    });
+
+    it('shows neither the writer nor the reviewers a source that the reading left out', async () => {
+      const leaveOut = readingReply(reply => ({ ...reply, sources: reply.sources.map((row: { source: number }) =>
+        row.source === 2 ? { ...row, scope: 'OTHER_SUBJECT' } : row) }));
+      audit(read(statement), leaveOut);
+      const result = await run('build', twoSources());
+      const { prompt } = (generate.mock.calls[0][0] as { input: { prompt: string } }).input;
+      expect(prompt).toContain(condition);
+      expect(prompt).not.toContain('iron lever');
+      expect(offered().passages.map(passage => passage.source)).toEqual([1]);
+      expect((JSON.parse(sent(SEMANTIC_COUNTER_FORMAT)) as OfferedCounterReview).passages.map(passage => passage.source)).toEqual([1]);
+      expect(presented(result)?.factualIntegrity).toBe('semantic_evidence_v1');
+      // An answer that cites it all the same is refused before a review is paid for.
+      review.mockClear();
+      generate.mockResolvedValue(completed('Pull the iron lever to raise the floodgate. [2]'));
+      const cited = await run('build', twoSources());
+      expect(cited.data.fallbackReason).toBeDefined();
+      expect(audits()).toEqual([SEMANTIC_READING_FORMAT]);
+    });
   });
 
   describe('which answers are put under review', () => {
     /** Every way a request reaches Trinity, with what decides its answer. */
     type Lane = [label: string, validation: 'required' | 'legacy' | undefined, start: () => ReturnType<typeof run>,
-      decidedBy: 'review' | 'wording' | 'gamingEvidenceClaims' | 'gamingGameplaySelection', reason: string | undefined];
+      decidedBy: 'review' | 'wording' | 'gamingEvidenceClaims' | 'gamingGameplaySelection'];
     const lanes: Lane[] = [
-      ['a build answer by default', undefined, () => run('build'), 'review', undefined],
-      ['a meta answer by default', undefined, () => run('meta'), 'review', undefined],
-      ['a build answer in required mode', 'required', () => run('build'), 'review', undefined],
-      ['a guide answer in required mode', 'required', () => run('guide'), 'review', undefined],
-      ['a guide answer routed to the semantic lane', undefined, () => run('guide', knowledge(), { semanticLane: true }), 'review', undefined],
-      ['a build answer in legacy mode', 'legacy', () => run('build'), 'wording', 'LEGACY_MODE'],
-      ['a meta answer in legacy mode', 'legacy', () => run('meta'), 'wording', 'LEGACY_MODE'],
-      ['a build answer whose evidence cannot be shown whole', undefined, () => run('build', unreviewable()), 'wording', 'NO_REVIEWABLE_EVIDENCE'],
-      ['a meta answer whose evidence cannot be shown whole', undefined, () => run('meta', unreviewable()), 'wording', 'NO_REVIEWABLE_EVIDENCE'],
-      ['a closed passage selection by default', undefined, () => run('guide'), 'gamingEvidenceClaims', undefined],
-      ['a closed passage selection in legacy mode', 'legacy', () => run('guide'), 'gamingEvidenceClaims', undefined],
-      ['a closed execution procedure by default', undefined, () => run('guide', knowledge(sidestep, null), {}, sidestepQuestion), 'gamingGameplaySelection', undefined],
-      ['a closed execution procedure in required mode', 'required', () => run('guide', knowledge(sidestep, null), {}, sidestepQuestion), 'gamingGameplaySelection', undefined],
-      ['a closed execution procedure in legacy mode', 'legacy', () => run('guide', knowledge(sidestep, null), {}, sidestepQuestion), 'gamingGameplaySelection', undefined]
+      ['a build answer by default', undefined, () => run('build'), 'review'],
+      ['a meta answer by default', undefined, () => run('meta'), 'review'],
+      ['a guide answer by default', undefined, () => run('guide'), 'review'],
+      ['a guide answer routed to the semantic lane', undefined, () => run('guide', knowledge(), { semanticLane: true }), 'review'],
+      ['a guide answer in required mode', 'required', () => run('guide'), 'review'],
+      ['a build answer in legacy mode', 'legacy', () => run('build'), 'wording'],
+      ['a meta answer in legacy mode', 'legacy', () => run('meta'), 'wording'],
+      ['a closed passage selection in legacy mode', 'legacy', () => run('guide'), 'gamingEvidenceClaims'],
+      ['a closed execution procedure by default', undefined, () => run('guide', knowledge(sidestep, null), {}, sidestepQuestion), 'gamingGameplaySelection'],
+      ['a closed execution procedure in legacy mode', 'legacy', () => run('guide', knowledge(sidestep, null), {}, sidestepQuestion), 'gamingGameplaySelection']
     ];
     const select = (validation: string | undefined) =>
       validation === undefined ? unsetRuntimeEnv(flag) : writeRuntimeEnv(flag, validation);
-    beforeEach(() => { generate.mockImplementation(writer); });
+    /** The audit requests of a delivered answer. The printed procedure needs the reading of its evidence alone. */
+    const expectedAudits = (validation: string | undefined, decidedBy: Lane[3]) => validation === 'legacy' ? []
+      : decidedBy === 'review' ? SEMANTIC_AUDIT_FORMATS : [SEMANTIC_READING_FORMAT];
+    beforeEach(() => {
+      generate.mockImplementation(writer);
+      audit(read(statement, { says: 'block a strike then immediately dodge left', evidence: ['block a strike then immediately dodge left'] }));
+    });
 
-    it.each(lanes)('records an answer without a review only where model prose has none: %s', async (_label, validation, start, decidedBy, reason) => {
+    it.each(lanes)('delivers with the control that decided it, and reports every answer of the legacy checks: %s', async (_label, validation, start, decidedBy) => {
       select(validation);
       const info = jest.spyOn(logger, 'info').mockImplementation(() => undefined);
+      const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
       const result = await start();
       expect(generate).toHaveBeenCalledTimes(1);
-      expect(logged(info, 'gaming.evidence_judge.not_requested')).toEqual(reason
-        ? [['gaming.evidence_judge.not_requested', expect.objectContaining({ reason })]] : []);
-      expect(review).toHaveBeenCalledTimes(decidedBy === 'review' ? 1 : 0);
+      expect(audits()).toEqual(expectedAudits(validation, decidedBy));
+      expect(logged(warn, 'gaming.evidence_validation.legacy')).toHaveLength(validation === 'legacy' ? 1 : 0);
+      expect(logged(info, 'gaming.evidence_reading.completed')).toHaveLength(validation === 'legacy' ? 0 : 1);
       expect(logged(info, 'gaming.evidence_judge.completed')).toHaveLength(decidedBy === 'review' ? 1 : 0);
       if (decidedBy === 'wording') return;
       // The reviewed answer and the closed rendering are both really delivered.
@@ -373,8 +537,18 @@ describe('judged recommendation delivery', () => {
       // Each delivery states which control decided it, for the workflow that hands it on.
       expect(presented(result)?.factualIntegrity).toBe(decidedBy === 'review' ? 'semantic_evidence_v1'
         : decidedBy === 'gamingGameplaySelection' ? 'gameplay_selection_v1' : 'evidence_claims_v1');
+      expect(Boolean(presented(result)?.evidenceReading)).toBe(validation !== 'legacy');
       expect(result.data.response).toContain(decidedBy === 'review' ? answer
         : decidedBy === 'gamingEvidenceClaims' ? 'Rotate the brass wheel to raise the floodgate.' : 'block a strike then immediately dodge left');
+    });
+
+    it('prints no procedure from evidence that the reading refuses', async () => {
+      audit(read(statement));
+      const result = await run('guide', knowledge(sidestep, null), {}, sidestepQuestion);
+      expect(generate).not.toHaveBeenCalled();
+      expect(audits()).toEqual([SEMANTIC_READING_FORMAT]);
+      expect(presented(result)).toBeUndefined();
+      expect(result.data.response).not.toContain('dodge left');
     });
 
     it.each(lanes)('tells Trinity that the prose is reviewed exactly where it is: %s', async (_label, validation, start, decidedBy) => {
@@ -386,7 +560,7 @@ describe('judged recommendation delivery', () => {
       else expect(options).not.toHaveProperty('gamingEvidenceReview');
       expect((['gamingEvidenceClaims', 'gamingGameplaySelection'] as const).filter(name => options[name] !== undefined))
         .toEqual(decidedBy === 'review' || decidedBy === 'wording' ? [] : [decidedBy]);
-      expect(review).toHaveBeenCalledTimes(decidedBy === 'review' ? 1 : 0);
+      expect(audits()).toEqual(expectedAudits(validation, decidedBy));
     });
 
     it.each(lanes)('reports prose Trinity rejects for claimed service activity by whether it was under review: %s', async (_label, validation, start, decidedBy) => {
@@ -396,7 +570,7 @@ describe('judged recommendation delivery', () => {
       generate.mockImplementation(async () => { throw new TrinityStructuredOutputError('unsupported_claim'); });
       const result = await start();
       expect(generate).toHaveBeenCalledTimes(1);
-      expect(review).not.toHaveBeenCalled();
+      expect(audits()).toEqual(validation === 'legacy' ? [] : [SEMANTIC_READING_FORMAT]);
       expect(logged(info, 'gaming.evidence_judge.completed')).toEqual([]);
       expect(presented(result)).toBeUndefined();
       const failures = logged(error, 'gaming.provider.error');
@@ -416,13 +590,14 @@ describe('judged recommendation delivery', () => {
 
     it('keeps every other failure of a reviewed run a provider error', async () => {
       const info = jest.spyOn(logger, 'info').mockImplementation(() => undefined);
-      for (const failure of [new TrinityStructuredOutputError('schema_mismatch'), new TrinityStructuredOutputError('empty_output'),
-        Object.assign(new Error('Another component.'), { code: 'ANOTHER_CODE', reason: 'unsupported_claim' })]) {
+      const failures = [new TrinityStructuredOutputError('schema_mismatch'), new TrinityStructuredOutputError('empty_output'),
+        Object.assign(new Error('Another component.'), { code: 'ANOTHER_CODE', reason: 'unsupported_claim' })];
+      for (const failure of failures) {
         generate.mockImplementation(async () => { throw failure; });
         const result = await run('build');
         expect(result.data.fallbackReason).toBe('GAMING_PROVIDER_ERROR');
       }
-      expect(review).not.toHaveBeenCalled();
+      expect(audits()).toEqual(failures.map(() => SEMANTIC_READING_FORMAT));
       expect(logged(info, 'gaming.answer.integrity_rejected')).toEqual([]);
     });
   });
@@ -438,8 +613,8 @@ describe('judged recommendation delivery', () => {
         // The writer and the reviewer read the admitted record whole.
         expect(generate).toHaveBeenCalledTimes(1);
         expect(generate).toHaveBeenCalledWith(expect.objectContaining({ input: expect.objectContaining({ prompt: expect.stringContaining(reworded) }) }));
-        expect(review).toHaveBeenCalledTimes(1);
-        expect(offered(review.mock.calls[0][1]).passages.map(passage => passage.lines.map(([, line]) => line))).toEqual(
+        expect(audits()).toEqual(SEMANTIC_AUDIT_FORMATS);
+        expect(offered().passages.map(passage => passage.lines.map(([, line]) => line))).toEqual(
           [['Meridian Reef guide.', 'Rotate the brass wheel once both warning lamps go dark, and the sluice barrier rises.']]);
         expect(result.data.fallbackReason).toBeUndefined();
         expect(result.data.response).toContain(rewordedAnswer + ' [1]');
@@ -451,14 +626,14 @@ describe('judged recommendation delivery', () => {
 
     it.each(['guide', 'build', 'meta'] as const)('withholds a %s answer the verdict does not support', async mode => {
       const info = jest.spyOn(logger, 'info').mockImplementation(() => undefined);
-      review.mockImplementation(async (_, request) => judgeAuthoredReading(offered(request),
-        read({ ...rewordedStatement, verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT' })));
+      audit(read(rewordedStatement), { [SEMANTIC_JUDGE_FORMAT]: request => semanticAuditReply(request,
+        read({ ...rewordedStatement, verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT' })) });
       const result = await run(mode, knowledge(reworded, null), { semanticLane: true });
       expect(result.data.fallbackReason).toBeDefined();
       expect(result.data.response).not.toContain(rewordedAnswer);
       expect(presented(result)).toBeUndefined();
       expect(generate).toHaveBeenCalledTimes(1);
-      expect(review).toHaveBeenCalledTimes(1);
+      expect(audits()).toEqual(SEMANTIC_AUDIT_FORMATS);
       expect(logged(info, 'gaming.evidence_judge.completed')).toEqual([['gaming.evidence_judge.completed', expect.objectContaining({
         status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'DIFFERENT_SUBJECT', unit: 1, supportPending: true
       })]]);

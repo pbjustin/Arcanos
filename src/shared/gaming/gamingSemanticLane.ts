@@ -3,7 +3,7 @@ import { GAMING_GAMEPLAY_EVIDENCE_MISSING } from './gamingClearEvidence.js';
 import { GAMING_CLEAR_DIMENSIONS, GAMING_CLEAR_THRESHOLDS, GAMING_CLEAR_WEIGHTS,
   type GamingClearAssessment, type GamingClearQuestionProfile } from './gamingClearPolicy.js';
 import { isGamingPatchChangeQuestion } from './gamingQuestionFreshnessPolicy.js';
-import { buildGamingRequestRequirements, gamingBoundedWords, gamingLexicalTokens,
+import { buildGamingClaimCoverageTerms, buildGamingRequestRequirements, gamingBoundedWords, gamingLexicalTokens, gamingRequestRequirementLimitExceeded,
   type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
 
 /**
@@ -60,12 +60,22 @@ export function gamingClaimSupportPending(assessment: GamingClearAssessment | un
 }
 
 /**
- * Requests whose delivery contract is a closed renderer keep that renderer and
- * its existing outcome: a patch report and a bound execution procedure.
+ * Requests that the semantic lane can serve. A patch report is not one: its
+ * changes are proved by the publisher's release index and article together.
+ */
+export function gamingSemanticLaneServes(input: GamingRetrievalPolicyInput): boolean {
+  return (input.mode === 'guide' || input.mode === 'build' || input.mode === 'meta') && !isGamingPatchChangeQuestion(input.prompt);
+}
+
+/**
+ * Requests that go to the semantic lane first. A bound execution procedure
+ * tries its closed renderer before, because printed inputs cannot be reworded.
+ * A question without one topic word ("How do I do it?"), or with more parts
+ * than one guide covers, names nothing that evidence could state. The player
+ * is asked about it before anything is read.
  */
 export function gamingSemanticLaneEligible(input: GamingRetrievalPolicyInput): boolean {
-  return (input.mode === 'guide' || input.mode === 'build' || input.mode === 'meta')
-    && !isGamingPatchChangeQuestion(input.prompt)
+  return gamingSemanticLaneServes(input) && buildGamingClaimCoverageTerms(input).length > 0 && !gamingRequestRequirementLimitExceeded(input)
     && !(input.mode === 'guide' && buildGamingRequestRequirements(input).some(item => item.execution));
 }
 

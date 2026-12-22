@@ -7,8 +7,7 @@ import express from 'express';
 import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { deliverDraftedGamingAnswer } from './testUtils/gamingEvidenceSelectionModel.js';
-import { readOfferedSourceNumbers, SEMANTIC_JUDGE_FORMAT, semanticReviewCompletion, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
+import { readOfferedSourceNumbers, SEMANTIC_AUDIT_FORMATS, semanticReviewCompletion, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import { normalizeGamingEditionIdentity } from '../src/shared/gaming/gamingGameIdentity.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
@@ -16,10 +15,8 @@ const guideUrl = 'https://guides.example.org/elden-ring/early-samurai';
 const guideHtml = readFileSync(new URL('./fixtures/gaming-samurai-guide.html', import.meta.url), 'utf8');
 const wrongGameHtml = readFileSync(new URL('./fixtures/gaming-sekiro-conflict-guide.html', import.meta.url), 'utf8');
 const question = "I'm at the beginning of Elden Ring. I'm a Samurai. I just got out of the tutorial area. I want a Samurai blade build.";
-// Build advice gets no passage catalog, so one review reads its prose against
-// the selected evidence. This draft repeats three consecutive sentences of the
-// guide's stats passage and states nothing else. It gives no Smithing Stones
-// advice, which the selected evidence for this request does not contain.
+// This draft repeats three consecutive sentences of the guide's stats passage and
+// states nothing else.
 const groundedAnswer = 'The Uchigatana requires 11 Strength and 15 Dexterity, so the starting Samurai can already use it. '
   + 'Prioritize Vigor toward 20 for early survival, then add Endurance if stamina or equipment load limits you. '
   + 'Put later points into Dexterity toward 20 as you continue a katana build.';
@@ -28,7 +25,7 @@ const mockTrinity = jest.fn();
 const mockAuditCompletion = jest.fn();
 /** The response format of every audit or review request, in order. */
 const auditFormats = () => mockAuditCompletion.mock.calls.map(([, params]: any) => params.responsesTextFormat?.name);
-/** Answers the review request with the given reading, or declares the drafted answer supported. */
+/** Answers the reading of the evidence and both reviews of the draft with the given reading, or declares the draft supported. */
 const reviewWith = (reading?: AuthoredReading) => mockAuditCompletion.mockImplementation(
   async (_client: unknown, params: any) => semanticReviewCompletion(params, reading));
 const mockIngest = jest.fn(async () => { throw new Error('Durable source writes are forbidden in this fixture.'); });
@@ -156,13 +153,8 @@ beforeEach(() => {
       const answer = pages.get(url)?.answer;
       return answer ? [`${answer} [Source ${number}]`] : [];
     }).join('\n\n');
-    // Offered the closed evidence contract, a model that drafted this answer
-    // returns the offered passages its draft restates and Trinity returns the
-    // server's rendering of them. Without the contract the draft is the answer.
-    const runOptions = providerRequest.context.runOptions;
-    return { result: runOptions.gamingEvidenceClaims
-      ? deliverDraftedGamingAnswer(runOptions, result.replace(/\[Source (\d+)\]/gu, '[$1]')) : result,
-      gamingPresentationPolicy: runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
+    return { result, gamingPresentationPolicy: providerRequest.context.runOptions.gamingPresentationPolicy,
+      meta: { provider: { finishReason: 'stop' } } };
   });
 });
 afterEach(() => {
@@ -242,6 +234,7 @@ describe('ordinary gameplay requests through the served Gaming workflow', () => 
       title: 'Elden Ring early-game Samurai stat allocation',
       text: 'In Elden Ring, an early-game Samurai using an Uchigatana can level Vigor first for more health. The starting Samurai already meets the Uchigatana requirements, so early stat allocation can focus on surviving mistakes in Limgrave. Raising Vigor before investing heavily in damage stats is a simple survival recommendation, not a claim about an optimal damage build.',
       answer: 'In Elden Ring, an early-game Samurai using an Uchigatana can level Vigor first for more health.',
+      acquired: 'an early-game Samurai using an Uchigatana can level Vigor first for more health',
       searchTerms: ['samurai', 'uchigatana']
     },
     {
@@ -251,6 +244,7 @@ describe('ordinary gameplay requests through the served Gaming workflow', () => 
       text: 'Church of Elleh is a location in Elden Ring. Rest at the Site of Grace inside Church of Elleh to replenish your health and flask charges. The grace is inside the ruined building next to the merchant. You can reach it without fighting the mounted enemy patrolling the nearby road. Activate it as a nearby place to return after exploring Limgrave.',
       answer: 'Rest at the Site of Grace inside Church of Elleh to replenish health and flask charges before continuing.',
       acquired: 'Rest at the Site of Grace inside Church of Elleh to replenish your health and flask charges',
+      wish: ' Avoid spoilers.',
       searchTerms: ['church', 'elleh', 'preparation']
     }
   ])('answers $name only after acquiring and selecting cited evidence', async fixture => {
@@ -259,6 +253,10 @@ describe('ordinary gameplay requests through the served Gaming workflow', () => 
       html: `<html><head><title>${fixture.title}</title></head><body><article><h1>${fixture.title}</h1><p>Game: Elden Ring.</p><p>${fixture.text}</p></article></body></html>`,
       answer: fixture.answer
     });
+    // One sentence of the page states the one sentence of the draft. A wish about style asks for nothing.
+    reviewWith({ statements: [{ says: fixture.answer, evidence: [fixture.acquired] }], request: [
+      { text: fixture.question.replace(fixture.wish ?? '', ''), status: 'ANSWERED' },
+      ...(fixture.wish ? [{ text: fixture.wish, status: 'CONTEXT' as const }] : [])] });
     const run = harness();
     const initial = await run.query({ question: fixture.question, mode: fixture.mode,
       class: fixture.class, currentArea: fixture.currentArea,
@@ -270,26 +268,13 @@ describe('ordinary gameplay requests through the served Gaming workflow', () => 
     expect(mockTrinity).not.toHaveBeenCalled();
     const final = await run.submit(initial.result, url);
     expect(final.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true });
-    if (fixture.mode === 'guide') {
-      // The model selects the acquired passage its draft restates and the server
-      // prints that passage with its own source number. The draft's sentence and
-      // its marker are not delivered.
-      expect(fixture.text).toContain(fixture.acquired);
-      expect(final.result.answer!.response).toContain(fixture.acquired);
-      expect(final.result.answer!.response).toMatch(/ \[1\]$/u);
-      expect(final.result.answer!.response).not.toContain(fixture.answer);
-      expect(final.result.answer!.response).not.toContain('[Source 1]');
-    } else {
-      // A build request is not offered the closed evidence contract: the draft is the answer.
-      expect(final.result.answer!.response).toContain(fixture.answer);
-      expect(final.result.answer!.response).toContain('[Source 1]');
-    }
+    // The reviewed draft is the whole answer, with its own citation.
+    expect(final.result.answer!.response).toBe(`${fixture.answer} [Source 1]`);
     expect(final.result.answer!.sources.map(source => source.url)).toEqual([url]);
     expect(final.result.selectedCandidateIds).toHaveLength(1);
     expect(mockHttp).toHaveBeenCalledTimes(1);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    // The closed renderer delivers a guide without a review. Build prose is reviewed exactly once.
-    expect(auditFormats()).toEqual(fixture.mode === 'build' ? [SEMANTIC_JUDGE_FORMAT] : []);
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
   });
 
   // The page ties Vigor to more health. It states nothing about survival.
@@ -302,19 +287,24 @@ describe('ordinary gameplay requests through the served Gaming workflow', () => 
         + 'In Elden Ring, an early-game Samurai using an Uchigatana can level Vigor first for more health.</p></article></body></html>',
       answer: 'For early survival with the Uchigatana, level Vigor first to increase health.'
     });
-    reviewWith({ statements: [{ says: 'For early survival with the Uchigatana', verdict: 'INSUFFICIENT_EVIDENCE', reason: 'PARTIAL',
-      evidence: ['can level Vigor first for more health'] }], request: [{ text: asked, status: 'ANSWERED' }] });
+    // The page answers the question, in words the draft does not repeat. The draft adds the purpose.
+    const stated = 'can level Vigor first for more health';
+    reviewWith({ statements: [{ says: stated, evidence: [stated] },
+      { says: 'For early survival with the Uchigatana', verdict: 'INSUFFICIENT_EVIDENCE', reason: 'PARTIAL', evidence: [stated] }],
+    request: [{ text: asked, status: 'ANSWERED' }] });
     const run = harness();
     const initial = await run.query({ question: asked,
       mode: 'build', class: 'Samurai', currentArea: 'Limgrave', progressPoint: undefined, spoilerTolerance: 'none' });
     const final = await run.submit(initial.result, url);
-    // One statement without full support withholds the complete answer and stops. The selected evidence still covers the request.
-    expect(final.result).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', coverageSatisfied: true,
+    // One statement without full support withholds the complete answer and stops. Only a delivered answer reports the request covered.
+    expect(final.result).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', coverageSatisfied: false,
       reason: 'INVALID_GENERATED_ANSWER' });
     expect(final.result.answer).toBeUndefined();
-    // One draft and one review, with no second attempt at either.
+    // One draft and one review of it, with no second attempt at either.
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
+    expect((logger.info as jest.Mock).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed')).toEqual([
+      ['gaming.evidence_judge.completed', expect.objectContaining({ status: 'INSUFFICIENT_EVIDENCE', detail: 'NOT_STATED', unit: 1 })]]);
   });
 
   // Known limitation of build and meta advice, which gets no passage catalog:
@@ -359,8 +349,8 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
     expect(final.result.answer!.response).toMatch(/current.?patch compatibility.*(?:not|unverified|could not)/iu);
     expect(final.result.answer!.response).toContain('[Source 1]');
     expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockTrinity).toHaveBeenCalledTimes(1);
-    // Build prose is delivered after exactly one review.
-    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // Delivered after one reading of the evidence and one review with its counter-review.
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     const provider = mockTrinity.mock.calls[0][0] as any;
     expect(provider.input.body).toMatchObject({ game: 'Elden Ring', class: 'Samurai', progressPoint: 'just left the tutorial' });
     expect(normalizeGamingEditionIdentity(provider.input.body.edition)).toBe('base-game');
@@ -396,8 +386,8 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
       acceptedBytes: Buffer.byteLength(largeHtml), rawChars: largeHtml.length });
     expect(publisherRequests).toEqual([{ path: '/elden-ring/early-samurai', host: 'guides.example.org', method: 'GET' }]);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    // Build prose is delivered after exactly one review.
-    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // Delivered after one reading of the evidence and one review with its counter-review.
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
   }, 30_000);
 
   // Build this shared publisher document outside either timed assertion group.
@@ -491,10 +481,10 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
     expect(final.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true });
     expect(final.result.answer!.response).toContain(`${drafted} [Source 1]`);
     expect(final.result.answer!.sources.map(source => source.url)).toEqual([guideUrl]);
-    // One acquisition, one draft and one review.
+    // One acquisition, one draft and one review of it.
     expect(mockHttp).toHaveBeenCalledTimes(1);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
   });
 
   // Rollback path: the wording checks decide only in legacy mode. Remove with that mode.
@@ -589,8 +579,8 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
       expect(final.result.answer!.response).toContain('Uchigatana');
       expect(final.result.answer!.response).toContain('[Source 1]');
       expect(mockTrinity).toHaveBeenCalledTimes(1);
-      // Build prose is delivered after exactly one review.
-      expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+      // Delivered after one reading of the evidence and one review with its counter-review.
+      expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     } else {
       expect(final.result.nextAction).toBe('verify_currentness');
       expect(final.result.answer).toBeUndefined();
@@ -652,8 +642,8 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
     expect(final.result.answer!.response).toContain('[Source 1]');
     expect(publisherRequests).toEqual([{ path: '/elden-ring/early-samurai', host: 'guides.example.org', method: 'GET' }]);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    // Build prose is delivered after exactly one review.
-    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    // Delivered after one reading of the evidence and one review with its counter-review.
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
   });
 
   it.each(['Vigor', 'Blood'])('keeps the real named game %s through authenticated Gaming HTTP orchestration', async game => {
@@ -669,15 +659,12 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
     expect(final.result.candidates![0].decision).not.toBe('rejected');
     expect(final.result.answer!.sources).toEqual([expect.objectContaining({ url })]);
     expect((mockTrinity.mock.calls[0][0] as any).input.body.game).toBe(game);
-    // The server prints the acquired sentences that were selected as evidence,
-    // with their source number. The excerpt selected for this request holds the
-    // first and last sentence of the paragraph, so the middle one is not printed.
-    const selected = `In the game ${game}, this beginner guide describes a safe route. Return to a safe area when equipment or supplies run low.`;
-    expect(String((mockTrinity.mock.calls[0][0] as any).input.prompt)).toContain(`Passage: 1\n${selected}\n`);
-    expect(final.result.answer!.response).toBe(selected + ' [1]');
+    // The paragraph is read whole, not as an excerpt of the sentences that share words with the question.
+    expect(String((mockTrinity.mock.calls[0][0] as any).input.prompt)).toContain(prose);
+    expect(final.result.answer!.response).toBe(`${prose} [Source 1]`);
     expect(publisherRequests).toEqual([{ path: `/${game.toLowerCase()}/beginner`, host: 'guides.example.org', method: 'GET' }]);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
   });
 
   const primaryQualifiedRecords = [
@@ -718,17 +705,19 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
       } else {
         expect(final.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer',
           coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } });
-        // The server prints the acquired record as extracted, with its own source
-        // number. The model's sentence about the record is not delivered.
+        // The model's sentence about the record is delivered. It was read and reviewed against the acquired record as extracted.
         const fields = Object.entries(record).map(([key, value]) => `${key}: ${value}`);
         const title = 'Elden Ring Samurai Uchigatana guide';
-        const printed = representation === 'json' ? [title, ...fields.sort()].join(' | ') : [title, ...fields].join('; ');
-        expect(final.result.answer!.response).toBe(printed + ' [1]');
-        expect(final.result.answer!.response).not.toContain(answer);
+        const extracted = representation === 'json' ? [title, ...fields.sort()].join(' | ') : [title, ...fields].join('; ');
+        expect(final.result.answer!.response).toBe(`${answer} [Source 1]`);
+        expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
+        for (const [, params] of mockAuditCompletion.mock.calls as any[]) {
+          expect(JSON.parse(params.messages[1].content).passages).toEqual([
+            expect.objectContaining({ source: 1, lines: [[expect.any(String), extracted]] })]);
+        }
         expect(final.result.answer!.sources).toEqual([expect.objectContaining({ url: guideUrl,
           sourceId: final.result.candidates![0].candidateId })]);
         expect(mockTrinity).toHaveBeenCalledTimes(1);
-        expect(mockAuditCompletion).not.toHaveBeenCalled();
       }
     });
 

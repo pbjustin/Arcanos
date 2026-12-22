@@ -7,9 +7,9 @@ import { normalizeGamingGameIdentity, resolveGamingGuideIdentity } from '@shared
 import { gamingSourceAuthorityGameKeys, sameGamingSourceAuthoritySnapshot } from '@shared/gaming/gamingSourceAuthority.js';
 import { GAMEPLAY_CONTENT_PATTERN, GAMING_MARKDOWN_ROLE_HEADING_PATTERN, filterGamingDocumentInstructions, isGamingCatalogMetadataOnly } from "@services/gamingDocumentExtraction.js";
 import { normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
-import { gamingJudgeSpan } from '@shared/gaming/gamingJudgeEvidence.js';
+import { gamingExcerptJudgeSpan, gamingSourceScopeLines } from '@shared/gaming/gamingJudgeEvidence.js';
 import type { GamingPlayerContext } from '@shared/gaming/gamingPlayerContext.js';
-import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
+import { GAMING_LONG_RECORD_SNIPPET, type GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingEvidenceUnit } from '@shared/gaming/gamingEvidenceUnits.js';
 import { GAMING_EVIDENCE_UNIT_POLICY_VERSION } from '@shared/gaming/gamingEvidenceUnits.js';
 import { GAMING_BUILTIN_SOURCE_CATALOG, GAMING_BUILD_RANKING_TERMS, GAMING_LOW_QUALITY_DOMAINS,
@@ -122,6 +122,8 @@ export type GamingRagContext = GamingWebContext & {
   acceptedSourceCount: number;
   suppliedCandidateCount: number;
   acceptedSuppliedSourceCount: number;
+  /** The addresses the accepted supplied guides were acquired under. They can differ from the ones the player typed. */
+  acceptedSuppliedSourceUrls: string[];
   rejectedSuppliedCandidateCount: number;
   discoveryCacheHit: boolean;
   discoveryElapsedMs: number;
@@ -141,7 +143,10 @@ export type GamingGuideUrlInput = Pick<ValidatedGamingRequest, "guideUrl" | "gui
 export type GamingRagInput = Pick<
   ValidatedGamingRequest,
   "mode" | "prompt" | "game" | "guideUrl" | "guideUrls" | "requestedVersion"
-> & GamingPlayerContext;
+> & GamingPlayerContext & {
+  /** Server-only: a reading of the evidence will decide whether a supplied guide answers the question. */
+  evidenceReading?: boolean;
+};
 
 export type GamingWebContextLogContext = {
   module: "ARCANOS:GAMING";
@@ -2452,6 +2457,7 @@ function rankChunks(documents: GamingFetchedDocument[], terms: string[], input: 
       }
       continue;
     }
+    const rankedBefore = scoredChunks.length;
     // Every structural unit stays outside the legacy prose fallback, including
     // rejected records whose flattened words could otherwise mimic a tuple.
     for (const chunk of splitIntoChunks(scopeGamingEvidenceParagraphs(proseText, input), maxChunkChars)) {
@@ -2515,6 +2521,16 @@ function rankChunks(documents: GamingFetchedDocument[], terms: string[], input: 
         navigationPenalty,
         ...(document.sourceAssessment ? { sourceAssessment: document.sourceAssessment } : {})
       });
+    }
+    // A supplied guide can answer in words that the question does not use. Shared words only rank it where a
+    // reading decides what it states: when they rank nothing, the guide is read from its beginning.
+    if (input.evidenceReading && document.candidate.supplied && scoredChunks.length === rankedBefore) {
+      // A page that mostly offers a sign-in or a menu is no guide. Its one clean sentence is not picked out of it here.
+      const readable = splitIntoChunks(proseText, maxChunkChars).map(filterGamingDocumentInstructions)
+        .filter(text => !isGamingCatalogMetadataOnly(text) && isReadableGameplayChunk(text)).slice(0, maxChunks);
+      for (const [index, text] of readable.entries()) scoredChunks.push({ candidate: document.candidate, text, scopedProse: proseText,
+        score: scoreCandidate(input, document.candidate, terms, patchSensitive) - index * 0.01, hash: hashChunk(text),
+        snippetQualityScore: 0, navigationPenalty: 0, ...(document.sourceAssessment ? { sourceAssessment: document.sourceAssessment } : {}) });
     }
   }
 
@@ -2741,7 +2757,7 @@ function sourceFromChunk(chunk: GamingRankedChunk): GamingWebSource {
   return {
     url: chunk.candidate.url,
     snippet: chunk.evidenceUnits?.length ? chunk.text.length <= MAX_PUBLIC_SNIPPET_CHARS ? chunk.text
-      : 'Structured source record; the complete record is retained in the evidence context.' : shapePublicSnippet(chunk.text)
+      : GAMING_LONG_RECORD_SNIPPET : shapePublicSnippet(chunk.text)
   };
 }
 
@@ -2884,6 +2900,7 @@ function emptyRagContext(params: {
     acceptedSourceCount: 0,
     suppliedCandidateCount: 0,
     acceptedSuppliedSourceCount: 0,
+    acceptedSuppliedSourceUrls: [],
     rejectedSuppliedCandidateCount: 0,
     discoveryCacheHit: false,
     discoveryElapsedMs: 0,
@@ -3277,6 +3294,8 @@ export async function buildGamingRagContext(
     clearKnowledge.sources.push({ sourceId, url: source.url, snippet: source.snippet ?? '',
       ...(sourceAssessment ? { clearSourceAssessment: sourceAssessment } : {}),
       sourceType: document.candidate.sourceType, origin: 'live', fetchedAt: document.fetchedAt,
+      scopeLines: gamingSourceScopeLines({ text: document.text,
+        metadata: { title: document.extraction.documentTitle, headings: document.extraction.headingText } }),
       ...(reliableGame ? { game: reliableGame } : {}),
       ...(metadata ? { freshnessMetadata: { ...metadata, id: sourceId, partialExtraction: document.candidate.partialExtraction === true } } : {}) });
     for (const item of renderedContext.selectedEvidence.filter(item => item.chunk.candidate.url === source.url)) {
@@ -3285,16 +3304,17 @@ export async function buildGamingRagContext(
         ...(item.chunk.evidenceUnits?.length ? { evidenceUnits: item.chunk.evidenceUnits } : {}),
         lexicalScore: item.chunk.score, combinedScore: item.chunk.score, provenance: { fetchedAt: document.fetchedAt } };
       clearKnowledge.evidence!.push({ ...selected,
-        judgeSpan: gamingJudgeSpan(selected, item.chunk.scopedProse ?? '', effectiveInput, 0, document.candidate.partialExtraction) });
+        judgeSpan: gamingExcerptJudgeSpan(selected, item.chunk.scopedProse ?? '', effectiveInput, document.candidate.partialExtraction) });
     }
   }
   const acceptedSourceCount = retainedSources.filter((source) =>
     documents.some(document => document.candidate.discovered && document.candidate.url === source.url) && isCitableGamingWebSource(source)
   ).length;
   const suppliedCandidateUrls = new Set(documents.filter(document => document.candidate.supplied).map(document => document.candidate.url));
-  const acceptedSuppliedSourceCount = retainedSources.filter((source) =>
+  const acceptedSuppliedSourceUrls = retainedSources.filter((source) =>
     suppliedCandidateUrls.has(source.url) && isCitableGamingWebSource(source)
-  ).length;
+  ).map(source => source.url);
+  const acceptedSuppliedSourceCount = acceptedSuppliedSourceUrls.length;
   const rejectedSuppliedCandidateCount = Math.max(
     0,
     suppliedCandidateCount - acceptedSuppliedSourceCount
@@ -3441,6 +3461,7 @@ export async function buildGamingRagContext(
     acceptedSourceCount,
     suppliedCandidateCount,
     acceptedSuppliedSourceCount,
+    acceptedSuppliedSourceUrls,
     rejectedSuppliedCandidateCount,
     discoveryCacheHit,
     discoveryElapsedMs,

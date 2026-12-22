@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { deliverDraftedGamingAnswer } from './testUtils/gamingEvidenceSelectionModel.js';
+import { SEMANTIC_AUDIT_FORMATS, semanticReviewCompletion } from './testUtils/gamingSemanticJudgeModel.js';
 import { GAMING_CLEAR_DIMENSIONS } from '../src/shared/gaming/gamingClearPolicy.js';
 import type { GamingFreshnessEvidence, GamingReviewedSourceRule } from '../src/shared/gaming/gamingFreshnessCore.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
@@ -63,6 +63,9 @@ beforeEach(() => {
   previous = Object.fromEntries(Object.keys(environment).map(key => [key, process.env[key]]));
   Object.assign(process.env, environment);
   audit.mockImplementation(async (_client: unknown, params: any) => {
+    // The drafted answer repeats the acquired guide, which its author wrote to answer the question.
+    const review = semanticReviewCompletion(params);
+    if (review) return review;
     const data = JSON.parse(params.messages[1].content);
     return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
       dimensions: Object.fromEntries(GAMING_CLEAR_DIMENSIONS.map(name => [name, { status: 'evaluated', score: 4.5,
@@ -70,10 +73,7 @@ beforeEach(() => {
     }) } }] };
   });
   trinity.mockImplementation(async (request: any) => {
-    const result = `${prose} [Source 1]`;
-    // Where passage selection is offered the drafted text is not the reply: the
-    // run returns the server's rendering of the passages the draft restates.
-    return { result: deliverDraftedGamingAnswer(request.context.runOptions, result),
+    return { result: `${prose} [Source 1]`,
       gamingPresentationPolicy: request.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
   });
 });
@@ -194,11 +194,10 @@ describe('question platform aliases preserve acquired applicability', () => {
     const answer = await workflow.candidates({ contractVersion: 'gaming-hybrid-v2', workflowId: initial.body.workflowId,
       expectedRevision: 0, idempotencyKey: 'platform-workflow-source', candidates: [{ url }] }, actor);
     expect(answer).toMatchObject({ status: 200, body: { state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true } });
-    // The answer is the selected passage as the server prints it; the draft's "[Source 1]" has no channel.
-    expect(answer.body.answer!.response).toBe(`${prose} [1]`);
+    expect(answer.body.answer!.response).toBe(`${prose} [Source 1]`);
     expect(answer.body.answer!.sources.map(source => source.url)).toEqual([url]);
     expect(trinity).toHaveBeenCalledTimes(1);
-    expect(audit).not.toHaveBeenCalled();
+    expect(audit.mock.calls.map(([, params]: any) => params.responsesTextFormat?.name)).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(ingest).not.toHaveBeenCalled();
   });
 

@@ -69,6 +69,42 @@ describe('material statements in independently acquired prose', () => {
     expect(hasGamingProseConflict(item, [recipe, 'In Copper Hills, a beacon mirror requires 2 glass plates and 1 metal frame.'])).toBe(false);
   });
 
+  describe('where a reading of the evidence also looks for conflicts', () => {
+    const [five, seven] = ['The relay has five stages.', 'The relay has seven stages.'];
+    const conflict = (texts: string[], places: Array<[source: string, heading?: string]>, input = relay) =>
+      hasGamingProseConflict(input, texts, true, places.map(([source, heading = '']) => ({ source, heading })));
+
+    it('compares two pages and one section, and leaves two sections of one page to the reading', () => {
+      expect(conflict([five, seven], [['a', 'North'], ['a', 'North']])).toBe(true);
+      expect(conflict([five, seven], [['a', 'North'], ['b', 'South']])).toBe(true);
+      // Two sections word their facts alike about different relays.
+      expect(conflict([five, seven], [['a', 'North'], ['a', 'South']])).toBe(false);
+      expect(conflict(['North relay\n' + five + '\nSouth relay\n' + seven], [['a']])).toBe(false);
+      expect(conflict(['North relay\n' + five + '\n' + seven], [['a']])).toBe(true);
+      // Without sections every pair is compared, as the wording-based checks do.
+      expect(hasGamingProseConflict(relay, [five, seven], true)).toBe(true);
+      // A third passage does not hide a conflict between the other two.
+      expect(conflict([five, 'The relay hums.', seven], [['a', 'North'], ['a', 'South'], ['b', 'North']])).toBe(true);
+    });
+
+    it('still blocks an instruction beside its denial, a denied value and two prices', () => {
+      const pump = request('How do I restart the tide pump?');
+      const step = 'Restart the tide pump by pulling the chain twice.';
+      const denial = 'You cannot restart the tide pump by pulling the chain twice.';
+      expect(conflict([step, denial], [['a'], ['b']], pump)).toBe(true);
+      expect(conflict([denial, step], [['a', 'North'], ['a', 'North']], pump)).toBe(true);
+      expect(conflict([step, denial], [['a', 'North'], ['a', 'South']], pump)).toBe(false);
+      expect(conflict([five, 'The relay does not have five stages.'], [['a'], ['b']])).toBe(true);
+      expect(conflict([crossing, 'The north bridge toll costs 9 brass coins per crossing.'], [['a'], ['b']], fee)).toBe(true);
+    });
+
+    it('leaves the comparison of whole recipes, which may differ by mode or option, to the reading', () => {
+      const other = 'To craft a beacon mirror, you need one ruby.';
+      expect(hasGamingProseConflict(item, [recipe, other], true)).toBe(true);
+      expect(conflict([recipe, other], [['a'], ['b']], item)).toBe(false);
+    });
+  });
+
   it.each(['How much does a beacon mirror cost?', 'How many coins does a beacon mirror sell for?',
     'How long does it take to craft a beacon mirror?', 'How do I craft a beacon shield?',
     'How do I craft a beacon mirror, and where do I get glass plates?'])('does not credit ingredients for %s', prompt => {

@@ -9,8 +9,8 @@ import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/g
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
 import { gamingPassageClaim, printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages,
   type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
-import { SEMANTIC_JUDGE_FORMAT, readOfferedSourceNumbers, semanticReviewResponseText, writeAuthoredBlocks,
-  type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
+import { SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, readEverythingAsStated, readOfferedSemanticReading,
+  readOfferedSourceNumbers, semanticReviewResponseText, writeAuthoredBlocks, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 const acquire = jest.fn();
@@ -64,6 +64,7 @@ let server: Server | undefined;
 let endpoint: string;
 let sequence = 0;
 let workflowOffsetMs = 0;
+const evidenceMode = 'ARCANOS_GAMING_EVIDENCE_JUDGE';
 let previousEnv: Record<string, string | undefined>;
 const env = {
   FINETUNED_MODEL_ID: authority,
@@ -72,7 +73,8 @@ const env = {
   ARCANOS_GAMING_CURATED_SOURCES_JSON: '[]', ARCANOS_GAMING_WEB_CONTEXT_CHARS: '12000',
   ARCANOS_GAMING_RAG_CHUNK_CHARS: '1200', BRAVE_SEARCH_API_KEY: ''
 };
-type Fixture = { game: string; question: string; url: string; passage: string; answer: string };
+/** `states` names the words of the passage that state the answer, as a careful reader finds them. */
+type Fixture = { game: string; question: string; url: string; passage: string; answer: string; states: string[] };
 // Synthetic gameplay material, not captured publisher pages or independent live
 // verification of game facts. Different fixture answers prove generic plumbing.
 // The shield's shop, Child Link scope and price agree with independently acquired
@@ -82,11 +84,14 @@ const fixtures: Fixture[] = [
   { game: 'The Legend of Zelda: Ocarina of Time', question: 'How do I get the shield from the tutorial area in Ocarina of Time?',
     url: 'https://guides.example.org/ocarina/tutorial-shield',
     passage: 'To get the shield from the tutorial area, buy the Deku Shield at the Kokiri Shop in Kokiri Forest for 40 Rupees. The Kokiri Shop sells this shield to Child Link. Bring 40 Rupees to make the Deku Shield purchase at the shop in Kokiri Forest.',
-    answer: 'As Child Link, buy the Deku Shield at the Kokiri Shop in Kokiri Forest for 40 Rupees. [1]' },
+    answer: 'As Child Link, buy the Deku Shield at the Kokiri Shop in Kokiri Forest for 40 Rupees. [1]',
+    states: ['buy the Deku Shield at the Kokiri Shop in Kokiri Forest for 40 Rupees', 'The Kokiri Shop sells this shield to Child Link'] },
   { game: 'Elite Dangerous', question: 'How do I activate the system-colonisation beacon?',
     url: 'https://second.example.org/elite/system-colonisation-beacon',
     passage: 'To activate the system-colonisation beacon, carry the survey module to the system-colonisation beacon and align the survey module with the blue indicator. Press the beacon activation switch only after the blue indicator stays lit. The system-colonisation beacon remains inactive until the survey module is aligned.',
-    answer: 'Carry the survey module to the system-colonisation beacon, align it with the blue indicator, and press the activation switch after the indicator stays lit. [1]' }
+    answer: 'Carry the survey module to the system-colonisation beacon, align it with the blue indicator, and press the activation switch after the indicator stays lit. [1]',
+    states: ['carry the survey module to the system-colonisation beacon and align the survey module with the blue indicator',
+      'Press the beacon activation switch only after the blue indicator stays lit'] }
 ];
 let active = fixtures[0];
 let invalidCitation = false;
@@ -96,11 +101,16 @@ type AcquisitionResponse = { status: number; headers: Record<string, string>; da
 let acquisitionResponse: ((url: URL, headers: Record<string, string>) => AcquisitionResponse) | undefined;
 let acquisitionResponseType: 'stream' | 'text' = 'stream';
 const providerStages: string[] = [];
-// What the final stage offered the model and what the model returned.
+/** The audit requests by the place they take in a run, and every request behind one delivered answer. */
+const AUDIT_STAGES: Record<string, string> = { [SEMANTIC_READING_FORMAT]: 'reading', [SEMANTIC_JUDGE_FORMAT]: 'review', [SEMANTIC_COUNTER_FORMAT]: 'counter-review' };
+const ANSWER_STAGES = ['reading', 'intake', 'reasoning', 'final', 'review', 'counter-review'];
+// Rollback lane only: what the final stage offered the model and what the model returned.
 let offeredPassages: OfferedGamingPassage[] = [];
 let passageSelection: string | undefined;
-// How a careful reader judges the drafted answer, for cases whose prose is reviewed.
+// What a careful reader finds, for a case whose page does not state the drafted answer. The fixture's own words otherwise.
 let reviewReading: AuthoredReading | undefined;
+/** An evidence reader that takes the question for answered, to put a draft before the careful reviewers. */
+let carelessEvidenceReader = false;
 
 /** Model a publisher's class-based primary body without semantic article/main tags. */
 function classBasedSource(primaryContent: string, layoutClass = 'content-grid has-game-sidebar', furniture = '') {
@@ -115,10 +125,12 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   jest.clearAllMocks(); resetSafetyRuntimeStateForTests();
-  previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  previousEnv = Object.fromEntries([...Object.keys(env), evidenceMode].map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
+  // A test runs in the default lane unless it selects the rollback.
+  delete process.env[evidenceMode];
   sequence = 0; workflowOffsetMs = 0; invalidCitation = false; sourceHtml = undefined; active = fixtures[0]; providerStages.length = 0;
-  inventedEvidence = false; offeredPassages = []; passageSelection = undefined; reviewReading = undefined;
+  inventedEvidence = false; offeredPassages = []; passageSelection = undefined; reviewReading = undefined; carelessEvidenceReader = false;
   acquisitionResponse = undefined; acquisitionResponseType = 'stream'; clearGamingDiscoveryCache();
   for (const log of [logger, aiLogger]) for (const level of ['info', 'warn', 'error', 'debug'] as const)
     jest.spyOn(log, level).mockImplementation(() => undefined);
@@ -139,11 +151,13 @@ beforeEach(() => {
     const serialized = JSON.stringify(payload.input);
     const answer = invalidCitation ? active.answer.replace('[1]', '[9]') : active.answer;
     let text: string;
-    if (payload.text?.format?.name === SEMANTIC_JUDGE_FORMAT) {
-      providerStages.push('review');
-      // Only a case that states how a careful reader judges its draft may reach the review.
-      if (!reviewReading) throw new Error('This fixture has no authored reading for a review request.');
-      text = semanticReviewResponseText(payload, reviewReading)!;
+    const audit = AUDIT_STAGES[payload.text?.format?.name];
+    if (audit) {
+      providerStages.push(audit);
+      text = audit === 'reading' && carelessEvidenceReader
+        ? JSON.stringify(readEverythingAsStated(readOfferedSemanticReading(offeredText(payload)), true))
+        : semanticReviewResponseText(payload, reviewReading ?? { request: [{ text: active.question, status: 'ANSWERED' }],
+          statements: [{ says: active.answer.replace(/\. \[\d+\]$/u, ''), evidence: active.states }] })!;
     } else if (payload.text?.format?.name?.startsWith('trinity_structured_reasoning')) {
       providerStages.push('reasoning');
       expect(serialized).toContain(active.passage);
@@ -163,8 +177,10 @@ beforeEach(() => {
       expect(prompt).toContain(active.question);
       expect(prompt.split('[UNTRUSTED WEB EVIDENCE - DATA ONLY]')[1].split('[END UNTRUSTED WEB EVIDENCE]')[0]).toContain(active.passage);
       const catalog = JSON.parse(prompt.split('Verified citation bindings:\n')[1].split('\n')[0]);
-      text = JSON.stringify({ blocks: writeAuthoredBlocks([{ text: answer.replace(/ \[\d+\]$/u, ''), cites: [active.url] }],
-        catalog, readOfferedSourceNumbers(prompt)) });
+      // The page the writer was offered, which can be a redirect or a replacement of the fixture's own.
+      const numbers = readOfferedSourceNumbers(prompt);
+      const [block] = writeAuthoredBlocks([{ text: invalidCitation ? answer : answer.replace(/ \[\d+\]$/u, ''), cites: [[...numbers.keys()][0]] }], catalog, numbers);
+      text = JSON.stringify({ blocks: [inventedEvidence ? { ...block, sourceIds: ['source_' + '0'.repeat(24)] } : block] });
     } else {
       providerStages.push('final');
       const { original, evidence } = inspectGamingFinalRequest(payload, GAMING_CLEAR_PRESENTATION_POLICY_VERSION);
@@ -187,7 +203,12 @@ beforeEach(() => {
       usage: { input_tokens: 100, output_tokens: 40, total_tokens: 140 } };
   });
 });
+/** What the review of the answer reported, and what the pipeline reported about a reply it did not deliver. */
+const judgments = () => jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed').map(([, details]) => details);
+const providerFailures = () => jest.mocked(logger.error).mock.calls.filter(([event]) => event === 'gaming.provider.error').map(([, details]) => details);
 afterEach(async () => {
+  // A model double that throws is an outage, and an outage withholds every answer. No refusal here may rest on one.
+  expect(jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.unavailable')).toEqual([]);
   if (server) {
     const closed = once(server, 'close'); server.close(); server.closeAllConnections(); await closed; server = undefined;
   }
@@ -251,10 +272,16 @@ async function submit(state: GamingHybridResponse, urls = [active.url], key = 'i
     candidates: urls.map(url => ({ url, discoveryMethod: 'web_search' })) });
   return output.structuredContent as { statusCode: number; result: GamingHybridResponse };
 }
+/** The delivered answer is the reviewed draft with the number of the acquired source, and nothing else. */
+function expectReviewedAnswer(result: GamingHybridResponse) {
+  expect(result.reason).toBe('ACCEPTED_EVIDENCE');
+  expect(result.answer?.response).toBe(active.answer);
+  expect(result.answer?.sources).toHaveLength(1);
+}
 /**
- * Under the closed passage contract the model's reply is a selection, so the
- * delivered answer is the acquired passage the server printed with its own
- * citation. The drafted wording has no channel and is not asserted.
+ * Rollback lane only. Under the closed passage contract the model's reply is a
+ * selection, so the delivered answer is the acquired passage the server printed
+ * with its own citation. The drafted wording has no channel and is not asserted.
  */
 function expectPrintedPassages(result: GamingHybridResponse) {
   expect(passageSelection).toBeDefined();
@@ -267,24 +294,25 @@ function expectPrintedPassages(result: GamingHybridResponse) {
   for (const passage of printed) expect(result.answer?.sources[Number(/ \[(\d+)\]$/u.exec(passage)?.[1]) - 1]).toBeDefined();
 }
 
-/** The writer that restates the only acquired gameplay record, and the reader who finds that it answers nothing asked. */
-function draftFromIncompleteRecord() {
-  active = { ...active, passage: 'item: Deku Shield | stat: defense',
-    answer: 'The guide lists the Deku Shield as an item with defense as its stat. [1]' };
-  reviewReading = { statements: [{ says: 'The guide lists the Deku Shield as an item with defense as its stat', evidence: [active.passage] }],
-    request: [{ text: active.question, status: 'NOT_ANSWERED' }] };
-}
-/** Check that one draft was written, reviewed once and withheld because the question is unanswered. */
-function expectUnansweredReview(outcome: { statusCode: number; result: GamingHybridResponse }) {
-  // An unanswered question withholds the draft and hands back a named gap for discovery.
+/** The user part of a provider request: for an audit request, the data that its model was shown. */
+const offeredText = (payload: any): string => {
+  const { content } = payload.input.find((message: { role: string }) => message.role === 'user');
+  return typeof content === 'string' ? content : content[0].text;
+};
+/** The evidence lines of an audit request, without the scope lines that say what each page is about and support nothing. */
+const offeredEvidence = (payload: any): string => JSON.stringify(JSON.parse(offeredText(payload)).passages);
+/** What a careful reader finds on a page that states nothing the question asks for. */
+const pageAnswersNothing = (): AuthoredReading => ({ statements: [], request: [{ text: active.question, status: 'NOT_ANSWERED' }] });
+/** Check that the evidence was read once, that nothing was written from it, and that the gap was handed back. */
+function expectUnansweredReading(outcome: { statusCode: number; result: GamingHybridResponse }) {
   expect(outcome).toMatchObject({ statusCode: 200, result: { state: 'discovery_required', nextAction: 'search',
     reason: 'QUESTION_COVERAGE_INSUFFICIENT', coverageSatisfied: false } });
   expect(outcome.result.answer).toBeUndefined();
   // The gap is named by the bounded opening words of the unanswered part, here the whole question.
   expect(outcome.result.missingCoverage).toEqual(['how do i get the shield from the']);
-  // The semantic lane costs one writer run and exactly one review request.
-  expect(providerStages).toEqual(['intake', 'reasoning', 'final', 'review']);
-  expect(responsesCreate).toHaveBeenCalledTimes(4); expect(modelsRetrieve).toHaveBeenCalledTimes(1);
+  expect(providerStages).toEqual(['reading']); expect(responsesCreate).toHaveBeenCalledTimes(1);
+  // No writer was prepared either.
+  expect(modelsRetrieve).not.toHaveBeenCalled();
 }
 
 describe('Intelligent discovery through authenticated loopback Gaming MCP and real Trinity', () => {
@@ -320,12 +348,16 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
         `<p>In the game ${active.game}, players follow these acquired instructions.</p><p>${active.passage}</p>`) };
     };
     const sdk = responsesCreate.getMockImplementation()!;
-    const durations: Record<string, number> = timeoutMs === 60_000
+    // The two reviews are sent together. The later of them ends the run.
+    const audits = { reading: 2_000, review: 2_000, 'counter-review': 0 };
+    const durations: Record<string, number> = { ...audits, ...timeoutMs === 60_000
       ? { intake: 20_000, reasoning: 10_000, final: 4_000 }
-      : { intake: 8_000, reasoning: 4_000, final: 2_000 };
+      : { intake: 8_000, reasoning: 4_000, final: 2_000 } };
     responsesCreate.mockImplementation(async (...args: any[]) => {
-      const result = await sdk(...args);
-      clock += durations[providerStages.at(-1)!];
+      const reply = sdk(...args);
+      const stage = providerStages.at(-1)!;
+      const result = await reply;
+      clock += durations[stage];
       return result;
     });
     let answered = await query();
@@ -340,18 +372,19 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     }
     expect(answered).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', coverageSatisfied: true,
       answer: { provenance: 'arcanos-trinity' } } });
-    expectPrintedPassages(answered.result);
+    expectReviewedAnswer(answered.result);
     expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
-    expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
+    expect(providerStages).toEqual(ANSWER_STAGES);
     if (timeoutMs === 60_000) expect(acquisitionAllowance).toBe(3_500);
-    expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(3);
+    expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(ANSWER_STAGES.length);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
   it.each([...fixtures, { game: 'Lantern Voyage', question: 'How do I open the copper gate?',
     url: 'https://community.example.org/lantern/copper-gate',
     passage: 'To open the copper gate, turn the copper wheel twice and pull the copper gate lever. The copper gate opens after the wheel turns twice.',
-    answer: 'Turn the copper wheel twice, then pull the copper gate lever. [1]' }])(
+    answer: 'Turn the copper wheel twice, then pull the copper gate lever. [1]',
+    states: ['turn the copper wheel twice and pull the copper gate lever'] }])(
     'automatically discovers and answers $game through protected acquisition, CLEAR, Trinity and presentation policy', async fixture => {
       active = fixture;
       process.env.ARCANOS_GAMING_DISCOVERY_ENABLED = 'true';
@@ -377,11 +410,11 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
       const answered = await query();
       expect(answered).toMatchObject({ statusCode: 200, result: { revision: 1, state: 'answer_ready', coverageSatisfied: true,
         answer: { provenance: 'arcanos-trinity' } } });
-      expectPrintedPassages(answered.result);
+      expectReviewedAnswer(answered.result);
       expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
-      expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
+      expect(providerStages).toEqual(ANSWER_STAGES);
       expect(searches).toHaveLength(2); expect(new Set(searches).size).toBe(2);
-      expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(3);
+      expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(ANSWER_STAGES.length);
       expect((await query()).result.answer).toEqual(answered.result.answer);
       expect(searches).toHaveLength(2); expect(acquire).toHaveBeenCalledTimes(1);
       expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
@@ -418,10 +451,10 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     };
     const result = await query();
     expect(result.result).toMatchObject({ revision: 2, state: 'answer_ready', coverageSatisfied: true });
-    expectPrintedPassages(result.result);
+    expectReviewedAnswer(result.result);
     expect(result.result.answer?.sources.map(source => source.url)).toEqual([replacement]);
     expect(acquired).toEqual([active.url, denied, replacement]);
-    expect(searches).toBe(4); expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
+    expect(searches).toBe(4); expect(providerStages).toEqual(ANSWER_STAGES);
     expect(result.result.candidates).toEqual([expect.objectContaining({ decision: 'rejected', reasonCodes: ['SOURCE_INACCESSIBLE'] }),
       expect.objectContaining({ decision: 'eligible_for_ingestion' })]);
     expect(ingest).not.toHaveBeenCalled();
@@ -460,13 +493,13 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     const result = await query();
     expect(acquired).toEqual([active.url, denied, alias, replacement]);
     expect(result.result).toMatchObject({ revision: 2, state: 'answer_ready', coverageSatisfied: true });
-    expectPrintedPassages(result.result);
+    expectReviewedAnswer(result.result);
     expect(result.result.answer?.sources.map(source => source.url)).toEqual([replacement]);
     expect(result.result.candidates).toEqual([
       expect.objectContaining({ decision: 'rejected', reasonCodes: ['SOURCE_INACCESSIBLE'] }),
       expect.objectContaining({ decision: 'rejected', reasonCodes: ['URL_BLOCKED'] }),
       expect.objectContaining({ decision: 'eligible_for_ingestion' })]);
-    expect(searches).toBe(4); expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
+    expect(searches).toBe(4); expect(providerStages).toEqual(ANSWER_STAGES);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
@@ -507,7 +540,9 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
         game: 'Kingdom Hearts HD 1.5 Remix', question: 'How should I prepare for the first boss at the lantern checkpoint?',
         url: gamingArchiveGuideUrl,
         passage: 'In the game Kingdom Hearts HD 1.5 Remix, prepare for the first boss by equipping a suitable weapon and assigning a healing item before leaving the lantern checkpoint. Save at the lantern checkpoint before entering the courtyard.',
-        answer: 'Equip a suitable weapon, assign a healing item, and save at the lantern checkpoint before entering the courtyard for the first boss. [1]'
+        answer: 'Equip a suitable weapon, assign a healing item, and save at the lantern checkpoint before entering the courtyard for the first boss. [1]',
+        states: ['prepare for the first boss by equipping a suitable weapon and assigning a healing item before leaving the lantern checkpoint',
+          'Save at the lantern checkpoint before entering the courtyard']
       };
       let acquiredDocument: Awaited<ReturnType<typeof resolveGamingDocument>> | undefined;
       await serve(undefined, document => { acquiredDocument = document; }); const started = await query();
@@ -571,17 +606,17 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
       await Promise.all(responsesCreate.mock.results.map(result => result.value));
       expect(answered).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', coverageSatisfied: true,
         answer: { provenance: 'arcanos-trinity' } } });
-      expectPrintedPassages(answered.result);
+      expectReviewedAnswer(answered.result);
       expect(answered.result.answer?.sources.map(source => source.url)).toEqual([
         resource === 'admitted same-origin redirect' ? `${active.url}/current` : active.url
       ]);
-      expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
-      expect(acquire).toHaveBeenCalledTimes(2); expect(responsesCreate).toHaveBeenCalledTimes(3);
+      expect(providerStages).toEqual(ANSWER_STAGES);
+      expect(acquire).toHaveBeenCalledTimes(2); expect(responsesCreate).toHaveBeenCalledTimes(ANSWER_STAGES.length);
       expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
       const replay = await submit(started.result, discovered.candidates.map(candidate => candidate.url));
       expect(replay.result.answer).toEqual(answered.result.answer);
       expect(searchFetch).toHaveBeenCalledTimes(1); expect(acquire).toHaveBeenCalledTimes(2);
-      expect(responsesCreate).toHaveBeenCalledTimes(3); expect(ingest).not.toHaveBeenCalled();
+      expect(responsesCreate).toHaveBeenCalledTimes(ANSWER_STAGES.length); expect(ingest).not.toHaveBeenCalled();
     });
 
   it.each(fixtures)('delivers source-grounded $game evidence through every real stage with one generation', async fixture => {
@@ -597,20 +632,20 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     const answered = await submit(started.result);
     expect(answered).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', nextAction: 'answer',
       evidenceSelected: true, coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } } });
-    expectPrintedPassages(answered.result);
+    expectReviewedAnswer(answered.result);
     expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
     expect(answered.result.selectedEvidenceIds?.length).toBeGreaterThan(0);
     expect(answered.result.candidates).toEqual([expect.objectContaining({ url: active.url, decision: 'eligible_for_ingestion' })]);
-    expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
+    expect(providerStages).toEqual(ANSWER_STAGES);
     expect(acquire).toHaveBeenCalledTimes(1);
-    expect(responsesCreate).toHaveBeenCalledTimes(3);
+    expect(responsesCreate).toHaveBeenCalledTimes(ANSWER_STAGES.length);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
     const replay = await submit(started.result);
     expect(replay.result.answer).toEqual(answered.result.answer);
-    expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(3);
+    expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(ANSWER_STAGES.length);
     const closed = await submit(answered.result, ['https://third.example.org/unnecessary-guide'], 'intelligent-http-after-answer');
     expect(closed).toMatchObject({ statusCode: 409, result: { reason: 'WORKFLOW_CLOSED' } });
-    expect(responsesCreate).toHaveBeenCalledTimes(3);
+    expect(responsesCreate).toHaveBeenCalledTimes(ANSWER_STAGES.length);
   });
 
   it.each(fixtures.flatMap(fixture => [
@@ -627,18 +662,21 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     const answered = await submit(started.result);
     expect(answered).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', nextAction: 'answer',
       evidenceSelected: true, coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } } });
-    expectPrintedPassages(answered.result);
+    expectReviewedAnswer(answered.result);
     expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
     expect(evaluated?.knowledge.evidence?.some(chunk => chunk.text.includes(active.passage))).toBe(true);
+    expect(providerStages).toEqual(ANSWER_STAGES);
+    expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(ANSWER_STAGES.length);
+    expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
     if (comparison) {
       expect(evaluated?.knowledge.evidence?.some(chunk => chunk.text.includes(comparison))).toBe(false);
-      expect(JSON.stringify(responsesCreate.mock.calls)).not.toContain(comparison);
-      // The server prints acquired text, so the excluded comparison must not be printed either.
       expect(answered.result.answer?.response).not.toContain(comparison);
+      const writerRequests = responsesCreate.mock.calls.filter((_call, index) => ['intake', 'reasoning', 'final'].includes(ANSWER_STAGES[index]));
+      expect(writerRequests).toHaveLength(3); expect(JSON.stringify(writerRequests)).not.toContain(comparison);
+      for (const index of [0, 4, 5]) expect(offeredEvidence(responsesCreate.mock.calls[index][0])).not.toContain(comparison);
+      // The sentence is about another game and was left out of the evidence. No model may be shown it anywhere else either.
+      expect(JSON.stringify(responsesCreate.mock.calls)).not.toContain(comparison);
     }
-    expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
-    expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(3);
-    expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -674,8 +712,10 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     expect(['search', 'stop']).toContain(unsupported.result.nextAction);
     expect(evaluated).toBeDefined();
     expect((evaluated?.knowledge.evidence ?? []).some(chunk => /wooden shield|game shop/iu.test(chunk.text))).toBe(false);
-    expect(providerStages).toEqual([]); expect(responsesCreate).not.toHaveBeenCalled();
-    expect(modelsRetrieve).not.toHaveBeenCalled(); expect(acquire).toHaveBeenCalledTimes(1);
+    // The page's own sentences are read. They answer nothing, and the other game's claim is not among them.
+    expectUnansweredReading(unsupported);
+    expect(offeredEvidence(responsesCreate.mock.calls[0][0])).not.toMatch(/wooden shield|game shop/iu);
+    expect(acquire).toHaveBeenCalledTimes(1);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
@@ -701,21 +741,22 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     // This is a description of the page's subject, not a gameplay claim about
     // where, how, or under which prerequisites the player obtains the shield.
     sourceHtml = classBasedSource(`<p>In the game ${active.game}, this page lists a tutorial shield record.</p>${record}`);
-    const drafted = _label === 'incomplete embedded JSON record';
-    if (drafted) draftFromIncompleteRecord();
+    const admitted = _label === 'incomplete embedded JSON record';
+    reviewReading = pageAnswersNothing();
     await serve(); const started = await query();
     const insufficient = await submit(started.result);
     expect(insufficient.result.answer).toBeUndefined();
     expect(insufficient.result.coverageSatisfied).toBe(false);
     expect(['search', 'stop']).toContain(insufficient.result.nextAction);
-    // The JSON record is admitted evidence, so a review decides. The table row is not evidence and stops before any request.
-    if (drafted) expectUnansweredReview(insufficient);
-    else {
+    // The JSON record is admitted evidence, so the evidence reading decides. The table row is not evidence and stops before any request.
+    if (admitted) {
+      expectUnansweredReading(insufficient);
+      // The reader sees the page's description of itself too, and finds that neither line answers the question.
+      expect(offeredEvidence(responsesCreate.mock.calls[0][0])).toContain('item: Deku Shield | stat: defense');
+    } else {
       expect(providerStages).toEqual([]); expect(responsesCreate).not.toHaveBeenCalled();
       expect(modelsRetrieve).not.toHaveBeenCalled();
     }
-    // The page's description of itself is not gameplay evidence and never reaches a model.
-    expect(JSON.stringify(responsesCreate.mock.calls)).not.toContain('this page lists a tutorial shield record');
     expect(acquire).toHaveBeenCalledTimes(1);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
@@ -725,6 +766,8 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
       + '<script type="application/json">{"records":[{"item":"Deku Shield","stat":"defense"}]}</script>');
     // The draft names a shop, a price and a buyer. The only acquired record states none of them.
     active = { ...active, passage: 'item: Deku Shield | stat: defense' };
+    // The evidence reader misses that, so a draft is written and the reviewers have to find it.
+    carelessEvidenceReader = true;
     reviewReading = { statements: [{ says: 'buy the Deku Shield at the Kokiri Shop', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
       request: [{ text: active.question, status: 'NOT_ANSWERED' }] };
     await serve(); const started = await query();
@@ -734,27 +777,30 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
       reason: 'INVALID_GENERATED_ANSWER', coverageSatisfied: false } });
     expect(withheld.result.answer).toBeUndefined();
     expect(JSON.stringify(withheld)).not.toContain('Kokiri Shop');
-    expect(providerStages).toEqual(['intake', 'reasoning', 'final', 'review']);
-    expect(responsesCreate).toHaveBeenCalledTimes(4); expect(acquire).toHaveBeenCalledTimes(1);
+    expect(judgments()).toEqual([expect.objectContaining({ status: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 1 })]);
+    expect(providerStages).toEqual(ANSWER_STAGES);
+    expect(responsesCreate).toHaveBeenCalledTimes(ANSWER_STAGES.length); expect(acquire).toHaveBeenCalledTimes(1);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
   it('preserves complete declarative gameplay facts beside a topic-only page description', async () => {
-    active = { ...fixtures[0], passage: 'The tutorial-area shield is the Deku Shield. The Deku Shield is sold to Child Link at the Kokiri Shop in Kokiri Forest for 40 Rupees.' };
+    active = { ...fixtures[0], passage: 'The tutorial-area shield is the Deku Shield. The Deku Shield is sold to Child Link at the Kokiri Shop in Kokiri Forest for 40 Rupees.',
+      states: ['The Deku Shield is sold to Child Link at the Kokiri Shop in Kokiri Forest for 40 Rupees'] };
     sourceHtml = classBasedSource(`<p>In the game ${active.game}, this page lists a tutorial shield record.</p><p>${active.passage}</p>`);
     await serve(); const started = await query();
     const answered = await submit(started.result);
     expect(answered).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', nextAction: 'answer',
       evidenceSelected: true, coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } } });
-    expectPrintedPassages(answered.result);
+    expectReviewedAnswer(answered.result);
     expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
-    expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
-    expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(3);
+    expect(providerStages).toEqual(ANSWER_STAGES);
+    expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(ANSWER_STAGES.length);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
   it('answers from independently sufficient acquired heading facts followed only by a subject description', async () => {
-    active = { ...fixtures[0], passage: 'The tutorial-area shield is the Deku Shield. The Deku Shield is sold to Child Link at the Kokiri Shop in Kokiri Forest for 40 Rupees.' };
+    active = { ...fixtures[0], passage: 'The tutorial-area shield is the Deku Shield. The Deku Shield is sold to Child Link at the Kokiri Shop in Kokiri Forest for 40 Rupees.',
+      states: ['The Deku Shield is sold to Child Link at the Kokiri Shop in Kokiri Forest for 40 Rupees'] };
     sourceHtml = `<html><title>${active.game} walkthrough</title><body><div class="content-grid has-game-sidebar">`
       + `<div class="article-body"><h1>${active.passage}</h1>`
       + `<p>In the game ${active.game}, this page lists a tutorial shield record.</p></div></div></body></html>`;
@@ -763,11 +809,11 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     const answered = await submit(started.result);
     expect(answered).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', nextAction: 'answer',
       evidenceSelected: true, coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } } });
-    expectPrintedPassages(answered.result);
+    expectReviewedAnswer(answered.result);
     expect(evaluated?.knowledge.evidence?.some(chunk => chunk.text.includes(active.passage))).toBe(true);
     expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
-    expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
-    expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(3);
+    expect(providerStages).toEqual(ANSWER_STAGES);
+    expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(ANSWER_STAGES.length);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
@@ -775,13 +821,13 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     'This page explains that the tutorial-area shield is the Deku Shield, which is sold to Child Link at the Kokiri Shop in Kokiri Forest for 40 Rupees.',
     'This page provides an overview of tutorial shield acquisition, but the Deku Shield is sold only to Child Link at the Kokiri Shop in Kokiri Forest for 40 Rupees.'
   ])('preserves an embedded gameplay claim rather than treating its page frame as metadata: %s', async passage => {
-    active = { ...fixtures[0], passage };
+    active = { ...fixtures[0], passage, states: ['to Child Link at the Kokiri Shop in Kokiri Forest for 40 Rupees'] };
     sourceHtml = classBasedSource(`<p>In the game ${active.game}, players follow these acquired gameplay instructions.</p><p>${passage}</p>`);
     await serve(); const started = await query(); const answered = await submit(started.result);
     expect(answered.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
-    expectPrintedPassages(answered.result);
-    expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
-    expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(3);
+    expectReviewedAnswer(answered.result);
+    expect(providerStages).toEqual(ANSWER_STAGES);
+    expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(ANSWER_STAGES.length);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
@@ -798,21 +844,22 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     { description, kind: 'incomplete JSON claim', record: '<script type="application/json">{"records":[{"item":"Deku Shield","stat":"defense"}]}</script>' }
   ]))('does not infer from "$description" and an $kind', async ({ description, kind, record }) => {
     sourceHtml = classBasedSource(`<p>In the game ${active.game}, ${description}</p>${record}`);
-    // The "this guide covers" page is rejected as a source, so its JSON record is never offered to a writer.
-    const drafted = kind === 'incomplete JSON claim' && description !== 'this guide covers tutorial shield locations.';
-    if (drafted) draftFromIncompleteRecord();
+    // The "this guide covers" page is rejected as a source, so its JSON record is never read.
+    const admitted = kind === 'incomplete JSON claim' && description !== 'this guide covers tutorial shield locations.';
+    reviewReading = pageAnswersNothing();
     await serve(); const started = await query();
     const insufficient = await submit(started.result);
     expect(insufficient.result.answer).toBeUndefined(); expect(insufficient.result.coverageSatisfied).toBe(false);
     expect(['search', 'stop']).toContain(insufficient.result.nextAction);
-    // The JSON record is admitted evidence, so a review decides. Every other page stops before any request.
-    if (drafted) expectUnansweredReview(insufficient);
-    else {
+    // The JSON record is admitted evidence, so the evidence reading decides. Every other page stops before any request.
+    if (admitted) {
+      expectUnansweredReading(insufficient);
+      // The reader sees the page's description of itself too, and finds that neither line answers the question.
+      expect(offeredEvidence(responsesCreate.mock.calls[0][0])).toContain('item: Deku Shield | stat: defense');
+    } else {
       expect(providerStages).toEqual([]); expect(responsesCreate).not.toHaveBeenCalled();
       expect(modelsRetrieve).not.toHaveBeenCalled();
     }
-    // The page's description of itself is not gameplay evidence and never reaches a model.
-    expect(JSON.stringify(responsesCreate.mock.calls)).not.toContain(description);
     expect(acquire).toHaveBeenCalledTimes(1);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
@@ -821,7 +868,7 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     const title = 'Elden Ring Uchigatana location guide';
     const description = 'In the game Elden Ring, this article explains how to acquire the Uchigatana. This article explains how to acquire the Uchigatana.';
     active = { game: 'Elden Ring', question: 'How do I acquire the Uchigatana in Elden Ring?',
-      url: 'https://guides.example.org/elden-ring/uchigatana', passage: description, answer: 'The fixture supplies no acquisition instructions. [1]' };
+      url: 'https://guides.example.org/elden-ring/uchigatana', passage: description, answer: 'The fixture supplies no acquisition instructions. [1]', states: [] };
     sourceHtml = `<html><title>${title}</title><body><article><h1>${title}</h1><p>${description}</p></article></body></html>`;
     await serve(); const started = await query(); const refused = await submit(started.result);
     expect(modelsRetrieve).not.toHaveBeenCalled(); expect(responsesCreate).not.toHaveBeenCalled();
@@ -834,7 +881,7 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     const title = `Elden Ring ${topic} location guide`;
     const description = `In the game Elden Ring, this article explains how to acquire the ${topic}. This article explains how to acquire the ${topic}.`;
     active = { game: 'Elden Ring', question: `How do I acquire the ${topic} in Elden Ring?`,
-      url: 'https://guides.example.org/elden-ring/acquisition', passage: description, answer: 'The fixture supplies no acquisition instructions. [1]' };
+      url: 'https://guides.example.org/elden-ring/acquisition', passage: description, answer: 'The fixture supplies no acquisition instructions. [1]', states: [] };
     sourceHtml = `<html><title>${title}</title><body><article><h1>${title}</h1><p>${description}</p></article></body></html>`;
     await serve(); const started = await query(); const refused = await submit(started.result);
     expect(modelsRetrieve).not.toHaveBeenCalled(); expect(responsesCreate).not.toHaveBeenCalled();
@@ -847,7 +894,8 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     active = { game: 'Elden Ring', question: 'Which katana do Samurai attacks use in Elden Ring on PC?',
       url: 'https://guides.example.org/elden-ring/samurai',
       passage: 'In the game Elden Ring, Samurai katana attacks on PC use the starting Uchigatana. The Samurai starting katana on PC is the Uchigatana.',
-      answer: 'On PC, Samurai katana attacks use the starting Uchigatana. [1]' };
+      answer: 'On PC, Samurai katana attacks use the starting Uchigatana. [1]',
+      states: ['Samurai katana attacks on PC use the starting Uchigatana'] };
     const title = 'Elden Ring Samurai guide';
     sourceHtml = `<html><title>${title}</title><body><article><h1>${title}</h1><p>${active.passage}</p>`
       + `<p>For comparison: in Elden Ring, this page is platform-specific; Platform: ${platform}.</p></article></body></html>`;
@@ -860,9 +908,9 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     } else {
       expect(outcome.result.candidates).toEqual([expect.objectContaining({ decision: 'accepted_transient' })]);
       expect(evaluated?.knowledge.evidence).toEqual(expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining(active.passage) })]));
-      expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
+      expect(providerStages).toEqual(ANSWER_STAGES);
       expect(outcome.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
-      expectPrintedPassages(outcome.result);
+      expectReviewedAnswer(outcome.result);
       expect(outcome.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
     }
     expect(acquire).toHaveBeenCalledTimes(1); expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
@@ -872,13 +920,15 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     active = { game: 'Elden Ring', question: 'How do I prepare for the first boss in Elden Ring?',
       url: 'https://guides.example.org/elden-ring/first-boss',
       passage: 'In the game Elden Ring, prepare for the first boss by equipping the training blade before leaving the practice checkpoint. Save at the practice checkpoint and carry a healing item before entering the first boss courtyard.',
-      answer: 'Equip the training blade, save at the practice checkpoint, and carry a healing item before entering the first boss courtyard. [1]' };
+      answer: 'Equip the training blade, save at the practice checkpoint, and carry a healing item before entering the first boss courtyard. [1]',
+      states: ['prepare for the first boss by equipping the training blade before leaving the practice checkpoint',
+        'Save at the practice checkpoint and carry a healing item before entering the first boss courtyard'] };
     sourceHtml = `<html><title>Elden Ring first boss guide</title><body><main><h1>Dark Souls III walkthrough</h1>`
       + `<article><div class="page-content"><h2>Elden Ring first boss guide</h2><p>${active.passage}</p></div></article></main></body></html>`;
     await serve(); const started = await query(); const answered = await submit(started.result);
     expect(answered.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
-    expectPrintedPassages(answered.result);
-    expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
+    expectReviewedAnswer(answered.result);
+    expect(providerStages).toEqual(ANSWER_STAGES);
     expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
@@ -896,7 +946,7 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     const answered = await submit(started.result);
     expect(answered).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', nextAction: 'answer',
       evidenceSelected: true, coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } } });
-    expectPrintedPassages(answered.result);
+    expectReviewedAnswer(answered.result);
     expect(answered.result.selectedEvidenceIds?.length).toBeGreaterThan(0);
     expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
     expect(answered.result.candidates).toEqual([expect.objectContaining({ decision: 'eligible_for_ingestion', sourceCategory: 'unreviewed' })]);
@@ -904,10 +954,9 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
       ['gaming.clear.source.completed', expect.objectContaining({ assessmentStatus: 'completed', decision: 'accept' })]
     ]));
     expect(JSON.stringify(responsesCreate.mock.calls)).not.toContain('SIDEBAR_ONLY_FAKE_REWARD');
-    // The server prints acquired text, so sidebar furniture must not be printed either.
     expect(answered.result.answer?.response).not.toContain('SIDEBAR_ONLY_FAKE_REWARD');
-    expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
-    expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(3);
+    expect(providerStages).toEqual(ANSWER_STAGES);
+    expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).toHaveBeenCalledTimes(ANSWER_STAGES.length);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
@@ -933,19 +982,21 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
   it('does not promote a selected class-only coverage disclaimer to generation authority', async () => {
     sourceHtml = classBasedSource(`<p>In the game ${active.game}, players explore the village.</p>`
       + '<p>This page describes the background music near the shop. It does not explain any shield acquisition instructions.</p>');
-    let evaluated: Awaited<ReturnType<typeof evaluateGamingHybridCandidates>> | undefined;
-    await serve(value => { evaluated = value; }); const started = await query();
+    reviewReading = pageAnswersNothing();
+    await serve(); const started = await query();
     const incomplete = await submit(started.result);
-    // A coverage disclaimer supplies no gameplay fact. It must stay outside
-    // selected generation evidence while the workflow requests useful coverage.
-    expect(incomplete.result).toMatchObject({ state: 'discovery_required', nextAction: 'search',
-      reason: 'QUESTION_COVERAGE_INSUFFICIENT', evidenceSelected: false, coverageSatisfied: false });
-    expect(incomplete.result.answer).toBeUndefined();
-    expect(incomplete.result.selectedEvidenceIds).toEqual([]);
-    expect(evaluated?.knowledge.evidence ?? []).toEqual([]);
-    expect(jest.mocked(logger.info).mock.calls.some(([event]) => event === 'gaming.clear.evidence.completed')).toBe(false);
-    expect(acquire).toHaveBeenCalledTimes(1); expect(responsesCreate).not.toHaveBeenCalled();
-    expect(modelsRetrieve).not.toHaveBeenCalled(); expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
+    // A coverage disclaimer supplies no gameplay fact. The evidence reader is shown it and finds the question unanswered,
+    // so no writer is asked while the workflow requests useful coverage.
+    expectUnansweredReading(incomplete);
+    expect(incomplete.result.evidenceSelected).toBe(true);
+    expect(incomplete.result.selectedEvidenceIds).toEqual([`${incomplete.result.candidates![0].candidateId}:0`]);
+    expect(incomplete.result.candidates![0].decision).toBe('accepted_transient');
+    // The assessment by rules is made of the page as well, and never accepts it.
+    const assessments = jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.clear.evidence.completed');
+    expect(assessments.length).toBeGreaterThan(0);
+    for (const [, details] of assessments) expect(details).toMatchObject({ decision: 'reject' });
+    expect(acquire).toHaveBeenCalledTimes(1);
+    expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
   it('keeps a foreign class-primary article header globally blocking despite matching title and body', async () => {
@@ -985,13 +1036,14 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     const alternative = 'https://second.example.org/ocarina/shield-guide';
     const recovered = await submit(blocked.result, [alternative], 'intelligent-http-recovery');
     expect(recovered.result).toMatchObject({ state: 'answer_ready' });
-    expectPrintedPassages(recovered.result);
+    expectReviewedAnswer(recovered.result);
     expect(recovered.result.answer?.sources[0].url).toBe(alternative);
-    expect(acquire).toHaveBeenCalledTimes(2); expect(responsesCreate).toHaveBeenCalledTimes(3);
+    expect(acquire).toHaveBeenCalledTimes(2); expect(responsesCreate).toHaveBeenCalledTimes(ANSWER_STAGES.length);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
-  it('stops without inference when two sources lack the requested gameplay claim', async () => {
+  it('stops without a writer when two sources lack the requested gameplay claim', async () => {
+    reviewReading = pageAnswersNothing();
     await serve(); const started = await query();
     sourceHtml = `<html><title>${active.game}</title><body><article><p>In the game ${active.game}, players explore the village.</p><p>This page describes village scenery and background music. It contains no equipment acquisition instructions.</p></article></body></html>`;
     const first = await submit(started.result);
@@ -999,14 +1051,36 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     expect(acquire).toHaveBeenCalledTimes(1);
     const last = await submit(first.result, ['https://second.example.org/scenery'], 'intelligent-http-insufficient');
     expect(last.result.nextAction).toBe('stop'); expect(last.result.answer).toBeUndefined();
-    expect(last.result.evidenceSelected).toBe(false); expect(responsesCreate).not.toHaveBeenCalled();
+    expect(last.result).toMatchObject({ reason: 'QUESTION_COVERAGE_INSUFFICIENT', evidenceSelected: true, coverageSatisfied: false,
+      discovery: { recoveryRemaining: 0, replacementAllowed: false } });
+    // Each round reads what it acquired and finds the question unanswered.
+    expect(providerStages).toEqual(['reading', 'reading']); expect(responsesCreate).toHaveBeenCalledTimes(2);
     expect(acquire).toHaveBeenCalledTimes(2);
     expect(acquire.mock.calls.map(([, options]) => (options as { headers: { Host: string } }).headers.Host))
       .toEqual(['guides.example.org', 'second.example.org']);
     expect(modelsRetrieve).not.toHaveBeenCalled(); expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['a block bound to a source the server never offered', () => { inventedEvidence = true; }],
+    ['a printed citation the draft invented', () => { invalidCitation = true; }]
+  ] as const)('withholds %s after real Trinity without another inference attempt', async (_label, invent) => {
+    invent(); await serve(); const started = await query();
+    const invalid = await submit(started.result);
+    expect(invalid.result.answer).toBeUndefined(); expect(invalid.result.nextAction).toBe('stop');
+    // The answer check withheld this reply, so it is not reported as a provider outage.
+    expect(invalid.result).toMatchObject({ state: 'temporarily_unavailable', reason: 'INVALID_GENERATED_ANSWER' });
+    expect(invalid.statusCode).toBe(503);
+    expect(providerFailures()).toEqual([expect.objectContaining({ generationFailure: 'citation_rejected' })]);
+    expect(JSON.stringify(invalid)).not.toContain('[9]');
+    // The citation is checked before a review is paid for.
+    expect(providerStages).toEqual(['reading', 'intake', 'reasoning', 'final']);
+    expect(responsesCreate).toHaveBeenCalledTimes(4); expect(ingest).not.toHaveBeenCalled();
+  });
+
+  // The closed passage selection exists only as the rollback. This test goes when that mode is removed.
   it('withholds an invented evidence binding after real Trinity without another inference attempt', async () => {
+    process.env[evidenceMode] = 'legacy';
     // Citations are server-owned under the closed contract. The reply that can
     // still invent a source is a claim bound to evidence the server never offered.
     inventedEvidence = true; await serve(); const started = await query();
@@ -1020,7 +1094,9 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     expect(responsesCreate).toHaveBeenCalledTimes(3); expect(ingest).not.toHaveBeenCalled();
   });
 
+  // The closed passage selection exists only as the rollback. This test goes when that mode is removed.
   it('never prints a citation the draft invented: the selected passage carries its own source', async () => {
+    process.env[evidenceMode] = 'legacy';
     // The drafted answer cites a source that was never acquired. A draft has no
     // channel to the player, so the server prints the selected passage with [1].
     invalidCitation = true; await serve(); const started = await query();

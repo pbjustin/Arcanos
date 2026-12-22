@@ -235,8 +235,8 @@ export const swtorRegressionCases: SemanticCorpusCase[] = [
     reading: reading('article', liveRequest([guideSays]), [{ says: guideSays, evidence: [guideSays] }]), delivers: complementaryDelivers }),
   // The reward page has a plain title. The members differ only in its first sentence, which names the game each time.
   ...([['complementary-official-and-reward-page', activityLead, {}],
-    ['complementary-reward-page-names-update', updateLead, { residual: 'game identity: family scope' }],
-    ['complementary-reward-page-names-feature', featureLead, { residual: 'game identity: independent anchor' }]] as const).map(([id, intro, marker]) =>
+    ['complementary-reward-page-names-update', updateLead, {}],
+    ['complementary-reward-page-names-feature', featureLead, {}]] as const).map(([id, intro, marker]) =>
     control(id, 'complementary', {
       pages: [article('article', { rewards: '' }), communityRewards('SWTOR Expert Venture Rewards', intro, plainRewardPage)],
       answer: [plain[0], plain[1], { ...guideReward, cites: [plainRewardPage] }],
