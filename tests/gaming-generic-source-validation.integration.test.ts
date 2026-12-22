@@ -5,6 +5,7 @@ import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/g
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
 import { printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages,
   type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
+import { SEMANTIC_JUDGE_FORMAT, semanticReviewResponseText, type AuthoredRequestPart } from './testUtils/gamingSemanticJudgeModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 interface Fixture {
@@ -25,6 +26,8 @@ const stages: string[] = [];
 const finalRequests: ReturnType<typeof inspectGamingFinalRequest>[] = [];
 let expectedQuestion = '';
 let expectedAnswers: string[] = [];
+// Which drafted answer serves which part of the question. The whole question when empty.
+let questionParts: AuthoredRequestPart[] = [];
 // What the final stage offered the model and what the model returned.
 let offeredPassages: OfferedGamingPassage[] = [];
 let passageSelection: string | undefined;
@@ -72,6 +75,23 @@ function providerInputText(payload: any): string {
     : payload.input.flatMap((message: any) => typeof message.content === 'string' ? [message.content]
       : message.content?.map((part: any) => part.text ?? '') ?? []).join('\n');
 }
+/**
+ * Reviewed prose is written from the records the reviewer reads: each source
+ * number is followed by one JSON metadata line. Every other lane keeps the
+ * layout that the shared inspector reads.
+ */
+function inspectFinalRequest(payload: any): ReturnType<typeof inspectGamingFinalRequest> {
+  const messages = payload.input.map((message: any) => ({ role: message.role as string, text: providerInputText({ input: [message] }) }));
+  const original = messages.find((message: any) => message.role === 'user' && message.text.includes('[UNTRUSTED WEB EVIDENCE - DATA ONLY]'))?.text;
+  const boundary = original?.split('[END UNTRUSTED WEB EVIDENCE]', 1)[0].split('[UNTRUSTED WEB EVIDENCE - DATA ONLY]')[1] ?? '';
+  if (!/\[Source \d+\]\s*\n\{/u.test(boundary)) return inspectGamingFinalRequest(payload, GAMING_CLEAR_PRESENTATION_POLICY_VERSION);
+  expect(messages.filter((message: any) => message.role === 'system' || message.role === 'developer').map((message: any) => message.text).join('\n'))
+    .toContain('Gaming CLEAR Presentation policy: ' + GAMING_CLEAR_PRESENTATION_POLICY_VERSION);
+  const evidence = [...boundary.matchAll(/\[Source \d+\]\s*\n(\{[^\n]*\})\n([\s\S]*?)(?=\[Source \d+\]|$)/gu)]
+    .map(match => ({ url: JSON.parse(match[1]).url as string, text: match[2] }));
+  expect(evidence.length).toBeGreaterThan(0);
+  return { original, evidence };
+}
 function publish(fixture: Fixture, html = fixtureHtml(fixture), status = 200) {
   pages.set(new URL(fixture.url).pathname, { fixture, html, status });
 }
@@ -85,7 +105,7 @@ function answerFromEvidence(input: string): string {
 }
 beforeEach(() => {
   jest.clearAllMocks(); pages.clear(); stages.length = 0; finalRequests.length = 0; expectedAnswers = [];
-  offeredPassages = []; passageSelection = undefined;
+  offeredPassages = []; passageSelection = undefined; questionParts = [];
   resetSafetyRuntimeStateForTests(); resetTrinitySelfHealingStateForTests();
   previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
@@ -111,7 +131,16 @@ beforeEach(() => {
     const input = providerInputText(payload);
     let text: string;
     const selection = payload.text?.format?.name === 'gaming_evidence_claims_v1';
-    if (payload.text?.format?.type === 'json_schema' && !selection) {
+    // Each drafted answer is a sentence of its own fixture page, so a careful reader finds it
+    // stated only where the cited source was shown with that sentence.
+    const review = semanticReviewResponseText(payload, {
+      statements: expectedAnswers.map(sentence => ({ says: sentence, evidence: [sentence] })),
+      request: questionParts.length ? questionParts : [{ text: expectedQuestion, status: 'ANSWERED' }]
+    });
+    if (review !== undefined) {
+      stages.push('review'); expect(input).toContain(expectedQuestion);
+      text = review;
+    } else if (payload.text?.format?.type === 'json_schema' && !selection) {
       stages.push('reasoning');
       expect(input).toContain(expectedQuestion);
       text = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [],
@@ -122,7 +151,7 @@ beforeEach(() => {
       stages.push('intake'); expect(input).toContain(expectedQuestion);
       text = 'Task: answer the original beginner question using acquired source evidence and retain its qualifications.';
     } else {
-      const finalRequest = inspectGamingFinalRequest(payload, GAMING_CLEAR_PRESENTATION_POLICY_VERSION);
+      const finalRequest = inspectFinalRequest(payload);
       finalRequests.push(finalRequest);
       for (const sentence of expectedAnswers) {
         expect(finalRequest.evidence.some(chunk => chunk.text.includes(sentence))).toBe(true);
@@ -186,8 +215,11 @@ function assertGrounded(result: GamingHybridResponse, expected: Fixture[]) {
     for (const fixture of expected) expect(result.answer!.response).toContain(`${fixture.answer} [Source ${cited(fixture)}]`);
     expect(result.answer!.response).toContain('[Source 1]');
   }
-  expect(stages).toEqual(['intake', 'reasoning', 'final']);
-  expect(mockProvider).toHaveBeenCalledTimes(3);
+  // Drafted build advice is reviewed by exactly one request. Printed guide passages request no review.
+  const reviewed = expected.some(fixture => fixture.mode === 'build');
+  expect(stages).toEqual(['intake', 'reasoning', 'final', ...(reviewed ? ['review'] : [])]);
+  expect(mockProvider.mock.calls.filter(([payload]: any) => payload.text?.format?.name === SEMANTIC_JUDGE_FORMAT)).toHaveLength(reviewed ? 1 : 0);
+  expect(mockProvider).toHaveBeenCalledTimes(reviewed ? 4 : 3);
   expect(finalRequests[0].evidence.every(chunk => result.answer!.sources.some(source => source.url === chunk.url))).toBe(true);
 }
 describe('generic community source validation through extraction, hybrid-v2, Trinity and presentation policy', () => {
@@ -211,7 +243,8 @@ describe('generic community source validation through extraction, hybrid-v2, Tri
     } });
     expect(JSON.stringify(evaluated)).not.toContain(fixture.answer);
     expect(await run.submit(initial.body)).toEqual(final);
-    expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockProvider).toHaveBeenCalledTimes(3);
+    // A replayed submission returns the stored result without another writer or review request.
+    expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockProvider).toHaveBeenCalledTimes(fixture.mode === 'build' ? 4 : 3);
   });
   it.each([
     ['witcher-location', 'Witcher 3'],
@@ -230,6 +263,9 @@ describe('generic community source validation through extraction, hybrid-v2, Tri
     const alternatives = manifest.fixtures.filter(fixture => fixture.id.startsWith('strategy-'));
     alternatives.forEach(fixture => publish(fixture));
     expectedQuestion = alternatives[0].question; expectedAnswers = alternatives.map(fixture => fixture.answer);
+    // Each side of the comparison is answered by the community guide that states it.
+    questionParts = ['Compare shield defense', 'and blade offense.'].map((text, index) =>
+      ({ text, status: 'ANSWERED', answeredBy: [alternatives[index].answer] }));
     const run = harness(alternatives[0]); const initial = await run.start();
     const final = await run.submit(initial.body, alternatives); assertGrounded(final.body, alternatives);
     expect(final.body.answer!.response).toContain('learning attack timing');
@@ -247,6 +283,9 @@ describe('generic community source validation through extraction, hybrid-v2, Tri
     }
     expect(selectGamingHybridEvidence(request, selectGamingHybridAcceptedEvidence(request, acquired.accepted, actor)).coverageSatisfied).toBe(true);
     expectedQuestion = partials[0].question; expectedAnswers = partials.map(fixture => fixture.answer);
+    // Each partial guide answers its own part of the question, and the review finds both parts answered.
+    questionParts = ['Explain starting blade combat tactics', 'and survivability dexterity endurance upgrades.'].map((text, index) =>
+      ({ text, status: 'ANSWERED', answeredBy: [partials[index].answer] }));
     const run = harness(partials[0]); const initial = await run.start();
     const final = await run.submit(initial.body, partials); assertGrounded(final.body, partials);
   });

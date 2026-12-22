@@ -8,6 +8,7 @@ import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { deliverDraftedGamingAnswer, gamingPassageClaim, readOfferedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
+import { readOfferedSourceNumbers, SEMANTIC_JUDGE_FORMAT, semanticReviewCompletion, writeAuthoredProse } from './testUtils/gamingSemanticJudgeModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 const guideUrl = 'https://guides.example.org/elden-ring/equipment-load';
@@ -258,13 +259,34 @@ describe('ordinary Gaming negative controls through authenticated served MCP', (
 
   it('withholds multi-part generation when equipment load is supported but weapon improvement is absent', async () => {
     equipmentPage(); const run = harness();
+    // A faithful writer restates the equipment-load rule under its source and adds nothing about weapons.
+    mockTrinity.mockImplementation(async (providerRequest: any) => ({
+      result: writeAuthoredProse([{ text: pages.get(guideUrl)!.answer!, cites: [guideUrl] }],
+        readOfferedSourceNumbers(String(providerRequest.input.prompt))),
+      gamingPresentationPolicy: providerRequest.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } }
+    }));
+    // The page states that rule and says nothing about where to improve a weapon.
+    mockAuditCompletion.mockImplementationOnce(async (_client: unknown, params: any) => semanticReviewCompletion(params, {
+      statements: [{ says: 'Keep equipped weight below 70 percent of maximum equipment load to avoid heavy rolling',
+        evidence: ['keep your equipped weight below 70 percent of your maximum equipment load'] }],
+      request: [{ text: 'Explain how to avoid heavy rolling', status: 'ANSWERED' },
+        { text: 'and where to improve my weapon', status: 'NOT_ANSWERED' },
+        { text: 'in early Elden Ring.', status: 'CONTEXT' }]
+    }));
     const initial = await run.query({ question: 'Explain how to avoid heavy rolling and where to improve my weapon in early Elden Ring.' });
     const final = await run.submit(initial.result, guideUrl);
-    expect(final.result).toMatchObject({ coverageSatisfied: false, nextAction: 'search' });
-    expect(final.result.requirementSupport).toHaveLength(2);
-    expect(final.result.requirementSupport!.filter(item => item.evidenceIds.length > 0)).toHaveLength(1);
-    expect(final.result.missingCoverage).toEqual(['requested topic 2']);
-    assertNoAnswer(final.result); expect(mockTrinity).not.toHaveBeenCalled();
+    // An unanswered part of the question withholds the whole answer and starts bounded discovery.
+    expect(final.result).toMatchObject({ state: 'discovery_required', coverageSatisfied: false, nextAction: 'search',
+      reason: 'QUESTION_COVERAGE_INSUFFICIENT', gapAssessmentStatus: 'assessed' });
+    // The handoff names only the unanswered part, in the player's own words.
+    expect(final.result.missingCoverage).toEqual(['and where to improve my weapon']);
+    // The review reports no per-topic word-overlap support. The equipment-load page stays the only selected evidence.
+    expect(final.result.requirementSupport).toEqual([]);
+    expect(final.result.selectedCandidateIds).toEqual([final.result.candidates![0].candidateId]);
+    expect(final.result.selectedEvidenceIds).toEqual([`${final.result.candidates![0].candidateId}:0`]);
+    // The refusal costs exactly one writer run and one review request.
+    assertNoAnswer(final.result); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(mockAuditCompletion.mock.calls.map(([, params]: any) => params.responsesTextFormat?.name)).toEqual([SEMANTIC_JUDGE_FORMAT]);
   });
 
   it('cannot present a patch-sensitive claim as current without official currentness evidence', async () => {

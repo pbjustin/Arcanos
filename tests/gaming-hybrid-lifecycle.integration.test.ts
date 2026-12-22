@@ -9,6 +9,7 @@ import { GamingResolvedSourceHarness } from './testUtils/gamingResolvedSourceHar
 import { deliverDraftedGamingAnswer, gamingPassageClaim, readOfferedGamingPassages,
   type GamingEvidenceClaim, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import { createGamingLifecycleDrain } from './testUtils/gamingLifecycleDrain.js';
+import { SEMANTIC_JUDGE_FORMAT, readOfferedSemanticReview, readOfferedSourceNumbers, semanticReviewCompletion } from './testUtils/gamingSemanticJudgeModel.js';
 import { gamingClearHash } from '../src/shared/gaming/gamingClearPolicy.js';
 import type { GamingHybridResult } from '../src/services/gamingHybridKnowledge.js';
 
@@ -18,6 +19,8 @@ const PASSAGE = 'At the obsidian observatory, rotate the silver telescope toward
 const mockHttp = jest.fn();
 const mockTrinity = jest.fn();
 const mockAuditCompletion = jest.fn();
+/** The text format of every audit-lane request, in order. */
+const auditFormats = () => mockAuditCompletion.mock.calls.map(([, params]: any) => params?.responsesTextFormat?.name);
 
 function presentationResult(result: string) {
   return { result, gamingPresentationPolicy: 'gaming-clear-presentation/v1' as const,
@@ -447,7 +450,12 @@ describe('Gaming hybrid durable lifecycle', () => {
     jest.spyOn(logger, 'info').mockImplementation(() => undefined);
     jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
     jest.spyOn(logger, 'error').mockImplementation(() => undefined);
-    mockAuditCompletion.mockImplementation(() => { throw new Error('The retired Gaming answer audit was dispatched.'); });
+    mockAuditCompletion.mockImplementation((_client: unknown, params: any) => {
+      // Every reviewed answer in this suite repeats its own acquired guide word for word, so its review is supported.
+      const review = semanticReviewCompletion(params);
+      if (review) return review;
+      throw new Error('The retired Gaming answer audit was dispatched.');
+    });
     mockTrinity.mockImplementation((providerRequest: any) => {
       // Search and refresh can place the applicable patch before the guide.
       // Only the gameplay source supports the quoted telescope procedure.
@@ -530,7 +538,8 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(result.body.effectivePatch).toBeUndefined();
     expect(mockHttp).toHaveBeenCalledTimes(1);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    // Model-written build prose gets exactly one semantic review and no other audit request.
+    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(result.body.answer?.response).toContain(result.body.qualification);
     expect(mockTrinity).toHaveBeenCalledWith(expect.objectContaining({
       context: expect.objectContaining({ runOptions: expect.objectContaining({ gamingPresentationPolicy: 'gaming-clear-presentation/v1' }) })
@@ -673,7 +682,8 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(verified.body.answer?.response).toContain('[Source 1]');
     expect(verified.body.answer?.sources.map(source => source.url)).toEqual([guideUrl]);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    // Model-written build prose gets exactly one semantic review and no other audit request.
+    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.currentness.operation_started')).toHaveLength(1);
     expect((await workflow.candidates(officialRequest, context)).body.answer).toEqual(verified.body.answer);
     expect((await workflow.candidates({ ...officialRequest, idempotencyKey: 'failed-index-extra-round' }, context)).status).toBe(409);
@@ -712,7 +722,8 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect((await workflow.candidates({ ...officialRequest, idempotencyKey: 'registry-extra-round' }, context)).status).toBe(409);
     expect(mockHttp).toHaveBeenCalledTimes(5);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    // One answer gets one semantic review. Replays of it request none.
+    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     const lifecycle = jest.mocked(logger.info).mock.calls;
     expect(lifecycle.filter(([event]) => event === 'gaming.currentness.operation_started')).toHaveLength(1);
     expect(lifecycle.filter(([event]) => event === 'gaming.currentness.exhausted')).toHaveLength(0);
@@ -741,8 +752,14 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(mockTrinity).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['relevant records', 'applicability only', 'contradictory metadata'] as const)(
-    'refreshes a submitted same-URL official index through authenticated HTTP: %s', async refreshShape => {
+  it.each([
+    ['relevant records', 'reviewed'], ['applicability only', 'reviewed'], ['contradictory metadata', 'reviewed'],
+    // The temporary rollback mode writes from the index beside the guide. These rows go when that mode is removed.
+    ['relevant records', 'legacy'], ['applicability only', 'legacy']
+  ] as const)('refreshes a submitted same-URL official index through authenticated HTTP: %s (%s prose)', async (refreshShape, prose) => {
+    const savedMode = process.env.ARCANOS_GAMING_EVIDENCE_JUDGE;
+    if (prose === 'legacy') process.env.ARCANOS_GAMING_EVIDENCE_JUDGE = 'legacy';
+    try {
       const game = 'Star Wars: The Old Republic';
       const guideUrl = 'https://guides.example.org/swtor-healer-talents';
       const indexUrl = 'https://www.swtor.com/patchnotes';
@@ -772,11 +789,8 @@ describe('Gaming hybrid durable lifecycle', () => {
           headers: { 'content-type': 'text/html' } };
       });
       mockTrinity.mockImplementation((providerRequest: any) => {
-        const sourceBlocks = String(providerRequest.input.prompt).split(/(?=^\[Source \d+\])/mu);
-        const guideBlock = sourceBlocks.find(block => block.startsWith('[Source ')
-          && block.split(/\r?\n/u).includes(`URL: ${guideUrl}`));
-        expect(guideBlock).toBeDefined();
-        guideSourceNumber = Number(/^\[Source (\d+)\]/u.exec(guideBlock!)![1]);
+        guideSourceNumber = readOfferedSourceNumbers(String(providerRequest.input.prompt)).get(guideUrl);
+        expect(guideSourceNumber).toBeDefined();
         return draftedAnswer(providerRequest, `${guideText} [Source ${guideSourceNumber}]`);
       });
       const workflow = createHttpWorkflow();
@@ -821,9 +835,23 @@ describe('Gaming hybrid durable lifecycle', () => {
         expect(providerInput).toContain('7.0.1');
         expect(providerInput).not.toContain(oldMarker);
         expect(providerInput).toContain('healer talents support sustained group healing');
-        expect(providerInput).toContain(indexUrl);
-        expect(providerInput).toContain(refreshShape === 'applicability only'
-          ? 'Backend-verified official release index; applicability verification only. Applicable patch: 7.0. Applicable build: 7.0.1.' : freshMarker);
+        const backendAttestation = 'Backend-verified official release index; applicability verification only. Applicable patch: 7.0. Applicable build: 7.0.1.';
+        if (prose === 'legacy') {
+          expect(providerInput).toContain(indexUrl);
+          expect(providerInput).toContain(refreshShape === 'applicability only' ? backendAttestation : freshMarker);
+        } else {
+          // Reviewed prose is written and reviewed from gameplay evidence alone. The release index attests
+          // applicability: it stays a listed source and decides the status above, and is evidence for no statement.
+          const offered = readOfferedSourceNumbers(String((mockTrinity.mock.calls[0][0] as any).input.prompt));
+          expect([...offered]).toEqual([[guideUrl, guideSourceNumber]]);
+          const review = readOfferedSemanticReview(String((mockAuditCompletion.mock.calls[0][1] as any).messages[1].content));
+          expect(review.passages.length).toBeGreaterThan(0);
+          expect(review.passages.every(passage => passage.source === guideSourceNumber)).toBe(true);
+          expect(review.blocks.flatMap(block => block.sources)).toEqual([guideSourceNumber]);
+          for (const text of [providerInput, JSON.stringify(review)]) {
+            for (const indexText of [indexUrl, freshMarker, backendAttestation]) expect(text).not.toContain(indexText);
+          }
+        }
         presentedSourceId = freshIndexId;
       }
       const sqlReads = database.queries.length;
@@ -839,7 +867,8 @@ describe('Gaming hybrid durable lifecycle', () => {
       expect((await workflow.candidates({ ...gameplayRequest, idempotencyKey: 'same-url-refresh-extra-gameplay' }, context)).status).toBe(409);
       expect(acquisitionPaths).toEqual(['/swtor-healer-talents', '/patchnotes', '/patchnotes']);
       expect(mockTrinity).toHaveBeenCalledTimes(conflict ? 0 : 1);
-      expect(mockAuditCompletion).not.toHaveBeenCalled();
+      // The written answer gets one semantic review. A currentness conflict stops before any provider request.
+      expect(auditFormats()).toEqual(conflict || prose === 'legacy' ? [] : [SEMANTIC_JUDGE_FORMAT]);
       expect(database.queries).toHaveLength(sqlReads);
       expect(database.queries.some(sql => /^(?:INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/iu.test(sql))).toBe(false);
       expect(database.source).toBeUndefined();
@@ -849,7 +878,7 @@ describe('Gaming hybrid durable lifecycle', () => {
       expect(operations.size).toBe(0);
       const currentnessOperationCount = jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.currentness.operation_started').length;
       expect(currentnessOperationCount).toBe(1);
-      if (process.env.GAMING_CURRENTNESS_REFRESH_HTTP_PROOF_PATH && refreshShape === 'relevant records') {
+      if (process.env.GAMING_CURRENTNESS_REFRESH_HTTP_PROOF_PATH && refreshShape === 'relevant records' && prose === 'reviewed') {
         writeFileSync(process.env.GAMING_CURRENTNESS_REFRESH_HTTP_PROOF_PATH, JSON.stringify({
           proof: 'gaming-currentness-same-url-refresh-http/v2',
           scope: 'real authenticated HTTP router, resolver, extraction, CLEAR and workflow; synthetic DNS/publisher/SQL/provider boundaries',
@@ -858,7 +887,10 @@ describe('Gaming hybrid durable lifecycle', () => {
           presentedSourceId, replacedSourceId: oldIndexId
         }, null, 2));
       }
-    });
+    } finally {
+      if (savedMode === undefined) delete process.env.ARCANOS_GAMING_EVIDENCE_JUDGE; else process.env.ARCANOS_GAMING_EVIDENCE_JUDGE = savedMode;
+    }
+  });
 
   it.each(['forbidden', 'decoded_limit'] as const)('terminates honestly when the required article acquisition fails: %s', async articleFailure => {
     const { workflow, verified, officialRequest } = await mageCurrentnessLifecycle(undefined, {
@@ -896,7 +928,8 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(verified.body.answer?.response).toContain('[Source 1]');
     expect(verified.body.answer?.sources.map(source => source.url)).toEqual(expect.arrayContaining([guideUrl, indexUrl]));
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    // Model-written build prose gets exactly one semantic review and no other audit request.
+    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(mockTrinity.mock.calls[0][0]).toMatchObject({ input: { body: { platform: 'PC', region: 'EU', mode: 'build' } } });
     const official = { contractVersion, workflowId: missing.body.workflowId, idempotencyKey: 'mage-official-fixture',
       discoveryType: 'currentness_verification', candidates: [{ url: indexUrl }, { url: articleUrl }] };
@@ -907,7 +940,8 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect((await workflow.candidates({ ...official, idempotencyKey: 'second-official-operation' }, context)).status).toBe(409);
     expect(mockHttp).toHaveBeenCalledTimes(5);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    // Replays and a refused second operation request no further review.
+    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(jobs.size).toBe(0);
     expect(database.queries.some(sql => /^(?:INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/iu.test(sql))).toBe(false);
   });
@@ -963,7 +997,8 @@ describe('Gaming hybrid durable lifecycle', () => {
     }
     expect(mockHttp).toHaveBeenCalledTimes(5);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    // One answer gets one semantic review. Replays of it request none.
+    expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(jobs.size).toBe(0);
     expect(database.records).toHaveLength(0);
     expect(database.revisions).toHaveLength(0);
@@ -1027,7 +1062,8 @@ describe('Gaming hybrid durable lifecycle', () => {
     }
     expect(mockHttp).toHaveBeenCalledTimes(5);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    // Build prose gets one semantic review. The guide prints acquired passages and gets none.
+    expect(auditFormats()).toEqual(expected.mode === 'guide' ? [] : [SEMANTIC_JUDGE_FORMAT]);
     expect(database.queries).toHaveLength(sqlCalls);
     expect(jobs.size).toBe(0);
     expect(database.queries.some(sql => /^(?:INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/iu.test(sql))).toBe(false);

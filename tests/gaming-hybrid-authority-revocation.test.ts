@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { judgeStubbedGamingAnswer } from './testUtils/gamingJudgedGeneration.js';
 import type { GamingSourceAuthoritySnapshot, GamingSourceAuthoritySnapshotInput,
   QueryActiveGamingKnowledgeOptions } from '../src/core/db/repositories/gamingSourceRepository.js';
 import type { GamingHybridDependencies, GamingHybridResult } from '../src/services/gamingHybridKnowledge.js';
@@ -56,15 +57,32 @@ function setup(version: Version = 'gaming-hybrid-v2', question = 'Where is the c
     const knowledge = prepared!.knowledge;
     const evidenceAssessment = assessGamingClearEvidence(input, knowledge, { actorScopeHash: prepared!.actorScopeHash,
       allowAdvisoryFreshness: prepared!.advisoryFreshnessAllowed, requireRequestCoverage: prepared!.requireRequestCoverage });
-    expect(evidenceAssessment.decision).toBe('accept');
-    const response = `${question.includes('silver lever') ? `${keyProse} ${leverProse}` : keyProse} [Source 1]`;
+    // Evidence that word overlap cannot match to every part of the question reaches the writer with claim support pending.
+    if (!prepared!.semanticLane) expect(evidenceAssessment.decision).toBe('accept');
+    // A faithful writer restates only what each acquired guide states, under that guide's citation.
+    const response = knowledge.sources.map((source, index) =>
+      `${source.url === leverUrl ? leverProse : keyProse} [Source ${index + 1}]`).join('\n\n');
     const binding = { policyVersion: 'gaming-clear-presentation/v1' as const, subjectHash: gamingClearHash(response),
       contextFingerprint: evidenceAssessment.contextFingerprint, evidenceSubjectHash: evidenceAssessment.subjectHash };
-    return { ok: true, route: 'gaming', mode: 'guide', data: { response, sources: knowledge.sources,
+    // The pipeline returns such prose with a verdict. A careful reader finds each guide's
+    // own sentences stated, and a part of the question answered only by a guide that was acquired.
+    const acquired = (url: string) => knowledge.sources.some(source => source.url === url);
+    const reading = { statements: [
+      { says: 'The copper key is inside the practice chest', evidence: ['The copper key is inside the practice chest'] },
+      { says: 'Collect the copper key', evidence: ['Collect the copper key'] },
+      { says: 'The silver lever is beside the northern practice gate', evidence: ['The silver lever is beside the northern practice gate'] },
+      { says: 'Pull the silver lever', evidence: ['Pull the silver lever'] }],
+    request: question.includes('silver lever') ? [
+      { text: 'Where are the copper key', status: acquired(keyUrl) ? 'ANSWERED' as const : 'NOT_ANSWERED' as const,
+        answeredBy: ['The copper key is inside the practice chest', 'Collect the copper key'] },
+      { text: 'and silver lever?', status: acquired(leverUrl) ? 'ANSWERED' as const : 'NOT_ANSWERED' as const,
+        answeredBy: ['The silver lever is beside the northern practice gate', 'Pull the silver lever'] }]
+      : [{ text: question, status: 'ANSWERED' as const }] };
+    return judgeStubbedGamingAnswer(input, prepared, { ok: true, route: 'gaming', mode: 'guide', data: { response, sources: knowledge.sources,
       grounding: { groundingStatus: 'grounded', requestedSourceCount: 0, fetchedSourceCount: knowledge.sources.length,
         fetchedSuppliedSourceCount: 0, usableSourceCount: knowledge.sources.length, citableSourceCount: knowledge.sources.length,
         selectedChunkCount: knowledge.evidence!.length, suppliedEvidenceSourceCount: 0, groundedInSuppliedEvidence: false },
-      [GAMING_PRESENTED_ANSWER]: binding } };
+      [GAMING_PRESENTED_ANSWER]: binding } }, { reading });
   });
   const workflow = createGamingHybridWorkflow({ retrieve, evaluateCandidates: evaluate, generate, ingest: forbiddenWrite as never });
   const query = { contractVersion: version, idempotencyKey: 'authority-query', game, mode: 'guide' as const,
@@ -264,7 +282,9 @@ describe('hybrid accepted-artifact durable authority revocation', () => {
     expect(initial.body).toMatchObject({ nextAction: 'search', coverageSatisfied: false,
       discovery: { round: 1, maxRounds: 2, recoveryRemaining: 1 } });
     expect(initial.body.candidates?.[0].candidateId).toEqual(expect.any(String));
-    expect(fixture.generate).not.toHaveBeenCalled();
+    expect(initial.body.missingCoverage).toEqual(['and silver lever']);
+    // The review, not word overlap, found the lever unanswered: one draft was written and withheld.
+    expect(fixture.generate).toHaveBeenCalledTimes(1);
     authority.set(keyUrl, held);
     const recovery = fixture.submission(first.body.workflowId!, initial.body.revision, true);
     expectWithheld(await fixture.workflow.candidates(recovery, context));
@@ -272,7 +292,8 @@ describe('hybrid accepted-artifact durable authority revocation', () => {
     expect(fixture.evaluate.mock.calls.length).toBeLessThanOrEqual(2);
     for (const [, callContext] of fixture.evaluate.mock.calls)
       expect(callContext.maxElapsedMs).toBeLessThanOrEqual(GAMING_HYBRID_V2_LIMITS.candidateTimeoutMs);
-    expect(http.mock.calls.length).toBeLessThanOrEqual(2); expect(fixture.generate).not.toHaveBeenCalled();
+    // Nothing is written from the held source after its authority changed.
+    expect(http.mock.calls.length).toBeLessThanOrEqual(2); expect(fixture.generate).toHaveBeenCalledTimes(1);
   });
 
   it('does not regenerate a failed v1 operation from revoked retained evidence', async () => {

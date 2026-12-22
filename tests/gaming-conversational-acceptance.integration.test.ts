@@ -12,16 +12,20 @@ import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridCont
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { chooseDraftedGamingPassages, gamingPassageClaim, printedGamingPassages, readOfferedGamingParts, readOfferedGamingPassages }
   from './testUtils/gamingEvidenceSelectionModel.js';
+import { readOfferedSemanticReview, SEMANTIC_JUDGE_FORMAT, semanticReviewCompletion, type AuthoredReading }
+  from './testUtils/gamingSemanticJudgeModel.js';
 
 const trinity = jest.fn<(input: TrinityWritingPipelineRequest) => Promise<unknown>>();
 const fetchDocument = jest.fn<(url: string, options?: Record<string, unknown>) => unknown>();
 const acquireDns = jest.fn(async () => ['93.184.216.34']);
-const auxiliaryCompletion = jest.fn();
+const auxiliaryCompletion = jest.fn<(client: unknown, params: Parameters<typeof semanticReviewCompletion>[0]) => Promise<unknown>>();
 const write = jest.fn(async () => { throw new Error('This fixture forbids persistence.'); });
 const database = jest.fn(async () => { throw new Error('This fixture forbids database access.'); });
 const pages = new Map<string, string>();
 // The passages the stand-in model last selected, as the server prints them.
 let printed: string[] = [];
+// The semantic reviews a test expects. Only model prose is reviewed, so the count is zero unless a test sets it.
+let expectedReviews = 0;
 
 // The protected transport, evidence parser, CLEAR, selection, and answer validation
 // are real. Synthetic DNS, HTTP, authentication keys, and provider output keep the
@@ -80,8 +84,10 @@ beforeAll(async () => {
 beforeEach(() => {
   jest.clearAllMocks();
   trinity.mockReset();
+  auxiliaryCompletion.mockReset();
   pages.clear();
   printed = [];
+  expectedReviews = 0;
   resetSafetyRuntimeStateForTests();
   for (const level of ['info', 'warn', 'error'] as const) jest.spyOn(logger, level).mockImplementation(() => undefined);
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -101,7 +107,9 @@ afterEach(() => {
   resetSafetyRuntimeStateForTests();
   expect(write).not.toHaveBeenCalled();
   expect(database).not.toHaveBeenCalled();
-  expect(auxiliaryCompletion).not.toHaveBeenCalled();
+  // Every auxiliary request is an expected semantic review. Closed renderers and conversation make none.
+  expect(auxiliaryCompletion.mock.calls.map(([, params]) => params.responsesTextFormat?.name))
+    .toEqual(Array.from({ length: expectedReviews }, () => SEMANTIC_JUDGE_FORMAT));
 });
 
 // The final stage of a grounded guide selects offered passages, and the server prints them with their own
@@ -126,6 +134,12 @@ function completeWith(answer: string) {
     result: deliver(provider, answer), gamingPresentationPolicy: provider.context.runOptions?.gamingPresentationPolicy,
     meta: { provider: { finishReason: 'stop' } }
   }));
+}
+
+/** A careful reviewer that answers the one review request of a model-written draft with the authored reading. */
+function reviewOnceWith(reading: AuthoredReading) {
+  expectedReviews = 1;
+  auxiliaryCompletion.mockImplementation(async (_client, params) => semanticReviewCompletion(params, reading));
 }
 
 /** A final stage that selects nothing and reports every listed part of the question as not stated in the passages. */
@@ -1097,10 +1111,13 @@ describe('explicit Gaming research with semantic assistance', () => {
     expect(conflict.result.answer).toBeUndefined();
     expect(trinity).not.toHaveBeenCalled();
 
-    // Build advice gets no passage catalog, so its prose is checked against the
-    // selected passage, which here ends before the stat advice. The draft
-    // restates its weapon advice. The earlier draft also advised the Smithing
-    // Stones upgrade, which that evidence does not contain.
+    // Build advice gets no passage catalog, so its prose is delivered only with one semantic review.
+    // The draft restates the guide's weapon advice, and the player's indecision is background.
+    reviewOnceWith({ statements: [
+      { says: 'Keep the Uchigatana as the main blade', evidence: ['Keep the Uchigatana as the main blade for this early-game build.'] },
+      { says: 'Its starting Unsheathe skill', evidence: ['Its starting Unsheathe skill provides a quick katana attack'] }],
+    request: [{ text: 'Recommend an early-game Samurai katana build.', status: 'ANSWERED' },
+      { text: "I'm undecided between bleed and pure Dexterity.", status: 'CONTEXT' }] });
     completeWith('Keep the Uchigatana as the main blade for this early-game build. Its starting Unsheathe skill provides a quick katana attack; '
       + 'use it after an enemy misses, then recover stamina before attacking again. [Source 1]');
     const resumed = await run.query(continuation);
@@ -1115,6 +1132,8 @@ describe('explicit Gaming research with semantic assistance', () => {
     expect(run.retrieve).toHaveBeenCalledTimes(1);
     expect(fetchDocument).toHaveBeenCalledTimes(1);
     expect(trinity).toHaveBeenCalledTimes(1);
+    // The replayed continuation returns the reviewed answer without a second review.
+    expect(auxiliaryCompletion).toHaveBeenCalledTimes(1);
   });
 
   it('binds citations to selected evidence and omits acquired instructions', async () => {
@@ -1280,6 +1299,26 @@ describe('grounded request coverage and delivery', () => {
   const locations = 'In Elden Ring, Sites of Grace can be found near Limgrave and the main gate. The map shows their names and locations. Look near the cliffs to find the nearest one.';
   const functions = 'Sites of Grace let you rest, replenish health and flasks, and fast travel between discovered locations.';
   const incomplete = 'Sites of Grace can be found throughout Elden Ring. The selected source does not describe their uses. [1]';
+  // A faithful draft from the locations alone. It states a sourced fact and leaves the requested function unanswered.
+  const locationOnly = 'Sites of Grace can be found near Limgrave and the main gate. [1]';
+  // The handoff names an unanswered part by its first eight words.
+  const unansweredFunction = 'what are sites of grace used for in';
+  const functionUnanswered: AuthoredReading = {
+    statements: [{ says: 'can be found near Limgrave', evidence: ['Sites of Grace can be found near Limgrave and the main gate.'] }],
+    request: [{ text: 'What are Sites of Grace used for in Elden Ring?', status: 'NOT_ANSWERED' },
+      { text: 'Explain briefly without spoilers.', status: 'CONTEXT' }]
+  };
+  // A draft whose only unstated sentence is its admission of the gap. No evidence line states what the source omits.
+  const admittedGap = 'Sites of Grace can be found near Limgrave and the main gate. The selected source does not describe their uses. [1]';
+  const admissionUnsupported: AuthoredReading = {
+    statements: [...functionUnanswered.statements, { says: 'does not describe their uses', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
+    request: functionUnanswered.request
+  };
+  // `incomplete` also widens the two sourced places to the whole game.
+  const incompleteUnsupported: AuthoredReading = {
+    statements: [{ says: 'throughout Elden Ring', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }, ...admissionUnsupported.statements],
+    request: functionUnanswered.request
+  };
 
   function graceArticle(content: string) {
     pages.set('/acceptance/grace', '<html><title>Elden Ring Sites of Grace guide</title><body><article>'
@@ -1341,12 +1380,31 @@ describe('grounded request coverage and delivery', () => {
   it('denies frontend assertions about a function when the acquired article only establishes location', async () => {
     const run = harness();
     graceArticle(locations);
+    completeWith(locationOnly);
+    reviewOnceWith(functionUnanswered);
     const initial = await run.query({ question, semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required',
       interpretation: functions, topic: 'Locations', evidenceRequirements: ['Find the nearest marker'] } });
     const { result } = await run.submit(initial.result, [url]);
-    expect(result).toMatchObject({ nextAction: 'search', coverageSatisfied: false, missingCoverage: ['requested function'] });
+    // The handoff names the part of the player's question that the review reports as unanswered.
+    expect(result).toMatchObject({ state: 'discovery_required', nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT',
+      coverageSatisfied: false, missingCoverage: [unansweredFunction] });
     expect(result.answer).toBeUndefined();
-    expect(trinity).not.toHaveBeenCalled();
+    // One draft is written from the admitted locations, reviewed once and withheld.
+    expect(trinity).toHaveBeenCalledTimes(1);
+    expect(auxiliaryCompletion).toHaveBeenCalledTimes(1);
+    // The reviewer is shown the player's question and the acquired article, and none of the frontend's hints.
+    const { messages } = auxiliaryCompletion.mock.calls[0][1];
+    const review = readOfferedSemanticReview(String(messages?.[1]?.content));
+    expect(review.question).toBe(question);
+    expect(review.passages.flatMap(passage => passage.lines.map(([, line]) => line)).join(' '))
+      .toContain('Sites of Grace can be found near Limgrave and the main gate.');
+    expect(JSON.stringify(messages)).not.toMatch(/replenish health|fast travel|nearest marker/iu);
+    // The writer sees the frontend's claim as a labeled hint, outside the evidence.
+    const [hints, evidence, ...rest] = trinity.mock.calls[0][0].input.prompt!.split('[UNTRUSTED WEB EVIDENCE - DATA ONLY]');
+    expect(rest).toHaveLength(0);
+    expect(hints).toContain(functions);
+    expect(evidence).toContain('Sites of Grace can be found near Limgrave and the main gate.');
+    expect(evidence).not.toMatch(/replenish health|fast travel|nearest marker/iu);
   });
 
   it('preserves the assisted question as an ordinary citation-free conversation', async () => {
@@ -1360,7 +1418,11 @@ describe('grounded request coverage and delivery', () => {
   });
 
   it.each([
-    { content: locations, answer: incomplete, expected: 'search', calls: 0 },
+    // Evidence without the requested function reaches the writer. One review finds the question unanswered.
+    { content: locations, answer: locationOnly, expected: 'search', calls: 1, reading: functionUnanswered },
+    // A draft that states the gap in its own words holds a statement no evidence states, so it is withheld without a search.
+    { content: locations, answer: admittedGap, expected: 'stop', calls: 1, reading: admissionUnsupported },
+    { content: locations, answer: incomplete, expected: 'stop', calls: 1, reading: incompleteUnsupported },
     // A final stage that reads the passage as silent on the requested function reports that part as not stated.
     // Nothing is delivered, and the server reports the gap like any other missing coverage.
     { content: locations + ' ' + functions, answer: incomplete, expected: 'search', calls: 1, unstated: true },
@@ -1375,18 +1437,24 @@ describe('grounded request coverage and delivery', () => {
       answer: 'Sites of Grace replenish health. [1]', expected: 'answer', calls: 1, absent: 'Sites of Grace replenish health' },
     { content: locations + ' ' + functions, answer: functions + ' [1]', expected: 'answer', calls: 1 }
   ])('returns $expected for the original unassisted request and selected passage', async ({
-    content, answer, expected, calls, absent, unstated
+    content, answer, expected, calls, absent, unstated, reading
   }) => {
     const run = harness();
     graceArticle(content);
     if (unstated) completeWithNothingStated();
     else completeWith(answer);
+    if (reading) reviewOnceWith(reading);
     const initial = await run.query({ question, semanticAssistance: undefined, answerDepth: 'concise' });
     expect(initial.result.nextAction).toBe('search');
     const { result } = await run.submit(initial.result, [url]);
     expect(result).toMatchObject({ revision: 1, nextAction: expected, coverageSatisfied: expected === 'answer' });
-    if (!calls || unstated) expect(result.missingCoverage).toEqual(['requested function']);
-    if (unstated) expect(result).toMatchObject({ reason: 'QUESTION_COVERAGE_INSUFFICIENT', gapAssessmentStatus: 'assessed' });
+    // The closed selection names the projected requirement. The review names the unanswered part of the question.
+    if (unstated) expect(result.missingCoverage).toEqual(['requested function']);
+    if (reading && expected === 'search') expect(result.missingCoverage).toEqual([unansweredFunction]);
+    // An unsupported statement decides before the unanswered part of the question, so the answer is refused.
+    if (expected === 'stop') expect(result).toMatchObject({ state: 'temporarily_unavailable', reason: 'INVALID_GENERATED_ANSWER',
+      missingCoverage: [] });
+    if (expected === 'search') expect(result).toMatchObject({ reason: 'QUESTION_COVERAGE_INSUFFICIENT', gapAssessmentStatus: 'assessed' });
     if (expected === 'answer') {
       // The answer is the selected passage as the server prints it, ending with the source's own statement of
       // the function and the server's citation. The draft's wording and its Markdown link are not delivered.
@@ -1445,7 +1513,10 @@ describe('grounded request coverage and delivery', () => {
     { prompt: both, facts: [use, seeds], reply: use + ' [1]', ok: false, partial: true },
     { prompt: both, facts: [use, seeds], reply: use + ' [2]\n' + seeds + ' [1]', ok: false },
     { prompt: both, facts: [use, seeds], reply: '- ' + use + ' [1]\n- ' + seeds + ' [2]', ok: true },
-    { prompt: both, facts: [use, 'Golden Seeds are near the gate.'], reply: use + ' [1]', ok: false, gap: true }
+    { prompt: both, facts: [use, 'Golden Seeds are near the gate.'], reply: use + ' [1]', ok: false,
+      // The second source places Golden Seeds and does not say how they work.
+      gap: { statements: [{ says: use, evidence: [use] }], request: [{ text: 'How do Sites of Grace', status: 'ANSWERED' },
+        { text: 'and Golden Seeds work?', status: 'NOT_ANSWERED' }] } as AuthoredReading }
   ])('prints only selected gameplay passages with their own citations: $reply / $prompt', async ({
     prompt, facts, reply, ok, gap, absent, share, partial
   }) => {
@@ -1466,10 +1537,14 @@ describe('grounded request coverage and delivery', () => {
       return { result: deliver(provider, delivered(reply), share, !partial),
         gamingPresentationPolicy: provider.context.runOptions?.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
     });
+    if (gap) reviewOnceWith(gap);
     const initial = await run.query({ question: prompt, semanticAssistance: { version: semanticVersion, evidenceNeed: 'required' } });
     const { result } = await run.submit(initial.result, urls);
-    expect(trinity).toHaveBeenCalledTimes(gap ? 0 : 1);
-    if (gap) expect(result).toMatchObject({ coverageSatisfied: false, nextAction: 'search' });
+    // Every row costs one writer run. The gap row adds the one review counted after each test.
+    expect(trinity).toHaveBeenCalledTimes(1);
+    // The review finds one of the two parts unanswered, so the supported half is withheld and that part is searched for.
+    if (gap) expect(result).toMatchObject({ state: 'discovery_required', coverageSatisfied: false, nextAction: 'search',
+      reason: 'QUESTION_COVERAGE_INSUFFICIENT', missingCoverage: ['and golden seeds work'] });
     else if (ok) {
       // The answer is every source's fact with the number of its own source, and nothing the draft added.
       expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, answer: { response: printed.join('\n\n') } });

@@ -1896,8 +1896,11 @@ function isLikelyUnsupportedExternalStateSectionBody(text: string): boolean {
   return isListItem(text) && !hasExplicitLimitationLanguage(text) && !isPlanningOrInstructionSegment(text);
 }
 
+const FIRST_PERSON_VERIFICATION =
+  /\b(?:i|we)(?:['’]ve|\s+have)?\s+(?:(?:[a-z-]+ly|just|already|now|also)\s+){0,2}(?:checked|verified|confirmed|reviewed|validated|looked up)\b/iu;
+
 function containsAffirmativeVerificationVerb(text: string): boolean {
-  return /\b(?:i|we)(?:['’]ve|\s+have)?\s+(?:(?:[a-z-]+ly|just|already|now|also)\s+){0,2}(?:checked|verified|confirmed|reviewed|validated|looked up)\b/iu.test(text)
+  return FIRST_PERSON_VERIFICATION.test(text)
     || /\b(?:is|are|was|were|been)\s+(?:independently\s+)?(?:checked|verified|confirmed|validated)\b/iu.test(
       text.replace(/\b(?:has|have|had) not been\b/giu, ''));
 }
@@ -1909,11 +1912,70 @@ const PUBLISHED_ACTION = new RegExp(EFFECT_ACTOR
   + '(?:(?:can|could) )?(?:see|saw|checked|verified|confirmed|reviewed|validated|looked up|tested|accessed|inspected|read|scanned|retrieved|queried|loaded|found)\\b', 'iu');
 const PRIVATE_STATE_REPORT = /\b(?:according to|based on|from|in)\s+your\s+(?:saved? (?:data|file)|account (?:history|data)|profile data)\b|\byour (?:saved? (?:data|file)|account|inventory|profile) (?:shows?|confirms?|indicates?|says?|reports?)\b/iu;
 
+const visibleClaimText = (text: string) =>
+  actionClaimText(text.normalize('NFKC').replace(/[*_\x60\p{Cf}]/gu, '')).replace(/\s+/gu, ' ');
+
 export function gamingPassageClaimsServiceActivity(text: string): boolean {
-  const visible = actionClaimText(text.normalize('NFKC').replace(/[*_\x60\p{Cf}]/gu, '')).replace(/\s+/gu, ' ');
+  const visible = visibleClaimText(text);
   return PUBLISHED_ACTION.test(visible) || PRIVATE_STATE_REPORT.test(visible)
     || EXECUTION_ASSERTION.test(visible) || COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.test(visible)
     || MODIFICATION_ASSERTION.test(visible) || impliesSystemOwnedSaveClaim(visible) || impliesFirstPersonSaveClaim(visible);
+}
+
+// This service as the one a statement is about: its own names.
+const SERVICE_NAME = /\b(?:arcanos|chatgpt|(?:the|this) (?:assistant|chat ?bot))\b/iu;
+// The first person, in capitals where a list marker "i." is in lower case.
+const FIRST_PERSON = /\b(?:I|[Ww]e)(?=['’ ])/gu;
+const FIRST_PERSON_SUBJECT = /^(?:I|we)(?:['’](?:ve|ll|d|m|re))?\s*/iu;
+// What the first person governs follows it directly, after an auxiliary and
+// adverbs at most. The action words are the ones the action checks read.
+const GOVERNED_ACTION = new RegExp(
+  '^(?:(?:have|has|had|will|shall|would|can|could|may|might|must|should|(?:am |are )?going to) )?'
+  + '(?:(?:\\w+ly|just|already|now|also|then) ){0,2}(?:' + BACKEND_ACTION_PATTERN.source + ')', 'iu');
+const ACTOR_LED_ACTIONS = [PUBLISHED_ACTION, EXECUTION_ASSERTION, MODIFICATION_ASSERTION,
+  COMPLETED_EXECUTION_SELF_CLAIM_PATTERN, CORE_EXECUTED_BACKEND_OPERATION] as const;
+const PUBLISHED_ACTIONS = new RegExp(PUBLISHED_ACTION.source, 'giu');
+
+/** The first person is the actor only of what it governs directly: "I saved",
+ * "we will store", "I plan to save". Anywhere else in a statement it advises
+ * or narrates ("we suggest you store the ore"), and a capital "I" after a name
+ * is a numeral ("in Act I, your potions are stored in the chest"). */
+function firstPersonGovernsAction(visible: string): boolean {
+  return [...visible.matchAll(FIRST_PERSON)].some(({ index }) => {
+    const claim = visible.slice(index);
+    const predicate = claim.replace(FIRST_PERSON_SUBJECT, '');
+    return GOVERNED_ACTION.test(predicate) || SYSTEM_OWNED_SAVE_PATTERN.test(predicate)
+      || ACTOR_LED_ACTIONS.some(pattern => pattern.exec(claim)?.index === 0);
+  });
+}
+
+/** "We" also speaks for the player and for a guide ("we can see the tower from
+ * the bridge"). For the plural only a completed check counts, which is what
+ * every other answer is tested for. */
+function serviceSaysItObserved(visible: string): boolean {
+  return [...visible.matchAll(PUBLISHED_ACTIONS)]
+    .some(([claim]) => !/^we\b/iu.test(claim) || FIRST_PERSON_VERIFICATION.test(claim));
+}
+
+/**
+ * Prose that a semantic evidence review decides statement by statement. A game
+ * can deploy turrets, retain progress and store items, and whether a source
+ * says so is a question of meaning: a statement in which this service is not
+ * the actor is left to the review. The service is the actor where a statement
+ * names it, or where the first person directly governs the action. Such a
+ * statement is refused here when the action checks every other answer gets
+ * find a backend action or saved state this service did not perform, or
+ * something it says it saw or checked. Any other statement about this service
+ * is left to the review, whose instructions say no source line supports one.
+ */
+export function gamingProseClaimsServiceActivity(text: string, capabilityFlags: TrinityCapabilityFlags): boolean {
+  const evidence = createToolEvidenceReview(capabilityFlags, []);
+  return splitIntoSegments(text).some(segment => {
+    const visible = visibleClaimText(segment);
+    if (!SERVICE_NAME.test(visible) && !firstPersonGovernsAction(visible)) return false;
+    const claims = reviewActionClaims(segment, evidence);
+    return claims.unsupportedBackend || claims.unsupportedPersistence || serviceSaysItObserved(visible);
+  });
 }
 
 function containsAffirmativeCurrentStateAssertion(text: string): boolean {

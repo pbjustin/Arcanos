@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { judgeStubbedGamingAnswer } from './testUtils/gamingJudgedGeneration.js';
+import { SEMANTIC_JUDGE_FORMAT, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import { GAMING_HYBRID_CONTRACT_VERSION as contractVersion } from '../src/shared/gaming/gamingHybridContract.js';
 import { GAMING_SOURCE_POLICY_VERSION, type GamingFreshnessEvidence } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { gamingAnswerClaimsVerifiedCurrentness, resolveGamingFreshnessDisposition } from '../src/shared/gaming/gamingFreshnessDisposition.js';
@@ -37,6 +39,17 @@ function sourceMetadata(id = guideId, url = guideUrl): GamingFreshnessEvidence {
     metadataConfidence: 'content_extracted', patch: '1.10', platforms: ['all'], regions: ['all'] };
 }
 
+const draft = 'For a Samurai bleed build, equip a katana and raise vigor and dexterity.';
+const untested = 'This build has not been tested on the current patch.';
+// A careful reader finds the draft stated by the guide's first sentence, and it answers the whole question.
+const buildAdvice = { says: draft, evidence: ['equip a katana and improve vigor and dexterity'] };
+const reading: AuthoredReading = { statements: [buildAdvice],
+  request: [{ text: query.question, status: 'ANSWERED', answeredBy: [draft] }] };
+/** The pipeline prints the backend's advisory notice above the reviewed prose. */
+const present = (prepared: any, prose: string) =>
+  [...(prepared.advisoryFreshnessAllowed ? [prepared.qualification] : []), `${prose} [1]`].join('\n\n');
+const reviewFormats = (review: jest.Mock) => review.mock.calls.map(([payload]: any[]) => payload.text?.format?.name);
+
 function setup(rejection = 'INSUFFICIENT_EXTRACTION') {
   const metadata = sourceMetadata();
   const guide = { candidateId: guideId, publicUrl: guideUrl, contentHash: 'a'.repeat(64), expiresAt: now + 600_000,
@@ -51,9 +64,10 @@ function setup(rejection = 'INSUFFICIENT_EXTRACTION') {
     ? { decisions: [{ decision: 'rejected', reasonCodes: [rejection] }], accepted: [], knowledge: empty }
     : { decisions: [{ candidateId: guideId, decision: 'accepted_transient', reasonCodes: ['VALIDATED_RELEVANT_CONTENT'] }],
       accepted: [guide], knowledge });
-  const generate = jest.fn(async (_input: unknown, prepared: any) => ({ ok: true, route: 'gaming', mode: 'build',
-    data: { response: 'Use the Samurai bleed build described by the accepted guide. [1]',
-      sources: prepared.knowledge.sources, grounding: { groundingStatus: 'grounded' } } } as any));
+  const review = jest.fn();
+  const generate = jest.fn(async (input: unknown, prepared: any) => judgeStubbedGamingAnswer(input, prepared, {
+    ok: true, route: 'gaming', mode: 'build', data: { response: present(prepared, draft),
+      sources: prepared.knowledge.sources, grounding: { groundingStatus: 'grounded' } } } as any, { reading, onReview: review }));
   const ingest = jest.fn();
   const workflow = createGamingHybridWorkflow({ retrieve: async () => empty,
     evaluateCandidates: async (input, callContext) => materialize(await evaluateCandidates(input), input, callContext),
@@ -61,7 +75,7 @@ function setup(rejection = 'INSUFFICIENT_EXTRACTION') {
   const submit = (workflowId: string, discoveryType: 'gameplay_evidence' | 'currentness_verification') => ({
     contractVersion, workflowId, discoveryType, idempotencyKey: `strictness-${discoveryType}`,
     candidates: [{ url: discoveryType === 'gameplay_evidence' ? guideUrl : indexUrl }] });
-  return { workflow, generate, ingest, evaluateCandidates, guide, knowledge, submit };
+  return { workflow, generate, review, ingest, evaluateCandidates, guide, knowledge, submit };
 }
 
 async function continueCurrentness(test: ReturnType<typeof setup>) {
@@ -83,6 +97,8 @@ describe('advisory Gaming currentness keeps strict evidence boundaries', () => {
     expect(result.body.answer?.response).toMatch(/(?:could not be verified|unverified).*may be outdated/iu);
     expect(await test.workflow.candidates(request, actor)).toEqual(result);
     expect(test.generate).toHaveBeenCalledTimes(1);
+    // The one draft gets exactly one review request. The replay repeats neither.
+    expect(reviewFormats(test.review)).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(test.evaluateCandidates).toHaveBeenCalledTimes(2);
     expect(test.ingest).not.toHaveBeenCalled();
   });
@@ -106,6 +122,8 @@ describe('advisory Gaming currentness keeps strict evidence boundaries', () => {
     expect(recovered.body.answer?.response).toMatch(/(?:could not be verified|unverified).*may be outdated/iu);
     expect(replay).toEqual(recovered);
     expect(test.generate).toHaveBeenCalledTimes(2);
+    // Concurrent recovery and replay share one draft and exactly one review request.
+    expect(reviewFormats(test.review)).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(test.evaluateCandidates).toHaveBeenCalledTimes(2);
     expect(test.ingest).not.toHaveBeenCalled();
   });
@@ -193,14 +211,39 @@ describe('advisory Gaming currentness keeps strict evidence boundaries', () => {
 
   it('retains an honest passive freshness qualification after the bounded attempt', async () => {
     const test = setup();
-    test.generate.mockImplementation(async (_input: unknown, prepared: any) => ({ ok: true, route: 'gaming', mode: 'build',
-      data: { response: 'This build has not been tested on the current patch. Use the cited Samurai bleed build. [1]',
-        sources: prepared.knowledge.sources, grounding: { groundingStatus: 'grounded' } } } as any));
+    // The guide states its own limitation, so the evidence supports the drafted qualification.
+    const datedPassage = `${passage} ${untested}`;
+    test.guide.document.text = datedPassage;
+    test.knowledge.sources[0].snippet = datedPassage;
+    test.knowledge.evidence![0].text = datedPassage;
+    test.generate.mockImplementation(async (input: unknown, prepared: any) => judgeStubbedGamingAnswer(input, prepared, {
+      ok: true, route: 'gaming', mode: 'build', data: { response: present(prepared, `${untested} ${draft}`),
+        sources: prepared.knowledge.sources, grounding: { groundingStatus: 'grounded' } } } as any,
+    { reading: { ...reading, statements: [buildAdvice, { says: untested, evidence: [untested] }] }, onReview: test.review }));
     const { result } = await continueCurrentness(test);
     expect(result.body).toMatchObject({ state: 'answer_ready', nextAction: 'answer', evidenceSelected: true,
       freshnessStatus: 'unverified' });
     expect(result.body.answer?.response).toContain('has not been tested on the current patch');
     expect(test.generate).toHaveBeenCalledTimes(1);
+    // Model prose is delivered with a verdict from exactly one review request.
+    expect(reviewFormats(test.review)).toEqual([SEMANTIC_JUDGE_FORMAT]);
+  });
+
+  it('withholds a drafted freshness qualification that the guide does not state', async () => {
+    const test = setup();
+    test.generate.mockImplementation(async (input: unknown, prepared: any) => judgeStubbedGamingAnswer(input, prepared, {
+      ok: true, route: 'gaming', mode: 'build', data: { response: present(prepared, `${untested} ${draft}`),
+        sources: prepared.knowledge.sources, grounding: { groundingStatus: 'grounded' } } } as any,
+    { reading: { ...reading, statements: [buildAdvice, { says: untested, verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }] },
+      onReview: test.review }));
+    const { result } = await continueCurrentness(test);
+    // One unsupported statement withholds the complete answer. Hybrid v1 has no rejected-answer reason.
+    expect(result).toMatchObject({ status: 503, body: { state: 'temporarily_unavailable', nextAction: 'retry_later',
+      reason: 'GENERATION_UNAVAILABLE' } });
+    expect((await test.generate.mock.results[0].value as any).data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(result.body.answer).toBeUndefined();
+    expect(test.generate).toHaveBeenCalledTimes(1);
+    expect(reviewFormats(test.review)).toEqual([SEMANTIC_JUDGE_FORMAT]);
   });
 });
 

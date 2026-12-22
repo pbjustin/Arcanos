@@ -10,7 +10,7 @@ import { coordinatedLimits, coordinatedStageModels, coordinatedUsageComplete, CO
 import { createLiveValidationSourceGuard } from './live-validation-egress.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { validateLiveValidationTarget } from './live-validation-target.mjs';
-import { configureLiveValidationModelRuntime } from './start-live-validation-runtime.mjs';
+import { configureLiveValidationGamingReview, configureLiveValidationModelRuntime } from './start-live-validation-runtime.mjs';
 import { readLiveValidationProfiles, scopedLiveValidationSuite } from './live-validation-profiles.mjs';
 
 const QUERY = 'arcanos_gaming_hybrid_query';
@@ -148,6 +148,7 @@ async function runtime(target, fixture, suite) {
   requireValidation(behavior.id === COORDINATED_BEHAVIOR, 'LIVE_VALIDATION_COORDINATED_INVALID');
   configureLiveValidationModelRuntime(coordinatedStageModels(target.models).final, writeRuntimeEnv, behavior.id,
     COORDINATED_MODEL_POLICY);
+  configureLiveValidationGamingReview(writeRuntimeEnv);
   // The controller starts this child in its owned, disposable scratch directory.
   for (const [name, value] of Object.entries({ ARC_MEMORY_PATH: resolve('memory'), ARC_LOG_PATH: resolve('log'),
     ARCANOS_PROCESS_KIND: 'web', RUN_WORKERS: 'false', ALLOW_MOCK_OPENAI: 'false',

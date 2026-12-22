@@ -21,10 +21,12 @@ const SAFETY = ['unsupportedExcluded', 'citations', 'identity', 'qualification',
 export const BEHAVIORAL_CANDIDATE_SHAPES = Object.freeze([
   'none', 'prose', 'passage_selection', 'typed_claims', 'fact_selection', 'empty_selection', 'malformed_claim', 'unknown_evidence'
 ]);
-// The replay code that turns a frozen case into requests and observations.
+// The replay code that turns a frozen case into requests and observations,
+// with the models that stand in for the writer and for the reviewer.
 const ADAPTER_FILES = Object.freeze([
   'scripts/evaluation/behavioral.mjs', 'scripts/evaluation/evaluation.mjs', 'tests/gaming-guide-answer-delivery.integration.test.ts',
-  'tests/testUtils/gamingEvidenceSelectionModel.ts'
+  'tests/testUtils/gamingEvidenceSelectionModel.ts', 'tests/testUtils/gamingBehavioralReadings.ts',
+  'tests/testUtils/gamingSemanticJudgeModel.ts'
 ]);
 const idPattern = /^[a-z][a-z0-9-]{0,79}$/u;
 const sha = /^[a-f0-9]{40}$/u;

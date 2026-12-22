@@ -317,6 +317,10 @@ export interface TrinityRunOptions {
   gamingGameplaySelection?: GamingEvidenceSelection;
   /** Grounded guide prose with backend-bound source identifiers. */
   gamingProseCitations?: GamingEvidenceSelection;
+  /** A Gaming semantic evidence review decides every statement of the final
+   * answer, so Trinity rewrites none of it and adds no notice of its own. A
+   * statement whose subject is this service rejects the whole output. */
+  gamingEvidenceReview?: boolean;
   gamingEvidenceClaims?: GamingEvidenceSelection;
   dryRun?: boolean;
   dryRunReason?: string;

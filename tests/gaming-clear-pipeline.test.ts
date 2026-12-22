@@ -6,6 +6,7 @@ import { hasBoundGamingClearAnswer } from '../src/shared/gaming/gamingClearAnswe
 import { hasBoundGamingPresentedAnswer } from '../src/shared/gaming/gamingPresentedAnswerBinding.js';
 import { deliverDraftedGamingAnswer, gamingPassageClaim, readOfferedGamingPassages, type GamingEvidenceClaim,
   type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
+import { SEMANTIC_JUDGE_FORMAT, semanticReviewCompletion, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 const runTrinityWritingPipeline = jest.fn();
 const createSingleChatCompletion = jest.fn();
 jest.unstable_mockModule('@core/logic/trinityWritingPipeline.js', () => ({ runTrinityWritingPipeline }));
@@ -44,6 +45,14 @@ const selected = (request: TrinityRequest, claims: (row: OfferedGamingPassage) =
   const contract = request.context.runOptions!.gamingEvidenceClaims!;
   return contract.render(JSON.stringify({ claims: claims(readOfferedGamingPassages(contract.sourceCatalog)[0]) }));
 };
+type ReviewRequest = Parameters<typeof semanticReviewCompletion>[0];
+/** Answers only the semantic review; any other completion request is a retired audit. */
+const reviewWith = (reading?: AuthoredReading) => (_client: unknown, params: ReviewRequest) => {
+  const review = semanticReviewCompletion(params, reading);
+  if (!review) throw new Error('The retired Gaming answer audit was dispatched.');
+  return review;
+};
+const completionFormats = () => createSingleChatCompletion.mock.calls.map(call => (call[1] as ReviewRequest).responsesTextFormat?.name);
 const run = (overrides = {}, evidence = knowledge()) => runGameplayPipeline({ ...input, ...overrides }, { knowledge: evidence, current: true, qualification: '' });
 
 describe('Gaming CLEAR presentation and independent pipeline delivery checks', () => {
@@ -51,7 +60,8 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
   beforeEach(() => {
     jest.clearAllMocks();
     candidateAnswer = answer;
-    createSingleChatCompletion.mockImplementation(() => { throw new Error('The retired Gaming answer audit was dispatched.'); });
+    // The delivered build drafts repeat the acquired passage word for word, so the reviewer reports them supported.
+    createSingleChatCompletion.mockImplementation(reviewWith());
     runTrinityWritingPipeline.mockImplementation((request: TrinityRequest) => presented(drafted(request)));
   });
 
@@ -190,6 +200,8 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
     expect(result.data.response).not.toContain('red button');
     expect(result.data.fallbackReason).toBeUndefined();
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
+    // A numbered reference written as a link to its own source is one citation, and the prose is reviewed once.
+    expect(completionFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
   });
 
   it.each([
@@ -292,15 +304,23 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
     expect(result.data.fallbackReason).toBeUndefined();
     expect(result.data.response).toBe(candidateAnswer);
     expect(runTrinityWritingPipeline).toHaveBeenCalledTimes(1);
-    expect(createSingleChatCompletion).not.toHaveBeenCalled();
+    // Build prose is delivered after exactly one semantic review.
+    expect(completionFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
   });
 
   it.each(['build', 'meta'] as const)('rejects an unsupported addition beside valid legacy %s advice', async mode => {
     candidateAnswer = answer + '\n\nThe valve also awards 500 bonus tokens. [Source 1]';
+    // The guide states the valve instruction and says nothing about tokens.
+    createSingleChatCompletion.mockImplementation(reviewWith({ statements: [
+      { says: 'turn the west valve to open the return route', evidence: ['turn the west valve to open the return route'] },
+      { says: 'The valve also awards 500 bonus tokens', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
+    request: [{ text: 'Which return route strategy should I use?', status: 'ANSWERED' }] }));
     const result = await runGameplayPipeline({ ...input, mode, prompt: 'Which return route strategy should I use?' },
       { knowledge: knowledge(), current: false, advisoryFreshnessAllowed: true, qualification: GAMING_UNVERIFIED_GUIDE_WARNING });
     expect(runTrinityWritingPipeline).toHaveBeenCalledTimes(1);
+    // One unsupported statement in the single review withholds the complete answer.
+    expect(completionFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
     expect(result.data.response).not.toContain('500');
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
@@ -312,7 +332,8 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
     expect(result.data.response).toBe(`${GAMING_UNVERIFIED_GUIDE_WARNING}\n\n${answer}`);
     expect(result.data.fallbackReason).toBeUndefined();
     expect(runTrinityWritingPipeline).toHaveBeenCalledTimes(1);
-    expect(createSingleChatCompletion).not.toHaveBeenCalled();
+    // Build prose is delivered after exactly one semantic review.
+    expect(completionFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
     expect(hasBoundGamingPresentedAnswer(Object.assign(result.data, { response: answer }))).toBe(false);
   });

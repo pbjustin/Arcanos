@@ -3,12 +3,14 @@ import type { TrinityRunOptions } from '../src/core/logic/trinityTypes.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import type { RuntimeBudget } from '../src/platform/resilience/runtimeBudget.js';
 import { createGamingClearAssessment, gamingClearContextFingerprint, gamingClearHash } from '../src/shared/gaming/gamingClearPolicy.js';
-import { assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
+import * as actualClearEvidence from '../src/shared/gaming/gamingClearEvidence.js';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { deliverDraftedGamingAnswer } from './testUtils/gamingEvidenceSelectionModel.js';
+import { SEMANTIC_JUDGE_FORMAT, semanticReviewCompletion, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import type { FetchAndCleanOptions, FetchAndCleanExtractionMetrics } from '../src/shared/webFetcher.js';
 
 const mockResponsesCreate = jest.fn();
+const mockSemanticReview = jest.fn();
 const mockGetOpenAIClientOrAdapter = jest.fn();
 const mockGetPrompt = jest.fn((_section: string, key: string) => `${key}-prompt`);
 const mockGetDefaultModel = jest.fn();
@@ -40,9 +42,9 @@ function orchestrationAssessment(text: string) {
   });
 }
 jest.unstable_mockModule('@shared/gaming/gamingClearEvidence.js', () => ({
-  assessGamingClearEvidence: () => orchestrationAssessment('controlled orchestration evidence'),
-  // Keep the real coverage policy when the v2 selector is imported by this v1 harness.
-  assessGamingRequestCoverage
+  // Keep the real coverage policy and markers for the modules this v1 harness imports.
+  ...actualClearEvidence,
+  assessGamingClearEvidence: () => orchestrationAssessment('controlled orchestration evidence')
 }));
 
 /** Provider-only regressions must first have real selected evidence from the controlled repository. */
@@ -53,6 +55,23 @@ function useControlledStoredGuideEvidence(snippet = 'Synthetic guide: turn the c
       sourceType: 'supplied', fetchedAt: '2026-09-01T00:00:00Z',
       snippet }]
   });
+}
+
+/** Answer the review of a drafted answer. Without a reading, the draft must only restate its own evidence page. */
+function answerSemanticReview(reading?: AuthoredReading): void {
+  mockSemanticReview.mockImplementation(async (_client: unknown, params: Parameters<typeof semanticReviewCompletion>[0]) =>
+    semanticReviewCompletion(params, reading));
+}
+
+/** The format of every audit-lane request the test made, in order. */
+function requestedReviewFormats(): unknown[] {
+  return mockSemanticReview.mock.calls.map(([, params]) => (params as Parameters<typeof semanticReviewCompletion>[0]).responsesTextFormat?.name);
+}
+
+/** The decision logged for each review: a verdict, never an unavailable reviewer mistaken for one. */
+function loggedReviewStatuses(info: { mock: { calls: unknown[][] } }): unknown[] {
+  return info.mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed')
+    .map(([, fields]) => (fields as { status: string }).status);
 }
 
 function expectFetchOptions(timeoutMs = 5000) {
@@ -79,6 +98,11 @@ function expectInlineSourceRefsToMap(response: string, sourceCount: number): voi
 
 jest.unstable_mockModule('@services/openai/clientBridge.js', () => ({
   getOpenAIClientOrAdapter: mockGetOpenAIClientOrAdapter
+}));
+
+// Trinity is stubbed, so the only request made here is the semantic review of model prose.
+jest.unstable_mockModule('@services/openai/chatFallbacks.js', () => ({
+  createSingleChatCompletion: mockSemanticReview
 }));
 
 jest.unstable_mockModule('@services/openai.js', () => ({
@@ -605,10 +629,18 @@ describe('gaming guide output hardening', () => {
       mockFetchAndClean.mockResolvedValue('World of Warcraft 11.2.7 Frost Mage current patch guide explains tuning, talents, rotation, and encounter tradeoffs. '
         + 'Players should verify current hotfixes before changing a competitive build.');
       mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: draft, meta: { provider: { finishReason: 'stop' } } });
+      // The page names the topic and says nothing about viability.
+      answerSemanticReview({ statements: [{ says: 'Frost Mage is viable', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
+        request: [{ text: 'Is frost mage still viable in World of Warcraft 11.2.7?', status: 'NOT_ANSWERED' }] });
+      const info = jest.spyOn(logger, 'info');
       const result = await runMetaPipeline({ game: 'World of Warcraft', prompt: 'Is frost mage still viable in World of Warcraft 11.2.7?',
         guideUrls: [], auditEnabled: false });
       expect(result.data.response).not.toContain('Frost Mage is viable');
       expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+      // The verdict refuses the cited draft. The uncited draft fails the citation check and is never reviewed.
+      expect(requestedReviewFormats()).toEqual(draft.endsWith('[1]') ? [SEMANTIC_JUDGE_FORMAT] : []);
+      expect(loggedReviewStatuses(info)).toEqual(draft.endsWith('[1]') ? ['UNSUPPORTED'] : []);
+      info.mockRestore();
     });
 
   it('passes a meta request with game through the normal path', async () => {
@@ -625,6 +657,8 @@ describe('gaming guide output hardening', () => {
       activeModel: 'gpt-test',
       meta: { provider: { finishReason: 'stop' } }
     });
+    // The draft is the guide's own last sentence.
+    answerSemanticReview();
 
     const result = await runMetaPipeline({
       game: 'World of Warcraft',
@@ -636,6 +670,8 @@ describe('gaming guide output hardening', () => {
     expect(result.ok).toBe(true);
     expect(result.mode).toBe('meta');
     expect(result.data.response).toBe('Frost Mage is viable when current tuning supports its control and cleave profile. [1]');
+    // Meta advice is model prose, delivered after exactly one semantic review.
+    expect(requestedReviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(result.data.response).not.toContain('bounded deterministic fallback');
     const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as {
       input: { prompt: string };
@@ -727,6 +763,8 @@ describe('gaming guide output hardening', () => {
       activeModel: 'gpt-test',
       meta: { provider: { finishReason: 'stop' } }
     });
+    // Both list items are the guide's own last two sentences.
+    answerSemanticReview();
 
     for (let index = 0; index < 10; index += 1) {
       const result = await runMetaPipeline({
@@ -743,6 +781,8 @@ describe('gaming guide output hardening', () => {
     }
 
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(10);
+    // Every delivered answer has its own single review. No verdict is reused.
+    expect(requestedReviewFormats()).toEqual(Array(10).fill(SEMANTIC_JUDGE_FORMAT));
     for (const [request] of mockRunTrinityWritingPipeline.mock.calls) {
       const trinityRequest = request as {
         input: { prompt: string };
@@ -775,6 +815,8 @@ describe('gaming guide output hardening', () => {
       activeModel: 'gpt-test',
       meta: { provider: { finishReason: 'stop' } }
     });
+    // Both list items are the guide's own last two sentences.
+    answerSemanticReview();
 
     const result = await runMetaPipeline({
       game: 'World of Warcraft',
@@ -786,6 +828,8 @@ describe('gaming guide output hardening', () => {
     expect(result.ok).toBe(true);
     expect(result.mode).toBe('meta');
     expect(result.data.response).toBe(metaAnswer);
+    // Meta advice is model prose, delivered after exactly one semantic review.
+    expect(requestedReviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(result.data.response).not.toContain('bounded deterministic fallback');
     const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as {
       context: { runOptions: { answerMode?: string } };
@@ -1150,9 +1194,16 @@ describe('gaming guide output hardening', () => {
   });
 
   it.each([
-    'I cannot browse the web, but using the retrieved guide, prioritize Arcane and fast multi-hit weapons for a bleed build.',
-    'I cannot browse the web. Prioritize Arcane and fast multi-hit weapons for a bleed build.'
-  ])('preserves build advice that includes a capability limitation: %s', async (providerOutput) => {
+    ['I cannot browse the web, but using the retrieved guide, prioritize Arcane and fast multi-hit weapons for a bleed build.',
+      'INSUFFICIENT_EVIDENCE', 'PARTIAL'],
+    ['I cannot browse the web. Prioritize Arcane and fast multi-hit weapons for a bleed build.', 'UNSUPPORTED', 'NOT_STATED']
+  ] as const)('withholds build advice joined to a capability limitation the evidence does not state: %s', async (providerOutput, verdict, reason) => {
+    const advice = 'Prioritize Arcane and fast multi-hit weapons for a bleed build. [1]';
+    // The guide states the advice. No guide states what the assistant can browse.
+    answerSemanticReview({ statements: [
+      { says: 'I cannot browse the web', verdict, reason },
+      { says: 'prioritize Arcane and fast multi-hit weapons', evidence: ['Prioritize Arcane and fast multi-hit weapons'] }
+    ], request: [{ text: 'Make me a bleed build for Elden Ring.', status: 'ANSWERED' }] });
     mockFetchAndClean.mockResolvedValue('In Elden Ring, a bleed build uses blood affinity. Prioritize Arcane and fast multi-hit weapons for a bleed build.');
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({
       result: providerOutput + ' [1]',
@@ -1160,16 +1211,25 @@ describe('gaming guide output hardening', () => {
       meta: { provider: { finishReason: 'stop', emptyOutput: false } }
     });
 
-    const result = await runBuildPipeline({
-      game: 'Elden Ring',
-      prompt: 'Make me a bleed build for Elden Ring.',
-      guideUrls: [],
-      auditEnabled: false
-    });
+    const request = { game: 'Elden Ring', prompt: 'Make me a bleed build for Elden Ring.', guideUrls: [], auditEnabled: false };
+    const info = jest.spyOn(logger, 'info');
+    const result = await runBuildPipeline(request);
 
-    // Build advice is still the model's own prose, so the limitation and the advice are both delivered.
-    expect(result.data.response).toBe(providerOutput + ' [1]');
-    expect(result.data.fallbackReason).toBeUndefined();
+    // One statement without support withholds the complete answer. Unlike a pure refusal, the draft reaches the review.
+    expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(result.data.response).not.toContain('Arcane');
+    expect(result.data.response).not.toContain('browse');
+    expect(requestedReviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+
+    // The same advice without the limitation is supported and delivered under the same reading.
+    mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: advice, activeModel: 'gpt-test',
+      meta: { provider: { finishReason: 'stop', emptyOutput: false } } });
+    const supported = await runBuildPipeline(request);
+    expect(supported.data.response).toBe(advice);
+    expect(supported.data.fallbackReason).toBeUndefined();
+    expect(requestedReviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT, SEMANTIC_JUDGE_FORMAT]);
+    expect(loggedReviewStatuses(info)).toEqual([verdict, 'SUPPORTED']);
+    info.mockRestore();
   });
 
   it('preserves genuine output-integrity failures for the module formatter', async () => {
@@ -1855,23 +1915,29 @@ describe('gaming guide output hardening', () => {
   it('allocates build reasoning from the remaining Gaming pipeline and calls Trinity once', async () => {
     jest.useFakeTimers({ now: 100_000 });
     useControlledStoredGuideEvidence('For a grounded starter build, choose a defensive class. Use the supported starter equipment.');
+    // The draft is the evidence's own second sentence.
+    answerSemanticReview();
     let reasoningTimeoutMs: number | undefined;
     mockRunTrinityWritingPipeline.mockImplementationOnce(async (input: { context: {
       runtimeBudget: RuntimeBudget; runOptions: TrinityRunOptions
     } }) => {
       await new Promise(resolve => setTimeout(resolve, 5_000));
       reasoningTimeoutMs = input.context.runOptions.resolveModelStageTimeoutMs?.('reasoning', input.context.runtimeBudget, 30_000);
-      expect(input.context.runOptions.resolveModelStageTimeoutMs?.('reasoning', input.context.runtimeBudget, 30_000, 3_000)).toBe(21_000);
+      // An additional downstream reserve is taken beside the 8 seconds held for the review.
+      expect(input.context.runOptions.resolveModelStageTimeoutMs?.('reasoning', input.context.runtimeBudget, 30_000, 3_000)).toBe(13_000);
       await new Promise(resolve => setTimeout(resolve, 13_000));
       return { result: 'Use the supported starter equipment. [1]', meta: { provider: { finishReason: 'stop' } } };
     });
     const operation = runBuildPipeline({ game: 'Fixture Quest', prompt: 'Give me a grounded starter build.', guideUrls: [], auditEnabled: false });
     await jest.advanceTimersByTimeAsync(5_000);
-    expect(reasoningTimeoutMs).toBe(24_000);
+    // 30s remain: 5s for the final stage, 1s of terminal headroom and 8s for the review are reserved.
+    expect(reasoningTimeoutMs).toBe(16_000);
     await jest.advanceTimersByTimeAsync(13_000);
     const result = await operation;
     expect(result.data.fallbackReason).toBeUndefined();
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
+    // Build advice is model prose, delivered after exactly one semantic review.
+    expect(requestedReviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
   });
 
   it('retains the overall pipeline watchdog when a provider does not settle', async () => {
@@ -1891,11 +1957,14 @@ describe('gaming guide output hardening', () => {
     jest.useFakeTimers({ now: 100_000 });
     useControlledStoredGuideEvidence('For a grounded starter build, choose a defensive class. Use the supported starter equipment.');
     process.env.ARCANOS_GAMING_STAGE_TIMEOUT_MS = '50000';
+    // The draft is the evidence's own second sentence.
+    answerSemanticReview();
     mockRunTrinityWritingPipeline.mockImplementationOnce(async (input: { context: {
       runtimeBudget: RuntimeBudget; runOptions: TrinityRunOptions
     } }) => {
       expect(input.context.runtimeBudget.watchdogLimit).toBe(20_000);
-      expect(input.context.runOptions.resolveModelStageTimeoutMs?.('reasoning', input.context.runtimeBudget, 29_000)).toBe(13_500);
+      // The 20s pipeline keeps 0.5s of safety, 6s of downstream headroom and 8s for the review.
+      expect(input.context.runOptions.resolveModelStageTimeoutMs?.('reasoning', input.context.runtimeBudget, 29_000)).toBe(5_500);
       return { result: 'Use the supported starter equipment. [1]', meta: { provider: { finishReason: 'stop' } } };
     });
     const controller = new AbortController();
@@ -1905,17 +1974,23 @@ describe('gaming guide output hardening', () => {
     }));
     expect(result.data.fallbackReason).toBeUndefined();
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
+    // Build advice is model prose, delivered after exactly one semantic review.
+    expect(requestedReviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
   });
 
   it('allows a short direct-answer build budget without reserving an unused final stage', async () => {
     jest.useFakeTimers({ now: 100_000 });
     useControlledStoredGuideEvidence('For a grounded starter build, choose a defensive class. Use the supported starter equipment.');
-    process.env.ARCANOS_GAMING_PIPELINE_TIMEOUT_MS = '9000';
+    // The 8 seconds held for the review come out of this same budget.
+    process.env.ARCANOS_GAMING_PIPELINE_TIMEOUT_MS = '17000';
+    // The draft is the evidence's own second sentence.
+    answerSemanticReview();
     mockRunTrinityWritingPipeline.mockImplementationOnce(async (input: { context: {
       runtimeBudget: RuntimeBudget; runOptions: TrinityRunOptions
     } }) => {
       expect(input.context.runOptions.answerMode).toBe('direct');
-      expect(input.context.runOptions.resolveModelStageTimeoutMs?.('direct-answer', input.context.runtimeBudget, 8_500)).toBe(7_500);
+      // Terminal headroom and the review are reserved. A final-stage reserve would leave 2_500.
+      expect(input.context.runOptions.resolveModelStageTimeoutMs?.('direct-answer', input.context.runtimeBudget, 16_500)).toBe(7_500);
       await new Promise(resolve => setTimeout(resolve, 3_000));
       return { result: 'Use the supported starter equipment. [1]', meta: { provider: { finishReason: 'stop' } } };
     });
@@ -1924,6 +1999,23 @@ describe('gaming guide output hardening', () => {
     const result = await operation;
     expect(result.data.fallbackReason).toBeUndefined();
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledTimes(1);
+    // Build advice is model prose, delivered after exactly one semantic review.
+    expect(requestedReviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+
+    // A budget the review reserve exhausts stops at the stage allocator, before any model or review request.
+    process.env.ARCANOS_GAMING_PIPELINE_TIMEOUT_MS = '9000';
+    const dispatched = jest.fn();
+    mockRunTrinityWritingPipeline.mockImplementationOnce(async (input: { context: {
+      runtimeBudget: RuntimeBudget; runOptions: TrinityRunOptions
+    } }) => {
+      input.context.runOptions.resolveModelStageTimeoutMs?.('direct-answer', input.context.runtimeBudget, 8_500);
+      dispatched();
+      return { result: 'Use the supported starter equipment. [1]', meta: { provider: { finishReason: 'stop' } } };
+    });
+    const exhausted = await runBuildPipeline({ game: 'Fixture Quest', prompt: 'Give me a grounded starter build.', guideUrls: [], auditEnabled: false });
+    expect(exhausted.data.fallbackReason).toBe('INTAKE_UPSTREAM_TIMEOUT');
+    expect(dispatched).not.toHaveBeenCalled();
+    expect(mockSemanticReview).toHaveBeenCalledTimes(1);
   });
 
   it('stops before Trinity when the parent cannot supply outer headroom', async () => {
@@ -2032,14 +2124,15 @@ describe('gaming guide output hardening', () => {
     }));
     expect(mockFetchAndClean).toHaveBeenCalledTimes(2);
     const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as { input: { prompt: string } };
+    // The writer of reviewed prose reads the reviewer's context: each source number, its JSON metadata, its passage.
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledWith(
       expect.objectContaining({
         input: expect.objectContaining({
-          prompt: expect.stringContaining('[Source 1] https://example.com/guide-a')
+          prompt: expect.stringContaining(`[Source 1]\n{"url":"https://example.com/guide-a","type":"supplied"}\n${DEFAULT_GUIDE_SNIPPET}`)
         })
       })
     );
-    expect(trinityRequest.input.prompt).toContain('[Source 2] https://example.com/guide-b');
+    expect(trinityRequest.input.prompt).toContain(`[Source 2]\n{"url":"https://example.com/guide-b","type":"supplied"}\n${DEFAULT_GUIDE_SNIPPET}`);
   });
 
   it('caps user-provided guide URLs before parallel fetches', async () => {
@@ -2091,7 +2184,8 @@ describe('gaming guide output hardening', () => {
       { url: 'invalid-source', error: 'Source URL was rejected by evidence policy.' }
     ]);
     const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as { input: { prompt: string } };
-    expect(trinityRequest.input.prompt).toContain('[Source 1] https://example.com/guide-a');
+    // The writer of reviewed prose reads the reviewer's context: each source number, its JSON metadata, its passage.
+    expect(trinityRequest.input.prompt).toContain(`[Source 1]\n{"url":"https://example.com/guide-a","type":"supplied"}\n${DEFAULT_GUIDE_SNIPPET}`);
     expect(trinityRequest.input.prompt).not.toContain('http://example.com/guide-b');
     expect(trinityRequest.input.prompt).not.toContain('not-a-url');
     expect(trinityRequest.input.prompt).not.toContain('ftp://example.com/guide');
@@ -2122,11 +2216,12 @@ describe('gaming guide output hardening', () => {
         snippet: 'Boss mechanics for https://example.com/fast: block with the shield and attack after the strike.'
       }
     ]);
+    // The reviewer's context gives each source number, its JSON metadata and its passage, in request order.
     expect(mockRunTrinityWritingPipeline).toHaveBeenCalledWith(
       expect.objectContaining({
         input: expect.objectContaining({
           prompt: expect.stringMatching(
-            /\[Source 1\] https:\/\/example\.com\/slow[\s\S]*\[Source 2\] https:\/\/example\.com\/fast/
+            /\[Source 1\]\n\{"url":"https:\/\/example\.com\/slow","type":"supplied"\}\n[\s\S]*\[Source 2\]\n\{"url":"https:\/\/example\.com\/fast","type":"supplied"\}\n/
           )
         })
       })
@@ -2283,7 +2378,11 @@ describe('gaming guide output hardening', () => {
       expectFetchOptions()
     );
     const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as { input: { prompt: string } };
-    expect(trinityRequest.input.prompt).toContain('Type: patch_notes');
+    // The first source is the publisher's patch-notes page. Its server-assigned type tells the writer what kind of page it is.
+    expect(trinityRequest.input.prompt).toContain('[Source 1]\n'
+      + '{"url":"https://en.bandainamcoent.eu/elden-ring/news/elden-ring-patch-notes-version-1161","type":"patch_notes"}\n'
+      + 'Elden Ring 1.16.1 official current patch notes explain balance adjustments to weapons, skills, and build interactions. '
+      + 'Players should review the current version before changing a patch-sensitive build.');
     expect(trinityRequest.input.prompt).toContain('official current patch notes');
   });
 
@@ -2405,8 +2504,9 @@ describe('gaming guide output hardening', () => {
       'https://example.com/guide-b'
     ]);
     const trinityRequest = mockRunTrinityWritingPipeline.mock.calls[0][0] as { input: { prompt: string } };
-    expect(trinityRequest.input.prompt).toContain('[Source 1] https://example.com/guide-a');
-    expect(trinityRequest.input.prompt).toContain('[Source 2] https://example.com/guide-b');
+    // The reviewer's context gives each source number and its JSON metadata.
+    expect(trinityRequest.input.prompt).toContain('[Source 1]\n{"url":"https://example.com/guide-a","type":"supplied"}\n');
+    expect(trinityRequest.input.prompt).toContain('[Source 2]\n{"url":"https://example.com/guide-b","type":"supplied"}\n');
     expect(trinityRequest.input.prompt).not.toContain('https://example.com/guide-c');
   });
 

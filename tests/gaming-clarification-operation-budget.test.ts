@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { SEMANTIC_JUDGE_FORMAT, semanticReviewCompletion, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import { GAMING_CLEAR_DIMENSIONS } from '../src/shared/gaming/gamingClearPolicy.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 import type { GamingHybridDependencies } from '../src/services/gamingHybridKnowledge.js';
@@ -33,6 +34,26 @@ const query = { contractVersion, idempotencyKey: 'clarification-query', game: 'E
 const empty = { context: '', sources: [], evidence: [], sourceKnown: false };
 const env = { ARCANOS_GAMING_RAG_ENABLED: 'false', ARCANOS_GAMING_DISCOVERY_ENABLED: 'false',
   ARCANOS_GAMING_CURATED_SOURCES_JSON: '[]', ARCANOS_GAMING_WEB_CONTEXT_CHARS: '12000', ARCANOS_GAMING_RAG_CHUNK_CHARS: '1200' };
+/**
+ * How a careful reader judges the drafted build: the guide states each sentence,
+ * and only the controls sentence answers the request for keybindings. The
+ * player's open choices are context, which later constraints settle.
+ */
+const reviewedBuild = (question: string): AuthoredReading => {
+  const request = 'Recommend an early-game Samurai katana build. ';
+  const controls = 'Include keybindings.';
+  const choices = question.slice(request.length + controls.length).trim();
+  return { statements: [
+    { says: 'The Uchigatana requires 11 Strength and 15 Dexterity', evidence: ['The Uchigatana requires 11 Strength and 15 Dexterity'] },
+    { says: 'Prioritize Vigor toward 20', evidence: ['Prioritize Vigor toward 20'] },
+    { says: 'keybindings use keyboard and mouse', evidence: ['PC Samurai katana keybindings use keyboard and mouse controls'] }
+  ], request: [
+    { text: request.trim(), status: 'ANSWERED', answeredBy: ['The Uchigatana requires 11 Strength and 15 Dexterity', 'Prioritize Vigor toward 20'] },
+    { text: controls, status: 'ANSWERED', answeredBy: ['keybindings use keyboard and mouse'] },
+    ...(choices ? [{ text: choices, status: 'CONTEXT' as const }] : [])
+  ] };
+};
+const reviewFormats = () => mockAudit.mock.calls.map(([, params]: any) => params.responsesTextFormat?.name);
 let previous: Record<string, string | undefined>;
 
 beforeEach(() => {
@@ -44,6 +65,9 @@ beforeEach(() => {
   jest.spyOn(logger, 'error').mockImplementation(() => undefined);
   mockHttp.mockImplementation(async () => ({ status: 200, headers: { 'content-type': 'text/html' }, data: guideHtml }));
   mockAudit.mockImplementation(async (_client: unknown, params: any) => {
+    const review = params.responsesTextFormat?.name === SEMANTIC_JUDGE_FORMAT
+      && semanticReviewCompletion(params, reviewedBuild(JSON.parse(params.messages[1].content).question));
+    if (review) return review;
     const refs = JSON.parse(params.messages[1].content).evidence.map((item: any) => item.chunkId);
     return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
       dimensions: Object.fromEntries(GAMING_CLEAR_DIMENSIONS.map(name => [name, {
@@ -52,12 +76,13 @@ beforeEach(() => {
     }) } }], usage: { prompt_tokens: 400, completion_tokens: 150, total_tokens: 550 } };
   });
   mockTrinity.mockImplementation(async (request: any) => {
-    // Build advice gets no passage catalog, so its prose is checked against the
+    // Build advice gets no passage catalog, so its prose is reviewed against the
     // selected passage. With the added PC controls that passage ends after the
-    // Vigor advice, so the draft restates only what it contains. The earlier
-    // draft also advised the Smithing Stones upgrade, which it does not contain.
+    // Vigor advice, so the draft restates only what it contains, including the
+    // keybindings the question asks for.
     const result = 'The Uchigatana requires 11 Strength and 15 Dexterity, so the starting Samurai can already use it. '
-      + 'Prioritize Vigor toward 20 for early survival, then add Endurance if stamina or equipment load limits you. [Source 1]';
+      + 'Prioritize Vigor toward 20 for early survival, then add Endurance if stamina or equipment load limits you. '
+      + 'PC Samurai katana keybindings use keyboard and mouse controls for movement and Unsheathe. [Source 1]';
     return { result, gamingPresentationPolicy: request.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
   });
 });
@@ -131,7 +156,9 @@ describe('Gaming clarification operations preserve acquisition and storage allow
       candidates: [expect.objectContaining({ candidateId: retained.selectedCandidateIds![0] })] });
     expect(ingest.mock.calls[0][1]).toMatchObject({ canStore: true });
     expect(run.retrieve).toHaveBeenCalledTimes(1); expect(run.evaluateCandidates).toHaveBeenCalledTimes(2);
-    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAudit).not.toHaveBeenCalled();
+    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    // The build is model prose: it is delivered on exactly one semantic review.
+    expect(reviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect((await run.submit(stored.body, 'after-storage')).body.reason).toBe('WORKFLOW_CLOSED');
   });
 
@@ -188,5 +215,8 @@ describe('Gaming clarification operations preserve acquisition and storage allow
     expect(denied).toMatchObject({ status: 429, body: { reason: 'SUBMISSION_LIMIT_REACHED' } });
     expect(await run.workflow.ingest({ ...storage, idempotencyKey: 'clarify:other-bound-store-1' }, { ...actor, canStore: true })).toEqual(first);
     expect(ingest).toHaveBeenCalledTimes(5); expect(run.evaluateCandidates).toHaveBeenCalledTimes(1); expect(mockHttp).toHaveBeenCalledTimes(1);
+    // The v2 answer costs one writer run and one review. The v1 currentness handoff costs neither.
+    expect(mockTrinity).toHaveBeenCalledTimes(version === contractVersion ? 1 : 0);
+    expect(reviewFormats()).toEqual(version === contractVersion ? [SEMANTIC_JUDGE_FORMAT] : []);
   });
 });

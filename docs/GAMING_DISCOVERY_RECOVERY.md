@@ -74,6 +74,15 @@ This is an admission target, not a new reasoning timeout or a promise about
 provider latency. Smaller operator pipeline/module caps cannot be bypassed:
 when they cannot fit the target, automatic work yields to the host.
 
+The target does not include the eight seconds that a
+[semantic evidence review](GAMING_SEMANTIC_EVIDENCE_VALIDATION.md#limits-and-cost)
+reserves inside the same deadline. When automatic acquisition uses its whole
+allowance and intake uses its own, reasoning for a reviewed answer is left
+with less than the 12-second window, and that request can time out and be
+withheld. Adding the reserve to the guide target would exceed the 50-second
+pipeline limit and turn automatic work off for guides, so the split needs an
+operator decision. Automatic work is off by default.
+
 Search is bounded to the remaining automatic-work window; acquisition is capped
 by what remains after search. Under default settings, a 38-second HTTP request
 returns its host-search grant before automatic work, while a 60-second MCP

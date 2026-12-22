@@ -4,23 +4,39 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import request from 'supertest';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 import { ARCANOS_BEHAVIORAL_PROFILE } from '../src/shared/gpt/arcanosBehavioralProfile.js';
+import { SEMANTIC_EVIDENCE_VERDICT_SCHEMA } from '../src/shared/evidence/semanticEvidence.js';
 import { readRuntimeEnv, unsetRuntimeEnv, writeRuntimeEnv } from '../src/platform/runtime/env.js';
 import { configureLiveValidationModelRuntime } from '../scripts/start-live-validation-runtime.mjs';
 import { COORDINATED_MODEL_POLICY, coordinatedStageModels } from '../scripts/live-validation-budget.mjs';
 import { LIVE_VALIDATION_CORE_REGRESSION_MODELS } from '../scripts/live-validation-core-policy.mjs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { SEMANTIC_JUDGE_FORMAT, approveEverything, isControlStatement, judgeAuthoredReading, readOfferedSemanticReview,
+  selectAuthoredPassages } from './testUtils/gamingSemanticJudgeModel.js';
+import type { AuthoredReading, SemanticVerdictDocument } from './testUtils/gamingSemanticJudgeModel.js';
 
 // Authored public page and SDK responses. Keep the normal signed MCP route,
 // acquisition policy, CLEAR, Trinity, judge dispatch and delivery binding.
 const game = 'Tidal Archive';
 const question = 'Tell me about beacons in Tidal Archive.';
 const url = 'https://heldout-guides.example/tidal-archive/beacons';
+const context = 'In the game Tidal Archive, beacons mark safe routes through the flooded moors.';
 const quote = 'Lighting the beacons reveals the nearest shelter on your map.';
 const faithful = 'When you light the beacons, the closest shelter appears on your map.';
 const addition = 'You also gain permanent immunity to frost.';
-const html = '<html><head><title>Tidal Archive beacon guide</title></head><body><article>'
-  + '<p>In the game Tidal Archive, beacons mark safe routes through the flooded moors. ' + quote + '</p></article></body></html>';
-const publisher = jest.fn(async () => ({ status: 200, headers: { 'content-type': 'text/html' }, data: html }));
+const page = (text: string) => '<html><head><title>Tidal Archive beacon guide</title></head><body><article>'
+  + '<p>' + text + '</p></article></body></html>';
+const html = page(context + ' ' + quote);
+/** Pages that differ from the one above, by path: acquisition asks the resolved address for them. Cleared before each test. */
+const pages = new Map<string, string>();
+/** How a careful reader judges each statement a draft can hold against the page. */
+const reading: AuthoredReading = {
+  statements: [
+    { says: 'the closest shelter appears on your map', evidence: ['Lighting the beacons reveals the nearest shelter on your map'] },
+    { says: 'permanent immunity to frost', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }
+  ],
+  request: [{ text: question, status: 'ANSWERED' }]
+};
+const publisher = jest.fn(async (address: string) => ({ status: 200, headers: { 'content-type': 'text/html' }, data: pages.get(new URL(address).pathname) ?? html }));
 jest.unstable_mockModule('axios', () => ({ default: gamingAcquisitionAxios(publisher) }));
 jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
   async resolve4() { return ['93.184.216.34']; }
@@ -34,11 +50,13 @@ const { createChatGptGamingMcpRouter } = await import('../src/routes/chatgptGami
 const { GAMING_MCP_PATH, GAMING_QUERY_SCOPE, isGamingMcpOutput } = await import('../src/shared/chatgpt/gamingMcpContract.js');
 const { createGamingHybridWorkflow } = await import('../src/services/gamingHybridKnowledge.js');
 const { runGameplayPipeline } = await import('../src/services/gamingPipeline.js');
+const { GAMING_JUDGE_INSTRUCTIONS } = await import('../src/services/gamingEvidenceJudge.js');
 const { assessGamingRequestCoverage } = await import('../src/shared/gaming/gamingClearEvidence.js');
 const { gamingAnswerCoversRequest } = await import('../src/services/gamingAnswerIntegrity.js');
 const { aiLogger, logger } = await import('../src/platform/logging/structuredLogging.js');
+const flag = 'ARCANOS_GAMING_EVIDENCE_JUDGE';
 const environment: Record<string, string> = {
-  ARCANOS_GAMING_EVIDENCE_JUDGE: 'required', ARCANOS_PROCESS_KIND: 'web', RUN_WORKERS: 'false',
+  [flag]: 'required', ARCANOS_PROCESS_KIND: 'web', RUN_WORKERS: 'false',
   ALLOW_MOCK_OPENAI: 'false', ARCANOS_GAMING_DISCOVERY_ENABLED: 'false',
   ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED: 'false', ARCANOS_GAMING_RAG_ENABLED: 'false' };
 configureLiveValidationModelRuntime(coordinatedStageModels(LIVE_VALIDATION_CORE_REGRESSION_MODELS).final,
@@ -53,6 +71,7 @@ beforeEach(() => {
   saved = Object.fromEntries(Object.keys(environment).map(key => [key, readRuntimeEnv(key)]));
   for (const [key, value] of Object.entries(environment)) writeRuntimeEnv(key, value);
   jest.clearAllMocks();
+  pages.clear();
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
   for (const log of [logger, aiLogger]) for (const level of ['info', 'warn', 'error', 'debug'] as const)
     jest.spyOn(log, level).mockImplementation(() => undefined);
@@ -62,30 +81,82 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-type Case = 'faithful' | 'unsupported' | 'omitted' | 'foreign' | 'missing' | 'malformed';
-async function run(kind: Case) {
-  const draft = kind === 'unsupported' || kind === 'omitted' ? faithful + ' ' + addition : faithful;
+/** How the simulated reviewer behaves. Every other stage answers as a careful model would. */
+type Case = 'faithful' | 'unsupported' | 'omitted' | 'foreign' | 'approving' | 'scored' | 'stale' | 'dropped' | 'unanswered' | 'missing' | 'malformed';
+/** The reviewer's reply to what it was shown. Identifiers and enumerations only. */
+function reviewerReply(kind: Case, shown: string, reading: AuthoredReading): string {
+  if (kind === 'malformed') return '{';
+  if (kind === 'missing') return '';
+  const offered = readOfferedSemanticReview(shown);
+  if (kind === 'approving') return JSON.stringify(approveEverything(offered));
+  const careful: SemanticVerdictDocument = judgeAuthoredReading(offered, kind === 'unanswered'
+    ? { ...reading, request: [{ text: question, status: 'NOT_ANSWERED' }] } : reading);
+  const added = offered.blocks.flatMap(block => block.units).find(([, text]) => text === addition)?.[0];
+  const supported = (change: Partial<SemanticVerdictDocument['units'][number]>) =>
+    careful.units.map(row => row.verdict === 'SUPPORTED' ? { ...row, ...change } : row);
+  return JSON.stringify(
+    kind === 'omitted' ? { ...careful, units: careful.units.filter(row => row.unit !== added) }
+      : kind === 'foreign' ? { ...careful, units: supported({ evidence: ['passage_unknown'] }) }
+        : kind === 'scored' ? { ...careful, confidence: 0.99 }
+          : kind === 'stale' ? { ...careful, binding: careful.binding.replace(/.$/u, digit => digit === '0' ? '1' : '0') }
+            : kind === 'dropped' ? { ...careful, units: supported({ conditionsPreserved: false }) }
+              : careful);
+}
+const userText = (payload: any): string => payload.input.find((row: any) => row.role === 'user').content[0].text;
+const allText = (payload: any): string => [payload.instructions ?? '', ...(typeof payload.input === 'string' ? [payload.input]
+  : payload.input.flatMap((row: any) => typeof row.content === 'string' ? [row.content] : row.content.map((part: any) => part.text ?? '')))].join('\n');
+const lineAfter = (text: string, prefix: string) => {
+  const start = text.indexOf(prefix);
+  return start < 0 ? undefined : text.slice(start + prefix.length).split('\n')[0];
+};
+
+/** What one test changes in the shared request, page or model replies. */
+interface Scenario {
+  contractVersion?: 'gaming-hybrid-v1' | 'gaming-hybrid-v2';
+  question?: string;
+  topic?: string;
+  /** The text of the page at the submitted address. */
+  text?: string;
+  reading?: AuthoredReading;
+  /** What the reasoning stage and the guide writer write. */
+  draft?: string;
+  /** The guide writer's whole reply for each page in turn, in place of its blocks. An entry left out writes the draft. */
+  written?: Array<string | undefined>;
+  /** Limitations the reasoning stage reports. */
+  reasoning?: { response_mode?: string; blocked_subtasks?: string[]; user_visible_caveats?: string[] };
+}
+
+async function run(kind: Case, mode: 'required' | 'legacy' | 'default' = 'required', scenario: Scenario = {}) {
+  mode === 'default' ? unsetRuntimeEnv(flag) : writeRuntimeEnv(flag, mode);
+  const asked = scenario.question ?? question;
+  const read = scenario.reading ?? reading;
+  const written = [...scenario.written ?? []];
+  if (scenario.text) pages.set(new URL(url).pathname, page(scenario.text));
+  const contractVersion = scenario.contractVersion ?? 'gaming-hybrid-v2';
+  const v2 = contractVersion === 'gaming-hybrid-v2';
+  const draft = scenario.draft ? scenario.draft : kind === 'unsupported' || kind === 'omitted' || kind === 'approving' ? faithful + ' ' + addition : faithful;
   const formats: string[] = [];
-  const create = jest.fn(async ({ model, input, text }: any) => {
+  const create = jest.fn(async (payload: any) => {
+    const { model, text } = payload;
     const format = text?.format?.name;
     formats.push(format ?? 'intake');
     let output: string;
-    if (format === 'gaming_evidence_judge_v1') {
-      const data = JSON.parse(input.find((row: any) => row.role === 'user').content[0].text);
-      const passage = data.passages.find((p: { text: string }) => p.text.includes(quote));
-      const supported = { block: 1, text: faithful, status: 'SUPPORTED',
-        support: [{ passage: kind === 'foreign' ? 'passage_unknown' : passage.id, quote }] };
-      const claims = kind === 'unsupported'
-        ? [supported, { block: 1, text: addition, status: 'UNSUPPORTED', support: [] }] : [supported];
-      output = kind === 'malformed' ? '{' : kind === 'missing' ? '' : JSON.stringify({
-        binding: data.binding, answersRequest: true, preservesRequirements: true, claims
-      });
+    if (format === SEMANTIC_JUDGE_FORMAT) {
+      output = reviewerReply(kind, userText(payload), read);
     } else if (format === 'gaming_prose_citations_v1') {
       const sourceIds = text.format.schema.properties.blocks.items.properties.sourceIds.items.enum;
-      output = JSON.stringify({ blocks: [{ text: draft, sourceIds }] });
+      output = written.shift() ?? JSON.stringify({ blocks: [{ text: draft, sourceIds }] });
+    } else if (format === 'gaming_gameplay_selection_v1') {
+      // The closed selection holds identifiers only. A careful model nominates the one instruction it is offered.
+      output = JSON.stringify({ claims: text.format.schema.properties.claims.items.enum });
+    } else if (format === 'gaming_evidence_claims_v1') {
+      // The closed passage selection: the offered passages that state what the reading relies on.
+      const prompt = allText(payload);
+      output = selectAuthoredPassages(JSON.parse(lineAfter(prompt, 'Verified claim evidence:\n') ?? '[]'),
+        JSON.parse(lineAfter(prompt, '\nRequest parts:\n') ?? '[]'), read);
     } else if (format?.startsWith('trinity_structured_reasoning')) {
       output = JSON.stringify({ response_mode: 'answer', achievable_subtasks: ['explain beacons'], blocked_subtasks: [],
-        user_visible_caveats: [], claim_tags: [], final_answer: draft });
+        user_visible_caveats: [], claim_tags: [], final_answer: draft, ...scenario.reasoning });
     } else {
       const task = 'Explain what lighting the beacons does using the supplied guide.';
       output = format === 'gaming_intake_card_v1' ? JSON.stringify({ task_card: task }) : task;
@@ -119,53 +190,233 @@ async function run(kind: Case) {
   async function call(id: number, name: 'arcanos_gaming_hybrid_query' | 'arcanos_gaming_submit_candidates', args: object) {
     const response = await request(app).post(GAMING_MCP_PATH).set('Authorization', 'Bearer ' + token)
       .set('Accept', 'application/json, text/event-stream').send({ jsonrpc: '2.0', id, method: 'tools/call',
-        params: { name, arguments: { contractVersion: 'gaming-hybrid-v2', idempotencyKey: 'signed-judge-' + id, ...args } } });
+        params: { name, arguments: { contractVersion, idempotencyKey: 'signed-judge-' + id, ...args } } });
     expect(response.status).toBe(200);
     const rpc = response.body.result;
     expect(isGamingMcpOutput(name, rpc.structuredContent)).toBe(true);
     expect(JSON.parse(rpc.content[0].text)).toEqual(rpc.structuredContent);
     return rpc.structuredContent.result as GamingHybridResponse;
   }
-  const initial = await call(1, 'arcanos_gaming_hybrid_query', { game, question, mode: 'guide', storagePolicy: 'transient_only',
-    semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', topic: 'beacons' } });
+  const initial = await call(1, 'arcanos_gaming_hybrid_query', { game, question: asked, mode: 'guide', storagePolicy: 'transient_only',
+    ...(v2 ? { semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', topic: scenario.topic ?? 'beacons' } } : {}) });
   expect(initial.nextAction).toBe('search');
   expect(create).not.toHaveBeenCalled();
-  const result = await call(2, 'arcanos_gaming_submit_candidates', { workflowId: initial.workflowId, expectedRevision: initial.revision,
-    discoveryType: 'gameplay_evidence', candidates: [{ url }] });
+  const result = await call(2, 'arcanos_gaming_submit_candidates', { workflowId: initial.workflowId,
+    ...(v2 ? { expectedRevision: initial.revision } : {}), discoveryType: 'gameplay_evidence', candidates: [{ url }] });
   expect(ingest).not.toHaveBeenCalled();
   expect(publisher).toHaveBeenCalledTimes(1);
-  expect(formats).toEqual([expect.stringMatching(/^(?:intake|gaming_intake_card_v1)$/u),
-    expect.stringMatching(/^trinity_structured_reasoning/u), 'gaming_prose_citations_v1', 'gaming_evidence_judge_v1']);
-  expect(legacy).toEqual({ exact: true, paraphrase: false });
+  // The wording check accepts the page's own sentence and not its paraphrase.
+  if (asked === question && (scenario.text ?? quote).includes(quote)) expect(legacy).toEqual({ exact: true, paraphrase: false });
   const calls = create.mock.calls.map(([payload]) => payload);
+  const reviews = jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed')
+    .map(([, fields]) => fields as Record<string, unknown>);
+  /** Every provider request so far, including those a later call made. */
+  const requests = () => create.mock.calls.map(([payload]) => payload);
+  return { result, draft, formats, calls, reviews, call, requests };
+}
+
+/** One review request, after the answer is written, holding identifiers beside backend-owned text. */
+function expectOneReview({ draft, formats, calls }: Awaited<ReturnType<typeof run>>) {
+  expect(formats).toEqual([expect.stringMatching(/^(?:intake|gaming_intake_card_v1)$/u),
+    expect.stringMatching(/^trinity_structured_reasoning/u), 'gaming_prose_citations_v1', 'gaming_semantic_evidence_v1']);
   expect(calls.map(payload => payload.model)).toEqual(['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6-luna']);
   const [, reasoning, final, judge] = calls;
   expect(reasoning).toMatchObject({ service_tier: 'default', max_output_tokens: 4_096, reasoning: { effort: 'low' } });
   expect(final).toMatchObject({ metadata: { arcanos_behavioral_profile: ARCANOS_BEHAVIORAL_PROFILE.id, arcanos_service: 'web' } });
   expect(final.instructions).toContain(ARCANOS_BEHAVIORAL_PROFILE.instructions);
-  expect(judge).toMatchObject({ text: { format: { type: 'json_schema', strict: true } }, store: false,
+  expect(judge).toMatchObject({ text: { format: { type: 'json_schema', name: 'gaming_semantic_evidence_v1', strict: true } }, store: false,
     max_output_tokens: 2_048, reasoning: { effort: 'none' } });
+  expect(judge.text.format.schema).toEqual(SEMANTIC_EVIDENCE_VERDICT_SCHEMA);
   expect(judge.metadata?.arcanos_behavioral_profile).toBeUndefined();
-  const data = JSON.parse(judge.input.find((row: any) => row.role === 'user').content[0].text);
-  expect(data.request.question).toBe(question);
-  expect(data.blocks).toEqual([{ block: 1, citations: [1], text: draft }]);
-  expect(data.passages).toEqual([expect.objectContaining({ text: expect.stringContaining(quote), sourceNumber: 1 })]);
-  return result;
+  for (const field of ['tools', 'tool_choice', 'previous_response_id', 'conversation']) expect(judge[field]).toBeUndefined();
+  expect(allText(judge)).toContain(GAMING_JUDGE_INSTRUCTIONS);
+  const data = JSON.parse(userText(judge));
+  expect(Object.keys(data).sort()).toEqual(['binding', 'blocks', 'passages', 'qualifications', 'question', 'request']);
+  expect(data.binding).toMatch(/^[0-9a-f]{64}$/u);
+  expect(data.question).toBe(question);
+  expect(data.request).toMatchObject({ game, mode: 'guide' });
+  expect(data.request.question).toBeUndefined();
+  expect(data.passages).toEqual([{ source: 1, lines: [[expect.stringMatching(/^e\d+$/u), context], [expect.stringMatching(/^e\d+$/u), quote]] }]);
+  expect(data.blocks).toEqual([{ block: 1, sources: [1], units: expect.any(Array) }]);
+  const units: Array<[string, string]> = data.blocks[0].units;
+  expect(units.map(([id]) => id)).toEqual(units.map((_, index) => 'u' + (index + 1)));
+  // The answer's own statements, and one control statement nothing in the data singles out.
+  expect(units.map(([, text]) => text).filter(text => !isControlStatement(text))).toEqual(draft === faithful ? [faithful] : [faithful, addition]);
+  expect(units.filter(([, text]) => isControlStatement(text))).toHaveLength(1);
+  expect(userText(judge)).not.toMatch(/control/iu);
 }
 
 describe('required evidence judge through signed Gaming MCP', () => {
   it('delivers a faithful paraphrase the legacy wording check cannot verify', async () => {
-    const result = await run('faithful');
-    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, reason: 'ACCEPTED_EVIDENCE',
+    const observed = await run('faithful');
+    expectOneReview(observed);
+    expect(observed.reviews).toEqual([expect.objectContaining({ status: 'SUPPORTED' })]);
+    expect(observed.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, reason: 'ACCEPTED_EVIDENCE',
       answer: { response: faithful + ' [1]', sources: [{ url }] } });
   });
 
-  it.each([['unsupported', 'UNSUPPORTED'], ['omitted', 'INCOMPLETE_CLAIMS'], ['foreign', 'EVIDENCE_BINDING'],
-    ['missing', 'UNAVAILABLE'], ['malformed', 'UNAVAILABLE']] as const)(
-    'withholds the entire candidate in the %s case', async (kind, status) => {
-      const result = await run(kind);
-      expect(logger.info).toHaveBeenCalledWith('gaming.evidence_judge.completed', expect.objectContaining({ status }));
-      expect(result.answer).toBeUndefined();
-      expect(result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
-    });
+  it.each([
+    ['unsupported', { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'NOT_STATED' }],
+    // The backend owns the statement inventory. A reviewer cannot leave a statement out of its verdict.
+    ['omitted', { status: 'INVALID_VERDICT', reason: 'UNIT_INVENTORY' }],
+    // A reference to evidence the reviewer was never shown.
+    ['foreign', { status: 'EVIDENCE_BINDING', reason: 'UNKNOWN_EVIDENCE' }],
+    // Approval of the control statement, which no evidence states.
+    ['approving', { status: 'INVALID_VERDICT', reason: 'CONTROL_SUPPORTED' }],
+    ['scored', { status: 'INVALID_VERDICT', reason: 'VERDICT_SCHEMA' }],
+    ['stale', { status: 'INVALID_VERDICT', reason: 'BINDING_MISMATCH' }],
+    ['dropped', { status: 'INTEGRITY_CHECK', reason: 'CONDITION_DROPPED' }],
+    ['missing', { status: 'UNAVAILABLE' }], ['malformed', { status: 'UNAVAILABLE' }]
+  ] as const)('withholds the entire candidate in the %s case', async (kind, review) => {
+    const observed = await run(kind);
+    expectOneReview(observed);
+    expect(observed.reviews).toEqual([expect.objectContaining(review)]);
+    expect(observed.result.answer).toBeUndefined();
+    for (const drafted of ['closest shelter', 'immunity to frost']) expect(JSON.stringify(observed.result)).not.toContain(drafted);
+    expect(observed.result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+  });
+
+  it('reports a supported answer that leaves the request unanswered as a coverage gap in the player\'s words', async () => {
+    const observed = await run('unanswered');
+    expectOneReview(observed);
+    expect(observed.reviews).toEqual([expect.objectContaining({ status: 'INCOMPLETE_ANSWER', reason: 'INCOMPLETE_REQUEST', unansweredParts: 1 })]);
+    expect(observed.result.answer).toBeUndefined();
+    expect(JSON.stringify(observed.result)).not.toContain('closest shelter');
+    expect(observed.result).toMatchObject({ state: 'discovery_required', nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT',
+      coverageSatisfied: false, gapAssessmentStatus: 'assessed', missingCoverage: ['tell me about beacons in tidal archive'] });
+  });
+});
+
+describe('evidence validation mode through signed Gaming MCP', () => {
+  // The same request and page. Accepted evidence that yields a closed passage
+  // selection keeps that renderer unless every answer is to be judged.
+  it.each(['default', 'legacy'] as const)('asks no reviewer in %s mode where the answer is the selected passage in its own words', async mode => {
+    const observed = await run('faithful', mode);
+    expect(observed.formats).toEqual([expect.stringMatching(/^(?:intake|gaming_intake_card_v1)$/u),
+      expect.stringMatching(/^trinity_structured_reasoning/u), 'gaming_evidence_claims_v1']);
+    expect(observed.reviews).toEqual([]);
+    expect(observed.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, reason: 'ACCEPTED_EVIDENCE',
+      answer: { response: expect.stringContaining(quote), sources: [{ url }] } });
+    // The page's own sentence is delivered. The model's paraphrase of it is not.
+    expect(observed.result.answer?.response).not.toContain('closest shelter');
+  });
+});
+
+/** The stages before the final one, which every guide request below runs. */
+const drafting = [expect.stringMatching(/^(?:intake|gaming_intake_card_v1)$/u), expect.stringMatching(/^trinity_structured_reasoning/u)];
+
+describe('closed execution procedure through signed Gaming MCP', () => {
+  const instruction = 'To perform a moon sidestep, block a strike then immediately dodge left.';
+  const procedure: Scenario = {
+    question: 'How do I perform a moon sidestep in Tidal Archive?', topic: 'moon sidestep',
+    text: 'In the game Tidal Archive, some techniques avoid damage. ' + instruction,
+    // The model's own wording of the step. The server prints the page's instead.
+    draft: 'Guard first, and slip leftward straight after the hit lands.'
+  };
+
+  // The contract version and the validation setting choose who builds the closed
+  // selection. Neither may turn it into prose that waits for a verdict.
+  it.each([
+    ['gaming-hybrid-v1', 'default'], ['gaming-hybrid-v1', 'required'], ['gaming-hybrid-v1', 'legacy'],
+    ['gaming-hybrid-v2', 'default'], ['gaming-hybrid-v2', 'required'], ['gaming-hybrid-v2', 'legacy']
+  ] as const)('delivers the server rendering of the instruction without a review on %s in %s mode', async (contractVersion, mode) => {
+    const observed = await run('faithful', mode, { ...procedure, contractVersion });
+    expect(observed.formats).toEqual([...drafting, 'gaming_gameplay_selection_v1']);
+    expect(observed.reviews).toEqual([]);
+    expect(observed.result).toMatchObject({ contractVersion, state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_EVIDENCE',
+      answer: { response: instruction + ' [1]', sources: [{ url }] } });
+    expect(JSON.stringify(observed.result)).not.toContain('slip leftward');
+  });
+});
+
+describe('a reviewed guide writer that finds no answer', () => {
+  it('reports an empty block list as an unanswered request that a later page then answers', async () => {
+    // The first page is about beacons and is admitted. The shelter fact is on the second page only.
+    const lighting = 'To light the beacons, hold a torch to each brazier until the flame turns blue.';
+    const observed = await run('faithful', 'required', { text: context + ' ' + lighting, written: ['{"blocks":[]}'] });
+    expect(observed.formats).toEqual([...drafting, 'gaming_prose_citations_v1']);
+    expect(observed.reviews).toEqual([]);
+    expect(observed.result.answer).toBeUndefined();
+    expect(JSON.stringify(observed.result)).not.toContain('closest shelter');
+    expect(observed.result).toMatchObject({ state: 'discovery_required', nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT',
+      coverageSatisfied: false, gapAssessmentStatus: 'assessed', missingCoverage: ['tell me about beacons in tidal archive'] });
+    const first = allText(observed.requests()[2]);
+    expect(first).toContain(lighting);
+    expect(first).not.toContain(quote);
+
+    // The workflow stays open. The next page is acquired, shown to the writer, reviewed and cited in the answer.
+    const second = url + '-shelters';
+    pages.set(new URL(second).pathname, page('In the game Tidal Archive, shelters keep travellers safe overnight. ' + quote));
+    const next = await observed.call(3, 'arcanos_gaming_submit_candidates', { workflowId: observed.result.workflowId,
+      expectedRevision: observed.result.revision, discoveryType: 'gameplay_evidence', candidates: [{ url: second }] });
+    expect(publisher).toHaveBeenCalledTimes(2);
+    expect(observed.formats.slice(3)).toEqual([...drafting, 'gaming_prose_citations_v1', SEMANTIC_JUDGE_FORMAT]);
+    expect(allText(observed.requests()[5])).toContain(quote);
+    const reviewed = readOfferedSemanticReview(userText(observed.requests()[6]));
+    expect(reviewed.passages.flatMap(passage => passage.lines.map(([, text]) => text))).toContain(quote);
+    expect(next).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true,
+      answer: { response: expect.stringContaining(faithful) } });
+    expect(next.answer?.sources.map(source => source.url)).toContain(second);
+  });
+
+  // Only a well-formed empty list says that the sources hold no answer.
+  it.each(['{"blocks":null}', '{"blocks":[],"note":"nothing"}'])('withholds a malformed block list and stops: %s', async list => {
+    const observed = await run('faithful', 'required', { written: [list] });
+    expect(observed.formats).toEqual([...drafting, 'gaming_prose_citations_v1']);
+    expect(observed.reviews).toEqual([]);
+    expect(observed.result.answer).toBeUndefined();
+    expect(observed.result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+  });
+
+  // Trinity counts a completion without a letter or digit as an empty provider
+  // response, so it never reaches the block list check. That is an outage, as before.
+  it('reports a completion that holds no text as an empty provider response', async () => {
+    const observed = await run('faithful', 'required', { written: ['{}'] });
+    expect(observed.formats).toEqual([...drafting, 'gaming_prose_citations_v1']);
+    expect(observed.reviews).toEqual([]);
+    expect(observed.result.answer).toBeUndefined();
+    expect(observed.result).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'GENERATION_UNAVAILABLE' });
+  });
+});
+
+describe('statements about this service in reviewed prose', () => {
+  it('ends the reviewed answer with the server\'s capability notice and shows the reviewer neither it nor a model caveat', async () => {
+    const notice = "I can't verify live game state here.";
+    const caveat = 'The servers may be down today.';
+    const observed = await run('faithful', 'required', { reasoning: { response_mode: 'partial_refusal',
+      blocked_subtasks: ['verify live game state'], user_visible_caveats: [caveat] } });
+    // Includes the exact list of statements the reviewer was shown.
+    expectOneReview(observed);
+    const shown = allText(observed.calls[3]);
+    expect(shown).not.toContain(notice);
+    expect(shown).not.toContain(caveat);
+    expect(observed.reviews).toEqual([expect.objectContaining({ status: 'SUPPORTED' })]);
+    expect(observed.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true, reason: 'ACCEPTED_EVIDENCE',
+      answer: { response: faithful + ' [1]\n\n' + notice, sources: [{ url }] } });
+    expect(JSON.stringify(observed.result)).not.toContain(caveat);
+  });
+
+  it('withholds a draft that claims this service saved something before any review', async () => {
+    const claim = 'I saved your build to your profile.';
+    const observed = await run('faithful', 'required', { draft: faithful + ' ' + claim });
+    expect(observed.formats).toEqual([...drafting, 'gaming_prose_citations_v1']);
+    expect(observed.reviews).toEqual([]);
+    expect(observed.result.answer).toBeUndefined();
+    for (const drafted of ['closest shelter', 'saved your build']) expect(JSON.stringify(observed.result)).not.toContain(drafted);
+    expect(observed.result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+  });
+
+  // The second reads as a stored record wherever wording alone decides.
+  it.each([
+    'Lighting the beacons saves your route on the map.',
+    'Progress is saved automatically at each of the beacons.'
+  ])('reviews and delivers a gameplay statement in the same words that the page states: %s', async saves => {
+    const observed = await run('faithful', 'required', { draft: saves, text: context + ' ' + quote + ' ' + saves, reading: {
+      statements: [{ says: saves, evidence: [saves] }], request: [{ text: question, status: 'ANSWERED' }]
+    } });
+    expect(observed.formats).toEqual([...drafting, 'gaming_prose_citations_v1', SEMANTIC_JUDGE_FORMAT]);
+    expect(observed.reviews).toEqual([expect.objectContaining({ status: 'SUPPORTED' })]);
+    expect(observed.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, reason: 'ACCEPTED_EVIDENCE',
+      answer: { response: saves + ' [1]', sources: [{ url }] } });
+  });
 });

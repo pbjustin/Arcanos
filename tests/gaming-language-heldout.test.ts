@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { gamingPassageClaim, printedGamingPassages, readOfferedGamingPassages,
   type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
+import { SEMANTIC_JUDGE_FORMAT, UnreadStatementError, readOfferedSemanticReview, readOfferedSourceNumbers,
+  semanticReviewResponseText, writeAuthoredBlocks, type AuthoredReading, type AuthoredStatement } from './testUtils/gamingSemanticJudgeModel.js';
 
 // Unseen synthetic examples, including invented titles. These are not claims
 // about real games. Each positive expects the cited source steps, never the
@@ -171,6 +173,83 @@ const challengeUnsupported = {
   conflictingTime: { ...pool, source: 'Salt Pools restore 7 energy before sunset.' }
 };
 
+// How a careful reader judges each draft that reaches the prose writer. The
+// readings are kept apart from the frozen case inputs above. A draft that holds
+// anything its page does not state has the real verdict for that statement.
+const bothParcels: AuthoredStatement = { says: 'Mira needs both parcels', evidence: ['deliver 2 parcels to Mira'] };
+// The page rules out the ferry. It does not say that the route is by land.
+const byLand: AuthoredStatement = { says: 'Get them there by land', verdict: 'INSUFFICIENT_EVIDENCE', reason: 'PARTIAL',
+  evidence: ['without using the ferry'] };
+const finishGlassMail = (status: 'ANSWERED' | 'NOT_ANSWERED'): AuthoredReading['request'] => [
+  { text: 'How do I finish the quest “Glass Mail”?', status }, { text: 'Cite sources.', status: 'CONTEXT' }];
+const readings: Record<string, AuthoredReading> = {
+  invitation: { statements: [bothParcels, byLand], request: [
+    { text: 'Can you walk me through the quest “Glass Mail”?', status: 'ANSWERED' }, { text: 'Cite your sources.', status: 'CONTEXT' }] },
+  // The page forbids docking at Bay Quay. It does not tell the player to stay away from it.
+  direct: { statements: [
+    { says: 'Take both parcels over to Mira by boat', evidence: ['ferry 2 parcels to Mira'] },
+    { says: 'Keep away from Bay Quay', verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', evidence: ['without docking at Bay Quay'] }],
+  request: finishGlassMail('ANSWERED') },
+  objective: { statements: [
+    { says: 'Mira needs both parcels', verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT', evidence: ['To finish Silver Mail'] },
+    { says: 'Get them there by land', verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT', evidence: ['To finish Silver Mail'] }],
+  request: finishGlassMail('NOT_ANSWERED') },
+  missingSecond: { statements: [
+    { says: 'Hand Tova the ruby', evidence: ['bring the ruby to Tova'] },
+    { says: 'get back to Linden Park before dark', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
+  request: [{ text: 'How do I complete the quest “Gilt Bell”?', status: 'ANSWERED' },
+    { text: 'How do I finish the mission “Fern Waltz”?', status: 'NOT_ANSWERED' }] },
+  unsupportedHint: { statements: [{ says: 'Bait the pots first', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
+    request: [{ text: 'What do Crab Pots do?', status: 'NOT_ANSWERED' }] },
+  changedQuestion: { statements: [{ says: 'A loom is where you decorate a banner', evidence: ['Looms let you apply patterns to banners'] }],
+    request: [{ text: 'Where can I find Looms?', status: 'NOT_ANSWERED' }] },
+  // The page also requires a permit. The draft states the delivery and leaves that restriction out.
+  detached: { statements: [{ ...bothParcels, conditions: ['A permit is required'], conditionsPreserved: false }, byLand],
+    request: finishGlassMail('ANSWERED') },
+  uncertainty: { statements: [
+    { says: 'Mira needs both parcels', verdict: 'INSUFFICIENT_EVIDENCE', reason: 'CONDITION_DROPPED', evidence: ['you might deliver 2 parcels'] },
+    byLand], request: finishGlassMail('NOT_ANSWERED') },
+  prohibition: { statements: [{ says: 'on horseback to Alder Pier', verdict: 'CONTRADICTED', reason: 'NEGATION',
+    evidence: ['do not ride to Alder Pier'] }], request: [{ text: 'How can I clear the mission “Past Sundown”?', status: 'NOT_ANSWERED' }] },
+  wrongSubject: { statements: [
+    { says: 'Get all three shells first', verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT', evidence: ['To complete Westward Tide'] },
+    { says: 'rotate the brass wheel', verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT', evidence: ['To complete Westward Tide'] }],
+  request: [{ text: 'Quest “Eastward Tide” — how can I complete it?', status: 'NOT_ANSWERED' }] },
+  wrongMode: { statements: [{ says: 'Life Crystals increase maximum health', evidence: ['Life Crystals increase maximum health'] }],
+    request: [{ text: 'Where can I find Life Crystals?', status: 'NOT_ANSWERED' }] },
+  misplacedEffect: { statements: [{ says: 'Fog Lenses can be found at the quay', evidence: ['Fog Lenses can be found at the quay'] }],
+    request: [{ text: 'What do Fog Lenses do?', status: 'NOT_ANSWERED' }] },
+  negated: { statements: [{ says: 'calibrate that relay', verdict: 'CONTRADICTED', reason: 'NEGATION',
+    evidence: ['you must never calibrate the relay after sunset'] }],
+  request: [{ text: 'How do we complete the quest “Night Passage”?', status: 'NOT_ANSWERED' }] },
+  conflictingTime: { statements: [{ says: 'At sundown the pools give 7 energy back', verdict: 'CONTRADICTED', reason: 'DIFFERENT_SCOPE',
+    evidence: ['Salt Pools restore 7 energy before sunset'] }],
+  request: [{ text: 'How do Salt Pools work after sunset?', status: 'NOT_ANSWERED' }] }
+};
+
+// The contract each reviewed draft must meet, stated apart from its reading:
+// the closed review diagnostic, and the unanswered part where one is handed to
+// discovery. A case without `missingCoverage` is a rejected answer.
+const withheld: Record<string, { review: Record<string, unknown>; missingCoverage?: string[] }> = {
+  invitation: { review: { status: 'INSUFFICIENT_EVIDENCE', reason: 'INSUFFICIENT_EVIDENCE', detail: 'PARTIAL', unit: 2 } },
+  direct: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'DIFFERENT_SCOPE', unit: 2 } },
+  objective: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'DIFFERENT_SUBJECT', unit: 1 } },
+  missingSecond: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 2 } },
+  unsupportedHint: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 1 } },
+  changedQuestion: { review: { status: 'INCOMPLETE_ANSWER', reason: 'INCOMPLETE_REQUEST', unansweredParts: 1 },
+    missingCoverage: ['where can i find looms'] },
+  detached: { review: { status: 'INTEGRITY_CHECK', reason: 'CONDITION_DROPPED', unit: 1 } },
+  uncertainty: { review: { status: 'INSUFFICIENT_EVIDENCE', reason: 'INSUFFICIENT_EVIDENCE', detail: 'CONDITION_DROPPED', unit: 1 } },
+  prohibition: { review: { status: 'CONTRADICTED', reason: 'CONTRADICTED', detail: 'NEGATION', unit: 1 } },
+  wrongSubject: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'DIFFERENT_SUBJECT', unit: 1 } },
+  wrongMode: { review: { status: 'INCOMPLETE_ANSWER', reason: 'INCOMPLETE_REQUEST', unansweredParts: 1 },
+    missingCoverage: ['where can i find life crystals'] },
+  misplacedEffect: { review: { status: 'INCOMPLETE_ANSWER', reason: 'INCOMPLETE_REQUEST', unansweredParts: 1 },
+    missingCoverage: ['what do fog lenses do'] },
+  negated: { review: { status: 'CONTRADICTED', reason: 'CONTRADICTED', detail: 'NEGATION', unit: 1 } },
+  conflictingTime: { review: { status: 'CONTRADICTED', reason: 'CONTRADICTED', detail: 'DIFFERENT_SCOPE', unit: 1 } }
+};
+
 // Real hybrid query and candidate submission, document checks, CLEAR and
 // Trinity orchestration. All external seams use authored offline fixtures.
 const acquire = jest.fn();
@@ -228,7 +307,7 @@ const url = 'https://player-notes.example/field-log';
 type Nominate = (ids: string[]) => unknown;
 type Select = (offered: OfferedGamingPassage[]) => unknown;
 async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }),
-  select: Select = offered => ({ claims: offered.map(gamingPassageClaim) })) {
+  select: Select = offered => ({ claims: offered.map(gamingPassageClaim) }), reading?: AuthoredReading) {
   const game = entry.sourceGame ?? entry.game;
   const title = game + ' guide to ' + entry.topic;
   acquire.mockImplementation(async () => ({ status: 200, headers: { 'content-type': 'text/html' },
@@ -237,6 +316,7 @@ async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }
       + '<p>' + entry.source + '</p></article></body></html>' }));
   const stages: string[] = [];
   let printed: string[] = [];
+  let unread: unknown;
   generate.mockImplementation(async (payload: any) => {
     const format = payload.text?.format;
     let output: string;
@@ -263,8 +343,31 @@ async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }
         ? [message.content] : message.content?.map((part: any) => part.text ?? '') ?? []).join('\n'));
       output = JSON.stringify(select(offered));
       printed = printedGamingPassages(offered, output);
-    } else {
+    } else if (format?.name === SEMANTIC_JUDGE_FORMAT) {
+      stages.push('review');
+      try {
+        if (!reading) throw new UnreadStatementError('No authored reading covers this case: ' + entry.question);
+        // A restriction the reading relies on must be among the evidence the reviewer is shown.
+        const content = payload.input.find((message: any) => message.role === 'user').content;
+        const offered = readOfferedSemanticReview(typeof content === 'string' ? content : content[0].text);
+        const lines = offered.passages.flatMap(passage => passage.lines.map(([, line]) => line));
+        for (const condition of reading.statements.flatMap(statement => statement.conditions ?? [])) {
+          if (!lines.some(line => line.includes(condition))) throw new UnreadStatementError('The review does not show the restriction: ' + condition);
+        }
+        output = semanticReviewResponseText(payload, reading)!;
+      } catch (error) {
+        // A provider error withholds the answer, so a gap in the fixture is raised after the run.
+        unread = error;
+        throw error;
+      }
+    } else if (format?.name === 'gaming_prose_citations_v1') {
       stages.push('prose');
+      const text = payload.input.flatMap((message: any) => typeof message.content === 'string'
+        ? [message.content] : message.content?.map((part: any) => part.text ?? '') ?? []).join('\n');
+      const catalog = JSON.parse(text.split('Verified citation bindings:\n')[1].split('\n')[0]);
+      output = JSON.stringify({ blocks: writeAuthoredBlocks([{ text: entry.draft, cites: [url] }], catalog, readOfferedSourceNumbers(text)) });
+    } else {
+      stages.push('other');
       output = entry.draft + ' [1]';
     }
     return { id: 'offline-language-' + stages.length, model: payload.model, status: 'completed',
@@ -283,7 +386,30 @@ async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }
   const { body } = await workflow.candidates({ contractVersion, workflowId: initial.workflowId, expectedRevision: 0,
     idempotencyKey: 'language-holdout-submission', discoveryType: 'gameplay_evidence', candidates: [{ url }] }, actor);
   expect(acquire).toHaveBeenCalledTimes(1);
-  return { body, stages, printed };
+  if (unread) throw unread;
+  return { body, stages, printed, reviews: completedReviews() };
+}
+
+/** The closed diagnostics of every review the pipeline completed. `unit` is the
+ * refused statement's place among the answer's own statements. */
+function completedReviews() {
+  return jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed')
+    .map(([, fields]) => Object.fromEntries(['status', 'reason', 'detail', 'unit', 'unansweredParts']
+      .filter(key => fields?.[key] !== undefined).map(key => [key, fields![key]])));
+}
+
+/** A reviewed draft is withheld after one writer run and one review request. A
+ * statement without support, or without its restriction, stops the request. A
+ * draft whose statements are all supported but leave the question unanswered
+ * returns the discovery handoff. */
+function expectReviewedAndWithheld({ body, stages, reviews }:Awaited<ReturnType<typeof exercise>>, id: string) {
+  const { review, missingCoverage } = withheld[id];
+  expect(stages).toEqual(['intake', 'reasoning', 'prose', 'review']);
+  expect(reviews).toEqual([review]);
+  expect(body.answer).toBeUndefined();
+  expect(body).toMatchObject(missingCoverage
+    ? { state: 'discovery_required', nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT', missingCoverage }
+    : { state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
 }
 
 /** The ordinary route delivers the selected acquired passage, which holds the
@@ -302,7 +428,7 @@ function expectPrintedPassage({ body, stages, printed }: Awaited<ReturnType<type
 const required = new Set(['delivery', 'route', 'mechanic', 'purpose', 'independent', 'reversed',
   'coordinated', 'modal', 'terminal', 'framed', 'contextual', 'misdirected']);
 test.each(Object.entries(valid))('acceptance probe %s', async (id, entry) => {
-  const result = await exercise(entry);
+  const result = await exercise(entry, undefined, undefined, readings[id]);
   const { body, stages } = result;
   const verified = body.state === 'answer_ready' && stages.includes('selection');
   if (required.has(id)) expect({ id, verified }).toEqual({ id, verified: true });
@@ -312,6 +438,9 @@ test.each(Object.entries(valid))('acceptance probe %s', async (id, entry) => {
       // passage. The drafted paraphrase has no channel.
       expectPrintedPassage(result, entry);
       expect(body.answer!.response).not.toContain(entry.draft);
+    } else if (['invitation', 'direct'].includes(id)) {
+      // These reach the prose writer. The draft adds a statement its page does not make, so the review withholds it.
+      expectReviewedAndWithheld(result, id);
     } else {
       // These valid forms are still conservatively withheld. They are misses in the report.
       expect(body.answer).toBeUndefined();
@@ -331,10 +460,28 @@ test.each(Object.entries(valid))('acceptance probe %s', async (id, entry) => {
   expect(final).toContain(entry.draft);
 });
 
-test.each(Object.entries(unsupported))('withholds unsupported evidence %s', async (_id, entry) => {
-  const { body } = await exercise(entry);
+// The invitation question with a faithful draft: the review supports it, and the
+// drafted prose is delivered whole under its citation.
+test('delivers a faithful reviewed draft for the invitation question', async () => {
+  const draft = 'Take both parcels to Mira, and do not use the ferry.';
+  const { body, stages, reviews } = await exercise({ ...valid.invitation, draft }, undefined, undefined, {
+    statements: [{ says: draft, evidence: ['deliver 2 parcels to Mira without using the ferry'] }],
+    request: readings.invitation.request });
+  expect(stages).toEqual(['intake', 'reasoning', 'prose', 'review']);
+  expect(reviews).toEqual([{ status: 'SUPPORTED' }]);
+  expect(body).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true,
+    nextAction: 'answer', answer: { provenance: 'arcanos-trinity', sources: [{ url }] } });
+  expect(body.answer!.response).toBe(draft + ' [1]');
+});
+
+test.each(Object.entries(unsupported))('withholds unsupported evidence %s', async (id, entry) => {
+  const result = await exercise(entry, undefined, undefined, readings[id]);
+  const { body, stages } = result;
   expect(body.state).not.toBe('answer_ready');
   expect(body.answer).toBeUndefined();
+  // Evidence of another game is refused at admission, before any provider request.
+  if (id === 'wrongGame') return expect(stages).toEqual([]);
+  expectReviewedAndWithheld(result, id);
 });
 
 const invalidNominations: Array<[string, Nominate]> = [
@@ -364,10 +511,13 @@ test.each(Object.entries(challengeValid))('correct %s', async (id, entry) => {
 });
 
 const { wrongPlace, ...withheldChallenges } = challengeUnsupported;
-test.each(Object.entries(withheldChallenges))('reject %s', async (_id, entry) => {
-  const { body } = await exercise(entry);
+test.each(Object.entries(withheldChallenges))('reject %s', async (id, entry) => {
+  const result = await exercise(entry, undefined, undefined, readings[id]);
+  const { body } = result;
   expect(body.state).not.toBe('answer_ready');
   expect(body.answer).toBeUndefined();
+  // Model prose is reviewed once, and the reading withholds it.
+  expectReviewedAndWithheld(result, id);
 });
 
 // The drafted place has no channel on the ordinary route. The server prints

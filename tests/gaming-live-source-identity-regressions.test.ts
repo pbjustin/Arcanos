@@ -223,6 +223,49 @@ describe('live source identity failure regressions (synthetic publisher-shaped d
     expect(extractGamingFreshnessMetadata(doc, input).game).toBe('Diablo IV');
   });
 
+  describe('a "classic" qualifier joined to a sibling modifier', () => {
+    // Reduced from a live rejection: a page about two tiers of one feature was
+    // reported as a wrong-game source because its title follows the game name
+    // with "Classic and Expert". The words name a tier as readily as a release.
+    const game = 'Star Wars: The Old Republic';
+    const request = { game, mode: 'guide' as const, prompt: 'What do I earn for finishing an Expert Venture?' };
+    const proven = 'In SWTOR, Ventures have two tiers. Finishing an Expert Venture awards the Grand Monarch Throne Mount.';
+    const assess = (title: string, text = proven) => assessGamingClearSourceIdentity(document(title, text), request,
+      assessGamingSourcePolicy(url, game));
+
+    it('verifies the same page under a title without the qualifier', () => {
+      expect(assess('SWTOR Ventures guide')).toMatchObject({ status: 'verified', gameIdentityVerified: true });
+    });
+
+    it.each(['SWTOR Classic and Expert Venture Rewards', 'SWTOR Classic or Expert Venture: Which to Pick',
+      'Star Wars: The Old Republic Classic and Expert Venture Rewards'])('reports %s as unverified, not as another game', title => {
+      expect(assess(title)).toEqual({ status: 'unknown', gameIdentityVerified: false, reasonCodes: ['GAME_IDENTITY_UNVERIFIED'],
+        diagnostic: { ruleId: 'gaming.identity.ambiguous_scope_qualifier', evidenceCategory: 'document_title',
+          subjectKind: 'unknown', scope: 'unknown', determination: 'insufficient_corroboration' } });
+    });
+
+    it('applies the same reading to an acquired body subject', () => {
+      expect(assess('SWTOR Ventures guide', `${proven} In SWTOR Classic and Expert Ventures, players earn rewards.`)).toMatchObject({
+        status: 'unknown', gameIdentityVerified: false, reasonCodes: ['GAME_IDENTITY_UNVERIFIED'],
+        diagnostic: { ruleId: 'gaming.identity.ambiguous_scope_qualifier', evidenceCategory: 'body_scope' } });
+    });
+
+    it.each([
+      ['In SWTOR Classic, players start at level 1.', 'gaming.identity.distinct_body_scope'],
+      ['In World of Warcraft, Delves are a new activity.', 'gaming.identity.affirmative_body_scope_conflict']
+    ])('keeps an explicit contradiction in the body binding: %s', (sentence, ruleId) => {
+      expect(assess('SWTOR Classic and Expert Venture Rewards', `${proven} ${sentence}`)).toMatchObject({
+        status: 'conflict', gameIdentityVerified: false, reasonCodes: ['GAME_MISMATCH'], diagnostic: { ruleId } });
+    });
+
+    it.each(['SWTOR Classic', 'SWTOR Classic Guide', 'SWTOR Classic Venture Rewards', 'SWTOR Classic and Remastered Venture Rewards',
+      'SWTOR Classic and 2 Venture Rewards', 'SWTOR Remastered and Expert Venture Rewards', 'SWTOR 2 and Expert Venture Rewards'
+    ])('keeps the explicit release qualifier in %s a wrong-game conflict', title => {
+      expect(assess(title)).toMatchObject({ status: 'conflict', gameIdentityVerified: false, reasonCodes: ['GAME_MISMATCH'],
+        diagnostic: { ruleId: 'gaming.identity.distinct_title_scope', determination: 'explicit_contradiction' } });
+    });
+  });
+
   it('checks parser-owned Game fields independently of prose metadata and the requested edition', () => {
     const body = '<article><h1>Elden Ring Samurai guide</h1><table><tr><th>Game</th><th>Weapon</th></tr><tr><td>Diablo IV</td><td>Uchigatana</td></tr></table></article>';
     const evidenceUnits = extractGamingHtmlEvidence({ body, contentType: 'text/html', sourceUrl: url }).units;

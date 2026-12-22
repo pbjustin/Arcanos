@@ -82,6 +82,12 @@ terminal verdicts against the same oracle and keep the exact reason codes.
 | Provider retries, extra audit generation and recovery generation | Zero |
 | Input and output | Existing budget guard and its tighter approved token bounds. Requests that cannot fit those bounds stop before dispatch. |
 
+These bounds do not include the
+[semantic evidence review](GAMING_SEMANTIC_EVIDENCE_VALIDATION.md). A reviewed
+answer needs a fourth request on the audit lane, which this plan does not
+authorize. A run under this plan uses the `legacy` mode and does not measure
+the review.
+
 The cap is a ceiling, with observed spend recorded separately as an estimate
 at the reviewed rates. Use the existing full reservation before transport and
 keep reservations for interrupted or uncertain requests. Do not redistribute

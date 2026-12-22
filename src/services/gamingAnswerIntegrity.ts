@@ -23,6 +23,7 @@ import { gamingApplicabilityAssertionContext, gamingRegistryLiteralPattern, norm
 import { gamingSubjectRowValue, matchingGamingLocationReportRows, readGamingEvidenceUnits } from '@shared/gaming/gamingStructuralEvidence.js';
 import { buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
+import { buildGamingJudgeEvidence } from '@shared/gaming/gamingJudgeEvidence.js';
 import type { GamingClaimDelivery } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
 import { gamingArticleRouteContinuation, normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
@@ -130,13 +131,18 @@ export function resolveGamingGuideCitations(answer: string, knowledge: GamingSto
 }
 
 /** Partition every visible paragraph at its own citation boundaries. Only exact
- * leading server notices are outside the judgment. Preserve the original text
- * for semantic review, including headings, examples and quoted assertions. */
-export function gamingCitedAnswerBlocks(answer: string, qualifications: readonly string[]) {
+ * server notices are outside the judgment: `qualifications` lead the answer
+ * and `closingNotices` end it. Preserve the original text for semantic review,
+ * including headings, examples and quoted assertions.
+ * `sourceUrls` holds the address of each numbered source, in order. */
+export function gamingCitedAnswerBlocks(answer: string, qualifications: readonly string[], sourceUrls: readonly string[] = [],
+  closingNotices: readonly string[] = []) {
   const paragraphs = answer.split(/\r?\n(?:[ \t]*\r?\n)+/u);
   const pending = new Set(qualifications);
   while (paragraphs.length && pending.delete(paragraphs[0])) paragraphs.shift();
-  if (pending.size || !withinCitationLimit(answer)) return;
+  const closing = new Set(closingNotices);
+  while (paragraphs.length && closing.delete(paragraphs[paragraphs.length - 1])) paragraphs.pop();
+  if (pending.size || closing.size || !withinCitationLimit(answer)) return;
   const blocks: Array<{ block: number; text: string; citations: number[] }> = [];
   for (const paragraph of paragraphs) {
     const view = citationView(paragraph);
@@ -149,8 +155,17 @@ export function gamingCitedAnswerBlocks(answer: string, qualifications: readonly
       const citations = new Set<number>();
       do {
         const ref = refs[i];
-        for (const value of (ref[1] ?? ref[2]).split(',')) citations.add(Number(value));
+        const numbers = (ref[1] ?? ref[2]).split(',').map(Number);
+        for (const value of numbers) citations.add(value);
         start = ref.index + ref[0].length;
+        // A reference written as a link to its own source, [1](address), is one
+        // citation. A link to any other address claims an association the
+        // reference does not have, so that answer is not put to review.
+        const destination = paragraph[start] === '(' ? readGamingMarkdownCitationDestination(paragraph.slice(start + 1)) : undefined;
+        if (destination) {
+          if (numbers.some(value => sourceUrls[value - 1] !== destination.url)) return;
+          start += 1 + destination.end;
+        }
         if (!refs[i + 1] || paragraph.slice(start, refs[i + 1].index).trim()) break;
         i++;
       } while (i < refs.length);
@@ -166,13 +181,18 @@ export function gamingCitedAnswerBlocks(answer: string, qualifications: readonly
 /** Source aliases bind the exact selected identity and revision set. The model
  * supplies associations; the existing claim checks establish factual support. */
 export function createGamingProseCitations(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
-  observe: CitationObserver, allowBroadOverview = false, semanticReview = false): (GamingEvidenceSelection & { matchesEvidence: () => boolean }) | undefined {
+  observe: CitationObserver, allowBroadOverview = false, semanticReview = false):
+  (GamingEvidenceSelection & { matchesEvidence: () => boolean; answeredNothing: () => boolean }) | undefined {
   const coverage = assessGamingRequestCoverage(input, knowledge);
-  if (!coverage.coverageSatisfied) return;
+  // A reviewed answer is assessed against the request by its meaning. Word
+  // overlap between the question and the evidence does not refuse it here.
+  if (!coverage.coverageSatisfied && !semanticReview) return;
   const requirements = gamingAnswerRequirements(input, knowledge, coverage);
   const broadOverview = allowBroadOverview && !requirements.length && isGamingBroadOverview(input, coverage);
   if ((!semanticReview && !broadOverview && !requirements.length) || requirements.some(requirement => requirement.relation === 'patch')) return;
-  const selected = selectedCitationIndices(knowledge);
+  // Only a source the reviewer is shown can be cited in a reviewed answer.
+  const selected = semanticReview ? new Set(buildGamingJudgeEvidence(knowledge)?.map(passage => passage.sourceNumber))
+    : selectedCitationIndices(knowledge);
   if (!selected.size || selected.has(0)) return;
   const bindingHash = () => gamingClearHash([
     knowledge.sources.map(source => [source.sourceId, source.url]),
@@ -192,6 +212,7 @@ export function createGamingProseCitations(input: GamingRetrievalPolicyInput, kn
     observe(resolution);
     throw new Error('Gaming citation association rejected');
   };
+  let answeredNothing = false;
   const renderBlock = (prose: string, numbers: number[]) => {
     const view = citationView(prose);
     const links = activeCitationLinks(view);
@@ -226,13 +247,17 @@ export function createGamingProseCitations(input: GamingRetrievalPolicyInput, kn
   };
   return {
     matchesEvidence,
+    answeredNothing: () => answeredNothing,
     sourceCatalog: 'Verified citation bindings:\n' + JSON.stringify(catalog),
     instructions: 'Return the guide only as the required JSON. In each block, write one independently attributable paragraph or Markdown list, '
       + 'with sourceIds from Verified citation bindings that support every gameplay assertion in that block. Keep qualifications beside the facts they constrain. '
       + 'Different supporting sources need separate blocks. The catalog links identifiers to the Source numbers in the evidence. '
       + 'Use sourceIds instead of printing numbers, URLs, source names or the IDs in the text. '
       + (semanticReview
-        ? 'Answer naturally in your own words. Preserve subject, prerequisites, scope, counts, order and exceptions in each self-contained block. '
+        ? 'Answer in your own words, from what the cited sources state. Wording, order and layout are yours to choose. The facts are not: '
+          + 'keep each subject, prerequisite, condition, limit, version, count, order and exception as its source gives it, in each self-contained block. '
+          + 'Write a number only when a source states that number. Answer every part of the question the sources answer. '
+          + 'Leave out a part they do not answer: do not guess, generalise or fill it in. Add no greeting, closing remark or advice of your own. '
         : broadOverview
         ? 'Use one independent gameplay claim per block. Name the requested gameplay subject in each claim. Omit headings and introductory prose. '
           + 'For mechanics the source describes in prose, use its full gameplay sentence with any conditions intact. '
@@ -258,6 +283,9 @@ export function createGamingProseCitations(input: GamingRetrievalPolicyInput, kn
       let carrier: { blocks?: unknown };
       try { carrier = JSON.parse(candidate); } catch { return reject('MISSING_EVIDENCE_ASSOCIATION'); }
       if (!carrier || Object.keys(carrier).length !== 1 || !Array.isArray(carrier.blocks) || !carrier.blocks.length) {
+        // The reviewed writer leaves out what its sources do not answer. An
+        // empty list reports that they answer no part of the question.
+        answeredNothing = semanticReview && Boolean(carrier) && Object.keys(carrier).length === 1 && Array.isArray(carrier.blocks);
         return reject('MISSING_EVIDENCE_ASSOCIATION');
       }
       if (carrier.blocks.length > MAX_GAMING_CITATION_REFERENCES) return reject('REFERENCE_LIMIT');

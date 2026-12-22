@@ -109,6 +109,7 @@ import {
   createDefaultTrinityReasoningHonesty,
   enforceFinalStageHonesty,
   gamingPassageClaimsServiceActivity,
+  gamingProseClaimsServiceActivity,
   prepareTrinityDirectAnswerHonesty,
   enforceFinalStageHonestyAndMinimalism,
   resolveEffectiveWordLimit,
@@ -878,6 +879,9 @@ export async function runThroughBrain(
   const { gamingPatchSelection, gamingGameplaySelection, gamingProseCitations, gamingEvidenceClaims, finalOutputContract } = options;
   const gamingFactSelection = gamingGameplaySelection ?? gamingPatchSelection;
   const gamingSelection = gamingFactSelection ?? gamingEvidenceClaims ?? gamingProseCitations;
+  // Only model prose is reviewed. A closed selection keeps its own checks.
+  const gamingEvidenceReview = Boolean(gamingPresentationPolicy) && options.gamingEvidenceReview === true
+    && !gamingFactSelection && !gamingEvidenceClaims;
   const gamingFormat = gamingEvidenceClaims ? 'gaming_evidence_claims_v1' : gamingProseCitations ? 'gaming_prose_citations_v1'
     : gamingGameplaySelection ? 'gaming_gameplay_selection_v1' : 'gaming_patch_selection_v1';
   // Selection is an internal carrier, never a public structured-output contract.
@@ -1320,6 +1324,26 @@ export async function runThroughBrain(
             enforcedFinalOutput: { text, removedMetaSections: [], blockedOrRewrittenClaims: [], preLimitationCandidate: undefined },
             finalText: text,
             integrity: { valid: true, issues: [] },
+          };
+        }
+        if (gamingEvidenceReview) {
+          // As on the staged path: the review decides every statement, so
+          // only the limitations the request itself calls for are derived.
+          if (gamingProseClaimsServiceActivity(candidateText, capabilityFlags)) throw new TrinityStructuredOutputError('unsupported_claim');
+          const { reasoningHonesty } = prepareTrinityDirectAnswerHonesty({
+            candidateText: '', userPrompt: directAnswerUserIntentPrompt, capabilityFlags, outputControls,
+          });
+          const text = candidateText.trim();
+          return {
+            directAnswerReasoningHonesty: reasoningHonesty,
+            honestyFilteredFinal: { text, fallbackOnly: false, blocked: false, blockedCategories: [], ruleIds: ['NO_HONESTY_REWRITE' as const] },
+            enforcedFinalOutput: { text, removedMetaSections: [], blockedOrRewrittenClaims: [], preLimitationCandidate: undefined },
+            finalText: text,
+            integrity: validateGamingPresentationIntegrity({
+              text, reasoningHonesty,
+              expectedNumberedItemCount: options.directAnswerIntegrityRepair?.expectedNumberedItemCount,
+              rejectEmptyMarkdownTail: options.directAnswerRejectEmptyMarkdownTail,
+            }, candidateText, false),
           };
         }
         const preserveDirectCandidatePresentation = preserveDirectAnswerPresentation
@@ -2386,10 +2410,17 @@ export async function runThroughBrain(
     if (serverPrintedPassages && gamingPassageClaimsServiceActivity(translatedFinalText)) {
       throw new TrinityStructuredOutputError('unsupported_claim');
     }
+    // A review decides every statement of reviewed prose against the evidence,
+    // so no wording is rewritten here and no notice is added. A statement
+    // about what this service did or will keep is never one for that review.
+    if (gamingEvidenceReview && gamingProseClaimsServiceActivity(translatedFinalText, capabilityFlags)) {
+      throw new TrinityStructuredOutputError('unsupported_claim');
+    }
+    const evidenceBoundText = serverPrintedPassages || gamingEvidenceReview;
     const honestyFilteredFinal = validateStructuredOutput
       ? { text: validateStructuredOutput(translatedFinalText, reasoningHonesty),
           fallbackOnly: false, blocked: false, blockedCategories: [], ruleIds: ['NO_HONESTY_REWRITE' as const] }
-      : serverPrintedPassages
+      : evidenceBoundText
       ? { text: translatedFinalText, fallbackOnly: false, blocked: false, blockedCategories: [], ruleIds: ['NO_HONESTY_REWRITE' as const] }
       : enforceFinalStageHonesty(
       translatedFinalText,
@@ -2428,7 +2459,7 @@ export async function runThroughBrain(
       ...(gamingPresentationPolicy ? { gamingClaimBlocks: honestyFilteredFinal.blockedCategories, reviewGamingClaim,
         gamingDocumentedVersion: gamingGuideIntakePolicy ? options.gamingDocumentedVersion : undefined } : {})
     };
-    let enforcedFinalOutput = validateStructuredOutput || serverPrintedPassages
+    let enforcedFinalOutput = validateStructuredOutput || evidenceBoundText
       ? { text: honestyFilteredFinal.text, removedMetaSections: [], blockedOrRewrittenClaims: [], preLimitationCandidate: undefined }
       : enforceFinalStageHonestyAndMinimalism(finalOutputEnforcement);
     if (coreOriginalRequest && enforcedFinalOutput.preLimitationCandidate === '') {

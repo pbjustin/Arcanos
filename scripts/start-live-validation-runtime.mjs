@@ -395,11 +395,21 @@ export function configureLiveValidationModelRuntime(authority, writeRuntimeEnv, 
   writeRuntimeEnv('TRINITY_REASONING_MAX_OUTPUT_TOKENS', String(LIVE_VALIDATION_TOKEN_LIMITS.maxOutputTokensPerRequest));
 }
 
+/**
+ * The Gaming live profiles budget generation requests only and refuse a review request.
+ * They therefore measure the answer path without the semantic review, and their receipts are
+ * no evidence for reviewed prose. A profile that budgets the review needs its own approval.
+ */
+export function configureLiveValidationGamingReview(writeRuntimeEnv) {
+  writeRuntimeEnv('ARCANOS_GAMING_EVIDENCE_JUDGE', 'legacy');
+}
+
 async function realGamingAdapter({ target, provider, currentUrls }) {
   const { APPLICATION_CONSTANTS } = await import('../dist/shared/constants.js');
   const authority = resolveLiveValidationModels(target.models, APPLICATION_CONSTANTS);
   const { writeRuntimeEnv } = await import('../dist/platform/runtime/env.js');
   configureLiveValidationModelRuntime(authority, writeRuntimeEnv);
+  configureLiveValidationGamingReview(writeRuntimeEnv);
   for (const [name, value] of [['RUN_WORKERS', 'false'], ['ALLOW_MOCK_OPENAI', 'false'],
     ['ARCANOS_GAMING_DISCOVERY_ENABLED', 'false'], ['LOG_LEVEL', 'error']]) writeRuntimeEnv(name, value);
   const { createOpenAIAdapter } = await import('../dist/core/adapters/openai.adapter.js');

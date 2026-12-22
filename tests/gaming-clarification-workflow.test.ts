@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { SEMANTIC_JUDGE_FORMAT, semanticReviewCompletion, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import { GAMING_CLEAR_DIMENSIONS } from '../src/shared/gaming/gamingClearPolicy.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
@@ -32,9 +33,13 @@ const empty = { context: '', sources: [], evidence: [], sourceKnown: false };
 const env = { ARCANOS_GAMING_RAG_ENABLED: 'false', ARCANOS_GAMING_DISCOVERY_ENABLED: 'false',
   ARCANOS_GAMING_CURATED_SOURCES_JSON: '[]', ARCANOS_GAMING_WEB_CONTEXT_CHARS: '12000', ARCANOS_GAMING_RAG_CHUNK_CHARS: '1200' };
 let previous: Record<string, string | undefined>;
+// How a careful reader judges the draft. Unset, the draft is declared supported: each of its sentences is one the guide states.
+let reading: AuthoredReading | undefined;
+const auditFormats = () => mockAudit.mock.calls.map(([, params]: any) => params.responsesTextFormat?.name);
 
 beforeEach(() => {
   jest.clearAllMocks();
+  reading = undefined;
   previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
   jest.spyOn(logger, 'info').mockImplementation(() => undefined);
@@ -42,6 +47,8 @@ beforeEach(() => {
   jest.spyOn(logger, 'error').mockImplementation(() => undefined);
   mockHttp.mockImplementation(async () => ({ status: 200, headers: { 'content-type': 'text/html' }, data: guideHtml }));
   mockAudit.mockImplementation(async (_client: unknown, params: any) => {
+    const review = semanticReviewCompletion(params, reading);
+    if (review) return review;
     const refs = JSON.parse(params.messages[1].content).evidence.map((item: any) => item.chunkId);
     return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
       dimensions: Object.fromEntries(GAMING_CLEAR_DIMENSIONS.map(name => [name, {
@@ -111,10 +118,12 @@ describe('Gaming user decisions retain the acquired evidence workflow', () => {
       requirementSupport: clarified.body.requirementSupport, candidates: clarified.body.candidates });
     expect(resumed.body.answer!.sources.map(source => source.url)).toEqual([guideUrl]);
     expect(resumed.body.answer!.response).toMatch(/current.?patch compatibility.*(?:not|unverified|could not)/iu);
-    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAudit).not.toHaveBeenCalled();
+    // The build prose is written once and reviewed once.
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(run.retrieve).toHaveBeenCalledTimes(1); expect(run.evaluateCandidates).toHaveBeenCalledTimes(1); expect(mockHttp).toHaveBeenCalledTimes(1);
     expect(await run.workflow.query(continuation, actor)).toEqual(resumed);
-    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    // A replayed continuation returns the stored answer without another draft or review.
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAudit).toHaveBeenCalledTimes(1);
     expect((await run.submit(resumed.body, 'after-answer')).body.reason).toBe('WORKFLOW_CLOSED');
   });
 
@@ -149,21 +158,70 @@ describe('Gaming user decisions retain the acquired evidence workflow', () => {
     const final = await run.workflow.query({ ...request, workflowId: first.body.workflowId, expectedRevision: 2,
       idempotencyKey: 'clarification-second-choice', constraints: ['pure Dexterity', 'single katana'] }, actor);
     expect(final.body).toMatchObject({ workflowId: first.body.workflowId, revision: 3, frontendOutcome: 'answer_ready' });
-    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAudit).not.toHaveBeenCalled();
+    // Neither question is written or reviewed. The answer after the second choice is written once and reviewed once.
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(mockHttp).toHaveBeenCalledTimes(1); expect(run.retrieve).toHaveBeenCalledTimes(1);
   });
 
   it('does not classify missing factual evidence as a player preference or discard an admitted contribution', async () => {
     const run = harness();
     const request = { ...query, question: 'Recommend early-game Samurai katana weapon configuration and secret cavern upgrade route. I am undecided between bleed and pure Dexterity.' };
+    // The guide states every sentence of the draft and names no secret cavern. The player's indecision asks for no fact.
+    const stats = ['The Uchigatana requires 11 Strength and 15 Dexterity', 'Prioritize Vigor toward 20 for early survival',
+      'Put later points into Dexterity toward 20'];
+    reading = { statements: stats.map(sentence => ({ says: sentence, evidence: [sentence] })), request: [
+      { text: 'Recommend early-game Samurai katana weapon configuration', status: 'ANSWERED', answeredBy: stats },
+      { text: 'and secret cavern upgrade route.', status: 'NOT_ANSWERED' },
+      { text: 'I am undecided between bleed and pure Dexterity.', status: 'CONTEXT' }] };
     const initial = await run.workflow.query(request, actor);
-    const result = await run.submit(initial.body);
+    const asked = await run.submit(initial.body);
+    // Whether the guide covers the secret cavern is a question of meaning, decided on a written answer. The only
+    // question put to the player is the choice they stated, before any draft. The missing fact is never asked of them.
+    expect(asked.body).toMatchObject({ frontendOutcome: 'clarification_required', nextAction: 'clarify',
+      clarification: 'Do you prefer bleed or pure Dexterity?', discovery: { round: 1, recoveryRemaining: 1 } });
+    expect(asked.body.clarification).not.toMatch(/cavern|upgrade|route/iu);
+    expect(asked.body.missingCoverage).toEqual([]);
+    expect(mockTrinity).not.toHaveBeenCalled(); expect(mockAudit).not.toHaveBeenCalled();
+    const result = await run.workflow.query({ ...request, workflowId: asked.body.workflowId, expectedRevision: asked.body.revision,
+      idempotencyKey: 'clarification-answer', constraints: ['pure Dexterity'] }, actor);
+    // An unanswered part withholds the complete answer and hands over to discovery within the unchanged recovery budget.
     expect(result.body).toMatchObject({ frontendOutcome: 'need_new_source', coverageSatisfied: false, nextAction: 'search',
-      discovery: { round: 1, recoveryRemaining: 1 } });
+      state: 'discovery_required', reason: 'QUESTION_COVERAGE_INSUFFICIENT', discovery: { round: 1, recoveryRemaining: 1 } });
+    expect(result.body.answer).toBeUndefined();
     expect(result.body.candidates![0].candidateId).toBeDefined();
     expect(result.body.clarification).toBeUndefined();
-    expect(result.body.missingCoverage).toContain('requested topic 2');
+    // The gap names the unanswered part in the player's own words, and nothing else.
+    expect(result.body.missingCoverage).toEqual(['and secret cavern upgrade route']);
+    // The review finds the gap, after one draft and one review request.
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(mockHttp).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks a stated choice before drafting when the question and the guide share too few words for a closed selection', async () => {
+    const run = harness();
+    // The guide answers this question in other words, so the answer is written from the guide read whole and reviewed.
+    const request = { ...query, question: 'Recommend early-game Samurai katana opening loadout and attribute allocation. I am undecided between bleed and pure Dexterity.' };
+    const initial = await run.workflow.query(request, actor);
+    const clarified = await run.submit(initial.body);
+    expect(clarified.body).toMatchObject({ workflowId: initial.body.workflowId, revision: 1, frontendOutcome: 'clarification_required',
+      nextAction: 'clarify', reason: 'REQUEST_CLARIFICATION_REQUIRED', evidenceSelected: true,
+      clarification: 'Do you prefer bleed or pure Dexterity?', discovery: { round: 1, recoveryRemaining: 1 } });
+    expect((logger.info as jest.Mock).mock.calls.filter(([event]) => String(event).startsWith('gaming.semantic_lane.'))
+      .map(([event, fields]: any) => [event, fields.reason])).toEqual([['gaming.semantic_lane.entered', 'QUESTION_COVERAGE_INSUFFICIENT']]);
+    // The player answers before any draft is written or reviewed.
     expect(mockTrinity).not.toHaveBeenCalled(); expect(mockAudit).not.toHaveBeenCalled();
+    const continuation = { ...request, workflowId: clarified.body.workflowId, expectedRevision: clarified.body.revision,
+      idempotencyKey: 'clarification-answer', constraints: ['pure Dexterity'] };
+    const resumed = await run.workflow.query(continuation, actor);
+    expect(resumed.body).toMatchObject({ workflowId: initial.body.workflowId, revision: 2, frontendOutcome: 'answer_ready',
+      selectedCandidateIds: clarified.body.selectedCandidateIds });
+    expect(resumed.body.clarification).toBeUndefined();
+    expect(resumed.body.answer!.sources.map(source => source.url)).toEqual([guideUrl]);
+    // The answer is written once and reviewed once, from the guide acquired before the question was asked.
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(run.evaluateCandidates).toHaveBeenCalledTimes(1); expect(mockHttp).toHaveBeenCalledTimes(1);
+    expect(await run.workflow.query(continuation, actor)).toEqual(resumed);
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAudit).toHaveBeenCalledTimes(1);
   });
 
   it('answers a useful unspecified-edition Samurai request with an explicit unknown-patch qualification', async () => {
@@ -172,7 +230,8 @@ describe('Gaming user decisions retain the acquired evidence workflow', () => {
     expect(result.body).toMatchObject({ frontendOutcome: 'answer_ready', evidenceSelected: true, coverageSatisfied: true });
     expect(result.body.clarification).toBeUndefined();
     expect(result.body.answer!.response).toMatch(/current.?patch compatibility.*(?:not|unverified|could not)/iu);
-    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAudit).not.toHaveBeenCalled();
+    // The build prose is written once and reviewed once.
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
   });
 
   it('requires missing material patch evidence before asking an unresolved player preference', async () => {

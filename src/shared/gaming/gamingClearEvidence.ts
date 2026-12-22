@@ -15,6 +15,9 @@ import { gamingClearGuideTopicCoverageText, gamingClearIntactProseText } from '.
 import { isGamingDocumentOverviewOnly } from './gamingDocumentIngestionCore.js';
 import { gamingSourceScopedEvidenceEligible, resolveGamingFreshnessDisposition } from './gamingFreshnessDisposition.js';
 
+/** Internal marker: the source-role and overview filters left no gameplay passage. Word overlap was not the shortfall. */
+export const GAMING_GAMEPLAY_EVIDENCE_MISSING = 'GAMEPLAY_EVIDENCE_MISSING';
+
 export interface GamingClearEvidenceOptions {
   freshness?: GamingFreshnessEvaluation;
   freshnessEvidence?: readonly GamingFreshnessEvidence[];
@@ -148,6 +151,13 @@ export function assessGamingClearEvidence(
     return !['current_build', 'advisory_recommendation'].includes(questionProfile) || (role !== 'patch_authority' && source?.sourceType !== 'official_updates'
       && source?.sourceType !== 'patch_notes' && item?.category !== 'official_updates');
   });
+  // A status page supports no recommendation either, whether its source type, freshness category or role says what it is.
+  const gameplayEvidenceMissing = !gameplayChunks.some(chunk => {
+    if (!['current_build', 'advisory_recommendation'].includes(questionProfile)) return true;
+    const source = sources.find(item => item.sourceId === chunk.sourceId);
+    return source?.sourceType !== 'official_status' && source?.clearSourceAssessment?.sourceRole !== 'live_status'
+      && !relevantMetadata.some(item => (item.id === chunk.sourceId || item.url === chunk.publicUrl) && item.category === 'official_status');
+  });
   const structuralUnits = gameplayChunks.flatMap(chunk => chunk.evidenceUnits ?? []);
   const proseText = gameplayChunks.map(chunk => chunkClaimText(chunk, sources.find(source => source.sourceId === chunk.sourceId), input.game)).join('\n');
   const coverageProseText = progress.progressionDependent && progress.hasProgressAnchor
@@ -240,7 +250,8 @@ export function assessGamingClearEvidence(
     dimensions: {
       clarity: dimension(selected.length ? selected.every(chunk => chunk.evidenceUnits?.length
         ? assessGamingStructuralUsability({ units: chunk.evidenceUnits }).hasIntactUsableUnit : chunk.text.trim().length >= 40) ? 4.2 : 3.5 : null, 'INTACT_ATTRIBUTABLE_PASSAGES'),
-      leverage: dimension(selected.length ? Math.min(4.5, 2.5 + 2 * coverage) : null, 'COMBINED_TOPIC_COVERAGE', hasSupport ? [] : ['REQUEST_COVERAGE_INCOMPLETE']),
+      leverage: dimension(selected.length ? Math.min(4.5, 2.5 + 2 * coverage) : null, 'COMBINED_TOPIC_COVERAGE', hasSupport ? []
+        : ['REQUEST_COVERAGE_INCOMPLETE', ...(gameplayEvidenceMissing ? [GAMING_GAMEPLAY_EVIDENCE_MISSING] : [])]),
       efficiency: dimension(selected.length ? duplicate ? 3 : 4.2 : null, 'BOUNDED_NONREDUNDANT_SELECTION'),
       alignment: dimension(identityVerified && applicable ? 4.5 : null, sourceScopedDelivery ? 'ATTRIBUTED_SOURCE_SCOPE' : 'REQUEST_APPLICABILITY', identityVerified ? [] : ['GAME_IDENTITY_UNVERIFIED']),
       resilience: dimension(traceable && applicable && (!patchSensitive || freshnessCoversSet || advisoryFreshness || sourceScopedDelivery) ? 3.8 : null, 'TRACEABLE_APPLICABLE_EVIDENCE', ['GENERATED_CLAIMS_NOT_EVALUATED'])

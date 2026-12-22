@@ -617,6 +617,12 @@ metadata at fixed OpenAI endpoints, with storage/streaming/tools disabled,
 no endpoint override, no redirects and no retries. The aggregate deadline also
 bounds source and model work. The presentation profile admits generation and
 model lookup requests. It rejects answer-audit requests before reserving spend.
+A Gaming answer under the
+[semantic evidence review](GAMING_SEMANTIC_EVIDENCE_VALIDATION.md#modes-and-rollback)
+needs one audit request, so the live runtime sets
+`ARCANOS_GAMING_EVIDENCE_JUDGE=legacy` for these generation-only profiles.
+They measure the earlier wording checks and not the review, until a
+separately approved profile budgets that request.
 
 The acceptance summary may include `actualUsage.modelValidation` when the
 authenticated runtime reports model lookup stages. The array preserves the

@@ -1,4 +1,5 @@
 import { filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
+import { segmentSemanticText } from '@shared/evidence/semanticEvidence.js';
 import { GAMING_CLEAR_POLICY_VERSION, gamingClearHash } from './gamingClearPolicy.js';
 import { normalizeGamingDocumentTextBlocks } from './gamingDocumentTextNormalization.js';
 import type { GamingEvidenceUnit } from './gamingEvidenceUnits.js';
@@ -32,6 +33,10 @@ type Chunk = GamingStoredEvidenceChunk;
 type Span = NonNullable<Chunk['judgeSpan']>;
 const maxPassage = 8_000;
 const maxContext = 32_000;
+// A page can qualify every sentence. Follow neighbouring qualifications only
+// this far, so that one record cannot use up the room of the whole selection.
+const maxDependentRows = 2;
+const maxDependentChars = 600;
 const intact = (text: string) => Boolean(text.trim()) && text.length <= maxPassage
   && filterGamingDocumentInstructions(text) === normalizeGamingDocumentTextBlocks(text.normalize('NFKC'));
 const bind = (chunk: Chunk, span: Omit<Span, 'binding'>) => gamingClearHash([
@@ -87,8 +92,8 @@ export function gamingJudgeSpan(chunk: Chunk, source: string, input: GamingRetri
   let to = rows.findIndex(row => row.start < end && row.end >= end);
   if (from < 0 || to < from) return null;
   const line = (i: number) => source.slice(rows[i].start, rows[i].end);
-  const dependent = (i: number) => gamingDetachedQualification(line(i)) || gamingBlockRestriction(line(i))
-    || /^(?:first|then|next)\b|^\d+[.)]\s+/iu.test(line(i));
+  const step = (i: number) => /^(?:first|then|next)\b|^\d+[.)]\s+/iu.test(line(i));
+  const dependent = (i: number) => gamingDetachedQualification(line(i)) || gamingBlockRestriction(line(i)) || step(i);
   const restricted = input.mode === 'guide' && input.spoilerMode !== 'full';
   const terms = requestsGamingGuideOverview(input) ? buildGamingRetrievalTerms(input).focusTerms : [];
   const topic = terms.length === 1 ? terms[0].replace(/(?<=[a-z]{4})s$/u, '') : undefined;
@@ -98,11 +103,20 @@ export function gamingJudgeSpan(chunk: Chunk, source: string, input: GamingRetri
     && !dependent(from) && gamingTermCoverage(line(from), terms) === 1 && !gamingAttributableClaimText(line(from), input.game);
   if (label) headingPath.push(line(from++));
   const adjacent = (i: number) => !restricted || dependent(i);
-  if (!label && from > 0 && adjacent(from - 1)) from--;
-  if (to + 1 < rows.length && adjacent(to + 1)) to++;
-  while (!label && from > 0 && dependent(from - 1)) from--;
-  while (to + 1 < rows.length && dependent(to + 1)) to++;
+  // The row next to the excerpt is taken as before. Beyond it, the steps of one
+  // procedure stay together and other qualifications are followed to the bound.
+  let above = 0, below = 0, added = 0;
+  if (!label && from > 0 && adjacent(from - 1)) { from--; above++; }
+  if (to + 1 < rows.length && adjacent(to + 1)) { to++; below++; }
+  const follow = (i: number, taken: number) => step(i) || dependent(i) && taken < maxDependentRows
+    && added + line(i).length <= maxDependentChars;
+  while (!label && from > 0 && follow(from - 1, above)) if (!step(--from)) { above++; added += line(from).length; }
+  while (to + 1 < rows.length && follow(to + 1, below)) if (!step(++to)) { below++; added += line(to).length; }
   const start = rows[from].start;
+  // The bound can stop just before a line that disavows the excerpt.
+  let beyond = to;
+  while (beyond + 1 < rows.length && dependent(beyond + 1)) beyond++;
+  if (beyond > to && input.mode === 'guide' && !scopeGamingGuideBlocks(source.slice(start, rows[beyond].end), input, headingPath)) return null;
   const text = source.slice(start, rows[to].end);
   if (truncated && rows[to].end === source.trimEnd().length && !/[.!?]$/u.test(text)
     || !intact(text) || headingPath.some(heading => !intact(heading) || heading.length > 160)
@@ -124,6 +138,166 @@ export function gamingJudgeSpan(chunk: Chunk, source: string, input: GamingRetri
   const span = { text, startChar: sourceStart + start, endChar: sourceStart + rows[to].end,
     ...(headingPath.length ? { headingPath } : {}) };
   return { ...span, binding: bind(chunk, span) };
+}
+
+const recordNeighborhood = 2_000;
+const maxJoinedRows = 4;
+const maxUnsplitChars = 600;
+const headingLine = /^ {0,3}#{1,6}[ \t]/u;
+const itemMarker = /^\s*(?:[-+*\u2022]|\d{1,3}[.)])\s/u;
+const leadInLine = /[:\uFF1A][*_"'\u201D\u2019)\]]*\s*$/u;
+// An opening that forbids its items: "Never do any of the following:".
+const forbiddingOpening = /\b(?:not|never|cannot|avoid)\b|n['\u2019]t\b/iu;
+
+interface Range { start: number; end: number;
+  /** Reaches up to the line that opens the list. */
+  leadIn?: true;
+  /** The line that opens the list limits its items, so every range of the record holds it. */
+  governed?: true;
+  /** Never shown. Read only for a line that disavows the record. */
+  lookAhead?: true }
+
+/** A chunk can start or end inside a sentence, which may cut off the "never" or
+ * the condition that governs the rest. The last range returned is the record's
+ * own, widened to the sentences and lines that hold its two ends. Lines are
+ * split as the reviewer reads them. A piece is joined to the one before it
+ * when the split falls after a likely abbreviation ("Capt. Rime", "approx. 40")
+ * or when a wrapped line goes on in lower case. At most `maxJoinedRows` pieces
+ * are joined, so a longer wrapped sentence, or one whose next line starts with
+ * a capital or a digit, can still be shown cut.
+ *
+ * The ranges before it are wider and optional: with the qualifications next to
+ * the record in its own section, up to the bounds above, and with the line that
+ * introduces the list the record starts in. That line is not optional when it
+ * is itself a qualification ("Never do any of the following:"): each range then
+ * starts there. Nothing is returned only when the ends themselves cannot be
+ * completed within the neighborhood. */
+function recordRanges(source: string, start: number, end: number): Range[] {
+  const from = Math.max(0, start - recordNeighborhood);
+  const to = Math.min(source.length, end + recordNeighborhood);
+  const lines = [...source.slice(from, to).matchAll(/[^\n]+/gu)].filter(line => line[0].trim());
+  const pieces = lines.flatMap((line, index) => segmentSemanticText(line[0])
+    // Prose without capitals reaches this point as one long piece.
+    .flatMap(piece => piece.text.length <= maxUnsplitChars ? [piece] : [...piece.text.matchAll(/\S.*?(?:[.!?]["'\u201D\u2019)\]]*(?=\s)|$)/gu)]
+      .map(part => ({ text: part[0], start: piece.start + part.index, end: piece.start + part.index + part[0].length })))
+    .map(piece => ({ line: index, text: piece.text, start: from + line.index + piece.start, end: from + line.index + piece.end })));
+  const continues = (i: number) => {
+    const [before, piece] = [pieces[i - 1], pieces[i]];
+    if (before.line === piece.line) return /(?:^|[^\p{L}\p{N}])\p{Lu}\p{L}{2,3}\.$/u.test(before.text)
+      || /^\d/u.test(piece.text) && /(?:^|[^\p{L}\p{N}])\p{L}{3,6}\.$/u.test(before.text);
+    return /^\p{Ll}/u.test(piece.text) && !/[.!?:;\u3002\uFF01\uFF1F][*_"'\u201D\u2019)\]]*$/u.test(before.text)
+      && !headingLine.test(lines[before.line][0]) && /^[ \t]*\n[ \t]*$/u.test(source.slice(before.end, piece.start));
+  };
+  // The outermost piece of a cut neighborhood may itself be incomplete.
+  const cut = (i: number) => i === 0 && from > 0 || i === pieces.length - 1 && to < source.length;
+  const rows: Array<Range & { line: number; pieces: number; cut: boolean }> = [];
+  for (const [i, piece] of pieces.entries()) {
+    const row = rows.at(-1);
+    if (row && !row.cut && !cut(i) && row.pieces < maxJoinedRows && continues(i)) { row.end = piece.end; row.pieces++; }
+    else rows.push({ start: piece.start, end: piece.end, line: piece.line, pieces: 1, cut: cut(i) });
+  }
+  const first = rows.findIndex(row => row.end > start);
+  const last = rows.filter(row => row.start < end).length - 1;
+  if (first < 0 || last < first || rows[first].cut || rows[last].cut) return [];
+  const complete = { start: rows[first].start, end: rows[last].end };
+
+  let added = 0;
+  const qualifies = (row: typeof rows[number] | undefined): row is typeof rows[number] => {
+    if (!row || row.cut || headingLine.test(lines[row.line][0])) return false;
+    const text = source.slice(row.start, row.end);
+    return gamingDetachedQualification(text) || gamingBlockRestriction(text);
+  };
+  const dependent = (row: typeof rows[number] | undefined) => {
+    if (!qualifies(row) || added + row.end - row.start > maxDependentChars) return false;
+    added += row.end - row.start;
+    return true;
+  };
+  let above = first, below = last;
+  while (first - above < maxDependentRows && !headingLine.test(lines[rows[above].line][0]) && dependent(rows[above - 1])) above--;
+  while (below - last < maxDependentRows && dependent(rows[below + 1])) below++;
+  const qualified = { start: rows[above].start, end: rows[below].end };
+  // The bound can stop just before a line that disavows the record.
+  let beyond = below;
+  while (qualifies(rows[beyond + 1])) beyond++;
+
+  // An item of a list says little without the line that opens the list: "Never
+  // do any of these:". Go up through lines that hold one item or one sentence
+  // each. HTML lists reach this point without their markers. The lines between
+  // are shown as well, so nothing is attributed to a list it is not part of.
+  const sentences = new Map<number, number>();
+  for (const row of rows) sentences.set(row.line, (sentences.get(row.line) ?? 0) + 1);
+  const item = (i: number) => itemMarker.test(lines[i][0]) || (sentences.get(i) ?? 0) < 2;
+  const joined = (i: number) => itemMarker.test(lines[i][0])
+    || /^[^\n]*\n[^\n]*$/u.test(source.slice(from + lines[i - 1].index + lines[i - 1][0].length, from + lines[i].index + 1));
+  let line = rows[first].line;
+  while (line > 0 && !leadInLine.test(lines[line][0]) && !headingLine.test(lines[line][0]) && item(line) && joined(line)) line--;
+  const leadIn = line < rows[first].line && leadInLine.test(lines[line][0]) && !headingLine.test(lines[line][0])
+    ? rows.filter(row => row.start < from + lines[line].index + lines[line][0].length).at(-1) : undefined;
+  // Without the line that forbids them, the items would read as plain advice.
+  // Any other opening is offered with them and left out where there is no room.
+  const governed = leadIn && !leadIn.cut && forbiddingOpening.test(source.slice(leadIn.start, leadIn.end))
+    ? { governed: true as const } : {};
+  if (leadIn && governed.governed) for (const range of [qualified, complete]) range.start = Math.min(range.start, leadIn.start);
+  return [...(beyond > below ? [{ start: complete.start, end: rows[beyond].end, lookAhead: true as const }] : []),
+    ...(leadIn && !leadIn.cut && leadIn.start < qualified.start ? [{ start: leadIn.start, end: qualified.end, leadIn: true as const }] : []),
+    ...(qualified.start < complete.start || qualified.end > complete.end ? [qualified] : []), { ...complete, ...governed }];
+}
+
+// Each witness of one record, the widest first. Keyed by the witness, so it
+// stays server-side and follows a selected chunk through its copies.
+const recordSpans = new WeakMap<Span, readonly Span[]>();
+
+/** The other witnesses of the same record, the widest first and the shortest,
+ * which is complete at both ends, last. Any other span is its only witness. */
+export function gamingJudgeSpanChoices(span: Span): readonly Span[] {
+  return recordSpans.get(span) ?? [span];
+}
+
+/** A whole admitted record is its own contiguous witness. Nothing is ranked,
+ * excerpted or reassembled: the span is a range of the scoped acquisition that
+ * holds the whole record. The widest is returned and a selection without the
+ * room for it takes a shorter one. A record that scoping or filtering shortened
+ * has no such witness and the caller falls back to the excerpt recovery above. */
+export function gamingRecordJudgeSpan(chunk: Chunk, source: string, input: GamingRetrievalPolicyInput,
+  sourceStart = 0): Chunk['judgeSpan'] {
+  const witness = recordWitness(chunk, source, input, sourceStart);
+  return witness === 'withheld' ? null : witness;
+}
+
+/** Whether the record has no whole-record witness because of the text next to
+ * it: a line that disavows it, or a limiting list opening that cannot be shown
+ * with it. The excerpt recovery may not see that text, so it must not stand in. */
+export function gamingRecordWitnessWithheld(chunk: Chunk, source: string, input: GamingRetrievalPolicyInput): boolean {
+  return recordWitness(chunk, source, input, 0) === 'withheld';
+}
+
+function recordWitness(chunk: Chunk, source: string, input: GamingRetrievalPolicyInput,
+  sourceStart: number): Chunk['judgeSpan'] | 'withheld' {
+  if (chunk.evidenceUnits?.length) return undefined;
+  if (chunk.startChar === undefined || chunk.endChar === undefined || !source || source.length > 1_000_000) return null;
+  const start = chunk.startChar - sourceStart;
+  const end = chunk.endChar - sourceStart;
+  if (start < 0 || end > source.length || end <= start) return null;
+  const flat = (value: string) => value.normalize('NFKC').replace(/\s+/gu, ' ').trim();
+  const headingPath = [...(chunk.headingPath ?? [])];
+  if (flat(source.slice(start, end)) !== flat(chunk.text) || headingPath.some(heading => !intact(heading) || heading.length > 160)) return null;
+  const spans: Span[] = [];
+  const ranges = recordRanges(source, start, end);
+  for (const [i, range] of ranges.entries()) {
+    const text = source.slice(range.start, range.end);
+    const scoped = input.mode === 'guide' ? scopeGamingGuideBlocks(text, input, headingPath) : text;
+    if (range.lookAhead) {
+      if (!scoped) return 'withheld';
+    } else if (intact(text) && scoped === text) {
+      const span = { text, startChar: sourceStart + range.start, endChar: sourceStart + range.end, ...(headingPath.length ? { headingPath } : {}) };
+      spans.push({ ...span, binding: bind(chunk, span) });
+    // The record itself must qualify. A neighbour that disavows it ("This is
+    // outdated.") is not left out to make it qualify.
+    } else if (i === ranges.length - 1) return range.governed ? 'withheld' : null;
+    else if (!scoped && !range.leadIn) return 'withheld';
+  }
+  for (const span of spans) recordSpans.set(span, spans);
+  return spans[0] ?? null;
 }
 
 /** Project only server-selected evidence. The caller must separately require
@@ -150,6 +324,7 @@ export function buildGamingJudgeEvidence(knowledge: GamingStoredKnowledgeContext
       || source.approvedContentHash && assessment.subjectHash !== source.approvedContentHash)) return;
     if (!chunk.sourceId || !chunk.revisionId || !chunk.recordId || !intact(chunk.text)
       || chunk.headingPath?.some(heading => !intact(heading) || heading.length > 160)
+      || source.edition && !intact(source.edition)
       || chunk.judgeSpan === null || source.freshnessMetadata?.metadataConflict
       || revisions.has(chunk.sourceId) && revisions.get(chunk.sourceId) !== chunk.revisionId) return;
     revisions.set(chunk.sourceId, chunk.revisionId);
@@ -189,4 +364,23 @@ export function buildGamingJudgeEvidence(knowledge: GamingStoredKnowledgeContext
   if (!passages.length || characters > maxContext) return;
   return passages.sort((left, right) => left.sourceNumber - right.sourceNumber
     || (left.startChar ?? left.recordStartChar ?? 0) - (right.startChar ?? right.recordStartChar ?? 0));
+}
+
+/** The writer and the reviewer read the same contiguous evidence. Keep source
+ * numbering stable and never silently clip off a qualifier to fit the prompt.
+ * The caller places these records inside the existing untrusted web data boundary. */
+export function gamingJudgeGenerationContext(knowledge: GamingStoredKnowledgeContext, maximum: number): string | undefined {
+  const evidence = buildGamingJudgeEvidence(knowledge);
+  if (!evidence) return;
+  const context = evidence.map(p => {
+    const source = knowledge.sources[p.sourceNumber - 1];
+    // Labels recorded for the source, and the page's own section headings under
+    // headingPath. A heading, and an edition the page declares, is page text
+    // that passed the instruction filter. It stays inside the untrusted
+    // boundary. A page's title is left out: the reviewer does not read it.
+    const metadata = { url: p.publicUrl, type: source.sourceType, edition: source.edition, patch: source.verifiedPatchVersion,
+      publishedAt: source.publishedAt, headingPath: p.headingPath };
+    return '[Source ' + p.sourceNumber + ']\n' + JSON.stringify(metadata) + '\n' + p.text;
+  }).join('\n\n');
+  return context.length <= maximum ? context : undefined;
 }

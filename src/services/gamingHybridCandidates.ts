@@ -7,18 +7,20 @@ import { normalizeGamingGameIdentity, resolveGamingGuideIdentity } from '@shared
 import { gamingSourceAuthorityGameKeys, sameGamingSourceAuthoritySnapshot } from '@shared/gaming/gamingSourceAuthority.js';
 import { readGamingSourceAuthoritySnapshot, type GamingSourceAuthoritySnapshot } from '@core/db/repositories/gamingSourceRepository.js';
 import { classifyGamingDocumentQuality, isGamingDocumentOverviewOnly, selectGamingSourceAdmissionUrl } from '@shared/gaming/gamingDocumentIngestionCore.js';
-import { buildGamingRetrievalTerms, buildGamingRequestRequirements, hasGamingRelevantGuideContribution, gamingTermCoverage } from '@shared/gaming/gamingRetrievalPolicy.js';
+import { buildGamingRetrievalTerms, buildGamingRequestRequirements, hasGamingRelevantGuideContribution, gamingTermCoverage, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
 import {
   assessGamingSourcePolicy, extractGamingFreshnessMetadata, classifyGamingQuestionFreshness, gamingSeasonalPatchRequired, gamingReviewedPatchPlatforms,
   type GamingFreshnessEvidence
 } from '@shared/gaming/gamingFreshnessCore.js';
 import {
   selectStoredGamingEvidence, projectStoredGamingEvidenceCandidates, selectGamingCoverageEvidence, formatStoredGamingEvidence,
-  type GamingStoredEvidenceRecord, type GamingStoredEvidenceChunk, type GamingStoredKnowledgeContext, type GamingStoredKnowledgeInput
+  type GamingStoredEvidenceCandidate, type GamingStoredEvidenceRecord, type GamingStoredEvidenceChunk,
+  type GamingStoredKnowledgeContext, type GamingStoredKnowledgeInput
 } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
 import { normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
-import { gamingJudgeSpan } from '@shared/gaming/gamingJudgeEvidence.js';
+import { gamingJudgeGenerationContext, gamingJudgeSpan, gamingJudgeSpanChoices, gamingRecordJudgeSpan,
+  gamingRecordWitnessWithheld } from '@shared/gaming/gamingJudgeEvidence.js';
 import { describeGamingDocumentSource, resolveGamingDocument, isResolvedGamingDocumentIdentityVerified, projectGamingDocumentPublicUrl,
   GamingDocumentAcquisitionError, GAMING_DOCUMENT_ACQUISITION_POLICY_VERSION, type ResolvedGamingDocument } from './gamingDocumentResolution.js';
 import { chunkGamingDocument, normalizeGamingDocumentChunkText, GAMING_DURABLE_DOCUMENT_LIMITS } from './gamingDurableDocumentChunks.js';
@@ -681,7 +683,7 @@ export async function evaluateGamingHybridCandidates(
   const selected = (dependencies.selectEvidence ?? selectStoredGamingEvidence)(allRecords, v2 ? { ...selectionInput,
     requiredSourceIds: requiredGamingHybridSourceIds(input, accepted) } : selectionInput, limits, undefined, assessGamingRequestCoverage);
   const knowledge = formatStoredGamingEvidence(selected, input, limits);
-  retainHybridJudgeSpans(knowledge, accepted);
+  retainHybridJudgeSpans(knowledge.evidence, accepted);
   knowledge.context = knowledge.context.replaceAll('Origin: stored gaming knowledge;', 'Origin: backend-validated transient Gaming evidence;');
   const selectedIds = new Set(knowledge.sources.map(source => source.sourceId));
   for (const evaluation of evaluations) {
@@ -762,14 +764,107 @@ function gamingHybridRecordTextBinding(candidate: GamingHybridAcceptedCandidate)
 
 /** Retain governing context from the same assessed acquisition, including
  * neighbors without query hits. Neither submitted labels nor snippets qualify. */
-function retainHybridJudgeSpans(knowledge: GamingStoredKnowledgeContext, accepted: readonly GamingHybridAcceptedCandidate[]) {
+function retainHybridJudgeSpans(chunks: readonly GamingStoredEvidenceChunk[] | undefined,
+  accepted: readonly GamingHybridAcceptedCandidate[], semantic = false) {
   for (const candidate of accepted) {
-    const selected = knowledge.evidence?.filter(chunk => chunk.sourceId === candidate.candidateId
+    const selected = chunks?.filter(chunk => chunk.sourceId === candidate.candidateId
       && chunk.publicUrl === candidate.publicUrl && chunk.revisionId === candidate.contentHash && !chunk.evidenceUnits?.length);
     if (!selected?.length) continue;
     const { prose } = gamingHybridRecordTextBinding(candidate);
-    for (const chunk of selected) chunk.judgeSpan = gamingJudgeSpan(chunk, prose ?? '', candidate.sourceContext);
+    for (const chunk of selected) chunk.judgeSpan = hybridJudgeSpan(chunk, prose ?? '', candidate.sourceContext, semantic);
   }
+}
+
+/** The semantic lane's evidence is an admitted record read whole, so its
+ * witness is a range that holds the whole record. Otherwise recover the
+ * excerpt's witness, except where the page's own text rules the record out. */
+function hybridJudgeSpan(chunk: GamingStoredEvidenceChunk, prose: string,
+  input: GamingHybridAcceptedCandidate['sourceContext'], semantic: boolean): GamingStoredEvidenceChunk['judgeSpan'] {
+  const whole = semantic ? gamingRecordJudgeSpan(chunk, prose, input) : null;
+  if (whole !== null) return whole;
+  return semantic && gamingRecordWitnessWithheld(chunk, prose, input) ? null : gamingJudgeSpan(chunk, prose, input);
+}
+
+const isGamingProofRow = (candidate: GamingStoredEvidenceCandidate) => candidate.evidence.recordId.endsWith(':verification')
+  || candidate.source.clearSourceAssessment?.sourceRole === 'currentness_index'
+  || candidate.source.freshnessMetadata?.currentness === 'current_index';
+
+/** The first selection works with the whole context limit. The last one, before
+ * generation, has less: the qualification text and a dated notice for each
+ * selected source come off, under 1,000 characters for three guides. It can
+ * only choose among the records the first one kept, so the first one seats the
+ * required guides in a little less room. A larger reserve would cost a required
+ * guide its best record where the last selection still had the room for it. */
+const FINAL_SELECTION_RESERVE_CHARS = 1_000;
+
+/**
+ * Semantic-lane selection. Within the pool it receives, word overlap only
+ * orders the records. The pool is not free of it: live acquisition and the
+ * shared projection drop a record below their relevance floors before this
+ * point. Each required source is seated with its best readable record first.
+ * The rest is filled by rank with passages that fit whole within the unchanged
+ * chunk, source and context limits and that the reviewer can be shown with an
+ * intact witness. Records are chosen by their shortest complete witness. The
+ * room that is left then widens them, in rank order, to their neighbouring
+ * qualifications and list introductions, so widening never displaces a record.
+ * `reserve` is room that a later pass will not have. Required sources are
+ * seated outside it where possible, so that the later pass can keep each one.
+ */
+function selectGamingSemanticEvidence(pool: readonly GamingStoredEvidenceCandidate[], input: GamingStoredKnowledgeInput,
+  limits: ReturnType<typeof hybridEvidenceLimits>, requiredSourceIds: readonly string[], reserve = 0): GamingStoredEvidenceCandidate[] {
+  const limit = Math.min(8, limits.maxChunks);
+  const budget = Math.max(0, Math.min(limits.maxContextChars, input.maxContextChars ?? limits.maxContextChars));
+  const readable = pool.filter(candidate => isGamingProofRow(candidate) || candidate.evidence.judgeSpan !== null);
+  const choices = ({ evidence }: GamingStoredEvidenceCandidate) => evidence.judgeSpan ? gamingJudgeSpanChoices(evidence.judgeSpan) : [];
+  const ranked = readable.map(candidate => {
+    const shortest = choices(candidate).at(-1);
+    return shortest ? { ...candidate, evidence: { ...candidate.evidence, judgeSpan: shortest } } : candidate;
+  }).sort((left, right) => right.evidence.combinedScore - left.evidence.combinedScore
+    || (left.evidence.recordId < right.evidence.recordId ? -1 : left.evidence.recordId > right.evidence.recordId ? 1 : 0));
+  const fits = (selection: readonly GamingStoredEvidenceCandidate[], room = budget) => {
+    if (selection.length > limit || new Set(selection.map(item => item.source.url)).size > limits.maxSources) return false;
+    const formatted = formatStoredGamingEvidence(selection, { ...input, maxContextChars: room }, limits);
+    return formatted.evidence?.length === selection.length
+      && (selection.every(isGamingProofRow) || gamingJudgeGenerationContext(formatted, room) !== undefined);
+  };
+  // One long guide must not use up the room of another required one: seat the
+  // best record of each. Where those do not fit together, the longest seat goes
+  // to that source's next shorter record. A record that cannot be shown on its
+  // own takes no seat, and a required source without one leaves nothing to select.
+  // The seats aim for the room outside the reserve. Where even the shortest do
+  // not fit there, the whole budget decides.
+  const seats = [...new Set(requiredSourceIds)].map(id => ranked.filter(candidate => candidate.source.sourceId === id && fits([candidate])));
+  if (seats.some(records => !records.length)) return [];
+  const length = ({ evidence }: GamingStoredEvidenceCandidate) => Math.max(evidence.text.length, evidence.judgeSpan?.text.length ?? 0);
+  const seated = () => seats.map(records => records[0]);
+  const reserved = budget - Math.min(reserve, Math.floor(budget * 2 / 5));
+  while (seats.length && !fits(seated(), reserved)) {
+    const next = seats.map((records, seat) => ({ seat, size: length(records[0]), shorter: records
+      .filter(record => length(record) < length(records[0])).sort((left, right) => length(right) - length(left)) }))
+      .filter(option => option.shorter.length).sort((left, right) => right.size - left.size)[0];
+    if (!next) {
+      if (!fits(seated())) return [];
+      break;
+    }
+    seats[next.seat] = next.shorter;
+  }
+  // Source numbers follow rank, whatever order the guides were supplied in.
+  const selected = ranked.filter(candidate => seats.some(records => records[0] === candidate));
+  for (const candidate of ranked) {
+    input.signal?.throwIfAborted();
+    if (selected.length >= limit) break;
+    if (!selected.includes(candidate) && fits([...selected, candidate])) selected.push(candidate);
+  }
+  for (const candidate of ranked.filter(item => selected.includes(item))) {
+    const index = selected.indexOf(candidate);
+    for (const judgeSpan of choices(candidate).slice(0, -1)) {
+      const widened = selected.map((item, i) => i === index ? { ...candidate, evidence: { ...candidate.evidence, judgeSpan } } : item);
+      if (!fits(widened)) continue;
+      selected[index] = widened[index];
+      break;
+    }
+  }
+  return selected;
 }
 
 function isGamingHybridRecordTextBound(record: GamingStoredEvidenceRecord,
@@ -817,10 +912,17 @@ export function selectGamingHybridAcceptedEvidence(input: GamingStoredKnowledgeI
     lexicalScore: record.relevance, combinedScore: record.relevance, provenance: { fetchedAt: record.fetchedAt.toISOString() }
   })) };
   const fullAssessment = assessGamingClearEvidence(input, fullPool, { requireRequestCoverage: true, now: new Date(context.now ?? Date.now()) });
-  const selected = selectStoredGamingEvidence(records, { ...input, requireRequestCoverage: true,
-    requiredSourceIds: requiredGamingHybridSourceIds(input, accepted) }, limits, undefined, assessGamingRequestCoverage);
+  const selectionInput = { ...input, requireRequestCoverage: true, requiredSourceIds: requiredGamingHybridSourceIds(input, accepted) };
+  let selected: GamingStoredEvidenceCandidate[];
+  if (input.semanticEvidence) {
+    const pool = projectStoredGamingEvidenceCandidates(records, selectionInput, limits);
+    retainHybridJudgeSpans(pool.map(candidate => candidate.evidence), accepted, true);
+    // The later passes measure a live source's longer header. Measure it here too.
+    for (const { source } of pool) source.origin = 'live';
+    selected = selectGamingSemanticEvidence(pool, input, limits, selectionInput.requiredSourceIds, FINAL_SELECTION_RESERVE_CHARS);
+  } else selected = selectStoredGamingEvidence(records, selectionInput, limits, undefined, assessGamingRequestCoverage);
   const knowledge = formatStoredGamingEvidence(selected, input, limits);
-  retainHybridJudgeSpans(knowledge, accepted);
+  if (!input.semanticEvidence) retainHybridJudgeSpans(knowledge.evidence, accepted);
   knowledge.materialConflict = hasGamingMaterialConflict(fullAssessment);
   knowledge.structuralConflictAssessmentUnavailable = fullAssessment.blockingFindings
     .some(finding => finding.code === 'STRUCTURAL_CONFLICT_ASSESSMENT_UNVERIFIED');
@@ -866,9 +968,8 @@ export function selectGamingHybridEvidence(input: GamingStoredKnowledgeInput,
     gapAssessmentStatus: 'unknown' as const, requirementSupport: [], materialConflict: true };
   const records: GamingStoredEvidenceRecord[] = (knowledge.evidence ?? []).flatMap(chunk => {
     const source = knowledge.sources.find(item => item.sourceId === chunk.sourceId && item.url === chunk.publicUrl);
-    if (!source) return [];
+    if (!source || !hasGamingFetchProvenance(chunk)) return [];
     const fetchedAt = new Date(chunk.provenance.fetchedAt);
-    if (!Number.isFinite(fetchedAt.getTime())) return [];
     return [{ recordId: chunk.recordId, recordType: chunk.recordType, title: source.title ?? null, gameName: source.game,
       searchText: chunk.text, normalized: { text: chunk.text, ...(chunk.evidenceUnits?.length ? { evidenceUnits: chunk.evidenceUnits } : {}) },
       sourceId: chunk.sourceId, publicUrl: chunk.publicUrl, sourceType: source.sourceType, revisionId: chunk.revisionId,
@@ -907,22 +1008,66 @@ export function selectGamingHybridEvidence(input: GamingStoredKnowledgeInput,
     selectedEvidenceIds: gamingSelectedEvidenceIds(compact), ...coverage, materialConflict };
 }
 
-/** Match the established source-bound projection, which may select disjoint intact sentences. */
-function isGamingHybridChunkBound(chunk: GamingStoredEvidenceChunk, candidate: GamingHybridAcceptedCandidate): boolean {
+/** Stored evidence is citable only with the time it was fetched. Both lanes drop a passage that lacks it. */
+export function hasGamingFetchProvenance(chunk: GamingStoredEvidenceChunk): boolean {
+  return Number.isFinite(new Date(chunk.provenance.fetchedAt).getTime());
+}
+
+/**
+ * The semantic lane's counterpart of the selection above. The same conflict
+ * and inspection gates and the same limits apply. It reports no coverage:
+ * whether the evidence answers the request is assessed from the answer's
+ * meaning, never from the words the two share. A choice the player left open
+ * is theirs to settle before an answer is written, whatever words the
+ * evidence uses.
+ */
+export function selectGamingHybridSemanticEvidence(input: GamingStoredKnowledgeInput,
+  knowledge: GamingStoredKnowledgeContext, context: { requiredSourceIds?: readonly string[] } = {}): GamingHybridEvidenceSelection {
+  const limits = hybridEvidenceLimits();
+  const fullAssessment = assessGamingClearEvidence({ ...input, game: input.game }, knowledge, { requireRequestCoverage: true });
+  const materialConflict = knowledge.materialConflict === true || hasGamingMaterialConflict(fullAssessment);
+  const inspectionUnavailable = knowledge.structuralConflictAssessmentUnavailable === true || fullAssessment.blockingFindings
+    .some(finding => finding.code === 'STRUCTURAL_CONFLICT_ASSESSMENT_UNVERIFIED');
+  const unassessed = { selectedCandidateIds: [] as string[], selectedEvidenceIds: [] as string[], coverageSatisfied: false,
+    missingCoverage: [] as string[], gapAssessmentStatus: 'not_assessed' as const, requirementSupport: [] };
+  if (inspectionUnavailable) return { ...unassessed, knowledge: { context: '', sources: [], evidence: [], sourceKnown: knowledge.sourceKnown,
+    structuralConflictAssessmentUnavailable: true }, materialConflict, inspectionUnavailable: true };
+  if (materialConflict) return { ...unassessed, knowledge: { context: '', sources: [], evidence: [], sourceKnown: knowledge.sourceKnown },
+    materialConflict: true };
+  const candidates = (knowledge.evidence ?? []).flatMap(chunk => {
+    const source = knowledge.sources.find(item => item.sourceId === chunk.sourceId && item.url === chunk.publicUrl);
+    return source && hasGamingFetchProvenance(chunk) ? [{ evidence: chunk, source }] : [];
+  });
+  const selected = selectGamingSemanticEvidence(candidates, input, limits, context.requiredSourceIds ?? []);
+  const compact = formatStoredGamingEvidence(selected, input, limits);
+  compact.sourceKnown = knowledge.sourceKnown;
+  const decision = compact.evidence?.length ? resolveGamingUserDecisionGap(input).clarification : undefined;
+  return { ...unassessed, knowledge: compact,
+    selectedCandidateIds: [...new Set(compact.sources.filter(source => source.origin === 'live').map(source => source.sourceId))],
+    selectedEvidenceIds: gamingSelectedEvidenceIds(compact), materialConflict, ...(decision ? { clarification: decision } : {}) };
+}
+
+/** Match the established source-bound projection, which may select disjoint intact sentences.
+ * The semantic lane's projection is the admitted record read whole. A chunk
+ * belongs only when it is exactly what its own lane's projection yields. */
+function isGamingHybridChunkBound(chunk: GamingStoredEvidenceChunk, candidate: GamingHybridAcceptedCandidate, semantic: boolean): boolean {
   const record = candidate.evidenceRecords?.find(item => item.recordId === chunk.recordId
     && item.sourceId === candidate.candidateId && item.revisionId === candidate.contentHash && item.publicUrl === candidate.publicUrl);
   if (!record) return false;
   const binding = gamingHybridRecordTextBinding(candidate);
   if (!isGamingHybridRecordTextBound(record, binding)) return false;
-  const projected = projectStoredGamingEvidenceCandidates([record], { ...candidate.sourceContext, requireRequestCoverage: true }, hybridEvidenceLimits())[0]?.evidence;
+  const projected = projectStoredGamingEvidenceCandidates([record], { ...candidate.sourceContext, requireRequestCoverage: true,
+    ...(semantic ? { semanticEvidence: true } : {}) }, hybridEvidenceLimits())[0]?.evidence;
   if (!projected || projected.text !== chunk.text
     || gamingClearHash(projected.evidenceUnits ?? []) !== gamingClearHash(chunk.evidenceUnits ?? [])) return false;
-  return gamingClearHash([chunk.judgeSpan]) === gamingClearHash([gamingJudgeSpan(projected, binding.prose ?? '', candidate.sourceContext)]);
+  const span = hybridJudgeSpan(projected, binding.prose ?? '', candidate.sourceContext, semantic);
+  return (span ? gamingJudgeSpanChoices(span) : [span]).some(choice => gamingClearHash([chunk.judgeSpan]) === gamingClearHash([choice]));
 }
 
 /** Defense in depth at both generation and citation return boundaries. */
 export function assertGamingHybridEvidenceMembership(knowledge: GamingStoredKnowledgeContext,
-  accepted: readonly GamingHybridAcceptedCandidate[], context: { actorKey: string; workflowId: string; now?: number }): void {
+  accepted: readonly GamingHybridAcceptedCandidate[],
+  context: { actorKey: string; workflowId: string; now?: number; semanticEvidence?: boolean }): void {
   const invalid = accepted.some(candidate => !validGamingHybridArtifact(candidate, context));
   const live = knowledge.sources.filter(source => source.origin === 'live');
   const missing = live.some(source => !accepted.some(candidate => candidate.candidateId === source.sourceId && candidate.publicUrl === source.url))
@@ -930,7 +1075,7 @@ export function assertGamingHybridEvidenceMembership(knowledge: GamingStoredKnow
       || live.some(source => source.sourceId === chunk.sourceId) && !accepted.some(candidate => candidate.candidateId === chunk.sourceId
         && candidate.publicUrl === chunk.publicUrl && candidate.contentHash === chunk.revisionId
         && (chunk.recordId === `${candidate.candidateId}:verification` && candidate.freshness.currentness === 'current_index'
-          || isGamingHybridChunkBound(chunk, candidate))));
+          || isGamingHybridChunkBound(chunk, candidate, context.semanticEvidence === true))));
   if (invalid || missing) throw Object.assign(new Error('Selected evidence does not belong to this valid workflow.'), { code: 'EVIDENCE_MEMBERSHIP_INVALID' });
 }
 

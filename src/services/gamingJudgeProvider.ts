@@ -9,7 +9,7 @@ import { getTokenParameter } from '@shared/tokenParameterHelper.js';
 
 /** One stateless audit request. The caller validates the returned object and binds every verdict to evidence. */
 export async function requestGamingJudge(client: OpenAI, input: {
-  instructions: string; data: string; schema: Record<string, unknown>; timeoutMs: number; signal?: AbortSignal;
+  instructions: string; data: string; schema: Record<string, unknown>; format: string; timeoutMs: number; signal?: AbortSignal;
 }): Promise<unknown> {
   throwIfRequestAborted();
   input.signal?.throwIfAborted();
@@ -31,7 +31,7 @@ export async function requestGamingJudge(client: OpenAI, input: {
       model, ...getTokenParameter(model, 2_048),
       reasoning_effort: normalizeOpenAIModelReasoningEffort(model, 'none'),
       messages: [{ role: 'system', content: input.instructions }, { role: 'user', content: input.data }],
-      responsesTextFormat: { type: 'json_schema', name: 'gaming_evidence_judge_v1', strict: true, schema: input.schema },
+      responsesTextFormat: { type: 'json_schema', name: input.format, strict: true, schema: input.schema },
       signal, timeoutMs, maxRetries: 0, redactErrorDetails: true, requireCompletedTextOutput: true
     }, 'audit');
     throwIfRequestAborted();

@@ -1,7 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import { gamingAnswerCoversRequest } from '../src/services/gamingAnswerIntegrity.js';
 import { chunkGamingDocument } from '../src/services/gamingDurableDocumentChunks.js';
-import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
+import { assessGamingClearEvidence, assessGamingRequestCoverage, GAMING_GAMEPLAY_EVIDENCE_MISSING } from '../src/shared/gaming/gamingClearEvidence.js';
 import { evaluateGamingFreshness, GAMING_SOURCE_POLICY_VERSION, type GamingFreshnessEvidence } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { projectStoredGamingEvidenceCandidates, selectGamingCoverageEvidence, type GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 
@@ -372,6 +372,25 @@ describe('grounded objective procedures', () => {
 });
 
 describe('Gaming CLEAR bounded evidence decisions', () => {
+  test('marks an assessment whose role filter left no gameplay evidence, without another finding', () => {
+    const input = { game: 'Tidal Archive', mode: 'build' as const, prompt: 'What is the best build?' };
+    const passage = 'Raise vigor first and carry the reef shield into every fight.';
+    const assessed = (sourceType: string) => {
+      const data = knowledge(input.game, [passage]);
+      data.sources[0].sourceType = sourceType;
+      return assessGamingClearEvidence(input, data, { now, allowAdvisoryFreshness: true });
+    };
+    const [notes, guide] = [assessed('patch_notes'), assessed('supplied')];
+    expect(notes.dimensionScores.leverage.unresolvedFacts).toEqual(['REQUEST_COVERAGE_INCOMPLETE', GAMING_GAMEPLAY_EVIDENCE_MISSING]);
+    expect(guide.dimensionScores.leverage.unresolvedFacts).toEqual(['REQUEST_COVERAGE_INCOMPLETE']);
+    expect(notes.findings).toEqual(guide.findings);
+    expect(notes.decision).toBe(guide.decision);
+    // Accepted evidence never carries the marker.
+    const accepted = run(staticInput, knowledge(staticInput.game, ['Open the copper gate with the copper key after lighting both torches.']));
+    expect(accepted.decision).toBe('accept');
+    expect(accepted.dimensionScores.leverage.unresolvedFacts).toEqual([]);
+  });
+
   test.each(['\n\n', '\n', ': '])('a new objective label ends the acquired heading scope after %j', separator => {
     const input = { game: 'Wild Vista', mode: 'guide' as const, prompt: 'How do I complete the quest Silver Spring?' };
     const action = 'Travel to the cabin to complete the quest.';

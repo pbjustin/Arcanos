@@ -1,5 +1,5 @@
 import { resolveGamingRequestEdition, gamingEditionEvidenceMatchesRequest, gamingRequestTargetsExtraContent } from './gamingGameIdentity.js';
-import { detectGamingRegistryAlias, gamingRegistryDistinctScopeQualifier, gamingRegistryExpansionNames, gamingRegistrySourceGameMatchesRequest,
+import { detectGamingRegistryAlias, gamingRegistryAmbiguousScopeQualifier, gamingRegistryDistinctScopeQualifier, gamingRegistryExpansionNames, gamingRegistrySourceGameMatchesRequest,
   normalizeGamingRegistryEdition, readGamingRegistryEditionScope, resolveGamingRegistryGame, gamingApplicabilityAssertionContext,
   gamingRegistryLiteralPattern, type GamingRegistryGame } from './gamingGameRegistry.js';
 import { resolveGamingFreshnessDisposition } from './gamingFreshnessDisposition.js';
@@ -320,6 +320,13 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   let scoped = selectGamingEditionScopedEvidence(document, input);
   const editionScope = readGamingRegistryEditionScope(document, input.game);
   const distinctScope = (qualifier: string) => gamingRegistryDistinctScopeQualifier(input.game, qualifier);
+  // Each distinct qualifier that follows a requested-game name, unless a
+  // longer requested name covers the same subject.
+  const distinctQualifiers = (identity: string) => [...expected].filter(game => identity.startsWith(`${game}-`)
+    && distinctScope(identity.slice(game.length + 1))
+    && ![...expected].some(full => full !== game && (identity === full || identity.startsWith(`${full}-`))))
+    .map(game => identity.slice(game.length + 1));
+  const ambiguousScope = (qualifiers: string[]) => qualifiers.every(qualifier => gamingRegistryAmbiguousScopeQualifier(input.game, qualifier));
   const sourceAliases = new Set<string>();
   const literalSourceGameMatches = (value: string) => expected.has(normalizeGamingGameIdentity(value))
     || gamingRegistrySourceGameMatchesRequest(value, input.game);
@@ -437,6 +444,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   }
   let editionScopeConflict = false;
   let familyScopeAmbiguous = false;
+  let ambiguousSubjectScope: GamingSourceIdentityDiagnostic['evidenceCategory'] | undefined;
   // Pooled section headings can include related links or comparisons. Only the
   // acquired title or a first heading independently repeated at the bounded start
   // of acquired prose, after an optional publisher preface, asserts the article's
@@ -574,13 +582,18 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
         && [...sentence.matchAll(/\b(?:game update|update|patch|version)\s+(\d{1,4}(?:\.\d{1,4}){1,3})(?=[:\s,]|$)/giu)]
           .some(([, version]) => version === releaseLabel[2]));
     // Explicit sequel/edition qualifiers cannot be erased by a broad franchise alias.
-    if (!acquiredReleaseLabel && [...expected].some(game => identity.startsWith(`${game}-`) && distinctScope(identity.slice(game.length + 1))
-      && ![...expected].some(full => full !== game && (identity === full || identity.startsWith(`${full}-`))))) {
+    const subjectQualifiers = acquiredReleaseLabel ? [] : distinctQualifiers(identity);
+    if (subjectQualifiers.length) {
       if (expansionQualifier(identity.slice(normalizeGamingGameIdentity(input.game).length + 1)))
         editionScopeConflict = true;
-      else if (!(editionQualifier(identity.slice(normalizeGamingGameIdentity(input.game).length + 1))))
-        return result('conflict', 'GAME_MISMATCH', category === 'document_title'
-          ? 'gaming.identity.distinct_title_scope' : 'gaming.identity.distinct_primary_heading_scope', category);
+      else if (!(editionQualifier(identity.slice(normalizeGamingGameIdentity(input.game).length + 1)))) {
+        // Ambiguous terminology is neither an explicit other game nor proof
+        // of this one. Every explicit contradiction below still binds first.
+        if (!ambiguousScope(subjectQualifiers))
+          return result('conflict', 'GAME_MISMATCH', category === 'document_title'
+            ? 'gaming.identity.distinct_title_scope' : 'gaming.identity.distinct_primary_heading_scope', category);
+        ambiguousSubjectScope ??= category;
+      }
     }
     // Acquired title and body can establish an explicit different subject even
     // outside the alias catalog. A URL label must not hide that contradiction.
@@ -697,14 +710,14 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
       && !(detected.source !== 'alias' && !namedGameScope && acquiredTopicSubject(bodySubject))
       && !(leading.game ? expectedSubject : [...expected].some(game => containsIdentity(bodySubject, game))))
       return result('conflict', 'GAME_MISMATCH', 'gaming.identity.affirmative_body_scope_conflict', 'body_scope');
-    if ([...expected].some(game => {
-      const bodyIdentity = normalizeGamingGameIdentity(bodySubject);
-      return bodyIdentity.startsWith(`${game}-`) && distinctScope(bodyIdentity.slice(game.length + 1))
-        && ![...expected].some(full => full !== game && (bodyIdentity === full || bodyIdentity.startsWith(`${full}-`)));
-    })) {
+    const bodyQualifiers = distinctQualifiers(normalizeGamingGameIdentity(bodySubject));
+    if (bodyQualifiers.length) {
       const qualifier = normalizeGamingGameIdentity(bodySubject).slice(normalizeGamingGameIdentity(input.game).length + 1);
       if (expansionQualifier(qualifier)) editionScopeConflict = true;
-      else if (!(editionQualifier(qualifier))) return result('conflict', 'GAME_MISMATCH', 'gaming.identity.distinct_body_scope', 'body_scope');
+      else if (!(editionQualifier(qualifier))) {
+        if (!ambiguousScope(bodyQualifiers)) return result('conflict', 'GAME_MISMATCH', 'gaming.identity.distinct_body_scope', 'body_scope');
+        ambiguousSubjectScope ??= 'body_scope';
+      }
     }
   }
   // Bound article assertions retain their acquired context, even when the
@@ -849,6 +862,10 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   if (familyScopeAmbiguous) {
     gameIdentityVerified = false;
     return result('unknown', 'GAME_IDENTITY_UNVERIFIED', 'gaming.identity.family_scope_unverified', 'body_scope');
+  }
+  if (ambiguousSubjectScope) {
+    gameIdentityVerified = false;
+    return result('unknown', 'GAME_IDENTITY_UNVERIFIED', 'gaming.identity.ambiguous_scope_qualifier', ambiguousSubjectScope);
   }
   if (uncertainArticleGame)
     return result('unknown', 'GAME_IDENTITY_UNVERIFIED', 'gaming.identity.acquired_article_scope_unverified', 'body_heading');

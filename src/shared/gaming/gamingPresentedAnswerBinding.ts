@@ -13,7 +13,7 @@ export interface GamingPresentedAnswer {
   subjectHash: string;
   contextFingerprint: string;
   evidenceSubjectHash: string;
-  factualIntegrity?: 'evidence_claims_v1' | 'semantic_evidence_v1';
+  factualIntegrity?: 'evidence_claims_v1' | 'semantic_evidence_v1' | 'gameplay_selection_v1';
   /** Opaque, request-local approval checked against the same response and ordered evidence. */
   judgeProof?: object;
   claimDelivery?: GamingClaimDelivery;

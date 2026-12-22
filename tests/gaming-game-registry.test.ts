@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { GAMING_GAME_REGISTRY, validateGamingGameRegistry, resolveGamingRegistryGame,
   detectGamingRegistryAlias, normalizeGamingRegistryEdition, gamingRegistrySourceGameMatchesRequest,
-  gamingRegistryDistinctScopeQualifier, gamingRegistryRelatedScopeNames, readGamingRegistryEditionScope,
+  gamingRegistryAmbiguousScopeQualifier, gamingRegistryDistinctScopeQualifier, gamingRegistryRelatedScopeNames, readGamingRegistryEditionScope,
   gamingApplicabilityAssertionText } from '../src/shared/gaming/gamingGameRegistry.js';
 import { extractGamingFreshnessMetadata } from '../src/shared/gaming/gamingFreshnessCore.js';
 
@@ -83,6 +83,25 @@ describe('versioned game recognition is independent of acquired proof', () => {
     expect(gamingRegistryDistinctScopeQualifier('Minecraft', 'story-mode-guide')).toBe(true);
     expect(gamingRegistryDistinctScopeQualifier('Elden Ring', 'shadow-of-the-erdtree-guide')).toBe(true);
     expect(normalizeGamingRegistryEdition('Minecraft', 'Java Edition unsupported')).toBeUndefined();
+  });
+  it('reads "classic" joined to a sibling modifier as ambiguous, and every other release qualifier as explicit', () => {
+    const game = 'Star Wars: The Old Republic';
+    for (const suffix of ['classic-and-expert-venture-rewards', 'classic-or-expert-venture']) {
+      expect(gamingRegistryDistinctScopeQualifier(game, suffix)).toBe(true);
+      expect(gamingRegistryAmbiguousScopeQualifier(game, suffix)).toBe(true);
+    }
+    for (const suffix of ['classic', 'classic-guide', 'classic-venture-rewards', 'classic-and', 'classic-and-remastered-rewards',
+      'classic-and-2-rewards', 'classic-or-ii', 'remastered-and-expert-rewards', '2-and-expert-rewards', 'expert-venture-rewards']) {
+      expect(gamingRegistryAmbiguousScopeQualifier(game, suffix)).toBe(false);
+    }
+    // A reviewed release name stays explicit however the title continues.
+    const configured = validateGamingGameRegistry({ version: 'gaming-game-registry/v1', revision: 'test-v1', games: [{
+      id: 'synthetic-workshop', name: 'Synthetic Workshop', aliases: [], related: [], platforms: [],
+      editions: [{ id: 'classic', name: 'Classic', kind: 'edition', aliases: [], platforms: [] }],
+      provenance: { reviewedAt: '2026-12-21', references: ['tests/gaming-game-registry.test.ts'] },
+    }] });
+    expect(gamingRegistryAmbiguousScopeQualifier('Synthetic Workshop', 'classic-and-expert-rewards', configured)).toBe(false);
+    expect(gamingRegistryAmbiguousScopeQualifier('Unregistered Game', 'classic-and-expert-rewards', configured)).toBe(true);
   });
   it('uses related-title data for direct scope qualifiers without inventing relations', () => {
     expect(gamingRegistryRelatedScopeNames('Minecraft')).toEqual(expect.arrayContaining(['Minecraft Dungeons', 'Dungeons', 'Minecraft Story Mode', 'Story Mode']));

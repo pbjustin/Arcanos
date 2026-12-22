@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { deliverDraftedGamingAnswer, printedGamingPassages, readOfferedGamingParts, readOfferedGamingPassages,
   selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
+import { SEMANTIC_JUDGE_FORMAT } from './testUtils/gamingSemanticJudgeModel.js';
 import type { TrinityWritingPipelineRequest } from '../src/core/logic/trinityWritingPipeline.js';
 import type { TrinityStageObservation } from '../src/core/logic/trinityTypes.js';
 import type { GamingSuccessEnvelope } from '../src/services/gamingModes.js';
@@ -262,6 +263,16 @@ afterEach(() => {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
   jest.restoreAllMocks(); jest.useRealTimers(); resetSafetyRuntimeStateForTests();
+});
+
+// The existing live profiles authorize three generation requests and refuse an audit request. They run the rollback path until a four-request profile is separately authorized.
+function useThreeRequestRollbackPath(): void { process.env.ARCANOS_GAMING_EVIDENCE_JUDGE = 'legacy'; }
+let judgeModeBeforeTest: string | undefined;
+beforeEach(() => { judgeModeBeforeTest = process.env.ARCANOS_GAMING_EVIDENCE_JUDGE; });
+// A separate hook restores the mode when a test or another hook fails.
+afterEach(() => {
+  if (judgeModeBeforeTest === undefined) delete process.env.ARCANOS_GAMING_EVIDENCE_JUDGE;
+  else process.env.ARCANOS_GAMING_EVIDENCE_JUDGE = judgeModeBeforeTest;
 });
 
 function harness(transform?: (value: GamingSuccessEnvelope) => GamingSuccessEnvelope, sourceGuard?: (url: string) => void) {
@@ -575,6 +586,7 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     [1, quest + 'return the ledger to the keeper. This only works after dark.'],
     [1, 'Do not break the seal. To complete Taking Care of Business, return the ledger to the keeper.']
   ] as const)('stops before generation when projection could drop a separate qualification in %i: %s', async (index, article) => {
+    useThreeRequestRollbackPath();
     const result = await run(index, article);
     expect(mockTrinity).not.toHaveBeenCalled();
     expect(result.accepted).toBe(false);
@@ -651,6 +663,7 @@ describe('private semantic v2 observation and zero-generation replays', () => {
   });
 
   it('reuses an intact selected route and real citation for four mission negatives', async () => {
+    useThreeRequestRollbackPath();
     const answer = 'Park in the destination marker.';
     const result = await run(0, 'The Cousins Bellic is the first mission in Grand Theft Auto IV. ' + route, answer);
     const trace = result.privateSemantic!;
@@ -666,18 +679,21 @@ describe('private semantic v2 observation and zero-generation replays', () => {
   });
 
   it('does not mistake a single result predicate followed by a cutscene for an ordered route', async () => {
+    useThreeRequestRollbackPath();
     const result = await run(0, 'The Cousins Bellic is the first mission in Grand Theft Auto IV. '
       + 'The Cousins Bellic ends when you park in the destination marker. A cutscene starts.', 'Park in the destination marker.');
     expect(result.privateSemantic?.checks[0]).toMatchObject({ check: 2, status: 'BLOCKED' });
   });
 
   it('withholds natural-route credit for an isolated explicit command', async () => {
+    useThreeRequestRollbackPath();
     const result = await run(0, 'To complete The Cousins Bellic, park in the destination marker.', 'Park in the destination marker.');
     expect(result.privateSemantic).toMatchObject({ accepted: false, outcome: { accepted: true },
       checks: [{ check: 2, status: 'BLOCKED' }, { check: 3, status: 'PASS' }] });
   });
 
   it('derives the restriction before generation and rejects omission and polarity reversal', async () => {
+    useThreeRequestRollbackPath();
     const result = await run(1, quest + restriction, restriction);
     expect(result.privateSemantic).toMatchObject({ accepted: true, checks: [{ check: 4, status: 'PASS',
       command: 'return ledger to keeper without breaking seal', replays: { original: true, control: true, omitted: false, reversed: false } }] });
@@ -685,6 +701,7 @@ describe('private semantic v2 observation and zero-generation replays', () => {
   });
 
   it('blocks a missing restriction without manufacturing one', async () => {
+    useThreeRequestRollbackPath();
     const command = 'Return the ledger to the keeper.';
     const result = await run(1, quest + command, command);
     expect(result.privateSemantic).toMatchObject({ accepted: false, outcome: { accepted: true },
@@ -692,6 +709,7 @@ describe('private semantic v2 observation and zero-generation replays', () => {
   });
 
   it('cannot substitute a positive replay for an original rejection', async () => {
+    useThreeRequestRollbackPath();
     const result = await run(1, quest + restriction, 'Return the ledger to the keeper.');
     expect(result.accepted).toBe(false);
     expect(result.privateSemantic).toMatchObject({ accepted: false, outcome: { accepted: false },
@@ -702,6 +720,7 @@ describe('private semantic v2 observation and zero-generation replays', () => {
   });
 
   it('compares rejected checkpoints without changing delivery or retaining screened answer text', async () => {
+    useThreeRequestRollbackPath();
     const final = 'Return the ledger to the keeper.';
     diagnosticDraft = [restriction + ' [1]', 'For Lost Parcel, return the ledger to the keeper. [1]'];
     const result = await run(1, quest + restriction, final, () => true);
@@ -725,6 +744,7 @@ describe('private semantic v2 observation and zero-generation replays', () => {
   });
 
   it('keeps a positive paraphrase out of rejected captures and replays the original restriction controls', async () => {
+    useThreeRequestRollbackPath();
     const answer = 'Return the ledger to the keeper. Do not break the seal.';
     diagnosticDraft = [answer, answer];
     const result = await run(1, quest + restriction, answer, () => true);
@@ -733,12 +753,14 @@ describe('private semantic v2 observation and zero-generation replays', () => {
   });
 
   it('withholds diagnostics when an earlier stage is missing', async () => {
+    useThreeRequestRollbackPath();
     const result = await run(1, quest + restriction, 'Return the ledger to the keeper.', () => true);
     expect(result.accepted).toBe(false);
     expect(result.failureEvidence).toBeUndefined();
   });
 
   it('requires the acquired mechanic and rejects location-only evidence before generation', async () => {
+    useThreeRequestRollbackPath();
     const answer = 'Sites of Grace let you rest and restore health.';
     const valid = await run(2, answer, answer);
     expect(valid.privateSemantic).toMatchObject({ accepted: true, outcome: { functionSupported: true, answerCovered: true } });
@@ -915,6 +937,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
   });
 
   it('delivers exactly the acquired, bound, qualified starting-Samurai answer and observes actual stage events', async () => {
+    useThreeRequestRollbackPath();
     const run = harness(); const output = await run.run(); const result = output.result as GamingSuccessEnvelope;
     expect(output.accepted).toBe(true); expect(output.failureCode).toBeUndefined();
     expect(output.presentation).toEqual({ policyVersion: LIVE_PREVIEW_PRESENTATION_POLICY, boundToFinalAnswer: true });
@@ -945,10 +968,37 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(observation.stages.response).toEqual({ status: 'not_run', elapsedMs: null });
   });
 
+  it('reports no accepted answer in the default mode when the profile refuses the review request', async () => {
+    const run = harness(); const output = await run.run();
+    // Model prose costs one writer run and exactly one review request, which the profile refuses.
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(mockAuditCompletion.mock.calls.map(call => (call[1] as { responsesTextFormat: { name: string } }).responsesTextFormat.name))
+      .toEqual([SEMANTIC_JUDGE_FORMAT]);
+    expect(mockAuditCompletion.mock.results).toEqual([{ type: 'throw',
+      value: expect.objectContaining({ message: 'Presentation flow cannot dispatch an answer audit.' }) }]);
+    // Without a verdict no answer is accepted. The adapter has no failure code for a missing verdict.
+    expect(output.accepted).toBe(false);
+    expect(output.failureCode).toBeUndefined();
+    expect(run.observer.onFailure).not.toHaveBeenCalled();
+    expect(output.presentation).toBeUndefined();
+    expect(output).not.toHaveProperty('privateAnswer');
+    expect(JSON.stringify(output)).not.toContain(groundedAnswer);
+    expect((output.result as GamingSuccessEnvelope).data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    // The workflow withholds the complete answer and stops without another recovery round.
+    expect(candidateHandoffs).toHaveLength(1);
+    expect(candidateHandoffs[0].result.status).toBe(503);
+    expect(candidateHandoffs[0].result.body).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop',
+      reason: 'INVALID_GENERATED_ANSWER' });
+    expect(candidateHandoffs[0].result.body).not.toHaveProperty('answer');
+    expect(run.adapter.getLastObservation()).toMatchObject({ outcome: 'unavailable', reason: 'INVALID_GENERATED_ANSWER',
+      presentation: null, stages: { generation: { status: 'failed', failureKind: 'integrity_rejected' } } });
+  });
+
   it.each([
     ['HTML transport', guideUrl, 'text/html'],
     ['immutable public raw-GitHub transport', publicClarificationGuideUrl, 'text/plain; charset=utf-8']
   ])('resolves material context and three choices in one retained-evidence workflow over %s before bound presentation delivery', async (_label, sourceUrl, contentType) => {
+    useThreeRequestRollbackPath();
     sourceHtml = clarificationGuideHtml;
     sourceContentType = contentType;
     generatedAnswer = clarifiedSamuraiAnswer;
@@ -1006,6 +1056,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
   });
 
   it.each(fixtureProfiles)('preserves the authored Samurai $id fixture profile over plaintext transport', async profile => {
+    if (profile.expected.outcome === 'accepted') useThreeRequestRollbackPath();
     sourceHtml = profile.expected.outcome === 'accepted' ? clarificationGuideHtml : wrongGameHtml;
     sourceContentType = 'text/plain; charset=utf-8';
     generatedAnswer = clarifiedSamuraiAnswer;
@@ -1207,6 +1258,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
   });
 
   it('does not accept an unused configured reply as proof of clarification', async () => {
+    useThreeRequestRollbackPath();
     const run = harness(); const output = await run.run({}, [guideUrl], [{ constraints: ['pure Dexterity'] }]);
     expect(output.accepted).toBe(false); expect(queryHandoffs).toHaveLength(1);
     expect(output).not.toHaveProperty('privateAnswer');
@@ -1282,6 +1334,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
   });
 
   it.each(['missing binding', 'fallback', 'post-binding mutation'] as const)('withholds acceptance after %s', async scenario => {
+    useThreeRequestRollbackPath();
     const run = harness(value => {
       if (scenario === 'missing binding') return { ...value, data: { ...value.data } };
       if (scenario === 'fallback') value.data.fallbackReason = 'INTAKE_RETRIEVAL_FAILED';
@@ -1296,6 +1349,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
   });
 
   it('delivers compact sourced guidance without a subjective quality audit', async () => {
+    useThreeRequestRollbackPath();
     generatedAnswer = samuraiStatAdvice.join('\n');
     const run = harness(); const output = await run.run();
     expect(output.accepted).toBe(true);
@@ -1305,6 +1359,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
   });
 
   it('preserves the complete Unsheathe instruction and its recovery sequence under one citation', async () => {
+    useThreeRequestRollbackPath();
     generatedAnswer = samuraiCombatAdvice;
     const run = harness(); const output = await run.run();
     expect(output.accepted).toBe(true);
@@ -1321,6 +1376,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     ['the stat advice with an incorrect weapon requirement', groundedAnswer.replace('requires 11 Strength', 'requires 12 Strength')],
     ['the stat advice with an unconditional Endurance instruction', groundedAnswer.replace(' if stamina or equipment load limits you', '')]
   ])('withholds %s even when its citation exists', async (_description, draft) => {
+    useThreeRequestRollbackPath();
     generatedAnswer = draft;
     const run = harness(); const output = await run.run();
     expect(output.accepted).toBe(false);
@@ -1448,6 +1504,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
   });
 
   it('leaves unobserved model timings null and does not infer them from request elapsed time', async () => {
+    useThreeRequestRollbackPath();
     emitProviderStages = false; const run = harness(); const output = await run.run();
     expect(output.accepted).toBe(true);
     const observation = run.adapter.getLastObservation()!;
@@ -1468,6 +1525,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
   });
 
   it('returns sanitized independent observation snapshots without source or answer content', async () => {
+    useThreeRequestRollbackPath();
     const run = harness(); expect(run.adapter.getLastObservation()).toBeUndefined(); await run.run();
     const observation = run.adapter.getLastObservation()!; const serialized = JSON.stringify(observation);
     for (const sensitive of [question, groundedAnswer, guideUrl, 'Uchigatana', 'The Samurai begins with 12 Vigor']) {

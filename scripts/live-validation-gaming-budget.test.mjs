@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createLiveValidationBudget, LIVE_VALIDATION_SEMANTIC_CASES as cases,
   LIVE_VALIDATION_SEMANTIC_LIMITS as limits, LIVE_VALIDATION_SEMANTIC_PROFILE as profile } from './live-validation-budget.mjs';
 import { LIVE_VALIDATION_MODEL_URL_PREFIX, LIVE_VALIDATION_RESPONSES_URL } from './live-validation-egress.mjs';
 import { createLiveValidationProvider } from './live-validation-provider.mjs';
 import { LIVE_VALIDATION_PROJECT_ID, LIVE_VALIDATION_TARGET_VERSION, validateLiveValidationTarget } from './live-validation-target.mjs';
+import { configureLiveValidationGamingReview } from './start-live-validation-runtime.mjs';
 
 const intake = 'gpt-6-luna';
 const reasoning = 'gpt-6.1-sol';
@@ -193,6 +195,20 @@ test('reject extra metadata, unapproved stage order, audits and retries before t
     await assert.rejects(name.endsWith('lookup') ? f.lookup() : f.generate(intake, name === 'sdk-retry' ? '1' : '0'), { code });
     assert.equal(f.calls.length, before);
     assert.equal(f.provider.snapshot().closed, true);
+  }
+});
+
+test('a Gaming live runtime runs the path its generation-only budget authorizes', () => {
+  // These profiles refuse a review request, so a reviewed answer could only be withheld after its three paid generations.
+  const written = [];
+  configureLiveValidationGamingReview((name, value) => written.push([name, value]));
+  assert.deepEqual(written, [['ARCANOS_GAMING_EVIDENCE_JUDGE', 'legacy']]);
+  // Each runtime that builds a generation-only Gaming provider applies it before the pipeline is imported.
+  for (const file of ['start-live-validation-runtime.mjs', 'live-validation-gaming-coordinated.mjs']) {
+    const source = readFileSync(new URL('./' + file, import.meta.url), 'utf8');
+    const applied = source.indexOf('configureLiveValidationGamingReview(writeRuntimeEnv);');
+    assert.ok(applied > 0 && applied < source.indexOf("await import('../dist/services/gamingPipeline.js')"), file);
+    assert.match(source, /generationOnly: true/u);
   }
 });
 

@@ -6,6 +6,8 @@ import { gamingGuideSearchHint, projectGamingGuideOutcome } from '../src/shared/
 import { isGamingMcpInput, isGamingMcpOutput } from '../src/shared/chatgpt/gamingMcpContract.js';
 import { gamingApplicabilityScopeRequired } from '../src/shared/gaming/gamingGuideApplicability.js';
 import { gamingHybridQuerySchema, type GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
+import { judgeStubbedGamingAnswer } from './testUtils/gamingJudgedGeneration.js';
+import { SEMANTIC_JUDGE_FORMAT } from './testUtils/gamingSemanticJudgeModel.js';
 
 const base: GamingHybridResponse = { contractVersion: 'gaming-hybrid-v1', requestId: 'guide-outcome-fixture',
   state: 'discovery_required', nextAction: 'search', reason: 'COVERAGE_INSUFFICIENT', sourceKnown: false,
@@ -235,13 +237,19 @@ describe('four guide frontend outcomes preserve workflow authority', () => {
       snippet: 'Open the copper gate using the copper key.' }], evidence: [{ sourceId: 'source-1', revisionId: 'revision-1',
       recordId: 'record-1', recordType: 'guide' as const, publicUrl: url, text: 'Open the copper gate using the copper key.',
       lexicalScore: 1, combinedScore: 1, provenance: { fetchedAt } }] };
+    const reviewFormats: unknown[] = [];
+    // The drafted answer repeats the only evidence sentence, so the simulated reviewer declares it supported.
     const workflow = createGamingHybridWorkflow({ retrieve: async () => knowledge,
-      generate: async (_input, prepared) => ({ ok: true, route: 'gaming', mode: 'guide', data: {
+      generate: async (input, prepared) => await judgeStubbedGamingAnswer(input, prepared, { ok: true, route: 'gaming', mode: 'guide', data: {
         response: 'Open the copper gate using the copper key. [1]', sources: prepared!.knowledge.sources,
-        grounding: { groundingStatus: 'grounded' } } }) as never });
+        grounding: { groundingStatus: 'grounded' } } }, { onReview: payload => {
+        reviewFormats.push((payload as { text?: { format?: { name?: string } } }).text?.format?.name);
+      } }) as never });
     const result = await workflow.query({ contractVersion: 'gaming-hybrid-v1', idempotencyKey: 'guide-outcome-answer',
       game: 'Lantern Voyage', question: 'How do I open the copper gate?' }, actor);
     expect(result.body).toMatchObject({ frontendOutcome: 'answer_ready', state: 'answer_ready', nextAction: 'answer' });
+    // Model-written guide prose is delivered after exactly one semantic review request.
+    expect(reviewFormats).toEqual([SEMANTIC_JUDGE_FORMAT]);
   });
 
   it('excludes private player, account and freeform class strings from search hints', () => {

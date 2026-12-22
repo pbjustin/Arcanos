@@ -71,6 +71,9 @@ export interface GamingStoredKnowledgeInput extends GamingPlayerContext {
   coverageIntent?: GamingCoverageIntent;
   /** Server-only v2 requirement-aware selection. Never a public discovery hint. */
   requireRequestCoverage?: boolean;
+  /** Server-only semantic lane: an admitted prose record is read whole and the
+   * meaning of an answer is assessed against it later. Never a request field. */
+  semanticEvidence?: boolean;
   /** Server-only preservation of explicitly required supplied sources. */
   requiredSourceIds?: readonly string[];
   /** Original backend-intake supplied guides, separate from discovery hints. */
@@ -318,12 +321,18 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
   const structuralText = evidenceUnits.map(unit => unit.text).join('\n\n');
   if (structuralText && filterGamingDocumentInstructions(structuralText) !== normalizeGamingDocumentTextBlocks(structuralText.normalize('NFKC'))) return null;
   const requirements = input.requireRequestCoverage || (!structuralText && input.mode === 'guide') ? requestRequirements() : [];
-  const safeText = structuralText || filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(body, input, metadata.headingPath, requirements));
+  // The semantic lane keeps every admission control above and reads the
+  // admitted prose record whole. Word overlap neither picks its sentences nor
+  // shortens it: a record that cannot be read whole is not evidence there.
+  const whole = input.semanticEvidence === true && !structuralText;
+  const safeText = structuralText || filterGamingDocumentInstructionLine(whole ? body
+    : scopeGamingEvidenceParagraphs(body, input, metadata.headingPath, requirements));
   const query = terms.join(' ');
   const excerptLimit = Math.min(1_200, limits.chunkChars);
-  let prose = structuralText ? '' : selectGamingDocumentExcerpt(safeText, query, excerptLimit);
-  if (!structuralText && input.mode === 'guide') prose = preserveGamingSelectionAdjacency(prose, body, input.game);
-  const overviewTerms = !structuralText && input.requireRequestCoverage ? gamingGuideOverviewTerms(input, requirements) : undefined;
+  let prose = structuralText ? '' : whole ? safeText.length <= 2_000 ? safeText : ''
+    : selectGamingDocumentExcerpt(safeText, query, excerptLimit);
+  if (!structuralText && !whole && input.mode === 'guide') prose = preserveGamingSelectionAdjacency(prose, body, input.game);
+  const overviewTerms = !structuralText && !whole && input.requireRequestCoverage ? gamingGuideOverviewTerms(input, requirements) : undefined;
   if (overviewTerms) {
     const details = gamingGuideOverviewFacts(safeText, overviewTerms, input.requestedVersion, metadata.headingPath);
     if (details.length && safeText.length <= excerptLimit) prose = safeText;
@@ -333,7 +342,7 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
       }
     }
   }
-  if (!structuralText && input.mode === 'guide' && input.requireRequestCoverage) {
+  if (!structuralText && !whole && input.mode === 'guide' && input.requireRequestCoverage) {
     for (const requirement of requirements) {
       const { completionTitle } = requirement;
       if (!completionTitle) continue;

@@ -193,8 +193,19 @@ export function gamingRegistrySourceGameMatchesRequest(sourceGame: string, reque
   return [wanted.name, ...wanted.aliases].some(name => wanted.editions.filter(edition => edition.kind === 'edition')
     .some(edition => [edition.name, ...edition.aliases].some(alias => identity === `${normalizeGamingRegistryIdentity(name)}-${normalizeGamingRegistryIdentity(alias)}`)));
 }
+const GENERIC_SCOPE_QUALIFIER = '(?:ii|iii|iv|\\d+|classic|remastered|remake|dlc|expansion)(?:-|$)';
+const DISTINCT_SCOPE_QUALIFIER = new RegExp(`^${GENERIC_SCOPE_QUALIFIER}`, 'u');
+const AMBIGUOUS_SCOPE_QUALIFIER = new RegExp(`^classic-(?:and|or)-(?!${GENERIC_SCOPE_QUALIFIER})\\p{L}`, 'u');
 export function gamingRegistryDistinctScopeQualifier(game: string, suffix: string, registry = GAMING_GAME_REGISTRY): boolean {
-  if (/^(?:ii|iii|iv|\d+|classic|remastered|remake|dlc|expansion)(?:-|$)/u.test(suffix)) return true;
+  return DISTINCT_SCOPE_QUALIFIER.test(suffix) || registryOwnsScopeQualifier(game, suffix, registry);
+}
+/** "Classic" joined to a sibling modifier ("Classic and Expert Ventures") can name
+ * a mode of the same game or a separate release, and the words prove neither.
+ * Registry-owned names, sequel numerals and other release words stay explicit. */
+export function gamingRegistryAmbiguousScopeQualifier(game: string, suffix: string, registry = GAMING_GAME_REGISTRY): boolean {
+  return AMBIGUOUS_SCOPE_QUALIFIER.test(suffix) && !registryOwnsScopeQualifier(game, suffix, registry);
+}
+function registryOwnsScopeQualifier(game: string, suffix: string, registry: typeof GAMING_GAME_REGISTRY): boolean {
   const entry = resolveGamingRegistryGame(game, registry) ?? registry.games.find(candidate => gamingRegistrySourceGameMatchesRequest(game, candidate.name, registry));
   if (!entry) return false;
   const names = entry.editions.flatMap(edition => [edition.name, ...edition.aliases]);

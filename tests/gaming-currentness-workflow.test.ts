@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { judgeStubbedGamingAnswer } from './testUtils/gamingJudgedGeneration.js';
 import { GAMING_HYBRID_CONTRACT_VERSION as contractVersion } from '../src/shared/gaming/gamingHybridContract.js';
 import { extractGamingFreshnessMetadata, GAMING_SOURCE_POLICY_VERSION } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { GAMING_CURRENTNESS_ADAPTER_VERSION } from '../src/shared/gaming/gamingCurrentnessAdapters.js';
@@ -48,6 +49,29 @@ function fixture(patch: string | undefined = '1.10') {
       patch: '1.10', currentPatch: '1.10', effectiveFrom: new Date(now - 86_400_000).toISOString() } };
   return { guide, index, knowledge };
 }
+// Each statement the writer can make, beside the fixture sentence that states it.
+const statements = [
+  { says: 'Invest in intelligence and vigor, and carry a sorcery staff with a light backup weapon',
+    evidence: ['invest in intelligence and vigor, carry a sorcery staff and a light backup weapon'] },
+  { says: 'Invest in vigor and dexterity, and use an Uchigatana with bleed buildup',
+    evidence: ['invest in vigor and dexterity and use an Uchigatana with bleed buildup'] },
+  { says: 'Attack in a measured way and keep enough stamina to dodge',
+    evidence: ['Use measured attacks and preserve enough stamina for a dodge'] },
+  { says: 'The Elden Ring servers are down for planned maintenance',
+    evidence: ['Elden Ring servers are down now for planned maintenance'] }];
+/** A faithful writer: it makes each statement once, under the first source that states it. */
+function writeAnswer(prepared: any): string {
+  const written = new Set<string>();
+  const paragraphs = prepared.knowledge.sources.flatMap((source: { sourceId: string }, index: number) => {
+    const text = prepared.knowledge.evidence.filter((chunk: { sourceId: string }) => chunk.sourceId === source.sourceId)
+      .map((chunk: { text: string }) => chunk.text).join('\n');
+    const stated = statements.filter(item => !written.has(item.says) && item.evidence.every(line => text.includes(line)));
+    for (const item of stated) written.add(item.says);
+    return stated.length ? [`${stated.map(item => `${item.says}.`).join(' ')} [${index + 1}]`] : [];
+  });
+  // The pipeline prints the backend's advisory notice above the reviewed prose.
+  return [...(prepared.advisoryFreshnessAllowed ? [prepared.qualification] : []), ...paragraphs].join('\n\n');
+}
 function setup(patch: string | undefined = '1.10', clock = () => now) {
   const data = fixture(patch);
   const retrieve = jest.fn(async () => empty);
@@ -56,21 +80,24 @@ function setup(patch: string | undefined = '1.10', clock = () => now) {
     : { decisions: [{ candidateId: guideId, decision: 'accepted_transient', reasonCodes: ['VALIDATED_RELEVANT_CONTENT'] },
       { decision: 'rejected', reasonCodes: ['QUESTION_COVERAGE_INSUFFICIENT'] },
       { decision: 'rejected', reasonCodes: ['QUESTION_COVERAGE_INSUFFICIENT'] }], accepted: [data.guide], knowledge: data.knowledge });
-  const generate = jest.fn(async (_input: unknown, prepared: any) => ({ ok: true, route: 'gaming', mode: 'build',
-    data: { response: 'Use the mage build with the verified patch qualification. [1]', sources: prepared.knowledge.sources,
-      grounding: { groundingStatus: 'grounded' } } } as any));
+  const review = jest.fn();
+  const generate = jest.fn(async (input: any, prepared: any) => judgeStubbedGamingAnswer(input, prepared, { ok: true, route: 'gaming', mode: 'build',
+    data: { response: writeAnswer(prepared), sources: prepared.knowledge.sources,
+      grounding: { groundingStatus: 'grounded' } } } as any,
+  // A careful reader finds each statement in the source it cites, and the question answered by them.
+  { reading: { statements, request: [{ text: input.prompt, status: 'ANSWERED' }] }, onReview: review }));
   const ingest = jest.fn();
   const workflow = createGamingHybridWorkflow({ retrieve, evaluateCandidates: async (input, callContext) =>
     materialize(await evaluateCandidates(input), input, callContext), generate, ingest: ingest as any, now: clock });
   const submit = (workflowId: string, discoveryType: 'gameplay_evidence' | 'currentness_verification', key = discoveryType) => ({
     contractVersion, workflowId, discoveryType, idempotencyKey: `operation-${key}`,
     candidates: [{ url: discoveryType === 'gameplay_evidence' ? guideUrl : indexUrl }] });
-  return { ...data, workflow, evaluateCandidates, generate, ingest, submit, retrieve };
+  return { ...data, workflow, evaluateCandidates, generate, review, ingest, submit, retrieve };
 }
 
 describe('bounded official currentness corroboration', () => {
   it('reuses the accepted mage guide through one distinct official operation and generates only after verification', async () => {
-    const { workflow, submit, evaluateCandidates, generate, ingest } = setup();
+    const { workflow, submit, evaluateCandidates, generate, review, ingest } = setup();
     const first = await workflow.query(query, context);
     expect(first.body).toMatchObject({ nextAction: 'search', discovery: { type: 'gameplay_evidence', round: 0, maxRounds: 1 } });
     const found = await workflow.candidates(submit(first.body.workflowId!, 'gameplay_evidence'), context);
@@ -92,6 +119,9 @@ describe('bounded official currentness corroboration', () => {
     expect(await workflow.candidates(official, context)).toEqual(verified);
     expect(evaluateCandidates).toHaveBeenCalledTimes(2);
     expect(generate).toHaveBeenCalledTimes(1);
+    // One draft is written and reviewed once. The replay repeats neither.
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(verified.body.answer?.response).toMatch(/^Invest in intelligence and vigor, and carry a sorcery staff with a light backup weapon\. \[\d\]$/u);
     expect(ingest).not.toHaveBeenCalled();
     expect(JSON.stringify(verified.body)).not.toContain('INTERNAL_PAGE_CONTENT');
   });
@@ -248,6 +278,9 @@ describe('bounded official currentness corroboration', () => {
     const official = { ...test.submit(first.body.workflowId!, 'currentness_verification'), candidates: [{ url: statusUrl }] };
     const verified = await test.workflow.candidates(official, context);
     expect(verified.body).toMatchObject({ state: 'answer_ready', nextAction: 'answer', freshnessStatus: 'current' });
+    // The live status comes from the official status source alone.
+    expect(verified.body.answer?.response).toBe('The Elden Ring servers are down for planned maintenance. [1]');
+    expect(verified.body.answer?.sources[0].url).toBe(statusUrl);
     expect(await test.workflow.candidates(official, context)).toEqual(verified);
     expect((await test.workflow.candidates({ ...official, idempotencyKey: 'second-live-operation' }, context)).status).toBe(409);
     expect(test.evaluateCandidates).toHaveBeenCalledTimes(2);
@@ -304,6 +337,25 @@ describe('bounded official currentness corroboration', () => {
     expect(failed.body.answer?.response).toContain('could not be verified');
     expect(test.generate).toHaveBeenCalledTimes(1);
   });
+  it('withholds a reviewed answer that lacks the advisory notice', async () => {
+    const test = setup();
+    const first = await test.workflow.query(query, context);
+    await test.workflow.candidates(test.submit(first.body.workflowId!, 'gameplay_evidence'), context);
+    test.evaluateCandidates.mockResolvedValueOnce({ decisions: [{ decision: 'rejected', reasonCodes: ['SOURCE_FETCH_FAILED'] }], accepted: [], knowledge: empty } as any);
+    // The writer omits the notice while the backend's preparation still requires it.
+    test.generate.mockImplementationOnce(async (input, prepared) => judgeStubbedGamingAnswer(input, prepared, {
+      ok: true, route: 'gaming', mode: 'build', data: { response: writeAnswer({ ...prepared, advisoryFreshnessAllowed: false }),
+        sources: prepared.knowledge.sources, grounding: { groundingStatus: 'grounded' } } } as any,
+    { reading: { statements, request: [{ text: input.prompt, status: 'ANSWERED' }] }, onReview: test.review }));
+    const withheld = await test.workflow.candidates(test.submit(first.body.workflowId!, 'currentness_verification'), context);
+    // The backend refuses reviewed prose without its notice instead of changing the reviewed text.
+    expect(withheld).toMatchObject({ status: 503, body: { nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } });
+    expect(withheld.body.answer).toBeUndefined();
+    expect(test.generate).toHaveBeenCalledTimes(1);
+    expect(test.review).toHaveBeenCalledTimes(1);
+    // The review itself supports the draft, so the missing notice alone withholds it.
+    expect((await test.generate.mock.results[0].value as any).data.fallbackReason).toBeUndefined();
+  });
   it('applies the existing answer size limit after attaching the advisory warning', async () => {
     const test = setup();
     const first = await test.workflow.query(query, context);
@@ -347,6 +399,9 @@ describe('bounded official currentness corroboration', () => {
       freshnessStatus: 'unverified', applicabilityStatus: 'unverified', acceptedGameplayCandidateCount: 2 });
     expect(answer.body.answer?.response).toContain('Current patch compatibility could not be verified');
     expect(answer.body.answer?.response).toContain('may be outdated');
+    // Each retained guide supports the statement that cites it.
+    expect(answer.body.answer?.response.endsWith('\n\nInvest in vigor and dexterity, and use an Uchigatana with bleed buildup. [1]'
+      + '\n\nAttack in a measured way and keep enough stamina to dodge. [2]')).toBe(true);
     expect(answer.body.answer?.sources.map(source => source.url)).toEqual([guideUrl, secondUrl]);
     expect(test.generate).toHaveBeenCalledTimes(1);
     expect(test.generate.mock.calls[0][1]).toMatchObject({ current: false, advisoryFreshnessAllowed: true });
@@ -473,6 +528,8 @@ describe('bounded official currentness corroboration', () => {
     expect(staleAdapter.body).toMatchObject({ state: 'discovery_required', nextAction: 'verify_currentness', freshnessStatus: 'unverified' });
     expect(staleAdapter.body.answer).toBeUndefined();
     expect(test.generate).toHaveBeenCalledTimes(3);
+    // Each of the three delivered drafts is reviewed exactly once.
+    expect(test.review).toHaveBeenCalledTimes(3);
     expect(test.evaluateCandidates).toHaveBeenCalledTimes(2);
   });
 });

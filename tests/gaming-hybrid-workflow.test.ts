@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, it, expect, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { createGamingAcquisitionStages } from './testUtils/gamingAcquisitionStages.js';
-import { GAMING_HYBRID_CONTRACT_VERSION as contractVersion, GAMING_HYBRID_LIMITS } from '../src/shared/gaming/gamingHybridContract.js';
+import { judgeStubbedGamingAnswer } from './testUtils/gamingJudgedGeneration.js';
+import { SEMANTIC_JUDGE_FORMAT } from './testUtils/gamingSemanticJudgeModel.js';
+import { GAMING_HYBRID_CONTRACT_VERSION as contractVersion, GAMING_HYBRID_V2_CONTRACT_VERSION, GAMING_HYBRID_LIMITS } from '../src/shared/gaming/gamingHybridContract.js';
 import type { GamingStoredKnowledgeContext } from '../src/services/gamingStoredKnowledge.js';
+import { GAMING_UNSTATED_PARTS } from '../src/shared/gaming/gamingPresentedAnswerBinding.js';
 import { GAMING_SOURCE_POLICY_VERSION } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { projectGamingHybridCandidateRetention, GAMING_HYBRID_RETAINED_ARTIFACT_CHARS } from '../src/shared/gaming/gamingHybridPolicyCore.js';
 
@@ -42,15 +45,20 @@ const knowledge = (): GamingStoredKnowledgeContext => ({ context: '', sourceKnow
   evidence: [{ sourceId: 'source-1', revisionId: 'revision-1', recordId: 'record-1', recordType: 'guide',
     publicUrl: 'https://example.com/lantern', text: 'Open the copper gate using the copper key.', lexicalScore: 1, combinedScore: 1,
     provenance: { fetchedAt: new Date(now).toISOString() } }] });
-function setup(initial = empty) {
+function setup(initial = empty, response = 'Use the copper key to open the gate. [1]') {
   const retrieve = jest.fn(async () => initial);
   const evaluateCandidates = jest.fn(async () => ({ decisions: [], accepted: [], knowledge: empty }));
-  const generate = jest.fn(async (_input: unknown, prepared: any) => ({ ok: true as const, route: 'gaming' as const, mode: 'guide' as const,
-    data: { response: 'Use the copper key to open the gate. [1]', sources: prepared.knowledge.sources,
+  const review = jest.fn();
+  // The default draft restates the only fact the stored evidence and the acquired guide state: the copper key
+  // opens the copper gate. A case with other evidence passes a draft of that evidence, so every draft is supported.
+  const generate = jest.fn(async (input: unknown, prepared: any) => judgeStubbedGamingAnswer(input, prepared, {
+    ok: true as const, route: 'gaming' as const, mode: 'guide' as const,
+    data: { response, sources: prepared.knowledge.sources,
       grounding: { groundingStatus: 'grounded' as const, requestedSourceCount: 0, fetchedSourceCount: 1, fetchedSuppliedSourceCount: 0,
-        usableSourceCount: 1, citableSourceCount: 1, selectedChunkCount: 1, suppliedEvidenceSourceCount: 0, groundedInSuppliedEvidence: false } } }));
+        usableSourceCount: 1, citableSourceCount: 1, selectedChunkCount: 1, suppliedEvidenceSourceCount: 0, groundedInSuppliedEvidence: false } } },
+  { onReview: review }));
   const workflow = createGamingHybridWorkflow({ retrieve, evaluateCandidates, generate, now: () => now });
-  return { workflow, retrieve, generate, evaluateCandidates };
+  return { workflow, retrieve, generate, evaluateCandidates, review };
 }
 
 describe('Gaming hybrid authenticated handoff', () => {
@@ -96,11 +104,13 @@ describe('Gaming hybrid authenticated handoff', () => {
     expect(retrieve).toHaveBeenCalledWith(expect.objectContaining({ failOnUnavailable: true }));
   });
   it('uses existing fresh active evidence without discovery and preserves backend provenance', async () => {
-    const { workflow, generate, evaluateCandidates } = setup(knowledge());
+    const { workflow, generate, evaluateCandidates, review } = setup(knowledge());
     const result = await workflow.query(query, context);
     expect(result.body).toMatchObject({ state: 'answer_ready', freshnessStatus: 'current', evidenceSelected: true,
       answer: { provenance: 'arcanos-trinity', requestId: context.requestId, response: 'Use the copper key to open the gate. [1]' } });
     expect(generate).toHaveBeenCalledTimes(1);
+    // Model prose is delivered with a verdict from exactly one review request.
+    expect(review.mock.calls.map(([payload]: any) => payload.text?.format?.name)).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(evaluateCandidates).not.toHaveBeenCalled();
   });
   it('withholds a retained spoiler-permitting answer when a new query tightens spoiler permission', async () => {
@@ -285,15 +295,25 @@ describe('Gaming hybrid authenticated handoff', () => {
       data.evidence!.push({ ...data.evidence![0], sourceId: 'index-1', recordId: 'index:verification', publicUrl: 'https://example.com/index',
         text: 'The current official patch index identifies active patch 2.1.' });
     }
-    const { generate } = setup();
+    // The draft restates this case's own evidence, so the review supports it.
+    const { generate, review } = setup(empty, category === 'live_status' ? 'The server is online with normal access. [1]'
+      : 'After the patch change, the copper gate requires a carved key. [1]');
     const workflow = createGamingHybridWorkflow({ retrieve: async () => data, generate, now: () => clock });
     const request = { ...query, question };
-    expect((await workflow.query(request, context)).body.state).toBe('answer_ready');
-    clock += 1_000;
-    const expired = await workflow.query(request, context);
-    expect(expired).toMatchObject({ status: 409, body: { reason: 'EVIDENCE_REVALIDATION_REQUIRED' } });
-    expect(expired.body.answer).toBeUndefined();
-    expect(generate).toHaveBeenCalledTimes(1);
+    // Delivery assesses freshness at the system date, so it follows the workflow clock through the one-second margin.
+    jest.useFakeTimers({ now: clock, doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate',
+      'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    try {
+      expect((await workflow.query(request, context)).body.state).toBe('answer_ready');
+      clock += 1_000;
+      jest.setSystemTime(clock);
+      const expired = await workflow.query(request, context);
+      expect(expired).toMatchObject({ status: 409, body: { reason: 'EVIDENCE_REVALIDATION_REQUIRED' } });
+      expect(expired.body.answer).toBeUndefined();
+      expect(generate).toHaveBeenCalledTimes(1);
+      // The expired replay requests neither another draft nor another review.
+      expect(review).toHaveBeenCalledTimes(1);
+    } finally { jest.useRealTimers(); }
   });
   it('allows same-key recovery after a database outage without losing payload binding', async () => {
     let available = false;
@@ -468,6 +488,97 @@ describe('Gaming hybrid authenticated handoff', () => {
       candidateIds: ['10000000-0000-4000-8000-000000000001'], storagePolicy: 'ask_before_store', confirmStore: true }, { ...context, canStore: true });
     expect(result.status).toBe(403);
   });
+  describe('semantic lane boundaries', () => {
+    const buildQuery = { ...query, contractVersion: GAMING_HYBRID_V2_CONTRACT_VERSION, mode: 'build', question: 'What is the best lance build?' };
+    const notes = 'Balance pass: the reef spear now deals more stagger, and shield bashes cost less stamina.';
+    const guideText = 'Raise vigor first, carry the reef spear, and pair it with a kite shield for steady blocks.';
+    const passages = (rows: ReadonlyArray<{ id: string; text: string; sourceType?: string; metadata?: Record<string, unknown> }>): GamingStoredKnowledgeContext => ({
+      context: '', sourceKnown: true,
+      sources: rows.map(row => ({ sourceId: row.id, url: 'https://example.com/' + row.id, title: query.game, game: query.game,
+        sourceType: row.sourceType ?? 'supplied', fetchedAt: new Date(now).toISOString(), snippet: row.text,
+        ...(row.metadata ? { freshnessMetadata: { id: row.id, url: 'https://example.com/' + row.id, game: query.game,
+          policyVersion: GAMING_SOURCE_POLICY_VERSION, metadataConfidence: 'content_extracted', fetchedAt: new Date(now).toISOString(),
+          verifiedAt: new Date(now).toISOString(), sourceUpdatedAt: new Date(now).toISOString(), ...row.metadata } } : {}) })),
+      evidence: rows.map(row => ({ sourceId: row.id, revisionId: 'revision-' + row.id, recordId: 'record-' + row.id, recordType: 'guide',
+        publicUrl: 'https://example.com/' + row.id, text: row.text, lexicalScore: 1, combinedScore: 1,
+        provenance: { fetchedAt: new Date(now).toISOString() } }))
+    });
+
+    it('writes a build recommendation from a guide, never from patch notes alone', async () => {
+      const guide = setup(passages([{ id: 'guide', text: guideText }]), 'Raise vigor first and carry the reef spear. [1]');
+      await guide.workflow.query(buildQuery, context);
+      expect(guide.generate).toHaveBeenCalledTimes(1);
+      const { workflow, generate } = setup(passages([{ id: 'notes', text: notes, sourceType: 'patch_notes' }]), 'Use the reef spear. [1]');
+      const result = await workflow.query(buildQuery, context);
+      expect(result.body).toMatchObject({ state: 'discovery_required', nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+      expect(result.body.answer).toBeUndefined();
+      expect(generate).not.toHaveBeenCalled();
+    });
+
+    it.each(['guide', 'build', 'meta'])('asks for the missing topic in %s mode before any writer request', async mode => {
+      const parts = 'key map coin ring lamp bell rope drum horn shell pearl anchor compass'.split(' ').map(item => 'Where is the ' + item + '?').join(' ');
+      for (const question of ['Help', 'How do I do it?', parts]) {
+        const { workflow, generate, review } = setup(passages([{ id: 'guide', text: guideText }]));
+        const { body } = await workflow.query({ ...buildQuery, mode, question }, context);
+        expect(body).toMatchObject({ state: 'clarification_required', nextAction: 'clarify' });
+        expect(body.clarification).toBeTruthy();
+        expect(generate).not.toHaveBeenCalled();
+        expect(review).not.toHaveBeenCalled();
+      }
+    });
+
+    it('does not write from the official article alone when the generation budget drops the guide', async () => {
+      const patch = { patch: '2.1', effectiveFrom: new Date(now - 86_400_000).toISOString() };
+      const data = () => passages([
+        { id: 'guide', text: guideText + ' ' + 'Hold the ridge above the lower camp and wait for the patrol to split before the first strike. '.repeat(12).trim(),
+          metadata: { ...patch, category: 'specialist_guide', authority: 'specialist', currentness: 'none' } },
+        { id: 'article', text: notes, sourceType: 'official_updates',
+          metadata: { ...patch, category: 'official_updates', authority: 'official', currentness: 'article' } },
+        { id: 'index', text: 'The current official patch index identifies active patch 2.1.', sourceType: 'official_updates',
+          metadata: { ...patch, category: 'official_updates', authority: 'official', currentness: 'current_index', currentPatch: '2.1' } }
+      ]);
+      const question = 'What is the best lance build in the current patch?';
+      const previous = process.env.ARCANOS_GAMING_WEB_CONTEXT_CHARS;
+      const ask = async (chars: number) => {
+        process.env.ARCANOS_GAMING_WEB_CONTEXT_CHARS = String(chars);
+        const { workflow, generate } = setup(data(), 'Raise vigor first and carry the reef spear. [3]');
+        const { body } = await workflow.query({ ...buildQuery, question }, context);
+        return { body, written: generate.mock.calls.map(([, prepared]: any) => prepared.knowledge.sources.map((source: any) => source.sourceId)) };
+      };
+      try {
+        // The larger budget keeps the guide beside the official article.
+        expect((await ask(2_500)).written).toEqual([['index', 'article', 'guide']]);
+        const reduced = await ask(1_900);
+        expect(reduced.written).toEqual([]);
+        expect(reduced.body).toMatchObject({ state: 'discovery_required', reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+        expect(reduced.body.answer).toBeUndefined();
+      } finally {
+        if (previous === undefined) delete process.env.ARCANOS_GAMING_WEB_CONTEXT_CHARS;
+        else process.env.ARCANOS_GAMING_WEB_CONTEXT_CHARS = previous;
+      }
+    });
+
+    // Assembled here so that no key-shaped literal stands in the source.
+    const keyBody = 'abcdefghijklmnop1234';
+    it.each([
+      [`sk-${keyBody} How do I open the copper gate?`, keyBody],
+      ['bob@example.com How do I open the copper gate?', 'bob']
+    ])('keeps removed question text out of the coverage gap and the search queries: %s', async (question, secret) => {
+      const { workflow, generate } = setup(knowledge());
+      const parts = (question.match(/[\p{L}\p{N}]+/gu) ?? []).join(' ').toLowerCase();
+      // The pipeline reports the part as bare words, without the punctuation redaction needs.
+      generate.mockImplementation(async (_input: unknown, prepared: any) => ({ ok: true, route: 'gaming', mode: 'guide',
+        data: { response: 'withheld', sources: prepared.knowledge.sources, fallbackReason: 'GAMING_ANSWER_REJECTED',
+          [GAMING_UNSTATED_PARTS]: { parts: [parts] } } }) as any);
+      const result = await workflow.query({ ...query, contractVersion: GAMING_HYBRID_V2_CONTRACT_VERSION, mode: 'guide', question }, context);
+      expect(generate).toHaveBeenCalledTimes(1);
+      expect(result.body).toMatchObject({ state: 'discovery_required', reason: 'QUESTION_COVERAGE_INSUFFICIENT',
+        gapAssessmentStatus: 'assessed', missingCoverage: ['requested topic 1'] });
+      expect(result.body.discovery!.searchQueries.length).toBeGreaterThan(0);
+      expect(JSON.stringify([result.body.missingCoverage, result.body.discovery]).toLowerCase()).not.toContain(secret);
+    });
+  });
+
   describe('real acquired-artifact retention capacity', () => {
     let fixture: ReturnType<typeof setup>;
     let workflow: ReturnType<typeof createGamingHybridWorkflow>;

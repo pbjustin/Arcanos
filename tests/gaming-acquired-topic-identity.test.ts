@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { GAMING_CLEAR_DIMENSIONS } from '../src/shared/gaming/gamingClearPolicy.js';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { SEMANTIC_JUDGE_FORMAT, semanticReviewCompletion } from './testUtils/gamingSemanticJudgeModel.js';
 
 const fetch = jest.fn();
 const trinity = jest.fn();
@@ -43,6 +44,9 @@ beforeEach(() => {
   previous = Object.fromEntries(Object.keys(environment).map(key => [key, process.env[key]]));
   Object.assign(process.env, environment);
   audit.mockImplementation(async (_client: unknown, params: any) => {
+    // The drafted answer is the acquired page's own prose, word for word, so the page states all of it.
+    const review = semanticReviewCompletion(params);
+    if (review) return review;
     const data = JSON.parse(params.messages[1].content);
     return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
       dimensions: Object.fromEntries(GAMING_CLEAR_DIMENSIONS.map(name => [name, { status: 'evaluated', score: 4.5,
@@ -85,7 +89,9 @@ describe('acquired generic Samurai topic identity', () => {
     expect(answer.body.answer!.response).toContain('Current patch compatibility could not be verified.');
     expect(answer.body.answer!.response).toContain(prose);
     expect(answer.body.answer!.sources.map(source => source.url)).toEqual([url]);
-    expect(trinity).toHaveBeenCalledTimes(1); expect(audit).not.toHaveBeenCalled();
+    expect(trinity).toHaveBeenCalledTimes(1);
+    // Build advice is model prose: one semantic review and no other audit request.
+    expect(audit.mock.calls.map(([, params]: any) => params.responsesTextFormat?.name)).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(ingest).not.toHaveBeenCalled();
   });
   it.each(['Samurai Blade Build Guide', 'Katana Build Guide', 'Early Game Samurai Blade Guide'])('requires acquired game scope for the closed topic title %s', title => {

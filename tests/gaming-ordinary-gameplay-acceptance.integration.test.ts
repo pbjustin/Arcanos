@@ -9,6 +9,8 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { deliverDraftedGamingAnswer, printedGamingPassages, readOfferedGamingPassages,
   selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
+import { readOfferedSemanticReview, SEMANTIC_JUDGE_FORMAT, semanticReviewCompletion,
+  type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 const question = "I'm at the beginning of Elden Ring. I'm a Samurai. I just got out of the tutorial area. I want a Samurai blade build.";
@@ -149,6 +151,8 @@ beforeEach(() => {
     result: deliverDraftedGamingAnswer(providerRequest.context.runOptions, draftedAnswer(providerRequest)),
     gamingPresentationPolicy: providerRequest.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } }
   }));
+  mockAuditCompletion.mockImplementation(async (_client: unknown, params: any) => semanticReviewCompletion(params,
+    authoredReading(readOfferedSemanticReview(String(params.messages[1].content)).question)));
 });
 afterEach(() => {
   expect(mockIngest).not.toHaveBeenCalled();
@@ -166,11 +170,33 @@ function draftedAnswer(providerRequest: any): string {
   const blocks = String(providerRequest.input.prompt).split(/(?=^\[Source \d+\])/mu);
   return blocks.flatMap(block => {
     const number = /^\[Source (\d+)\]/u.exec(block)?.[1];
-    const url = /^URL: (.+)$/mu.exec(block)?.[1] ?? /^\[Source \d+\] (https?:\/\/\S+)/u.exec(block)?.[1];
+    const url = /^URL: (.+)$/mu.exec(block)?.[1] ?? /^\[Source \d+\] (https?:\/\/\S+)/u.exec(block)?.[1]
+      ?? /^\{.*?"url":"([^"]+)"/mu.exec(block)?.[1];
     const answer = url && pages.get(url)?.answer;
     return answer && number ? [`${answer} [Source ${number}]`] : [];
   }).join('\n\n');
 }
+
+const loadFact = 'Keep your equipped weight below 70 percent of your maximum equipment load to avoid heavy rolling';
+const statFact = 'an early-game Samurai using an Uchigatana can level Vigor first for more health in solo PvE';
+// Each multi-part question in its two parts. The equipment-load page answers only the first.
+const multipartQuestions: Array<[string, string]> = [
+  ['Explain how to avoid heavy rolling', 'and where to improve my weapon in early Elden Ring.'],
+  ['Explain the mechanics of equipment load', 'and weapon upgrades.']
+];
+// The discovery handoff names an unanswered part by at most eight of its words.
+const unansweredPart = (asked: string) => multipartQuestions.find(parts => parts.join(' ') === asked)![1]
+  .replace(/\.$/u, '').split(' ').slice(0, 8).join(' ');
+/** How a careful reader judges the drafted model prose: what each page states, and which part of the question it answers. */
+function authoredReading(asked: string): AuthoredReading {
+  const parts = multipartQuestions.find(item => item.join(' ') === asked);
+  return { statements: [
+    { says: loadFact, evidence: ['To avoid heavy rolling, keep your equipped weight below 70 percent of your maximum equipment load'] },
+    { says: statFact, evidence: [statFact] }
+  ], request: parts ? [{ text: parts[0], status: 'ANSWERED', answeredBy: [loadFact] }, { text: parts[1], status: 'NOT_ANSWERED' }]
+    : [{ text: asked, status: 'ANSWERED', answeredBy: [statFact] }] };
+}
+const reviewFormats = () => mockAuditCompletion.mock.calls.map(([, params]: any) => params.responsesTextFormat?.name);
 
 function harness() {
   // No stored evidence, SQL, jobs, or player persistence service is part of this
@@ -252,15 +278,18 @@ function requestFields(scenario: typeof ordinaryScenarios[number]) {
 }
 function assertGroundedHandoff(answer: { response: string; sources: Array<{
   url: string; sourceId?: string; snippet?: string; error?: string }> },
-  expected: AcquisitionFixture[], questionText: string, selectedIds?: string[], selectedEvidenceIds?: string[]) {
+  expected: AcquisitionFixture[], questionText: string, selectedIds?: string[], selectedEvidenceIds?: string[],
+  withheldDrafts = 0) {
   const citedSources = answer.sources.filter(source => source.sourceId || isCitableGamingWebSource(source));
   expect(citedSources.map(source => source.url).sort()).toEqual(expected.map(fixture => fixture.url).sort());
-  expect(mockTrinity).toHaveBeenCalledTimes(1);
-  expect(mockAuditCompletion).not.toHaveBeenCalled();
-  const provider = mockTrinity.mock.calls[0][0] as any;
+  // The delivered answer takes one writer run, after any draft a review withheld.
+  expect(mockTrinity).toHaveBeenCalledTimes(withheldDrafts + 1);
+  const provider = mockTrinity.mock.calls[withheldDrafts][0] as any;
   const selection = provider.context.runOptions.gamingEvidenceClaims;
-  // Passage selection is offered for every guide request and for no build request.
+  // Passage selection serves every guide answer delivered in this suite and no build answer.
   expect(Boolean(selection)).toBe(provider.input.body.mode === 'guide');
+  // Printed passages request no review. Model prose, delivered or withheld, requests exactly one.
+  expect(reviewFormats()).toEqual(Array(withheldDrafts + (selection ? 0 : 1)).fill(SEMANTIC_JUDGE_FORMAT));
   if (selection) {
     // A guide answer is the passages the model selected, printed by the server
     // with its own citations. The draft's wording and "[Source n]" markers have no channel.
@@ -274,7 +303,7 @@ function assertGroundedHandoff(answer: { response: string; sources: Array<{
       expect(printed.filter(passage => passage.endsWith(` [${number}]`)).join(' ')).toMatch(publishedFacts[fixture.id]);
     }
   } else {
-    // Build advice is not offered passage selection; its cited prose is delivered.
+    // Build advice is not offered passage selection; its cited prose is delivered with a supported verdict.
     expected.forEach(fixture => expect(answer.response).toContain(fixture.answer));
     expect(answer.response).toContain('[Source 1]');
   }
@@ -365,10 +394,15 @@ describe.each(['gaming-hybrid-v1', v2])('ordinary gameplay authenticated served 
     const unsupported = await run.submit(initial.result, [load.url]);
     expect(unsupported.result.answer).toBeUndefined();
     expect(unsupported.result.nextAction).toBe(contractVersion === v2 ? 'search' : 'stop');
-    expect(mockTrinity).not.toHaveBeenCalled();
+    // v2 writes one draft from the first source and reviews it once. v1 stops before any provider request.
+    const withheldDrafts = contractVersion === v2 ? 1 : 0;
+    expect(mockTrinity).toHaveBeenCalledTimes(withheldDrafts);
+    expect(reviewFormats()).toEqual(Array(withheldDrafts).fill(SEMANTIC_JUDGE_FORMAT));
     if (contractVersion === v2) {
-      expect(unsupported.result.coverageSatisfied).toBe(false);
-      expect(unsupported.result.missingCoverage!.length).toBeGreaterThan(0);
+      // The review names the part of the question that the first source leaves unanswered.
+      expect(unsupported.result).toMatchObject({ state: 'discovery_required', coverageSatisfied: false,
+        reason: 'QUESTION_COVERAGE_INSUFFICIENT', missingCoverage: [unansweredPart(multipart)] });
+      expect((await mockTrinity.mock.results[0].value as any).result).toBe(`${load.answer} [Source 1]`);
     }
     // v1 has a single discovery round; a stopped partial workflow remains stopped.
     // A separate in-memory v1 workflow submits the complete complementary set.
@@ -395,7 +429,7 @@ describe.each(['gaming-hybrid-v1', v2])('ordinary gameplay authenticated served 
         .forEach(id => expect(final.result.selectedEvidenceIds).toContain(id)));
     }
     assertGroundedHandoff(final.result.answer!, [load, upgrade], multipart,
-      final.result.selectedCandidateIds, final.result.selectedEvidenceIds);
+      final.result.selectedCandidateIds, final.result.selectedEvidenceIds, withheldDrafts);
     // The second topic's passage carries the server's citation of the second source.
     expect(final.result.answer!.response).toContain('[2]');
   });
@@ -434,14 +468,18 @@ describe('ordinary gameplay through the supported legacy Gaming MCP query', () =
       prompt: multipart, guideUrl: load.url, spoilerTolerance: 'none' });
     const insufficient = unsupported.result as unknown as { ok: boolean; data?: { response: string } };
     expect(insufficient.data?.response).not.toContain(load.answer);
-    expect(mockTrinity).not.toHaveBeenCalled();
+    // One draft answers one topic. Its single review finds the other unanswered, so the whole draft is withheld.
+    expect(insufficient.data).toMatchObject({ fallbackReason: 'GAMING_ANSWER_REJECTED' });
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect((await mockTrinity.mock.results[0].value as any).result).toBe(`${load.answer} [Source 1]`);
+    expect(reviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     const upgrade = publish('weapon-upgrade');
     const final = await run.invoke('arcanos_gaming_query', { game: 'Elden Ring', mode: 'guide',
       prompt: multipart, guideUrls: [load.url, upgrade.url], spoilerTolerance: 'none' });
     const result = final.result as unknown as { ok: boolean; data: {
       response: string; sources: Array<{ url: string; sourceId?: string }> } };
     expect(result.ok).toBe(true);
-    assertGroundedHandoff(result.data, [load, upgrade], multipart);
+    assertGroundedHandoff(result.data, [load, upgrade], multipart, undefined, undefined, 1);
     // Both topics' passages are printed, each with the server's citation of its source.
     expect(result.data.response).toContain('[2]');
   });

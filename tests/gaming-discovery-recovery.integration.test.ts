@@ -7,6 +7,7 @@ import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js
 import { createGamingAcquisitionStages } from './testUtils/gamingAcquisitionStages.js';
 import { deliverDraftedGamingAnswer, gamingPassageClaim, printedGamingPassages, readOfferedGamingPassages,
   selectDraftedGamingPassages, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
+import { SEMANTIC_JUDGE_FORMAT, semanticReviewCompletion, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import { resolveGamingFreshnessDisposition } from '../src/shared/gaming/gamingFreshnessDisposition.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 import type { GamingHybridDependencies } from '../src/services/gamingHybridKnowledge.js';
@@ -23,6 +24,10 @@ let clock = Date.parse('2026-10-03T12:00:00Z');
 // What the final stage offered the model and what the server prints for the model's selection.
 let offeredPassages: OfferedGamingPassage[] = [];
 let printedPassages: string[] = [];
+// How a careful reviewer reads the drafted answer. Each test that asks another question sets its own reading.
+let reading: AuthoredReading | undefined;
+/** The format of every request made beside the writer. */
+const reviewFormats = () => mockAuditCompletion.mock.calls.map(([, params]: any) => params.responsesTextFormat?.name);
 
 /**
  * What the replaced Trinity run returns for a drafted answer. When the final
@@ -88,7 +93,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await acquisitionStages?.dispose(); acquisitionStages = undefined;
   pages.clear(); jest.clearAllMocks(); resetSafetyRuntimeStateForTests();
-  offeredPassages = []; printedPassages = [];
+  offeredPassages = []; printedPassages = []; reading = routeReading;
   previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
   clock = Date.parse('2026-10-03T12:00:00Z');
@@ -116,14 +121,21 @@ beforeEach(async () => {
     data.on('error', () => undefined);
     return { status: page.status ?? 200, headers: { 'content-type': contentType }, data };
   });
+  mockAuditCompletion.mockImplementation(async (_client: unknown, params: any) => {
+    const review = semanticReviewCompletion(params, reading);
+    if (!review) throw new Error('Only the semantic review is answered by this fixture.');
+    return review;
+  });
+  // A faithful writer: it restates each offered source's own text under that source's citation.
   mockTrinity.mockImplementation(async (providerRequest: any) => {
     const blocks = String(providerRequest.input.prompt).split(/(?=^\[Source \d+\])/mu);
-    const draft = blocks.flatMap(block => {
+    const draft = [...new Set(blocks.flatMap(block => {
       const number = /^\[Source (\d+)\]/u.exec(block)?.[1];
-      const url = /^URL: (.+)$/mu.exec(block)?.[1];
+      // A reviewed answer is written from whole records, whose URL is in a JSON metadata line.
+      const url = /^URL: (.+)$/mu.exec(block)?.[1] ?? /^\{[^\n]*?"url":"([^"\\]+)"/mu.exec(block)?.[1];
       const answer = url && pages.get(url)?.answer;
       return answer && number ? [`${answer} [Source ${number}]`] : [];
-    }).join('\n\n');
+    }))].join('\n\n');
     return generated(providerRequest, draft);
   });
 });
@@ -143,6 +155,19 @@ const bridgeUrl = 'https://second.example.org/crystal-bridge';
 const completeUrl = 'https://guides.example.org/complete-amber-route';
 const gateText = 'To activate the amber gate, align the silver telescope toward the eastern beacon and turn the brass handle. The gate opens when the handle points east; wait for the yellow lamp before entering.';
 const bridgeText = 'To cross the crystal bridge, press the violet switch beside the observatory and wait until the crystal bridge becomes solid. Move across the solid bridge only while the violet lamp remains lit.';
+// A part of the question is answered only where the draft holds a statement its cited guide states.
+const routeReading: AuthoredReading = {
+  statements: [
+    { says: 'align the silver telescope', evidence: ['align the silver telescope toward the eastern beacon and turn the brass handle'] },
+    { says: 'The gate opens when the handle points east', evidence: ['The gate opens when the handle points east; wait for the yellow lamp before entering'] },
+    { says: 'press the violet switch', evidence: ['press the violet switch beside the observatory and wait until the crystal bridge becomes solid'] },
+    { says: 'Move across the solid bridge', evidence: ['Move across the solid bridge only while the violet lamp remains lit'] }
+  ],
+  request: [
+    { text: 'How do I activate amber gate', status: 'ANSWERED', answeredBy: ['align the silver telescope', 'The gate opens when the handle points east'] },
+    { text: 'and cross crystal bridge?', status: 'ANSWERED', answeredBy: ['press the violet switch', 'Move across the solid bridge'] }
+  ]
+};
 function addPage(url: string, text: string, answer = text, pageGame = game, extras: Partial<Page> = {}) {
   pages.set(url, { game: pageGame, text, answer, ...extras });
 }
@@ -220,7 +245,8 @@ function expectPrintedPassages(result: GamingHybridResponse, notice?: string) {
  * Gaming calls, installed-client acceptance or PostgreSQL persistence proof.
  */
 describe('backend-authoritative Gaming discovery recovery through served MCP', () => {
-  // The page holds four sentences. The excerpt selected for the model omits the entry sentence.
+  // The overview paragraph is offered whole, entry sentence included. For the unsupported
+  // draft the page states the entry sentence in a later record, which is not offered.
   const venturesEntry = 'Players join by creating a new Venture character.';
   async function venturesOverview(prefix: string, draftsEntry: boolean) {
     clock = Date.parse('2026-12-17T18:00:00Z');
@@ -231,9 +257,18 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     const text = 'In the game Star Wars: The Old Republic, Classic Ventures and Expert Ventures are subscriber challenges. '
       + venturesEntry + ' Classic Ventures span five stages and Expert Ventures span eight. '
       + 'Players earn Origin Story gear as rewards for completing Venture stages.';
-    addPage(url, text, draftsEntry ? text : text.replace(venturesEntry + ' ', ''), swtor, { html: `<html><title>Game Update 8.0 Features | ${swtor}</title>
+    const withoutEntry = text.replace(venturesEntry + ' ', '');
+    const request: AuthoredReading['request'] = [{ text: 'Tell me more about ventures in Star Wars: The Old Republic 8.0', status: 'ANSWERED' }];
+    if (prefix) request.unshift({ text: prefix.trim(), status: 'CONTEXT' });
+    // The entry sentence is supported only where an offered passage states it.
+    reading = { request, statements: ['Classic Ventures and Expert Ventures are subscriber challenges', venturesEntry,
+      'Classic Ventures span five stages and Expert Ventures span eight', 'Players earn Origin Story gear as rewards for completing Venture stages',
+      'Ventures require a subscription'].map(sentence => ({ says: sentence, evidence: [sentence] })) };
+    addPage(url, text, draftsEntry ? text : withoutEntry, swtor, { html: `<html><title>Game Update 8.0 Features | ${swtor}</title>
       <body><article><h1>Game Update 8.0 Features</h1><p>New features are coming to SWTOR in Game Update 8.0: difficulty modes and two new Ventures.</p>
-      <h2>Classic and Expert Ventures</h2><p>${text}</p></article></body></html>` });
+      <h2>Classic and Expert Ventures</h2><p>${draftsEntry ? withoutEntry : text}</p>
+      ${draftsEntry ? `<h2>Community calendar</h2><p>${'This section lists community calendar notes for the season. '.repeat(60)}</p>
+      <h2>Getting started</h2><p>${venturesEntry}</p>` : ''}</article></body></html>` });
     const releaseMention = 'In the game Star Wars: The Old Republic, Ventures require a subscription.';
     addPage(notes, releaseMention, releaseMention, swtor, { html: `<html><title>Game Update 8.0 Masters of the Force | ${swtor}</title>
       <body><article><h1>Game Update 8.0 Masters of the Force</h1><p>Game: ${swtor}. Game Update 8.0.</p>
@@ -249,7 +284,10 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     ]);
     const offered = String((mockTrinity.mock.calls[0][0] as any).input.prompt);
     expect(offered).toContain('Classic Ventures span five stages and Expert Ventures span eight.');
-    expect(offered).not.toContain(venturesEntry);
+    // The writer reads the overview paragraph whole, and nothing from an unselected record.
+    expect(offered.includes(venturesEntry)).toBe(!draftsEntry);
+    // Model prose gets exactly one semantic review.
+    expect(reviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(mockHttp).toHaveBeenCalledTimes(2);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockIngest).not.toHaveBeenCalled();
@@ -262,7 +300,7 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
       evidenceSelected: true, effectivePatch: '8.0', missingCoverage: [],
       requirementSupport: [{ requirement: 'requested topic', evidenceIds: [expect.any(String)] }],
       answer: { sources: [expect.objectContaining({ url })] } });
-    // No claim pattern reads the stage sentence. It is delivered because the cited excerpt holds it whole.
+    // The stage sentence is delivered because the review finds it stated by the cited page.
     expect(final.result.answer?.response).toContain('Classic Ventures span five stages and Expert Ventures span eight.');
     expect(final.result.answer?.response).toContain('Origin Story gear as rewards');
     expect(final.result.answer?.response).not.toContain(venturesEntry);
@@ -271,11 +309,14 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     ]);
   });
 
-  it('withholds a broad overview draft that adds a page sentence the selected excerpt does not hold', async () => {
+  it('withholds a broad overview draft that adds a page sentence the offered evidence does not hold', async () => {
     const { final } = await venturesOverview('', true);
-    expect(final.result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+    // One statement without support withholds the complete answer.
+    expect(final.result).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
     expect(final.result.answer).toBeUndefined();
     expect(JSON.stringify(final.result)).not.toContain(venturesEntry);
+    // The entry sentence, the second statement of the draft, is the one refused.
+    expect(logger.info).toHaveBeenCalledWith('gaming.evidence_judge.completed', expect.objectContaining({ status: 'UNSUPPORTED', unit: 2 }));
   });
 
   it('selects one complete source, without demanding extra candidates or publishers', async () => {
@@ -392,11 +433,25 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     const urls = clauses.map((_clause, index) => `https://guides.example.org/compact-clause-${index}`);
     clauses.forEach((clause, index) => addPage(urls[index],
       `To ${clause}, follow the marked instructions beside the eastern lantern. Complete the indicated step carefully and wait for the confirmation light before continuing along the route.`));
+    // The first three guides state their own clause and the shared closing step. No acquired guide states the fourth clause.
+    const closing = 'Complete the indicated step carefully and wait for the confirmation light before continuing along the route';
+    reading = {
+      statements: [...clauses.map(clause => `To ${clause}, follow the marked instructions beside the eastern lantern`), closing]
+        .map(sentence => ({ says: sentence, evidence: [sentence] })),
+      request: clauses.map((clause, index) => {
+        const text = `${index ? 'and' : 'How do I'} ${clause}${index === 3 ? '?' : ''}`;
+        return index === 3 ? { text, status: 'NOT_ANSWERED' as const } : { text, status: 'ANSWERED' as const,
+          answeredBy: [`To ${clause}, follow the marked instructions beside the eastern lantern`, closing] };
+      })
+    };
     const run = harness();
     const initial = await run.query({ question: `How do I ${clauses.join(' and ')}?` });
     const partial = await run.submit(initial.result, urls.slice(0, 3));
-    expect(partial.result).toMatchObject({ nextAction: 'search', coverageSatisfied: false });
-    expect(mockTrinity).not.toHaveBeenCalled();
+    // The review names the unanswered clause: one draft is written, reviewed once and withheld.
+    expect(partial.result).toMatchObject({ state: 'discovery_required', nextAction: 'search', coverageSatisfied: false,
+      reason: 'QUESTION_COVERAGE_INSUFFICIENT', missingCoverage: ['and unlock copper vault'] });
+    expect(partial.result.answer).toBeUndefined();
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(reviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     const answer = await run.submit(partial.result, urls.slice(3), 'compact-four-recovery');
     expect(answer.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true, missingCoverage: [] });
     expect(answer.result.selectedCandidateIds).toHaveLength(4);
@@ -406,19 +461,26 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(answer.result.answer!.sources.map(source => source.url).sort()).toEqual(urls.sort());
     expect(answer.result.requirementSupport!.every(item => item.evidenceIds.length > 0)).toBe(true);
     expect(answer.result.selectedEvidenceIds!.length).toBeLessThanOrEqual(8);
-    expect(mockHttp).toHaveBeenCalledTimes(4); expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(mockAuditCompletion).not.toHaveBeenCalled(); expect(mockIngest).not.toHaveBeenCalled();
+    // One withheld draft and one closed answer. The closed renderer requests no review.
+    expect(mockHttp).toHaveBeenCalledTimes(4); expect(mockTrinity).toHaveBeenCalledTimes(2);
+    expect(reviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]); expect(mockIngest).not.toHaveBeenCalled();
   });
 
   it('withholds structured generation when one independent requested clause is missing', async () => {
     const copper = 'https://guides.example.org/copperblade-only';
     addStatPage(copper, 'Copperblade', 10);
+    // A faithful draft states the acquired row and nothing about the item no source covers.
+    pages.get(copper)!.answer = "Copperblade's base weight is 10 points.";
+    reading = { statements: [{ says: "Copperblade's base weight is 10 points", evidence: ['Item: Copperblade'] }],
+      request: [{ text: 'What is Copperblade weight value', status: 'ANSWERED' }, { text: 'and Silverblade weight value?', status: 'NOT_ANSWERED' }] };
     const run = harness();
     const initial = await run.query({ question: 'What is Copperblade weight value and Silverblade weight value?' });
     const partial = await run.submit(initial.result, [copper]);
-    expect(partial.result).toMatchObject({ nextAction: 'search', coverageSatisfied: false, missingCoverage: ['requested topic 2'] });
-    expect(partial.result.answer).toBeUndefined(); expect(mockTrinity).not.toHaveBeenCalled();
-    expect(mockAuditCompletion).not.toHaveBeenCalled(); expect(mockIngest).not.toHaveBeenCalled();
+    // The review finds the second item unanswered, so the complete draft is withheld and the part is named.
+    expect(partial.result).toMatchObject({ state: 'discovery_required', nextAction: 'search', coverageSatisfied: false,
+      reason: 'QUESTION_COVERAGE_INSUFFICIENT', missingCoverage: ['and silverblade weight value'] });
+    expect(partial.result.answer).toBeUndefined(); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(reviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]); expect(mockIngest).not.toHaveBeenCalled();
   });
 
   it('stops conflicting structured clauses before generation even when each clause has a matching row', async () => {
@@ -520,14 +582,17 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(partial.result).toMatchObject({ workflowId: initial.result.workflowId, nextAction: 'search', coverageSatisfied: false,
       discovery: { replacementAllowed: true, recoveryRemaining: 1, round: 1, maxRounds: 2, maxCandidates: 3, continuationRequired: true } });
     expect(partial.result.selectedCandidateIds).toHaveLength(1);
-    expect(partial.result.missingCoverage).toEqual(['requested topic 2']);
+    // The review names the unanswered part in the player's own words.
+    expect(partial.result.reason).toBe('QUESTION_COVERAGE_INSUFFICIENT'); expect(partial.result.answer).toBeUndefined();
+    expect(partial.result.missingCoverage).toEqual(['and cross crystal bridge']);
     expect(partial.result.candidates).toEqual(expect.arrayContaining([
       expect.objectContaining({ decision: 'rejected', reasonCodes: ['UNSUPPORTED_SOURCE_FORMAT'] }),
       expect.objectContaining({ decision: 'rejected', reasonCodes: ['SOURCE_INACCESSIBLE'] }),
       expect.objectContaining({ candidateId: partial.result.selectedCandidateIds![0] })
     ]));
     expect(JSON.stringify(partial.result)).not.toMatch(/robots|yellow lamp|Do not reveal/iu);
-    expect(mockTrinity).not.toHaveBeenCalled();
+    // One draft is written from the gate guide, reviewed once and withheld.
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(reviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     const replacementUrls = await webSearch(partial.result.discovery!.searchQueries, 1);
     const answer = await run.submit(partial.result, replacementUrls, 'recovery-candidates-002');
     expect(answer.result).toMatchObject({ workflowId: initial.result.workflowId, state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true });
@@ -538,22 +603,29 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(citedSource(answer.result, bridgeText)).toBe(bridgeUrl);
     expect(answer.result.selectedCandidateIds).toContain(partial.result.selectedCandidateIds![0]);
     expect(webSearch).toHaveBeenCalledTimes(2); expect(mockHttp).toHaveBeenCalledTimes(3);
-    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAuditCompletion).not.toHaveBeenCalled();
+    // The complete closed answer adds one writer run and no review.
+    expect(mockTrinity).toHaveBeenCalledTimes(2); expect(reviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(run.trace.map(step => step.name)).toEqual(['arcanos_gaming_hybrid_query', 'arcanos_gaming_submit_candidates', 'arcanos_gaming_submit_candidates']);
     expect(mockIngest).not.toHaveBeenCalled();
   });
 
-  it('stops continued insufficiency after recovery without speculative generation or another round', async () => {
+  it('stops continued insufficiency after recovery without an answer or another round', async () => {
     sources(); const secondGate = 'https://other.example.org/alternate-amber-gate'; addPage(secondGate, gateText);
     const run = harness(); const initial = await run.query();
     const partial = await run.submit(initial.result, [gateUrl]);
+    expect(partial.result).toMatchObject({ nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+    expect(partial.result.answer).toBeUndefined();
     const stopped = await run.submit(partial.result, [secondGate], 'recovery-still-incomplete');
+    // The bridge is still unanswered and the recovery budget is spent.
     expect(stopped.result).toMatchObject({ nextAction: 'stop', coverageSatisfied: false,
+      reason: 'QUESTION_COVERAGE_INSUFFICIENT', missingCoverage: ['and cross crystal bridge'],
       discovery: { replacementAllowed: false, recoveryRemaining: 0, round: 2, maxRounds: 2, continuationRequired: false } });
-    expect(stopped.result.answer).toBeUndefined(); expect(mockTrinity).not.toHaveBeenCalled();
+    expect(stopped.result.answer).toBeUndefined();
     const closed = await run.submit(stopped.result, [bridgeUrl], 'recovery-third-forbidden');
     expect(closed).toMatchObject({ statusCode: 409, result: { reason: 'WORKFLOW_CLOSED', nextAction: 'stop' } });
     expect(mockHttp).toHaveBeenCalledTimes(2);
+    // Each of the two rounds costs one draft and one review. The closed workflow costs none.
+    expect(mockTrinity).toHaveBeenCalledTimes(2); expect(reviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT, SEMANTIC_JUDGE_FORMAT]);
   });
 
   it('does not invent a specific missing mechanic when the assessment cannot name a gap', async () => {
@@ -600,6 +672,8 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     const first = await run.submit(initial.result, [gateUrl]);
     const replay = await run.submit(initial.result, [gateUrl]);
     expect(replay).toEqual(first); expect(mockHttp).toHaveBeenCalledTimes(1);
+    // The first submission costs one withheld draft and one review. Its replay costs neither.
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(reviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     const changed = await run.submit(initial.result, [bridgeUrl]);
     expect(changed).toMatchObject({ statusCode: 409, result: { reason: 'IDEMPOTENCY_CONFLICT' } });
     const stale = await run.submit(initial.result, [bridgeUrl], 'stale-revision-operation');
@@ -607,7 +681,9 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     const completed = await run.submit(first.result, [bridgeUrl], 'completed-recovery-002');
     const replayCompleted = await run.submit(first.result, [bridgeUrl], 'completed-recovery-002');
     expect(replayCompleted).toEqual(completed);
-    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    // The recovery adds one closed answer without a review. Its replay adds nothing.
+    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(2);
+    expect(reviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
   });
 
   it('reserves recovery before asynchronous acquisition so concurrent requests cannot spend it twice', async () => {
@@ -625,7 +701,9 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     const recovered = (await recovery).result;
     expect(recovered.nextAction).toBe('answer');
     expectPrintedPassages(recovered);
-    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    // One withheld and reviewed draft, then one closed answer. The refused concurrent request costs nothing.
+    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(2);
+    expect(reviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
   });
 
   it('binds protocol and actor, expires the original TTL and never renews it on recovery', async () => {
@@ -638,10 +716,15 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(wrongVersion).toMatchObject({ statusCode: 409, result: { reason: 'PROTOCOL_VERSION_MISMATCH' } });
     clock += 9 * 60_000; jest.setSystemTime(clock);
     const partial = await run.submit(initial.result, [gateUrl]);
+    // The draft that leaves the bridge unanswered is reviewed once and withheld.
+    expect(partial.result).toMatchObject({ nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+    expect(partial.result.answer).toBeUndefined();
     clock += 60_000; jest.setSystemTime(clock);
     const expired = await run.submit(partial.result, [bridgeUrl], 'expired-recovery-operation');
     expect(expired).toMatchObject({ statusCode: 404, result: { reason: 'WORKFLOW_UNAVAILABLE', nextAction: 'stop' } });
-    expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockTrinity).not.toHaveBeenCalled();
+    // The expired recovery acquires, writes and reviews nothing.
+    expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(reviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
   });
 
   it('counts failed distinct URLs and elapsed work without permitting extra retries or unlimited recovery', async () => {
@@ -800,10 +883,17 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     const spring = 'https://farming.example.org/spring-bundle'; const fall = 'https://farming.example.net/fall-bundle';
     addPage(spring, 'Complete spring crops bundle by donating one parsnip, one green bean, one cauliflower and one potato. Grow these spring crops outdoors during spring and bring the harvested crops to the community center.', undefined, secondGame);
     addPage(fall, 'Complete fall crops bundle by donating one corn, one eggplant, one pumpkin and one yam. Grow these fall crops during fall and donate the harvested crops to the community center before winter begins.', undefined, secondGame);
+    const springSentences = ['Complete spring crops bundle by donating one parsnip, one green bean, one cauliflower and one potato', 'Grow these spring crops outdoors during spring'];
+    const fallSentences = ['Complete fall crops bundle by donating one corn, one eggplant, one pumpkin and one yam', 'Grow these fall crops during fall'];
+    reading = { statements: [...springSentences, ...fallSentences].map(sentence => ({ says: sentence, evidence: [sentence] })),
+      request: [{ text: 'How do I complete spring crops bundle', status: 'ANSWERED', answeredBy: springSentences },
+        { text: 'and complete fall crops bundle?', status: 'ANSWERED', answeredBy: fallSentences }] };
     const run = harness(); const initial = await run.query({ game: secondGame, question: 'How do I complete spring crops bundle and complete fall crops bundle?' });
     const partial = await run.submit(initial.result, [spring]);
     expect(partial.result).toMatchObject({ coverageSatisfied: false, nextAction: 'search', discovery: { replacementAllowed: true } });
-    expect(partial.result.missingCoverage).toEqual(['requested topic 2']);
+    // The review finds the fall bundle unanswered, so the spring draft is withheld and the part is named.
+    expect(partial.result.reason).toBe('QUESTION_COVERAGE_INSUFFICIENT'); expect(partial.result.answer).toBeUndefined();
+    expect(partial.result.missingCoverage).toEqual(['and complete fall crops bundle']);
     const answer = await run.submit(partial.result, [fall], 'farming-recovery-second');
     expect(answer.result).toMatchObject({ nextAction: 'answer', coverageSatisfied: true });
     expect(answer.result.answer!.sources.map(source => source.url).sort()).toEqual([spring, fall].sort());
@@ -811,7 +901,8 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expectPrintedPassages(answer.result);
     expect(citedSource(answer.result, 'one parsnip, one green bean, one cauliflower and one potato')).toBe(spring);
     expect(citedSource(answer.result, 'one corn, one eggplant, one pumpkin and one yam')).toBe(fall);
-    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockIngest).not.toHaveBeenCalled();
+    // One withheld and reviewed draft, then one closed answer without a review.
+    expect(mockTrinity).toHaveBeenCalledTimes(2); expect(reviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]); expect(mockIngest).not.toHaveBeenCalled();
   });
 
   it('answers ordinary v2 build advice with a visible advisory warning without an official extraction operation', async () => {
@@ -819,6 +910,8 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     const official = 'https://en.bandainamcoent.eu/elden-ring/elden-ring/news';
     const mageText = 'In Elden Ring, a good mage build uses the academy staff and Intelligence for sorcery. Allocate vigor for survival and mind for casting. Use a ranged spell to open combat, then recover stamina before casting again. Upgrade the staff before increasing spell variety. This mage build favors safe positioning and spell efficiency over trading hits.';
     addPage(guide, mageText, mageText, mageGame);
+    // The draft repeats the acquired guide word for word, so the reviewer declares it supported.
+    reading = undefined;
     addPage(official, '', '', mageGame, { html: '<html><title>Elden Ring news</title><body><h1>Latest News on ELDEN RING</h1><div>Patch Notes</div></body></html>' });
     const run = harness(); const initial = await run.query({ game: mageGame, mode: 'build', question: 'What is a good mage build now?', platform: 'PC' });
     const gameplay = await run.submit(initial.result, [guide]);
@@ -830,8 +923,9 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(await run.submit(initial.result, [guide])).toEqual(gameplay);
     const closed = await run.submit(gameplay.result, [official], 'unnecessary-official-operation', { discoveryType: 'currentness_verification' });
     expect(closed).toMatchObject({ statusCode: 409, result: { reason: 'WORKFLOW_CLOSED' } });
+    // Build advice is model prose: one writer run and exactly one review, none for the replay.
     expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockTrinity).toHaveBeenCalledTimes(1);
-    expect(mockAuditCompletion).not.toHaveBeenCalled();
+    expect(reviewFormats()).toEqual([SEMANTIC_JUDGE_FORMAT]);
     expect(jest.mocked(logger.info).mock.calls.some(([event]) => event === 'gaming.currentness.operation_started')).toBe(false);
     expect(mockIngest).not.toHaveBeenCalled();
   });

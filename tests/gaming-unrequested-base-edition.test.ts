@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { GAMING_CLEAR_DIMENSIONS } from '../src/shared/gaming/gamingClearPolicy.js';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { deliverDraftedGamingAnswer } from './testUtils/gamingEvidenceSelectionModel.js';
+import { SEMANTIC_JUDGE_FORMAT, semanticReviewCompletion } from './testUtils/gamingSemanticJudgeModel.js';
 
 const fetch = jest.fn();
 const trinity = jest.fn();
@@ -42,6 +43,9 @@ beforeEach(() => {
   previous = Object.fromEntries(Object.keys(environment).map(key => [key, process.env[key]]));
   Object.assign(process.env, environment);
   audit.mockImplementation(async (_client: unknown, params: any) => {
+    // The drafted answer repeats the acquired guide, which its author wrote to support it.
+    const review = semanticReviewCompletion(params);
+    if (review) return review;
     const data = JSON.parse(params.messages[1].content);
     return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
       dimensions: Object.fromEntries(GAMING_CLEAR_DIMENSIONS.map(name => [name, { status: 'evaluated', score: 4.5,
@@ -197,7 +201,9 @@ describe('unrequested benign acquired edition metadata', () => {
     // After its own notices the server prints the passage the guide draft selected, with the server's citation.
     if (mode === 'guide') expect(answer.body.answer!.response.endsWith(`\n\n${prose} [1]`)).toBe(true);
     expect(answer.body.answer!.sources.map(source => source.url)).toEqual([input.candidates[0].url]);
-    expect(trinity).toHaveBeenCalledTimes(1); expect(audit).not.toHaveBeenCalled();
+    expect(trinity).toHaveBeenCalledTimes(1);
+    // The guide prints acquired passages. Build advice is model prose, reviewed once and never scored.
+    expect(audit.mock.calls.map(([, params]: any) => params.responsesTextFormat?.name)).toEqual(mode === 'build' ? [SEMANTIC_JUDGE_FORMAT] : []);
     expect(trinity.mock.calls[0][0]).toMatchObject({ input: { body: { edition: undefined } } });
     expect(ingest).not.toHaveBeenCalled();
   });

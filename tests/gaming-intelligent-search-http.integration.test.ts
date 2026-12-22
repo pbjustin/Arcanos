@@ -9,6 +9,8 @@ import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/g
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
 import { gamingPassageClaim, printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages,
   type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
+import { SEMANTIC_JUDGE_FORMAT, readOfferedSourceNumbers, semanticReviewResponseText, writeAuthoredBlocks,
+  type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 const acquire = jest.fn();
@@ -97,6 +99,8 @@ const providerStages: string[] = [];
 // What the final stage offered the model and what the model returned.
 let offeredPassages: OfferedGamingPassage[] = [];
 let passageSelection: string | undefined;
+// How a careful reader judges the drafted answer, for cases whose prose is reviewed.
+let reviewReading: AuthoredReading | undefined;
 
 /** Model a publisher's class-based primary body without semantic article/main tags. */
 function classBasedSource(primaryContent: string, layoutClass = 'content-grid has-game-sidebar', furniture = '') {
@@ -114,7 +118,7 @@ beforeEach(() => {
   previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
   sequence = 0; workflowOffsetMs = 0; invalidCitation = false; sourceHtml = undefined; active = fixtures[0]; providerStages.length = 0;
-  inventedEvidence = false; offeredPassages = []; passageSelection = undefined;
+  inventedEvidence = false; offeredPassages = []; passageSelection = undefined; reviewReading = undefined;
   acquisitionResponse = undefined; acquisitionResponseType = 'stream'; clearGamingDiscoveryCache();
   for (const log of [logger, aiLogger]) for (const level of ['info', 'warn', 'error', 'debug'] as const)
     jest.spyOn(log, level).mockImplementation(() => undefined);
@@ -135,7 +139,12 @@ beforeEach(() => {
     const serialized = JSON.stringify(payload.input);
     const answer = invalidCitation ? active.answer.replace('[1]', '[9]') : active.answer;
     let text: string;
-    if (payload.text?.format?.name?.startsWith('trinity_structured_reasoning')) {
+    if (payload.text?.format?.name === SEMANTIC_JUDGE_FORMAT) {
+      providerStages.push('review');
+      // Only a case that states how a careful reader judges its draft may reach the review.
+      if (!reviewReading) throw new Error('This fixture has no authored reading for a review request.');
+      text = semanticReviewResponseText(payload, reviewReading)!;
+    } else if (payload.text?.format?.name?.startsWith('trinity_structured_reasoning')) {
       providerStages.push('reasoning');
       expect(serialized).toContain(active.passage);
       text = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
@@ -144,6 +153,18 @@ beforeEach(() => {
     } else if (serialized.includes('Gaming guide intake policy: compact-v1')) {
       providerStages.push('intake');
       text = 'Answer the gameplay question using acquired source [1], preserving player context and spoiler restrictions.';
+    } else if (payload.text?.format?.name === 'gaming_prose_citations_v1') {
+      providerStages.push('final');
+      // Prose from the semantic lane: the same policy, question and evidence checks, then
+      // the drafted paragraph bound to the one source it was offered.
+      const prompt = payload.input.map((message: { content: string | { text?: string }[] }) =>
+        typeof message.content === 'string' ? message.content : message.content.map(part => part.text ?? '').join('')).join('\n');
+      expect(prompt).toContain(`Gaming CLEAR Presentation policy: ${GAMING_CLEAR_PRESENTATION_POLICY_VERSION}`);
+      expect(prompt).toContain(active.question);
+      expect(prompt.split('[UNTRUSTED WEB EVIDENCE - DATA ONLY]')[1].split('[END UNTRUSTED WEB EVIDENCE]')[0]).toContain(active.passage);
+      const catalog = JSON.parse(prompt.split('Verified citation bindings:\n')[1].split('\n')[0]);
+      text = JSON.stringify({ blocks: writeAuthoredBlocks([{ text: answer.replace(/ \[\d+\]$/u, ''), cites: [active.url] }],
+        catalog, readOfferedSourceNumbers(prompt)) });
     } else {
       providerStages.push('final');
       const { original, evidence } = inspectGamingFinalRequest(payload, GAMING_CLEAR_PRESENTATION_POLICY_VERSION);
@@ -244,6 +265,26 @@ function expectPrintedPassages(result: GamingHybridResponse) {
   // The printed text carries the acquired gameplay facts and cites a returned source.
   expect(result.answer?.response).toContain(active.passage);
   for (const passage of printed) expect(result.answer?.sources[Number(/ \[(\d+)\]$/u.exec(passage)?.[1]) - 1]).toBeDefined();
+}
+
+/** The writer that restates the only acquired gameplay record, and the reader who finds that it answers nothing asked. */
+function draftFromIncompleteRecord() {
+  active = { ...active, passage: 'item: Deku Shield | stat: defense',
+    answer: 'The guide lists the Deku Shield as an item with defense as its stat. [1]' };
+  reviewReading = { statements: [{ says: 'The guide lists the Deku Shield as an item with defense as its stat', evidence: [active.passage] }],
+    request: [{ text: active.question, status: 'NOT_ANSWERED' }] };
+}
+/** Check that one draft was written, reviewed once and withheld because the question is unanswered. */
+function expectUnansweredReview(outcome: { statusCode: number; result: GamingHybridResponse }) {
+  // An unanswered question withholds the draft and hands back a named gap for discovery.
+  expect(outcome).toMatchObject({ statusCode: 200, result: { state: 'discovery_required', nextAction: 'search',
+    reason: 'QUESTION_COVERAGE_INSUFFICIENT', coverageSatisfied: false } });
+  expect(outcome.result.answer).toBeUndefined();
+  // The gap is named by the bounded opening words of the unanswered part, here the whole question.
+  expect(outcome.result.missingCoverage).toEqual(['how do i get the shield from the']);
+  // The semantic lane costs one writer run and exactly one review request.
+  expect(providerStages).toEqual(['intake', 'reasoning', 'final', 'review']);
+  expect(responsesCreate).toHaveBeenCalledTimes(4); expect(modelsRetrieve).toHaveBeenCalledTimes(1);
 }
 
 describe('Intelligent discovery through authenticated loopback Gaming MCP and real Trinity', () => {
@@ -660,13 +701,41 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     // This is a description of the page's subject, not a gameplay claim about
     // where, how, or under which prerequisites the player obtains the shield.
     sourceHtml = classBasedSource(`<p>In the game ${active.game}, this page lists a tutorial shield record.</p>${record}`);
+    const drafted = _label === 'incomplete embedded JSON record';
+    if (drafted) draftFromIncompleteRecord();
     await serve(); const started = await query();
     const insufficient = await submit(started.result);
     expect(insufficient.result.answer).toBeUndefined();
     expect(insufficient.result.coverageSatisfied).toBe(false);
     expect(['search', 'stop']).toContain(insufficient.result.nextAction);
-    expect(providerStages).toEqual([]); expect(responsesCreate).not.toHaveBeenCalled();
-    expect(modelsRetrieve).not.toHaveBeenCalled(); expect(acquire).toHaveBeenCalledTimes(1);
+    // The JSON record is admitted evidence, so a review decides. The table row is not evidence and stops before any request.
+    if (drafted) expectUnansweredReview(insufficient);
+    else {
+      expect(providerStages).toEqual([]); expect(responsesCreate).not.toHaveBeenCalled();
+      expect(modelsRetrieve).not.toHaveBeenCalled();
+    }
+    // The page's description of itself is not gameplay evidence and never reaches a model.
+    expect(JSON.stringify(responsesCreate.mock.calls)).not.toContain('this page lists a tutorial shield record');
+    expect(acquire).toHaveBeenCalledTimes(1);
+    expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
+  });
+
+  it('withholds a walkthrough the writer inferred from an incomplete embedded JSON record', async () => {
+    sourceHtml = classBasedSource(`<p>In the game ${active.game}, this page lists a tutorial shield record.</p>`
+      + '<script type="application/json">{"records":[{"item":"Deku Shield","stat":"defense"}]}</script>');
+    // The draft names a shop, a price and a buyer. The only acquired record states none of them.
+    active = { ...active, passage: 'item: Deku Shield | stat: defense' };
+    reviewReading = { statements: [{ says: 'buy the Deku Shield at the Kokiri Shop', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
+      request: [{ text: active.question, status: 'NOT_ANSWERED' }] };
+    await serve(); const started = await query();
+    const withheld = await submit(started.result);
+    // An unsupported statement withholds the answer and stops, with no second draft or review.
+    expect(withheld).toMatchObject({ statusCode: 503, result: { state: 'temporarily_unavailable', nextAction: 'stop',
+      reason: 'INVALID_GENERATED_ANSWER', coverageSatisfied: false } });
+    expect(withheld.result.answer).toBeUndefined();
+    expect(JSON.stringify(withheld)).not.toContain('Kokiri Shop');
+    expect(providerStages).toEqual(['intake', 'reasoning', 'final', 'review']);
+    expect(responsesCreate).toHaveBeenCalledTimes(4); expect(acquire).toHaveBeenCalledTimes(1);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
@@ -727,14 +796,24 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
   ].flatMap(description => [
     { description, kind: 'incomplete table', record: '<table><tr><th>Item</th><th>Cost</th></tr><tr><td>Deku Shield</td></tr></table>' },
     { description, kind: 'incomplete JSON claim', record: '<script type="application/json">{"records":[{"item":"Deku Shield","stat":"defense"}]}</script>' }
-  ]))('does not infer from "$description" and an $kind', async ({ description, record }) => {
+  ]))('does not infer from "$description" and an $kind', async ({ description, kind, record }) => {
     sourceHtml = classBasedSource(`<p>In the game ${active.game}, ${description}</p>${record}`);
+    // The "this guide covers" page is rejected as a source, so its JSON record is never offered to a writer.
+    const drafted = kind === 'incomplete JSON claim' && description !== 'this guide covers tutorial shield locations.';
+    if (drafted) draftFromIncompleteRecord();
     await serve(); const started = await query();
     const insufficient = await submit(started.result);
     expect(insufficient.result.answer).toBeUndefined(); expect(insufficient.result.coverageSatisfied).toBe(false);
     expect(['search', 'stop']).toContain(insufficient.result.nextAction);
-    expect(providerStages).toEqual([]); expect(responsesCreate).not.toHaveBeenCalled();
-    expect(modelsRetrieve).not.toHaveBeenCalled(); expect(acquire).toHaveBeenCalledTimes(1);
+    // The JSON record is admitted evidence, so a review decides. Every other page stops before any request.
+    if (drafted) expectUnansweredReview(insufficient);
+    else {
+      expect(providerStages).toEqual([]); expect(responsesCreate).not.toHaveBeenCalled();
+      expect(modelsRetrieve).not.toHaveBeenCalled();
+    }
+    // The page's description of itself is not gameplay evidence and never reaches a model.
+    expect(JSON.stringify(responsesCreate.mock.calls)).not.toContain(description);
+    expect(acquire).toHaveBeenCalledTimes(1);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 

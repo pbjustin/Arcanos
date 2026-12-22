@@ -1,5 +1,7 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { judgeStubbedGamingAnswer } from './testUtils/gamingJudgedGeneration.js';
+import { SEMANTIC_JUDGE_FORMAT, type AuthoredReading } from './testUtils/gamingSemanticJudgeModel.js';
 
 const mockHttp = jest.fn();
 jest.unstable_mockModule('axios', () => ({ default: gamingAcquisitionAxios(mockHttp) }));
@@ -47,9 +49,21 @@ describe('scoped rejected official contradictions survive candidate evaluation',
   ])('preserves only the applicable official veto: $conflictScope, alias $alias', async ({ conflictScope, request, conflicting, alias }) => {
     documents(conflictScope, alias);
     expect(extractGamingFreshnessMetadata(await resolveGamingDocument(guideUrl, 10_000), { game }).game).toBe(game);
-    const generate = jest.fn(async (_input: unknown, prepared: any) => ({ ok: true, route: 'gaming', mode: 'build',
-      data: { response: 'Use the verified mage guide with its patch qualification. [1]', sources: prepared.knowledge.sources,
-        grounding: { groundingStatus: 'grounded' } } } as any));
+    // A careful reader finds both drafted statements in the mage guide, and together they answer the question.
+    const reading: AuthoredReading = { statements: [
+      { says: 'A good mage build uses intelligence, vigor, a sorcery staff and safe ranged spells',
+        evidence: ['offers a good mage build using intelligence, vigor, a sorcery staff and safe ranged spells'] },
+      { says: 'It covers equipment and progression for the current patch',
+        evidence: ['This mage build describes equipment and progression for the current patch'] }],
+    request: [{ text: 'What is a good mage build now?', status: 'ANSWERED' }] };
+    const reviews: unknown[] = [];
+    const generate = jest.fn(async (input: unknown, prepared: any) => {
+      const guide = prepared.knowledge.sources.findIndex((source: { url: string }) => source.url === guideUrl) + 1;
+      return judgeStubbedGamingAnswer(input, prepared, { ok: true, route: 'gaming', mode: 'build',
+        data: { response: `${reading.statements.map(statement => `${statement.says}.`).join(' ')} [${guide}]`, sources: prepared.knowledge.sources,
+          grounding: { groundingStatus: 'grounded' } } } as any,
+      { reading, onReview: (payload: any) => reviews.push(payload.text?.format?.name) });
+    });
     const workflow = createGamingHybridWorkflow({ retrieve: async () => ({ context: '', sources: [], sourceKnown: false }), generate });
     const first = await workflow.query({ contractVersion, idempotencyKey: 'conflict-query-operation', game, mode: 'build',
       question: 'What is a good mage build now?', ...request }, context);
@@ -63,9 +77,13 @@ describe('scoped rejected official contradictions survive candidate evaluation',
     if (conflicting) {
       expect(result.body).toMatchObject({ nextAction: 'stop', freshnessStatus: 'conflicting', evidenceSelected: false });
       expect(generate).not.toHaveBeenCalled();
+      // An applicable official conflict stops before any draft, so nothing is reviewed.
+      expect(reviews).toEqual([]);
     } else {
       expect(result.body.state).toBe('answer_ready');
       expect(generate).toHaveBeenCalledTimes(1);
+      // Build advice is model prose and is delivered on exactly one semantic review.
+      expect(reviews).toEqual([SEMANTIC_JUDGE_FORMAT]);
     }
   });
   it('does not treat frontend publisher claims or an unreviewed path as currentness authority', async () => {
