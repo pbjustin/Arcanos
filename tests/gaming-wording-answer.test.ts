@@ -562,6 +562,14 @@ describe('a question about the latest patch', () => {
     expect([unproven.response, unproven.result.reason]).toEqual([undefined, 'INVALID_GENERATED_ANSWER']);
   });
 
+  it('prints no line in the closed report that only the final stage chose', async () => {
+    // The final stage of this suite chooses the first line. The reading left it out, because the notes only announce it.
+    const { result, response } = await ask(patch(everything, ['The following changes are planned for the next update.', stamina, 'The following changes are part of this update.', sword], [says(sword)]));
+    expect(result.reason).toBe('ACCEPTED_EVIDENCE');
+    expect(response).toContain(`- ${sword} [2]`);
+    expect(response).not.toContain('stamina');
+  });
+
   const only = 'The following applies to PvP only.';
   it.each([
     ['drops the mode that a change is limited to', patch(moonveil, [only, less, 'Decreased the damage of Moonveil.'],

@@ -713,20 +713,19 @@ function observeGamingPipelineStage(runtime: GamingPipelineRuntime | undefined, 
 /**
  * The closed patch report, where it holds every line that the reading listed. It picks single sentences of the publisher's article by
  * their wording and checks them by rules made for prose, so a change can be missing from it without a word. The question is then
- * written and reviewed like any other. The final stage can add a line of the catalog and drops none that the reading listed.
+ * written and reviewed like any other. No review follows, so the final stage neither adds a line of the catalog nor drops one:
+ * the publisher's line may announce what is only planned.
  */
 function completePatchReport(offered: GamingPreparedEvidence['gamingPatchSelection'], reading: GamingEvidenceReading | undefined) {
   if (!offered) return;
   const { facts } = JSON.parse(offered.sourceCatalog) as { facts: Array<{ id: string; excerpt: string; source: number }> };
   const listed = gamingTextsOfReading(reading, facts.map(({ source, excerpt }) => ({ source, text: excerpt })));
   if (!listed) return;
-  const print = (chosen: readonly string[] = []) => offered.render(JSON.stringify({
-    claims: facts.filter((fact, index) => listed.has(index) || chosen.includes(fact.id)).map(fact => fact.id) }));
+  const print = () => offered.render(JSON.stringify({ claims: facts.filter((_, index) => listed.has(index)).map(fact => fact.id) }));
   try { print(); } catch { return; }
   return { ...offered, render(candidate: string) {
-    const chosen = readGamingSelection(candidate, facts.map(fact => fact.id));
-    // A further line that the report cannot print beside the others costs none of them.
-    try { return print(chosen); } catch { return print(); }
+    readGamingSelection(candidate, facts.map(fact => fact.id));
+    return print();
   } };
 }
 
