@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T07:48:28.290Z",
+  "generatedAt": "2026-12-22T04:06:18.754Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -2858,6 +2858,9 @@
           "relativePath": "src/shared/errorUtils.ts"
         },
         {
+          "relativePath": "src/shared/evidence/semanticEvidence.ts"
+        },
+        {
           "relativePath": "src/shared/exportImageAsBase64.ts"
         },
         {
@@ -3024,6 +3027,9 @@
         },
         {
           "relativePath": "src/shared/gaming/gamingRetrievalPolicy.ts"
+        },
+        {
+          "relativePath": "src/shared/gaming/gamingSemanticLane.ts"
         },
         {
           "relativePath": "src/shared/gaming/gamingSourceAcquisitionCore.ts"
@@ -5188,10 +5194,19 @@
           "relativePath": "tests/gaming-search-discovery.test.ts"
         },
         {
+          "relativePath": "tests/gaming-semantic-evidence-selection.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-semantic-held-out.test.ts"
         },
         {
           "relativePath": "tests/gaming-semantic-identity.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-semantic-invariance.integration.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-semantic-lane.test.ts"
         },
         {
           "relativePath": "tests/gaming-semantic-reasons.test.ts"
@@ -6412,6 +6427,9 @@
           "relativePath": "tests/selfReflectionRepository.persistence.test.ts"
         },
         {
+          "relativePath": "tests/semantic-evidence.test.ts"
+        },
+        {
           "relativePath": "tests/server-startup-resilience.test.ts"
         },
         {
@@ -6544,6 +6562,9 @@
           "relativePath": "tests/testUtils/gamingArchiveFixtures.ts"
         },
         {
+          "relativePath": "tests/testUtils/gamingBehavioralReadings.ts"
+        },
+        {
           "relativePath": "tests/testUtils/gamingEvidenceSelectionModel.ts"
         },
         {
@@ -6560,6 +6581,9 @@
         },
         {
           "relativePath": "tests/testUtils/gamingHybridAcceptedFixtures.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/gamingJudgedGeneration.ts"
         },
         {
           "relativePath": "tests/testUtils/gamingLargeGuideFixture.ts"
@@ -6580,10 +6604,40 @@
           "relativePath": "tests/testUtils/gamingResolvedSourceHarness.ts"
         },
         {
+          "relativePath": "tests/testUtils/gamingSemanticCorpusTypes.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/gamingSemanticInvarianceCorpus.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/gamingSemanticJudgeModel.ts"
+        },
+        {
           "relativePath": "tests/testUtils/gamingStructuredResourceFixtures.ts"
         },
         {
           "relativePath": "tests/testUtils/mockFetch.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticCorpus/eldenRingBuild.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticCorpus/minecraft.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticCorpus/pathOfExile2.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticCorpus/stardewValley.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticCorpus/swtor.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticCorpus/swtorRegression.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticCorpus/tidalArchive.ts"
         },
         {
           "relativePath": "tests/tokenParameterHelper.test.ts"
@@ -6614,6 +6668,9 @@
         },
         {
           "relativePath": "tests/trinity-gameplay-insertion-honesty.test.ts"
+        },
+        {
+          "relativePath": "tests/trinity-gaming-evidence-review.test.ts"
         },
         {
           "relativePath": "tests/trinity-gaming-intake.test.ts"
