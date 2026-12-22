@@ -172,6 +172,9 @@ describe('a topic that stands in the question', () => {
     { game: 'Hades', question: 'How do I beat Hades?', title: 'Hades final boss guide',
       page: '<h1>Hades, the final boss of Hades</h1><p>Hades is the final boss of the game Hades.</p><p>Dash through his spin attack and break the urns before he can use them.</p>',
       answer: 'Dash through his spin attack and break the urns.', evidence: 'Dash through his spin attack and break the urns' },
+    { game: 'Hollow Knight', question: 'Who is the Hollow Knight?', title: 'Hollow Knight characters guide',
+      page: '<h1>The Hollow Knight, a boss of Hollow Knight</h1><p>The Hollow Knight is a boss in the game Hollow Knight.</p><p>The Hollow Knight is the vessel that seals the Radiance inside the Black Egg.</p>',
+      answer: 'The Hollow Knight is the vessel that seals the Radiance inside the Black Egg.', evidence: 'The Hollow Knight is the vessel that seals the Radiance inside the Black Egg' },
     { question: 'What is the opening strategy?', title: 'Lantern Reach opening guide',
       page: '<h1>Opening strategy</h1><p>This Lantern Reach guide covers the opening strategy.</p><p>Collect two lamps before the tide turns.</p>',
       answer: 'Collect two lamps before the tide turns.', evidence: 'Collect two lamps before the tide turns' }
@@ -181,7 +184,7 @@ describe('a topic that stands in the question', () => {
     expect(await first('Summarize what is in Elden Ring 1.17.2.', { game: 'Elden Ring', platform: 'PC' })).toMatchObject({ nextAction: 'search' });
   });
 
-  it.each([['How do I do it?', 'Lantern Reach'], ['Help', 'Lantern Reach'], ['Who is it?', 'Lantern Reach'], ['What about this?', 'Lantern Reach'], ['What about Hades?', 'Hades'],
+  it.each([['How do I do it?', 'Lantern Reach'], ['Help', 'Lantern Reach'], ['Who is it?', 'Lantern Reach'], ['What about this?', 'Lantern Reach'], ['What about Hades?', 'Hades'], ['What about the Hollow Knight?', 'Hollow Knight'],
     ['What is the best strategy?', 'Lantern Reach'], ['How do I do it in Lantern Reach 1.4?', 'Lantern Reach']])('is still asked for in "%s"', async (question, game) => {
     expect(await first(question, { game })).toMatchObject({ nextAction: 'clarify', reason: 'REQUEST_CLARIFICATION_REQUIRED',
       clarification: 'Which gameplay topic or item should the guide cover?' });

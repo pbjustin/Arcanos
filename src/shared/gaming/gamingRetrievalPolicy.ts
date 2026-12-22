@@ -3064,7 +3064,7 @@ export function gamingRequestTopicOpen(input: GamingRetrievalPolicyInput): boole
   if (input.constraints?.length || input.role || assessGamingProgressionRequest(input).hasProgressAnchor) return false;
   if (input.requestedVersion && input.prompt.includes(input.requestedVersion) && !/\b(?:it|this|that|these|those|them|one)\b/iu.test(input.prompt)) return false;
   const names = gamingGuideScopeGameNames(input.game);
-  const asked = names && new RegExp('\\b(?:who|what|where|when|why|how|which)\\b[^.!?\\n]*?\\b(\\p{L}+)\\s+(?:' + names + ')\\s*(?=[.!?,;\\n]|$)', 'iu').exec(input.prompt)?.[1];
+  const asked = names && new RegExp('\\b(?:who|what|where|when|why|how|which)\\b[^.!?\\n]*?\\b(\\p{L}+)\\s+(?:the\\s+)?(?:' + names + ')\\s*(?=[.!?,;\\n]|$)', 'iu').exec(input.prompt)?.[1];
   if (asked && !/^(?:in|for|of|with|about|on|to|from|at|an?|the|my|this|that|game)$/iu.test(asked)) return false;
   const prompt = names ? input.prompt.replace(new RegExp('(?<![\\p{L}\\p{N}])(?:' + names + ')(?![\\p{L}\\p{N}])', 'giu'), ' ') : input.prompt;
   return gamingQuestionWords({ ...input, prompt }, STOP_WORDS)
