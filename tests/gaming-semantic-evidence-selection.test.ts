@@ -272,6 +272,20 @@ describe('semantic selection seats every required source before it fills by rank
     const evidence = [page('a', 'a:1', 1_800, 0.6), page('a', 'a:2', 1_800, 0.5), page('c', 'c:1', 1_800, 0.9)];
     expect(select(pool(['a', 'c'], evidence), ['a'])).toEqual(['a:1', 'c:1']);
   });
+
+  it('leaves with each chosen page the records that did not fit, also those of an earlier selection, in page order', () => {
+    const evidence = [3, 0, 2, 1].map((ordinal, rank) => ({ ...page('a', 'a:' + ordinal, 1_800, 0.9 - rank / 10), ordinal }));
+    const knowledge = pool(['a', 'c'], [...evidence, { ...page('c', 'c:1', 1_800, 0.1), ordinal: 0 }]);
+    const earlier = { ordinal: 9, text: 'The gate stays shut in winter.' };
+    knowledge.sources[0].unshown = [earlier];
+    const { sources, evidence: chosen } = selectGamingHybridSemanticEvidence({ ...input, maxContextChars: 5_000 }, knowledge, {}).knowledge;
+    expect(chosen!.map(chunk => chunk.recordId)).toEqual(['a:3', 'a:0']);
+    expect(sources).toHaveLength(1);
+    expect(sources[0].unshown).toEqual([{ ordinal: 1, text: evidence[3].text }, { ordinal: 2, text: evidence[2].text }, earlier]);
+    // A page that fits whole leaves nothing.
+    const whole = selectGamingHybridSemanticEvidence({ ...input, maxContextChars: 5_000 }, pool(['a'], evidence.slice(0, 1)), {}).knowledge;
+    expect(whole.sources[0]).not.toHaveProperty('unshown');
+  });
 });
 
 describe('selection from acquired pages in a small room', () => {

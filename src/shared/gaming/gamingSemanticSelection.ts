@@ -84,7 +84,24 @@ export function selectGamingSemanticEvidence(pool: readonly GamingStoredEvidence
       break;
     }
   }
-  return selected;
+  return withUnshownRecords(selected, pool);
+}
+
+/** Leaves with each source what its page holds beside the records that were chosen. A later selection adds what it leaves out itself. */
+function withUnshownRecords(selected: readonly GamingStoredEvidenceCandidate[], pool: readonly GamingStoredEvidenceCandidate[]): GamingStoredEvidenceCandidate[] {
+  const chosen = new Set(selected.map(({ evidence }) => evidence.recordId));
+  const rest = new Map<string, Map<number, string>>();
+  for (const candidate of pool) {
+    const { evidence, source } = candidate;
+    if (chosen.has(evidence.recordId) || isGamingProofRow(candidate)) continue;
+    const records = rest.get(source.sourceId) ?? new Map(source.unshown?.map(({ ordinal, text }) => [ordinal, text]));
+    rest.set(source.sourceId, records.set(evidence.ordinal ?? 0, evidence.text));
+  }
+  return selected.map(candidate => {
+    const records = isGamingProofRow(candidate) ? undefined : rest.get(candidate.source.sourceId);
+    return !records ? candidate : { ...candidate, source: { ...candidate.source,
+      unshown: [...records].map(([ordinal, text]) => ({ ordinal, text })).sort((left, right) => left.ordinal - right.ordinal) } };
+  });
 }
 
 /** The direct route's counterpart. Live and stored passages arrive ranked there. Keep the ones that both readings can

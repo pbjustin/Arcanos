@@ -150,7 +150,8 @@ const comparable = (value: string) => value.normalize('NFKC').replace(/[*_`]/gu,
 const CAPABILITY_NOTICES = ["I can't browse for additional sources here.", "I can't verify live game state or platform availability here.",
   "I can't verify live game state here.", "I can't execute actions here.", "I can't save information here."];
 const SERVER_NOTICES = [/^This answer uses the cited documentation for version \S+ only\. /u, /^Source accessed on \d{4}-\d{2}-\d{2}\. /u,
-  /^This answer does not cover (?:these parts|this part) of your question: /u, /^Current patch compatibility could not be verified\. /u];
+  /^This answer does not cover (?:these parts|this part) of your question: /u, /^Current patch compatibility could not be verified\. /u,
+  /^A page that this answer rests on is longer than the part that was read\. /u];
 
 type Stage = 'reading' | 'intake' | 'reasoning' | 'final' | 'review' | 'counter';
 type Layer = 'admission' | 'evidence_reading' | 'closed_selection' | 'writer' | 'pre_review' | 'deterministic_check' | 'reviewer' | 'delivered';

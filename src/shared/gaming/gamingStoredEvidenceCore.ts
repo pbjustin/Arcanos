@@ -139,6 +139,9 @@ export interface GamingStoredKnowledgeSource {
    * contradict that it is about it. The evidence reading must settle it on a line that holds one of the names of each
    * entry. Never durable, never set by a caller. */
   scopePending?: ReadonlyArray<readonly string[]>;
+  /** Server-only. Records of this page that apply to the request and were not chosen for the reading, in page order. The
+   * reviews are shown them, because they can restrict the answer. They support no statement. */
+  unshown?: ReadonlyArray<{ ordinal: number; text: string }>;
   approvedContentHash?: string;
   sourceId: string;
   url: string;

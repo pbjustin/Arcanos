@@ -13,7 +13,7 @@ import { holdsWordSequence, segmentSemanticText, semanticWords } from '@shared/e
 import { gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
 import { resolveGamingRegistryGame } from '@shared/gaming/gamingGameRegistry.js';
-import { buildGamingJudgeEvidence } from '@shared/gaming/gamingJudgeEvidence.js';
+import { buildGamingJudgeEvidence, GAMING_FURTHER_TEXT_CHARS, gamingFurtherText } from '@shared/gaming/gamingJudgeEvidence.js';
 import { hasGamingProseConflict } from '@shared/gaming/gamingMaterialClaims.js';
 import type { GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { gamingClaimSupportPending, gamingUnansweredPartLabels } from '@shared/gaming/gamingSemanticLane.js';
@@ -52,6 +52,8 @@ export const gamingJudgeReserveMs = (pipelineTimeoutMs: number): number =>
 /** The most the evidence reading may take of the same deadline. */
 export const GAMING_READING_TIMEOUT_MS = 8_000;
 const MAX_PROMPT_CHARS = 36_000;
+/** A review is shown further text of the cited pages beside what the reading saw. */
+const MAX_REVIEW_CHARS = MAX_PROMPT_CHARS + GAMING_FURTHER_TEXT_CHARS;
 /** Enough for every row of the largest reading and review. A reply that is cut off is refused. */
 const READING_OUTPUT_TOKENS = 2_048;
 const REVIEW_OUTPUT_TOKENS = 4_096;
@@ -80,13 +82,16 @@ export const GAMING_READING_INSTRUCTIONS = [SEMANTIC_READING_INSTRUCTIONS, ...GA
 // Both reviews are told what no line of a page can establish. The backend lets a sentence through that repeats a cited line.
 const GAMING_PAGE_ACTORS = 'An assistant, a narrator or a "we" that the lines speak of belongs to the page. It is not this service, and what is said of it is judged by the lines.';
 const GAMING_NOTICE_LIMITS = 'qualifications, where present, holds the server notices attached to the answer. They limit what it may say: no line establishes what they leave open, not even one in which a page says of itself that the guide, a build or its advice is current, up to date or checked for a version. "Current", "latest" or "live" said of a thing in the game, such as the current build of a character or a live trap, is no such claim.';
+const GAMING_FURTHER_TEXT = 'further, where present, holds more untrusted text of a cited page. Neither the writer nor the passages have it, and it has no line ids.';
 export const GAMING_JUDGE_INSTRUCTIONS = [SEMANTIC_EVIDENCE_INSTRUCTIONS, ...GAMING_SCOPE,
   'A unit that says this assistant or service did, saw, checked, saved or will remember something is not gameplay, and no source line supports it: it is UNSUPPORTED. So is a unit that reports what the player\'s own account, save file or inventory holds. ' + GAMING_PAGE_ACTORS,
-  GAMING_NOTICE_LIMITS + ' A unit that claims what the notices leave open is UNSUPPORTED. The notices themselves are not units and receive no verdict.'
+  GAMING_NOTICE_LIMITS + ' A unit that claims what the notices leave open is UNSUPPORTED. The notices themselves are not units and receive no verdict.',
+  GAMING_FURTHER_TEXT + ' When it restricts, ends or contradicts what a unit says, for the case that the question asks about, the unit has lost a limit: limits is LOST and the verdict UNSUPPORTED. It supports no unit, and it needs no mention where it concerns something else.'
 ].join('\n');
 export const GAMING_COUNTER_INSTRUCTIONS = [SEMANTIC_COUNTER_INSTRUCTIONS, ...GAMING_SCOPE,
   'No line speaks about what this assistant or service did, saw, checked, saved or will remember, or about what the player\'s own account, save file or inventory holds: the denial of such a statement is NOT_STATED. ' + GAMING_PAGE_ACTORS,
-  GAMING_NOTICE_LIMITS + ' The denial of a statement that claims what the notices leave open is NOT_STATED.'
+  GAMING_NOTICE_LIMITS + ' The denial of a statement that claims what the notices leave open is NOT_STATED.',
+  GAMING_FURTHER_TEXT + ' When it restricts, ends or contradicts the denied statement, for the case that the question asks about, the denial is SUPPORTED. It contradicts no denial.'
 ].join('\n');
 
 export { gamingJudgeGenerationContext } from '@shared/gaming/gamingJudgeEvidence.js';
@@ -137,8 +142,8 @@ function evidenceScope({ input, knowledge, assessment, sources }: EvidenceContex
   if (new Set(evidence.map(p => p.id)).size !== evidence.length) return;
   if (evidence.some(p => sources[p.sourceNumber - 1]?.url !== p.publicUrl
     || sources[p.sourceNumber - 1]?.sourceId !== undefined && sources[p.sourceNumber - 1].sourceId !== p.sourceId)) return;
-  const ordered = knowledge.sources.map(({ sourceId, url, title, verifiedPatchVersion, publishedAt, fetchedAt, edition, scopeLines, scopePending }) =>
-    ({ sourceId, url, title, verifiedPatchVersion, publishedAt, fetchedAt, edition, scopeLines, scopePending }));
+  const ordered = knowledge.sources.map(({ sourceId, url, title, verifiedPatchVersion, publishedAt, fetchedAt, edition, scopeLines, scopePending, unshown }) =>
+    ({ sourceId, url, title, verifiedPatchVersion, publishedAt, fetchedAt, edition, scopeLines, scopePending, unshown }));
   const request = { question: input.prompt, game: input.game, mode: input.mode, version: input.requestedVersion,
     // Only while the backend has found the selected evidence to apply to that release.
     currentVersion: assessment.gates.freshness === 'verified' ? verifiedCurrentVersion(knowledge.sources) : undefined, platform: input.platform, edition: input.edition, difficulty: input.difficulty, constraints: input.constraints,
@@ -365,15 +370,18 @@ export function prepareGamingJudgment(candidate: JudgeCandidate, declined?: (rea
   });
   if (!review) return void declined?.('REVIEW_LIMITS');
   const body = semanticEvidenceReviewData(review);
-  const data = JSON.stringify({ ...body, passages: dated(body.passages, scope.ordered),
+  // A page can restrict what the writer took from it in a part that did not fit into the reading.
+  const further = gamingFurtherText(candidate.knowledge, used);
+  const beside = further.length ? { further } : {};
+  const data = JSON.stringify({ ...body, passages: dated(body.passages, scope.ordered), ...beside,
     request: { ...request, question: undefined }, qualifications: candidate.qualifications });
   const counter = createSemanticCounterReview(review, bindingOf([review.binding, 'counter']), GAMING_CONTROLS);
   if (!counter) return void declined?.('REVIEW_LIMITS');
   const counterBody = semanticCounterReviewData(counter);
-  const counterData = JSON.stringify({ ...counterBody, passages: dated(counterBody.passages, scope.ordered), request: { ...request, question: undefined },
+  const counterData = JSON.stringify({ ...counterBody, passages: dated(counterBody.passages, scope.ordered), ...beside, request: { ...request, question: undefined },
     ...(candidate.qualifications.length ? { qualifications: candidate.qualifications } : {}) });
-  if (GAMING_JUDGE_INSTRUCTIONS.length + data.length > MAX_PROMPT_CHARS
-    || GAMING_COUNTER_INSTRUCTIONS.length + counterData.length > MAX_PROMPT_CHARS) return void declined?.('REVIEW_LIMITS');
+  if (GAMING_JUDGE_INSTRUCTIONS.length + data.length > MAX_REVIEW_CHARS
+    || GAMING_COUNTER_INSTRUCTIONS.length + counterData.length > MAX_REVIEW_CHARS) return void declined?.('REVIEW_LIMITS');
   return { binding: review.binding, review, data, counter, counterData, fingerprint: scope.fingerprint };
 }
 

@@ -25,7 +25,7 @@ import { buildGamingSourceEditionQualification } from '@shared/gaming/gamingGame
 import { namedVersions } from '@shared/evidence/semanticFigures.js';
 import { segmentSemanticText } from '@shared/evidence/semanticText.js';
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
-import { buildGamingJudgeEvidence } from '@shared/gaming/gamingJudgeEvidence.js';
+import { buildGamingJudgeEvidence, gamingPagesReadInPart } from '@shared/gaming/gamingJudgeEvidence.js';
 import type { GamingClaimDelivery } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
 import { gamingArticleRouteContinuation, normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
@@ -505,6 +505,8 @@ export function isGamingSourcePartiallyExtracted(source: GamingSource): boolean 
 }
 
 export const PARTIAL_EXTRACTION_QUALIFICATION = 'Some selected source material was only partially extracted. This answer is limited to the intact passages available for review.';
+/** For a page that holds more than the reading and the reviews were shown. */
+export const PARTIAL_PAGE_QUALIFICATION = 'A page that this answer rests on is longer than the part that was read. It can state conditions that this answer does not mention.';
 
 /** Use the same selected source metadata for delivery and coverage. */
 export function gamingAnswerQualifications(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
@@ -512,7 +514,8 @@ export function gamingAnswerQualifications(input: GamingRetrievalPolicyInput, kn
   const edition = [...new Set(knowledge.sources.map(source =>
     buildGamingSourceEditionQualification(typeof source.freshnessMetadata?.edition === 'string'
       ? source.freshnessMetadata.edition : undefined, input)).filter(Boolean))].join(' ');
-  return [scopedNotice ?? '', advisory ?? edition, knowledge.sources.some(isGamingSourcePartiallyExtracted) ? PARTIAL_EXTRACTION_QUALIFICATION : ''].filter(Boolean);
+  return [scopedNotice ?? '', advisory ?? edition, knowledge.sources.some(isGamingSourcePartiallyExtracted) ? PARTIAL_EXTRACTION_QUALIFICATION : '',
+    gamingPagesReadInPart(knowledge) ? PARTIAL_PAGE_QUALIFICATION : ''].filter(Boolean);
 }
 
 export function gamingQuestionRequestsCitations(question: string): boolean {

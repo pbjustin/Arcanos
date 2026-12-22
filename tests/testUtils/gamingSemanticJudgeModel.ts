@@ -46,7 +46,10 @@ export interface OfferedSemanticReview {
   pages: Array<{ source: number; about: string[] }>;
   blocks: Array<{ block: number; sources: number[]; units: Array<[string, string]> }>;
   passages: OfferedPassages[];
+  /** More text of a cited page, which can restrict the answer and supports nothing. */
+  further?: OfferedFurtherText[];
 }
+interface OfferedFurtherText { source: number; text: string[] }
 /** What the backend shows the evidence reader: the question in segments and no answer. */
 export interface OfferedSemanticReading {
   binding: string;
@@ -64,6 +67,7 @@ export interface OfferedCounterReview {
   claims: Array<{ claim: string; sources: number[]; text: string }>;
   sources: Array<{ source: number; about: string[] }>;
   passages: OfferedPassages[];
+  further?: OfferedFurtherText[];
 }
 
 /** How a careful reader judges one statement of an answer. */
@@ -345,7 +349,8 @@ export function judgeAuthoredReading(review: OfferedSemanticReview, reading: Aut
   const supportedBy = new Map<string, string[]>();
   const shownIn = (passages: OfferedSemanticReview['passages']) =>
     passages.flatMap(passage => [...(passage.context ?? []), ...passage.lines.map(([, line]) => line)]);
-  const offered = shownIn(review.passages);
+  const beside = (sources?: readonly number[]) => (review.further ?? []).filter(row => !sources || sources.includes(row.source)).flatMap(row => row.text);
+  const offered = [...shownIn(review.passages), ...beside()];
   const text = new Map(review.passages.flatMap(passage => passage.lines));
   const units = review.blocks.flatMap(block => block.units.map(([unit, says]) => {
     const refused = (reason: SemanticReason, verdict: SemanticVerdict = 'UNSUPPORTED', lines: string[] = []) =>
@@ -359,7 +364,7 @@ export function judgeAuthoredReading(review: OfferedSemanticReview, reading: Aut
     const printed = authored.length ? undefined : readPrintedSentence(says, cited, reading);
     const read = printed?.read ?? authored;
     if (!read.length) throw new UnreadStatementError('No authored reading covers the answer statement: ' + says);
-    const citedTexts = [...shownIn(passages), ...review.pages.filter(row => block.sources.includes(row.source)).flatMap(row => row.about)];
+    const citedTexts = [...shownIn(passages), ...beside(block.sources), ...review.pages.filter(row => block.sources.includes(row.source)).flatMap(row => row.about)];
     const find = (keys: readonly string[] | undefined) => [...new Set((keys ?? []).flatMap(key =>
       cited.filter(([, line]) => contains(line, key)).map(([id]) => id)))].slice(0, 8);
     const objection = read.find(statement => refuses(statement) && cueShown(statement, citedTexts, offered));
@@ -424,7 +429,7 @@ export function counterAuthoredReading(offered: OfferedCounterReview, reading: A
   const scoped: AuthoredReading = !pageScope.length ? reading : { ...reading, statements: reading.statements.map(statement => ({ ...statement,
     verdict: 'UNSUPPORTED' as const, reason: 'DIFFERENT_SCOPE' as const, shownBy: [...pageScope] })) };
   const denials = offered.claims.filter(claim => claim.text.startsWith(DENIAL));
-  const review: OfferedSemanticReview = { binding: offered.binding, question: '', requests: [], pages: offered.sources, passages: offered.passages,
+  const review: OfferedSemanticReview = { binding: offered.binding, question: '', requests: [], pages: offered.sources, passages: offered.passages, further: offered.further,
     blocks: denials.map((claim, index) => ({ block: index + 1, sources: claim.sources, units: [[claim.claim, claim.text.slice(DENIAL.length)]] })) };
   const rows = new Map(judgeAuthoredReading(review, scoped).units.map(row => [row.unit, row]));
   return { binding: offered.binding, open: openParts(offered, review, reading), claims: offered.claims.map(claim => {

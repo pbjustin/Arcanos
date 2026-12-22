@@ -372,6 +372,30 @@ function readableRecord(unit: GamingEvidenceUnit): string {
   return lines(({ label, value }) => label + (label.endsWith('?') ? '\n' : ': ') + value).join('\n');
 }
 
+/** The most text of the pages beside their chosen records that a review is shown. */
+export const GAMING_FURTHER_TEXT_CHARS = 8_000;
+
+/** Whether the pages hold more than the reading and the reviews can be shown together. The answer then says so. */
+export const gamingPagesReadInPart = ({ sources }: Pick<GamingStoredKnowledgeContext, 'sources'>): boolean =>
+  sources.reduce((sum, { unshown = [] }) => unshown.reduce((size, { text }) => size + text.length, sum), 0) > GAMING_FURTHER_TEXT_CHARS;
+
+/**
+ * More text of the cited pages for the reviews: what no passage holds and what can still restrict the answer. No words choose it. Where
+ * it does not fit, the end of each page comes first, which often limits the whole of it, and then what stands nearest to a passage.
+ */
+export function gamingFurtherText(knowledge: GamingStoredKnowledgeContext, cited: ReadonlySet<number>): Array<{ source: number; text: string[] }> {
+  const records = knowledge.sources.flatMap(({ sourceId, unshown = [] }, index) => {
+    if (!cited.has(index + 1)) return [];
+    const offered = (knowledge.evidence ?? []).filter(chunk => chunk.sourceId === sourceId).map(chunk => chunk.ordinal ?? 0);
+    return unshown.map((record, place) => ({ ...record, source: index + 1, distance: place === unshown.length - 1 && record.ordinal > Math.max(...offered) ? 0
+      : Math.min(...offered.map(ordinal => Math.abs(ordinal - record.ordinal))) }));
+  }).sort((left, right) => left.distance - right.distance || left.source - right.source || left.ordinal - right.ordinal);
+  let room = GAMING_FURTHER_TEXT_CHARS;
+  const kept = records.filter(({ text }) => text.length <= room && (room -= text.length) >= 0);
+  return [...new Set(kept.map(({ source }) => source))].sort((left, right) => left - right).map(source => ({ source,
+    text: kept.filter(record => record.source === source).sort((left, right) => left.ordinal - right.ordinal).map(({ text }) => text) }));
+}
+
 /** Project only server-selected evidence. The caller must separately require
  * a current CLEAR acceptance and bind the ordered projection to its verdict. */
 export function buildGamingJudgeEvidence(knowledge: GamingStoredKnowledgeContext): readonly GamingJudgePassage[] | undefined {

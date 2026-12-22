@@ -35,8 +35,8 @@ export const SEMANTIC_LIVE_ROLES = freeze({
     bytes: 36_000, outputTokens: 4_096 },
   final: { model: stageModels.final, effort: 'low', formats: [null, 'gaming_prose_citations_v1', 'gaming_gameplay_selection_v1', 'gaming_evidence_claims_v1'],
     bytes: 38_000, outputTokens: 1_000 },
-  review: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_evidence_v3'], bytes: 40_000, outputTokens: 4_096 },
-  counter: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_counter_v2'], bytes: 40_000, outputTokens: 2_048 }
+  review: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_evidence_v3'], bytes: 48_000, outputTokens: 4_096 },
+  counter: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_counter_v2'], bytes: 48_000, outputTokens: 2_048 }
 });
 
 /**

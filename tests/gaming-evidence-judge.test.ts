@@ -493,6 +493,35 @@ describe('Gaming semantic evidence authorization', () => {
     });
   });
 
+  it('shows both reviews what a cited page holds beside the passages, and withholds an answer that it restricts', async () => {
+    const limit = 'None of this works while the reef is flooded.';
+    const unshown = [{ ordinal: 7, text: 'The keeper paints the railing in spring. ' + limit }];
+    const candidate = fixture({ source: { unshown } });
+    const restricted: AuthoredReading = { ...reading, statements: reading.statements.map(statement => ({ ...statement, conditions: [limit], conditionsPreserved: false, shownBy: [limit] })) };
+    // Nobody but the reviews sees it. Neither review is told by a line number that it could be cited.
+    for (const read of [reading, restricted]) {
+      dispatch.mockReset();
+      audit(read);
+      candidate.reading = (await readGamingEvidence(client, candidate, 8_000)).reading;
+      expect(sent(GAMING_READING_FORMAT).data).not.toContain(limit);
+      const result = await judgeGamingAnswer(client, candidate, 8_000);
+      for (const format of [GAMING_JUDGE_FORMAT, GAMING_COUNTER_FORMAT]) {
+        const { further, passages } = JSON.parse(sent(format).data);
+        expect(further).toEqual([{ source: 1, text: [unshown[0].text] }]);
+        expect(JSON.stringify(passages)).not.toContain(limit);
+        expect(sent(format).instructions).toContain('further, where present,');
+      }
+      expect(result.status).toBe(read === reading ? 'SUPPORTED' : 'UNSUPPORTED');
+      // What a page holds beside the passages is part of what was approved.
+      if (result.status === 'SUPPORTED') {
+        expect(hasCurrentGamingJudgment(result.proof, candidate)).toBe(true);
+        candidate.knowledge.sources[0].unshown = [{ ordinal: 7, text: limit }];
+        expect(hasCurrentGamingJudgment(result.proof, candidate)).toBe(false);
+        candidate.knowledge.sources[0].unshown = unshown;
+      }
+    }
+  });
+
   it('dispatches the closed review contract with explicit guidance for citation scope, context and omissions', async () => {
     const { candidate, review, response } = setup();
     audit();

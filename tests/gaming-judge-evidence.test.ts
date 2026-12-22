@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
-import { buildGamingJudgeEvidence, gamingJudgeGenerationContext, gamingJudgeSpan,
-  gamingRecordJudgeSpan } from '../src/shared/gaming/gamingJudgeEvidence.js';
+import { GAMING_FURTHER_TEXT_CHARS, buildGamingJudgeEvidence, gamingFurtherText, gamingJudgeGenerationContext, gamingJudgeSpan,
+  gamingPagesReadInPart, gamingRecordJudgeSpan } from '../src/shared/gaming/gamingJudgeEvidence.js';
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '../src/shared/gaming/gamingClearEvidence.js';
 import { selectGamingCoverageEvidence } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingStoredEvidenceChunk, GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
@@ -217,5 +217,24 @@ describe('server-owned judge evidence', () => {
     expect(both).toBe(first + '\n\n[Source 2]\n' + JSON.stringify({ url: other.url, type: other.sourceType, edition: 'Deluxe', patch: '2.4',
       publishedAt: '2026-11-02T00:00:00.000Z' }) + '\n' + tower.text);
     expect(both).not.toMatch(/Suggestions|summary/u);
+  });
+
+  it('offers the reviews the rest of the cited pages: the end first, then what stands nearest to a passage', () => {
+    const other = { ...source, sourceId: 'source-b', url: 'https://guide.example.com/tower' };
+    const rest = (count: number, length: number) => Array.from({ length: count }, (_, index) => index).filter(ordinal => ordinal !== 4)
+      .map(ordinal => ({ ordinal, text: ('Record ' + ordinal + '. ').padEnd(length, 'x') }));
+    const candidate = (unshown: ReturnType<typeof rest>): GamingStoredKnowledgeContext => ({ context: '', sources: [{ ...source, unshown }, { ...other, unshown: rest(3, 40) }],
+      evidence: [{ ...record(step), ordinal: 4 }, { ...record(step), recordId: 'tower', sourceId: other.sourceId, publicUrl: other.url, ordinal: 4 }] });
+    const ordinals = (value: GamingStoredKnowledgeContext, cited: number[]) => gamingFurtherText(value, new Set(cited))
+      .map(row => [row.source, row.text.map(text => Number(/\d+/u.exec(text)![0]))]);
+    // All of it, in page order, and only for pages that the answer cites.
+    expect(ordinals(candidate(rest(8, 1_000)), [1])).toEqual([[1, [0, 1, 2, 3, 5, 6, 7]]]);
+    expect(ordinals(candidate(rest(8, 1_000)), [1, 2])).toEqual([[1, [0, 1, 2, 3, 5, 6, 7]], [2, [0, 1, 2]]]);
+    expect(gamingPagesReadInPart(candidate(rest(8, 1_000)))).toBe(false);
+    // Of a longer page the last record, and then the nearest ones, as far as they fit. The answer then carries a notice.
+    expect(ordinals(candidate(rest(30, 2_000)), [1])).toEqual([[1, [2, 3, 5, 29]]]);
+    expect(gamingPagesReadInPart(candidate(rest(30, 2_000)))).toBe(true);
+    expect(gamingFurtherText(candidate(rest(30, 2_000)), new Set([1]))[0].text.join('').length).toBeLessThanOrEqual(GAMING_FURTHER_TEXT_CHARS);
+    expect(gamingFurtherText(knowledge(record(step)), new Set([1]))).toEqual([]);
   });
 });
