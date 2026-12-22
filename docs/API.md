@@ -187,11 +187,15 @@ the state: `answer_ready`, `clarification_required`, `discovery_required`,
 it must not parse prose to decide whether to search. `answer` preserves backend
 citations and request provenance. Structured patch, build and verification
 fields describe verified applicability. Source dates in the qualification
-describe publication, last update, or access as labeled. `answer_ready` with `ACCEPTED_PARTIAL_EVIDENCE`
-identifies a source-bound answer with a visible limitation, for example when
-an optional draft detail was withheld, selected extraction was incomplete, or
-the final selection reported a part of the question as not stated by the
-selected sources. In that last case the result also has `coverageSatisfied: false`,
+describe publication, last update, or access as labeled. A complete answer has
+`answer_ready` with `ACCEPTED_EVIDENCE`. When the evidence leaves a part of the
+question open, no answer is delivered: the result is `discovery_required` with
+`QUESTION_COVERAGE_INSUFFICIENT` and that part in `missingCoverage`. Only the
+rollback mode `ARCANOS_GAMING_EVIDENCE_JUDGE=legacy` returns `answer_ready` with
+`ACCEPTED_PARTIAL_EVIDENCE`. It identifies a source-bound answer with a visible
+limitation, for example when an optional draft detail was withheld, selected
+extraction was incomplete, or the final selection reported a part of the
+question as not stated by the selected sources. In that last case the result also has `coverageSatisfied: false`,
 the unanswered parts in `missingCoverage`, `gapAssessmentStatus: assessed`, and the
 backend notice at the start of `qualification` and at the end of the answer.
 `nextAction` stays `answer`. Required claims and source bindings still gate delivery.

@@ -325,6 +325,16 @@ patch reports keep the dedicated contracts described in this document.
 
 #### Parts the selected sources do not state
 
+By default an answer is delivered whole or withheld. When the evidence
+reading finds that a part of the question is not stated, no answer is written.
+The result is `QUESTION_COVERAGE_INSUFFICIENT` with that part in
+`missingCoverage` and a search for it, within the existing recovery limits.
+See [controlled partial delivery](GAMING_SEMANTIC_EVIDENCE_VALIDATION.md#controlled-partial-delivery).
+
+The rest of this section describes the passage selection of the rollback mode,
+`ARCANOS_GAMING_EVIDENCE_JUDGE=legacy`. Only that mode still delivers an answer
+with a part left open.
+
 For a general question the catalog also lists `Request parts`. These are the
 backend's reading of the player's words, each named by a label and a few of
 the player's own words. The final stage may report a part in `notStated`
@@ -1880,15 +1890,16 @@ is the contract for this review. It defines the delivery lanes, the three
 audit requests, the deterministic checks, the modes, the limits and the threat
 model. This section summarizes how the review fits the guide flow.
 
-`gaming-semantic-evidence/v2` applies to every `guide`, `build` and `meta`
-answer that rests on acquired evidence. Source-free conversation keeps its own
-policy, and a patch report printed from the publisher's own release needs no
-review.
+`gaming-semantic-evidence/v3` applies to every `guide`, `build` and `meta`
+answer that rests on acquired evidence, also to a procedure that the backend
+prints from a page. Source-free conversation keeps its own policy, and a patch
+report printed from the publisher's own release needs no review.
 
 1. **Evidence.** Identity, security, provenance, applicability and freshness
    are decided first, and no model reply can repair them. Word overlap orders
-   the admitted evidence and refuses none of it. Live records are shown whole,
-   and stored records enter as excerpts.
+   the admitted evidence and refuses none of it. Live and stored records are
+   shown whole, up to the size of an ordinary guide page. An article of the
+   publisher is read like any other page.
 2. **Reading.** Before an answer exists, one audit request reads the evidence
    for the question. It decides which sources apply, which lines state each
    part of the question, which lines restrict them and whether lines
@@ -1900,9 +1911,10 @@ review.
    requests are sent side by side: one judges every statement, the other
    judges the denial of every statement. Neither sees the other's reply.
 5. **Comparison.** The backend checks the replies against each other, the
-   evidence and the answer: bindings, complete lists, control statements that
-   no evidence supports, line identifiers, cited sources, quoted words,
-   figures, restrictions, accounted citations and the complete question.
+   evidence and the answer: bindings, complete lists, line identifiers, cited
+   sources, quoted words, figures, restrictions, accounted citations, what each
+   page is about and the complete question. Every request also holds items
+   whose right reply the backend knows. A reply that gets one wrong is refused.
 
 The complete answer is delivered or withheld. One unsupported statement
 withholds it, no score or share is computed, and there is no retry and no

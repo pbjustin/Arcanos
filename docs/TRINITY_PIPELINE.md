@@ -46,6 +46,7 @@ Generic GPT Access async Trinity execution follows this path:
 
 6. `runTrinityWritingPipeline(...)` enforces the writing-plane boundary.
    - It classifies input with `classifyWritingPlaneInput(...)`.
+     For the server-owned Gaming module it reads the action, target, mode and envelope, and not the words of the question.
    - Non-writing/control requests throw `TrinityControlLeakError` before the low-level engine runs.
    - Valid writing requests are logged with `sourceEndpoint` and passed to `runThroughBrain(...)`.
    - Successful writing results are stamped with `meta.pipeline: "trinity"`, `meta.bypass: false`, `meta.sourceEndpoint`, and `meta.classification: "writing"`.

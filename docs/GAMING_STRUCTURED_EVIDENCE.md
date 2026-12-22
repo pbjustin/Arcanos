@@ -218,6 +218,15 @@ The guide selector checks applicable sections and explicit refutations
 before ranking excerpts. It restores the selected source lines so a
 restriction in an adjacent list item can stay with its instruction.
 
+Resolver `gaming-document-v19` keeps names that are linked in the body of an
+article, leaves the text of a page whole when only its embedded data exceeds
+the data budget, and lays out for an evidence reading the small tables, lists,
+captions and data records of which no whole unit is made. Those texts are
+marked as readable only: the direct route, hybrid v1 and
+`ARCANOS_GAMING_EVIDENCE_JUDGE=legacy` do not receive them, and they are not
+stored. The new version changes the identity of a stored revision, so a page is
+stored again at its next refresh.
+
 Community selection uses explicit `DiscussionForumPosting` markup together with
 its article/main containment. It preserves available author attribution while
 keeping quoted claims and unrelated comments out of affirmative record evidence.
