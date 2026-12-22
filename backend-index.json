@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T10:18:45.125Z",
+  "generatedAt": "2026-12-22T21:58:25.660Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -1986,9 +1986,6 @@
         },
         {
           "relativePath": "src/services/gamingBuildResourceSchema.ts"
-        },
-        {
-          "relativePath": "src/services/gamingClearAnswerAudit.ts"
         },
         {
           "relativePath": "src/services/gamingConfig.ts"
@@ -4672,13 +4669,7 @@
           "relativePath": "tests/gaming-clarification-workflow.test.ts"
         },
         {
-          "relativePath": "tests/gaming-clear-answer-audit.test.ts"
-        },
-        {
           "relativePath": "tests/gaming-clear-calibration.test.ts"
-        },
-        {
-          "relativePath": "tests/gaming-clear-disabled-runtime-budget.test.ts"
         },
         {
           "relativePath": "tests/gaming-clear-evidence.test.ts"
@@ -4796,9 +4787,6 @@
         },
         {
           "relativePath": "tests/gaming-evidence-admission.test.ts"
-        },
-        {
-          "relativePath": "tests/gaming-evidence-first-corpus.test.ts"
         },
         {
           "relativePath": "tests/gaming-evidence-identity-reliability.test.ts"
@@ -5218,6 +5206,9 @@
           "relativePath": "tests/gaming-search-discovery.test.ts"
         },
         {
+          "relativePath": "tests/gaming-semantic-blind-holdout-structure.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-semantic-evidence-selection.test.ts"
         },
         {
@@ -5237,6 +5228,9 @@
         },
         {
           "relativePath": "tests/gaming-semantic-reasons.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-semantic-wording-pairs-structure.test.ts"
         },
         {
           "relativePath": "tests/gaming-short-guide-acquisition.test.ts"
@@ -5305,6 +5299,9 @@
           "relativePath": "tests/gaming-stored-overview-coverage.test.ts"
         },
         {
+          "relativePath": "tests/gaming-stored-reading.integration.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-structural-sufficiency.test.ts"
         },
         {
@@ -5366,6 +5363,18 @@
         },
         {
           "relativePath": "tests/gaming-wiki-identity-regression.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-wording-admission.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-wording-answer.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-wording-extraction.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-wording-intake.test.ts"
         },
         {
           "relativePath": "tests/gaming.direct-answer.test.ts"
@@ -6643,6 +6652,9 @@
           "relativePath": "tests/testUtils/gamingResolvedSourceHarness.ts"
         },
         {
+          "relativePath": "tests/testUtils/gamingSemanticBlindCorpus.ts"
+        },
+        {
           "relativePath": "tests/testUtils/gamingSemanticCorpusTypes.ts"
         },
         {
@@ -6655,6 +6667,9 @@
           "relativePath": "tests/testUtils/gamingSemanticJudgeModel.ts"
         },
         {
+          "relativePath": "tests/testUtils/gamingSemanticWordingPairs.ts"
+        },
+        {
           "relativePath": "tests/testUtils/gamingStructuredResourceFixtures.ts"
         },
         {
@@ -6664,10 +6679,16 @@
           "relativePath": "tests/testUtils/semanticCorpus/eldenRingBuild.ts"
         },
         {
+          "relativePath": "tests/testUtils/semanticCorpus/longPages.ts"
+        },
+        {
           "relativePath": "tests/testUtils/semanticCorpus/minecraft.ts"
         },
         {
           "relativePath": "tests/testUtils/semanticCorpus/pathOfExile2.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticCorpus/printedProcedures.ts"
         },
         {
           "relativePath": "tests/testUtils/semanticCorpus/stardewValley.ts"
@@ -6680,6 +6701,9 @@
         },
         {
           "relativePath": "tests/testUtils/semanticCorpus/tidalArchive.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/semanticCorpus/wordingRules.ts"
         },
         {
           "relativePath": "tests/testUtils/semanticHoldout/baldursGate3.ts"

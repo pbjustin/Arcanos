@@ -264,7 +264,8 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
     answerSentences = [requested, 'The desk ledger lists stationery deliveries and archive shelf labels.'];
     expectedQuestion = fixture.question;
     // The page states both, and only the first one answers the question.
-    reviewReading = { ...pageReading(answerSentences, ''), request: [{ text: fixture.question, status: 'ANSWERED', answeredBy: [requested] }] };
+    const page = pageReading(answerSentences, '');
+    reviewReading = { statements: page.statements.map((statement, index) => index ? { ...statement, unasked: true } : statement), request: [{ text: fixture.question, status: 'ANSWERED', answeredBy: [requested] }] };
     const run = harness({ game: fixture.game, question: fixture.question, mode: fixture.mode });
     const initial = await run.start();
     const final = await run.submit(initial.body);
