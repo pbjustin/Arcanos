@@ -761,6 +761,18 @@ describe('a guide that names no platform or region', () => {
     expect(compare({}, { region: 'EU' })).toEqual(['unverified', 'REGION_UNVERIFIED']);
   });
 
+  const ferry = (labels = ''): Page => ({ title: 'Lantern Reach ferry guide', body: '<h1>Ferry</h1><p>The ferry is a ship in Lantern Reach.</p>' + labels + '<p>Dock the ferry at the north pier.</p>' });
+  const dock = [{ text: 'Dock it at the north pier.', evidence: ['Dock the ferry at the north pier'] }];
+  it.each(['In version 1.2 on PC, where do I dock the ferry?', 'In version 1.2 in Europe, where do I dock the ferry?'])('answers "%s" with the notice about the version', async question => {
+    expect((await delivers({ game: 'Lantern Reach', question }, [ferry()], dock)).answer).toContain('Compatibility with game version 1.2 has not been independently verified.');
+  });
+  it('knows the short name of one console, and keeps it apart from its successor and from other platforms', async () => {
+    const asked = { game: 'Lantern Reach', question: 'Where do I dock the ferry?', request: { platform: 'Switch' } };
+    await delivers(asked, [ferry('<p>Platforms: Nintendo Switch.</p>')], dock);
+    for (const other of ['Nintendo Switch 2', 'PS5']) await withholds(asked, [ferry(`<p>Platforms: ${other}.</p>`)], dock);
+    await withholds({ game: 'Lantern Reach', question: 'In version 1.2 on PC, where do I dock the ferry?' }, [ferry('<p>Platforms: PS5.</p>')], dock);
+  });
+
   it('is marked by the lane that reads it, and by no other', async () => {
     pages = [{ url: 'https://guide-1.example.org/page', title: 'Lantern Reach ferry guide', body: '<h1>Ferry</h1><p>The ferry is a ship in Lantern Reach.</p><p>Dock the ferry at the north pier.</p>' }];
     const marked = async (evidenceReading: boolean) => (await evaluateGamingHybridCandidates({ mode: 'guide', protocolVersion: 'gaming-hybrid-v2', game: 'Lantern Reach', prompt: 'Where do I dock the ferry?', candidates: [{ url: pages[0].url }] } as never,

@@ -27,6 +27,9 @@ export function gamingGuideScopeNotice(input: { supplied: boolean; historical: b
 export function gamingSourceScopedEvidenceEligible(item: GamingFreshnessEvidence, input: {
   prompt: string; platform?: string; region?: string; edition?: string; requestedVersion?: string;
 }, now: Date): boolean {
+  // Where a reading sees the labels of a page, one that names no platform or region is no mismatch, unless the question is about something that depends on it.
+  const unnamed = (values: readonly string[] | undefined, field: 'platform' | 'region') =>
+    item.labelsRead === true && !values?.length && !gamingApplicabilityScopeRequired(input, field);
   const time = now.getTime();
   const from = Date.parse(item.effectiveFrom ?? '');
   const until = Date.parse(item.effectiveUntil ?? '');
@@ -37,8 +40,8 @@ export function gamingSourceScopedEvidenceEligible(item: GamingFreshnessEvidence
     && !(from > time) && !(until <= time) && !(Date.parse(item.publishedAt ?? '') > time)
     && (!input.requestedVersion || !item.patch || item.patch === input.requestedVersion
       || item.baselineForPatches?.includes(input.requestedVersion) === true)
-    && (!input.platform || gamingPlatformEvidenceMatchesRequest(item.platforms, input.platform))
-    && (!input.region || item.regions?.some(region => ['all', input.region!.toLowerCase()].includes(region.toLowerCase())) === true)
+    && (!input.platform || unnamed(item.platforms, 'platform') || gamingPlatformEvidenceMatchesRequest(item.platforms, input.platform))
+    && (!input.region || unnamed(item.regions, 'region') || item.regions?.some(region => ['all', input.region!.toLowerCase()].includes(region.toLowerCase())) === true)
     && (!gamingApplicabilityScopeRequired(input, 'platform') || !!input.platform)
     && (!gamingApplicabilityScopeRequired(input, 'region') || !!input.region)
     && !(item.metadataUnverified && (input.edition || input.platform || input.region));
