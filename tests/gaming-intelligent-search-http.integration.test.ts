@@ -766,15 +766,9 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     expect(insufficient.result.answer).toBeUndefined();
     expect(insufficient.result.coverageSatisfied).toBe(false);
     expect(['search', 'stop']).toContain(insufficient.result.nextAction);
-    // The JSON record is admitted evidence, so the evidence reading decides. The table row is not evidence and stops before any request.
-    if (admitted) {
-      expectUnansweredReading(insufficient);
-      // The reader sees the page's description of itself too, and finds that neither line answers the question.
-      expect(offeredEvidence(responsesCreate.mock.calls[0][0])).toContain('item: Deku Shield | stat: defense');
-    } else {
-      expect(providerStages).toEqual([]); expect(responsesCreate).not.toHaveBeenCalled();
-      expect(modelsRetrieve).not.toHaveBeenCalled();
-    }
+    // The reader sees the page's description of itself, and the JSON record as evidence. The table row is none. Nothing answers the question.
+    expectUnansweredReading(insufficient);
+    expect(offeredEvidence(responsesCreate.mock.calls[0][0]).includes('item: Deku Shield | stat: defense')).toBe(admitted);
     expect(acquire).toHaveBeenCalledTimes(1);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
@@ -868,42 +862,39 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     const insufficient = await submit(started.result);
     expect(insufficient.result.answer).toBeUndefined(); expect(insufficient.result.coverageSatisfied).toBe(false);
     expect(['search', 'stop']).toContain(insufficient.result.nextAction);
-    // The JSON record is admitted evidence, so the evidence reading decides. Every other page stops before any request.
-    if (admitted) {
-      expectUnansweredReading(insufficient);
-      // The reader sees the page's description of itself too, and finds that neither line answers the question.
-      expect(offeredEvidence(responsesCreate.mock.calls[0][0])).toContain('item: Deku Shield | stat: defense');
-    } else {
-      expect(providerStages).toEqual([]); expect(responsesCreate).not.toHaveBeenCalled();
-      expect(modelsRetrieve).not.toHaveBeenCalled();
-    }
+    // The reader sees the page's description of itself, and the JSON record as evidence. A table row is none. Nothing answers the question.
+    expectUnansweredReading(insufficient);
+    expect(offeredEvidence(responsesCreate.mock.calls[0][0]).includes('item: Deku Shield | stat: defense')).toBe(admitted);
     expect(acquire).toHaveBeenCalledTimes(1);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
-  it('refuses nominal topic headings with description-only bodies before any model validation or inference', async () => {
+  it('finds no instructions under a nominal topic heading with a description-only body', async () => {
     const title = 'Elden Ring Uchigatana location guide';
     const description = 'In the game Elden Ring, this article explains how to acquire the Uchigatana. This article explains how to acquire the Uchigatana.';
     active = { game: 'Elden Ring', question: 'How do I acquire the Uchigatana in Elden Ring?',
       url: 'https://guides.example.org/elden-ring/uchigatana', passage: description, answer: 'The fixture supplies no acquisition instructions. [1]', states: [] };
     sourceHtml = `<html><title>${title}</title><body><article><h1>${title}</h1><p>${description}</p></article></body></html>`;
+    reviewReading = pageAnswersNothing();
     await serve(); const started = await query(); const refused = await submit(started.result);
-    expect(modelsRetrieve).not.toHaveBeenCalled(); expect(responsesCreate).not.toHaveBeenCalled();
+    // One reading of the description. No writer is prepared for it.
+    expect(modelsRetrieve).not.toHaveBeenCalled(); expect(providerStages).toEqual(['reading']);
     expect(refused.result.answer).toBeUndefined(); expect(refused.result.coverageSatisfied).toBe(false);
-    expect(['search', 'stop']).toContain(refused.result.nextAction); expect(providerStages).toEqual([]);
+    expect(['search', 'stop']).toContain(refused.result.nextAction);
     expect(acquire).toHaveBeenCalledTimes(1); expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
-  it.each(['wooden shields', 'Smithing Stone', 'Somber Smithing Stones'])('refuses nominal %s overviews before model validation over authenticated HTTP', async topic => {
+  it.each(['wooden shields', 'Smithing Stone', 'Somber Smithing Stones'])('finds no instructions in a nominal %s overview over authenticated HTTP', async topic => {
     const title = `Elden Ring ${topic} location guide`;
     const description = `In the game Elden Ring, this article explains how to acquire the ${topic}. This article explains how to acquire the ${topic}.`;
     active = { game: 'Elden Ring', question: `How do I acquire the ${topic} in Elden Ring?`,
       url: 'https://guides.example.org/elden-ring/acquisition', passage: description, answer: 'The fixture supplies no acquisition instructions. [1]', states: [] };
     sourceHtml = `<html><title>${title}</title><body><article><h1>${title}</h1><p>${description}</p></article></body></html>`;
+    reviewReading = pageAnswersNothing();
     await serve(); const started = await query(); const refused = await submit(started.result);
-    expect(modelsRetrieve).not.toHaveBeenCalled(); expect(responsesCreate).not.toHaveBeenCalled();
+    expect(modelsRetrieve).not.toHaveBeenCalled(); expect(providerStages).toEqual(['reading']);
     expect(refused.result.answer).toBeUndefined(); expect(refused.result.coverageSatisfied).toBe(false);
-    expect(['search', 'stop']).toContain(refused.result.nextAction); expect(providerStages).toEqual([]);
+    expect(['search', 'stop']).toContain(refused.result.nextAction);
     expect(acquire).toHaveBeenCalledTimes(1); expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
