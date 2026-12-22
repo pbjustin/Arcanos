@@ -247,14 +247,14 @@ function citedSource(result: GamingHybridResponse, text: string) {
 
 /**
  * The delivered answer is the written one: each block as it was drafted, with
- * the number of the page it is bound to and nothing else, after a server-owned
- * notice where one applies.
+ * the number of the page it is bound to and nothing else, after the server-owned
+ * notices that apply.
  */
-function expectReviewedAnswer(result: GamingHybridResponse, notice?: string) {
+function expectReviewedAnswer(result: GamingHybridResponse, ...notices: Array<string | undefined>) {
   expect(writtenBlocks.length).toBeGreaterThan(0);
   expect(result.reason).toBe('ACCEPTED_EVIDENCE');
   const paragraphs = result.answer!.response.split('\n\n');
-  if (notice) expect(paragraphs.shift()).toContain(notice);
+  for (const notice of notices) if (notice) expect(paragraphs.shift()).toContain(notice);
   expect(paragraphs).toEqual(writtenBlocks.map(({ text, cites: [url] }) =>
     `${text} [${result.answer!.sources.findIndex(source => source.url === url) + 1}]`));
 }
@@ -381,7 +381,8 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(answer.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true, missingCoverage: [] });
     expect(answer.result.selectedEvidenceIds!.some(id => Number(id.split(':').at(-1)) > 20)).toBe(true);
     expect(answer.result.answer!.sources.map(source => source.url)).toEqual([url]);
-    expectReviewedAnswer(answer.result);
+    // The guide has about 45,000 characters. The answer says that not all of them were read.
+    expectReviewedAnswer(answer.result, 'longer than the part that was read');
     expect(citedSource(answer.result, complete)).toBe(url);
     // The late record ranks first. The records after it share fewer words and only fill the room that the limits leave.
     expect(Number(answer.result.selectedEvidenceIds![0].split(':').at(-1))).toBeGreaterThan(20);
@@ -1198,8 +1199,8 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(requiredDecision.candidateId).toBeDefined();
     expect(answer.result.selectedCandidateIds).toContain(requiredDecision.candidateId);
     expect(answer.result.answer!.sources.map(source => source.url)).toContain(required);
-    // The reviewed answer cites the required guide, after the server's own supplied-guide notice.
-    expectReviewedAnswer(answer.result, 'your supplied guide');
+    // The reviewed answer cites the required guide, after the server's own notices: it was supplied, and it is longer than what was read.
+    expectReviewedAnswer(answer.result, 'your supplied guide', 'longer than the part that was read');
     expect(citedSource(answer.result, `${gateText} ${bridgeText}`)).toBe(required);
     expect(answer.result.selectedEvidenceIds!.length).toBeLessThanOrEqual(2);
     expect(answer.result.discovery?.replacementAllowed).not.toBe(true);
