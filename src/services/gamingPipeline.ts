@@ -68,7 +68,7 @@ import {
 } from "@services/gamingSourceIngestion.js";
 import { selectGamingReviewableEvidence } from '@shared/gaming/gamingSemanticSelection.js';
 import { formatStoredGamingEvidence } from "@services/gamingStoredKnowledge.js";
-import { normalizeGamingVersionContext, pickGamingPlayerContext, resolveGamingPlayerContext, type GamingPlayerContext } from "@shared/gaming/gamingPlayerContext.js";
+import { GAMING_QUESTION_READ, normalizeGamingVersionContext, pickGamingPlayerContext, resolveGamingPlayerContext, type GamingPlayerContext } from "@shared/gaming/gamingPlayerContext.js";
 import { resolveGamingAnswerPolicy } from "@shared/gaming/gamingAnswerPolicy.js";
 import { GAMING_HYBRID_INTAKE } from '@shared/gaming/gamingGuideIntakeCore.js';
 import { readGamingMarkdownCitationDestination, withoutGamingMarkdownLinkTitles } from '@shared/gaming/gamingHybridPolicyCore.js';
@@ -1218,9 +1218,10 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     return [...answerQualifications.filter(qualification => !present.has(qualification)),
       leadingNotices + paragraphs.slice(endOfNotices).join('')].join('\n\n');
   };
-  // The scoped notice is what the hybrid workflow decided about the freshness of its evidence. Single words of the
-  // question ("which version of the key") do not decide it a second time.
-  if (freshnessSensitive && !currentEvidenceAvailable && !allowAdvisoryFreshness && !allowSourceScopedDelivery && !scopedNotice) {
+  // The scoped notice is what the hybrid workflow decided about the freshness of its evidence. Where that evidence is read,
+  // single words of the question ("which version of the key") do not decide it a second time.
+  if (freshnessSensitive && !currentEvidenceAvailable && !allowAdvisoryFreshness && !allowSourceScopedDelivery
+    && !(scopedNotice && (resolvedParams.requestedVersion || resolvedParams[GAMING_QUESTION_READ]))) {
     const currentEvidenceFallbackReason: GamingFallbackReason = "CURRENT_EVIDENCE_UNAVAILABLE";
     logger.warn("gaming.fallback.used", {
       ...baseLogContext,

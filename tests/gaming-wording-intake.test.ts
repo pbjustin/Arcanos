@@ -22,6 +22,7 @@ jest.unstable_mockModule('@core/logic/trinityWritingPipeline.js', () => ({ runTr
 jest.unstable_mockModule('@services/gamingJudgeProvider.js', () => ({ requestGamingJudge: audit }));
 const { createGamingHybridWorkflow } = await import('../src/services/gamingHybridKnowledge.js');
 const { logger } = await import('../src/platform/logging/structuredLogging.js');
+const { readRuntimeEnv, unsetRuntimeEnv, writeRuntimeEnv } = await import('../src/platform/runtime/env.js');
 const { resolveGamingFreshnessDisposition } = await import('../src/shared/gaming/gamingQuestionFreshnessPolicy.js');
 
 const actor = { actorKey: 'wording-intake-owner' };
@@ -620,5 +621,30 @@ describe('the reply to an open choice', () => {
       expect(body.answer).toBeUndefined();
       expect(body.nextAction).not.toBe('answer');
     }
+  });
+});
+
+describe('the legacy mode, where nobody reads the evidence', () => {
+  const mode = 'ARCANOS_GAMING_EVIDENCE_JUDGE';
+  let saved: string | undefined;
+  beforeEach(() => { saved = readRuntimeEnv(mode); writeRuntimeEnv(mode, 'legacy'); });
+  afterEach(() => { if (saved === undefined) unsetRuntimeEnv(mode); else writeRuntimeEnv(mode, saved); });
+
+  it.each<[string, string, string?]>([
+    ['Where should I go after the first boss?', 'PROGRESS_POINT_REQUIRED'], ['What are the default controls on Xbox?', 'PLATFORM_REQUIRED'], ['Which lever controls the drawbridge?', 'PLATFORM_REQUIRED'],
+    ['How long is the parry window in patch 1.09 and in patch 1.10?', 'MULTI_VERSION_SCOPE_UNSUPPORTED'], ['I do not own Shadow of the Erdtree. Where do I find the Uchigatana?', 'EDITION_REQUIRED', 'Elden Ring'],
+    ['Based on the heat source in the boiler room, which valve should I open?', 'SOURCE_LINK_REQUIRED'], ['[Beating Margit without summons](https://guides.example.org/margit)', 'GUIDE_GAMEPLAY_QUESTION_REQUIRED'],
+    ['Does the parry work the same way as in the game Elden Ring?', 'GAME_CONTEXT_CONFLICT']
+  ])('keeps its old question for "%s"', async (question, reason, game = 'Lantern Reach') => {
+    expect(await first(question, { game })).toMatchObject({ reason });
+  });
+
+  it('keeps its second look at the words of a question about a supplied guide', async () => {
+    const link = 'https://guides.example.org/harbour-key';
+    const body = await ask({ question: 'Which version of the harbour key opens the north gate? ' + link, context: [link], title: 'Lantern Reach harbour key guide',
+      page: '<h1>Harbour key</h1><p>The harbour key is an item in Lantern Reach.</p><p>The brass version of the harbour key opens the north gate.</p>',
+      answer: 'The brass version of the harbour key opens the north gate.', evidence: 'The brass version of the harbour key opens the north gate' });
+    expect(body).toMatchObject({ nextAction: 'stop', reason: 'GENERATION_UNAVAILABLE' });
+    expect(write).not.toHaveBeenCalled();
   });
 });
