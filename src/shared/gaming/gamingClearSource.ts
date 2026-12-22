@@ -18,7 +18,7 @@ import { gamingPlatformEvidenceMatchesRequest } from './gamingPlatformIdentity.j
 import { gamingAcquiredGameDeclarationPattern, withoutGamingAcquiredGameDeclarations } from './gamingGameDeclaration.js';
 import { gamingIdentityNeedsExplicitContext, readGamingAcquiredAliasDeclarations, readGamingAcquiredRelease,
   resolveGamingAcquiredIdentity, hasGamingAffirmativeIdentityProse, readGamingGameplayOwnership,
-  readGamingPrimaryGameDefinition, readGamingAuthoredReleasePreview, gamingAcquiredNominalScope, gamingTitledGameBeforeAdjunct,
+  readGamingPrimaryGameDefinition, readGamingAuthoredReleasePreview, gamingAcquiredNominalScope, gamingTitledGameBeforeAdjunct, withoutLooseQuoteMarks,
   GAMING_ACQUIRED_SCOPE_BOUNDARY } from './gamingAcquiredIdentity.js';
 import { normalizeGamingComparableIdentity } from './gamingGameRegistry.js';
 import { gamingArticleContinuationIsRetained, gamingDocumentFlatProse } from './gamingDocumentTextNormalization.js';
@@ -311,7 +311,8 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   document = { ...evidenceReading ? withWholeGamingRecords(document) : document, text: gamingDocumentFlatProse(document.text, document.evidenceUnits) };
   if (document.text.length > IDENTITY_SCOPE_SCAN_LIMITS.documentChars)
     return result('unknown', 'GAME_IDENTITY_UNVERIFIED', 'gaming.identity.source_scope_scan_incomplete', 'body_scope');
-  input = { ...input, edition: resolveGamingRequestEdition(input), semanticEvidence: evidenceReading };
+  // A publisher's index is read by its adapter and by no model. Its labels are scanned like those of a page that is read.
+  input = { ...input, edition: resolveGamingRequestEdition(input), semanticEvidence: evidenceReading || input.semanticEvidence };
   const gameScoped = selectGamingGameScopedDocument(document, input.game);
   if (gameScoped.status === 'conflict') return result('conflict', 'GAME_MISMATCH', 'gaming.identity.structured_game_conflict', 'structured_field');
   if (gameScoped.status === 'unverified') {
@@ -336,7 +337,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   const expected = new Set([input.game, ...(registryGame ? [registryGame.name, ...registryGame.aliases] : []),
     resolveGamingGuideIdentity(input.game, input.edition)].map(normalizeGamingGameIdentity));
   let scoped = selectGamingEditionScopedEvidence(document, input);
-  const editionScope = readGamingRegistryEditionScope(document, input.game);
+  const editionScope = readGamingRegistryEditionScope(evidenceReading ? { ...document, text: withoutLooseQuoteMarks(document.text) } : document, input.game);
   const distinctScope = (qualifier: string) => gamingRegistryDistinctScopeQualifier(input.game, qualifier);
   // Each distinct qualifier that follows a requested-game name, unless a
   // longer requested name covers the same subject.
@@ -1165,7 +1166,7 @@ export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { re
     labelsPending?: boolean }) {
   // The source assessment reads the same flat prose view as identity.
   document = { ...options.evidenceReading ? withWholeGamingRecords(document) : document, text: gamingDocumentFlatProse(document.text, document.evidenceUnits) };
-  input = { ...input, edition: resolveGamingRequestEdition(input), semanticEvidence: options.evidenceReading };
+  input = { ...input, edition: resolveGamingRequestEdition(input), semanticEvidence: options.evidenceReading || input.semanticEvidence };
   const role = gamingClearSourceRole(input, options.sourcePolicy);
   const identity = assessGamingClearSourceIdentity(document, input, options.sourcePolicy, options.allowPartialCoverage, options.evidenceReading);
   options.onIdentityAssessment?.(identity);

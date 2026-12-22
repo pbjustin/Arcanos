@@ -1,7 +1,7 @@
 import { classifyGamingQuestionFreshness, GAMING_HISTORICAL_SCOPE, isGamingPatchChangeQuestion, requiresGamingLiveCurrentness, type GamingFreshnessRequirement, type GamingQuestionFreshness } from './gamingQuestionFreshnessPolicy.js';
 import { gamingPlatformEvidenceMatchesRequest, gamingProsePlatformDeclarationPattern, normalizeGamingPlatformIdentity } from './gamingPlatformIdentity.js';
 import { gamingAcquiredGameDeclarationPattern } from './gamingGameDeclaration.js';
-import { readGamingAcquiredRelease } from './gamingAcquiredIdentity.js';
+import { readGamingAcquiredRelease, withoutLooseQuoteMarks } from './gamingAcquiredIdentity.js';
 import { resolveGamingRequestEdition, gamingEditionEvidenceMatchesRequest, gamingRequestTargetsExtraContent, canQualifyGamingUnrequestedEdition, normalizeGamingEditionIdentity, normalizeGamingGameIdentity, type GamingEditionRequestContext } from './gamingGameIdentity.js';
 import { readGamingRegistryEditionScope, normalizeGamingRegistryEdition, gamingRegistryEditionKind, gamingRegistrySourceGameMatchesRequest, detectGamingRegistryAlias,
   gamingApplicabilityAssertionText, gamingApplicabilityAssertionContext, gamingRegistryEditionNames, gamingRegistryLiteralPattern } from './gamingGameRegistry.js';
@@ -152,6 +152,11 @@ const dateValue = (value: string | undefined): string | undefined => {
   return parsed === undefined ? undefined : new Date(parsed).toISOString();
 };
 
+/** What the label scan reads of a page whose evidence is read as well. An inch mark, a possessive or a sentence that begins with "Mechanic:" and gives no
+ * "name = value" belongs to no label. Such a sentence still ends the label before it. An open quotation, an empty label or an overlong one stays uncertain. */
+const labelText = (text: string): string => withoutLooseQuoteMarks(text)
+  .replace(/(?:^|\s)Mechanic:(?!\s*\p{L}[\p{L}\p{N} _/-]{0,63}=)/giu, label => '\n'.padEnd(label.length, ' '));
+
 /**
  * Reads only fetched text. Dates from footers, HTTP Last-Modified, and frontend hints
  * cannot establish current applicability. Unsupported page layouts stay unverified.
@@ -176,6 +181,7 @@ export function extractGamingFreshnessMetadata(document: { publicUrl: string; ca
   const acquiredUnits = acquiredDocument === document ? evidenceUnits
     : readGamingEvidenceUnits(acquiredDocument.evidenceUnits, undefined, acquiredDocument.text);
   let proseText = acquiredDocument.text;
+  const read = (text: string) => context.semanticEvidence ? labelText(text) : text;
   let incompletePlatformScope = false;
   // Shared label prefixes must not leave gameplay record fragments in prose.
   for (const unit of [...acquiredUnits].sort((left, right) => right.text.length - left.text.length)) {
@@ -194,7 +200,7 @@ export function extractGamingFreshnessMetadata(document: { publicUrl: string; ca
     }
     proseText = proseText.replace(unit.text, () => retained);
   }
-  const applicabilityScope = gamingApplicabilityAssertionText(proseText, context.game);
+  const applicabilityScope = gamingApplicabilityAssertionText(read(proseText), context.game);
   // Balanced quotations were masked above. A remaining opener before a
   // prose restriction leaves its attribution uncertain.
   let firstUnpairedQuote: number | undefined;
@@ -348,7 +354,7 @@ export function extractGamingFreshnessMetadata(document: { publicUrl: string; ca
   };
   let game = label('Game', 160) ?? context.game;
   let edition = label('Edition', 120);
-  const acquiredEditionScope = readGamingRegistryEditionScope(document, context.game);
+  const acquiredEditionScope = readGamingRegistryEditionScope({ ...document, text: read(document.text) }, context.game);
   if (acquiredEditionScope.status === 'conflict') conflict = true;
   if (acquiredEditionScope.status === 'verified') {
     if (edition && normalizeGamingRegistryEdition(context.game, edition) !== acquiredEditionScope.edition) conflict = true;
@@ -472,6 +478,13 @@ export function extractGamingFreshnessMetadata(document: { publicUrl: string; ca
     ...(nonmaterialDateOnly ? { metadataWarnings: ['PUBLICATION_DATE_UNVERIFIED'] } : {}),
     ...(currentnessMetadata ? { currentnessMetadata } : {}),
     metadataConfidence: patch || build || season || effectiveFrom ? 'content_extracted' : 'unknown' };
+}
+
+/** Whether a page carries a platform or region label at all, whatever it says and however well it can be read. */
+export function statesGamingScopeLabel(document: { text: string; evidenceUnits?: readonly GamingEvidenceUnit[] }, field: 'platform' | 'region'): boolean {
+  const label = new RegExp(`(?:^|\\s)${field}s?:\\s*`, 'iu');
+  return label.test(document.text) || field === 'platform' && gamingProsePlatformDeclarationPattern().test(document.text)
+    || document.evidenceUnits?.some(unit => unit.fields.some(item => label.test(item.label.split(/\s+\/\s+/u).at(-1)! + ':'))) === true;
 }
 
 export interface GamingFreshnessEvaluationInput {

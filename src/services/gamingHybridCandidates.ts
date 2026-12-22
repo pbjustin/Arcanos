@@ -9,7 +9,7 @@ import { readGamingSourceAuthoritySnapshot, type GamingSourceAuthoritySnapshot }
 import { classifyGamingDocumentQuality, isGamingDocumentOverviewOnly, selectGamingSourceAdmissionUrl } from '@shared/gaming/gamingDocumentIngestionCore.js';
 import { buildGamingRetrievalTerms, buildGamingRequestRequirements, hasGamingRelevantGuideContribution, gamingTermCoverage, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
 import {
-  assessGamingSourcePolicy, extractGamingFreshnessMetadata, classifyGamingQuestionFreshness, gamingSeasonalPatchRequired, gamingReviewedPatchPlatforms,
+  assessGamingSourcePolicy, extractGamingFreshnessMetadata, statesGamingScopeLabel, classifyGamingQuestionFreshness, gamingSeasonalPatchRequired, gamingReviewedPatchPlatforms,
   type GamingFreshnessEvidence
 } from '@shared/gaming/gamingFreshnessCore.js';
 import {
@@ -227,7 +227,8 @@ export async function evaluateGamingHybridCandidates(
     : Math.max(0, Math.min(GAMING_HYBRID_CANDIDATE_LIMITS.totalFetchMs, context.maxElapsedMs));
   const deadlineAt = acquisitionStartedAt + allowedMs;
   const v2 = input.protocolVersion === 'gaming-hybrid-v2';
-  const evidenceReading = v2 && context.evidenceReading === true && input.discoveryType !== 'currentness_verification';
+  const readingPath = v2 && context.evidenceReading === true;
+  const evidenceReading = readingPath && input.discoveryType !== 'currentness_verification';
   const selectionInput = v2 ? { ...input, requireRequestCoverage: true } : input;
   const callerSignal = context.signal ?? input.signal;
   // The same absolute acquisition deadline also bounds extraction/chunking,
@@ -373,10 +374,12 @@ export async function evaluateGamingHybridCandidates(
       updateGamingSourceEvaluation(evaluation, 'provenance', 'passed', 'PROVENANCE_ACQUIRED', {
         authority: policy.authority === 'official' ? 'official' : policy.authority === 'unreviewed' ? 'unknown' : 'reviewed_secondary'
       });
-      // The reading sees the labels themselves. Only a reviewed publisher's labels are also authority.
+      // The reading sees the labels themselves. Only a reviewed publisher's labels are also authority. Their scan passes over unrelated wording
+      // on the whole path, also on an index that proves a release and that no model reads.
       const labelsRead = evidenceReading && context.retainUnverified !== true && reviewedPolicy.authority !== 'official';
-      const readLabels = (local: boolean) => (dependencies.extractFreshness ?? extractGamingFreshnessMetadata)(document, input, now(), undefined, local);
-      const freshness = readLabels(labelsRead);
+      const readLabels = (local: boolean, semanticEvidence: boolean) => (dependencies.extractFreshness ?? extractGamingFreshnessMetadata)(document,
+        { ...input, semanticEvidence }, now(), undefined, local);
+      const freshness = readLabels(labelsRead, readingPath);
       if (policy.authority === 'official' && (policy.category === 'official_updates'
         || policy.category === 'official_status' && policy.currentness === 'live_status')) {
         logger.info('gaming.currentness.candidate_evaluated', {
@@ -405,7 +408,7 @@ export async function evaluateGamingHybridCandidates(
       const readable = evidenceReading && context.retainUnverified !== true;
       // Inspect the original acquired source before narrower applicability exits.
       // Edition outcomes retain only explicit independent acquired game proof.
-      const acquiredIdentity = assessGamingClearSourceIdentity(document, input, policy, v2, readable);
+      const acquiredIdentity = assessGamingClearSourceIdentity(document, { ...input, semanticEvidence: readingPath }, policy, v2, readable);
       identityDiagnostic = acquiredIdentity.diagnostic;
       const requiresArticleScope = acquiredIdentity.reasonCodes.includes('ACQUIRED_ARTICLE_SCOPE_IDENTITY');
       // Passage-scoped corroboration does not attest the complete article for ingestion or publisher authority.
@@ -462,14 +465,17 @@ export async function evaluateGamingHybridCandidates(
       // Its own game label passed those rules. What stays open is the subject of the page, not how the label is written.
       if (identityPending) freshness.game = input.game;
       // Labels that contradict each other, or that cannot be told apart, say nothing the backend could decide by. A page that
-      // disagrees with itself is no source for one exact version, though.
+      // disagrees with itself is no source for one exact version, though. A guide question without a scope of its own keeps
+      // the notice that such a page was not verified. Build and meta advice has no such notice, so the reading must settle it.
       const labelsPending = labelsRead && (freshness.metadataConflict === true && !input.requestedVersion
-        || freshness.metadataUnverified === true && Boolean(input.edition || input.platform || input.region));
+        || freshness.metadataUnverified === true && (input.mode !== 'guide' || Boolean(input.edition || input.platform || input.region)));
       if (labelsPending) for (const label of PAGE_LABELS) delete freshness[label];
       const editionPending = readable && acquiredIdentity.status !== 'conflict' && gamingClearEditionReadable(document, input, freshness.edition);
       const scopePending = identityPending || editionPending || labelsPending ? [...(identityPending ? [gamingClearScopeNames(input.game)] : []),
         ...(editionPending ? [gamingClearScopeNames(input.game, input.edition)] : []),
-        ...(labelsPending ? [...(input.platform ? [gamingPlatformNames(input.platform)] : []), ...(input.region ? [[input.region]] : []),
+        // A page that carries no platform or region label restricts neither, whatever else is wrong with its labels.
+        ...(labelsPending ? [...(input.platform && statesGamingScopeLabel(document, 'platform') ? [gamingPlatformNames(input.platform)] : []),
+          ...(input.region && statesGamingScopeLabel(document, 'region') ? [[input.region]] : []),
           ...(input.requestedVersion ? [[input.requestedVersion]] : [])] : [])] : undefined;
       // Whatever a reading finds, a page of unresolved scope is never stored.
       if (scopePending) policy = { ...policy, durableAllowed: false, autoStoreAllowed: false };
@@ -575,13 +581,13 @@ export async function evaluateGamingHybridCandidates(
         ? await captureGamingSourceAuthorityRestrictionCount(storageGame, document.canonicalUrl, signal, remainingMs) : undefined;
       const assessed = { subjectId: candidateId, subjectHash: contentHash, actorScopeHash: actorHash(context.actorKey), sourcePolicy: policy, now: now(),
         ...(v2 ? { allowPartialCoverage: true, allowSourceScopedDelivery: input.discoveryType !== 'currentness_verification' } : {}) };
-      const sourceAssessment = assessGamingClearSource(input, document, { ...assessed, freshness,
+      const sourceAssessment = assessGamingClearSource({ ...input, semanticEvidence: readingPath }, document, { ...assessed, freshness,
         onIdentityAssessment: identity => { identityDiagnostic = identity.diagnostic; }, ...(evidenceReading ? { evidenceReading } : {}),
         ...(labelsPending ? { labelsPending } : {}) });
       sourceAssessed = true;
       // Storage never follows from a reading. A page that the rules by themselves would refuse serves this request only.
       if (evidenceReading && policy.durableAllowed && !['accept', 'partial'].includes(assessGamingClearSource(input, document,
-        { ...assessed, freshness: readLabels(false) }).decision)) policy = { ...policy, durableAllowed: false, autoStoreAllowed: false };
+        { ...assessed, freshness: readLabels(false, false) }).decision)) policy = { ...policy, durableAllowed: false, autoStoreAllowed: false };
       if (sourceAssessment.gates.identity === 'verified') updateGamingSourceEvaluation(evaluation, 'identity', 'passed', 'ACQUIRED_IDENTITY_VERIFIED', {
         identityRuleId: identityDiagnostic?.ruleId, identityCategory: identityDiagnostic?.evidenceCategory,
         identitySubjectKind: identityDiagnostic?.subjectKind, identityScope: identityDiagnostic?.scope,

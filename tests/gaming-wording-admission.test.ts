@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { ARCANOS_BEHAVIORAL_PROFILE } from '../src/shared/gpt/arcanosBehavioralProfile.js';
 import { assessGamingStructuralUsability, markGamingEvidenceUnitConflicts, withWholeGamingRecords } from '../src/shared/gaming/gamingStructuralEvidence.js';
 import type { GamingEvidenceUnit } from '../src/shared/gaming/gamingEvidenceUnits.js';
+import { extractGamingFreshnessMetadata } from '../src/shared/gaming/gamingFreshnessCore.js';
 import { chunkGamingDocument } from '../src/services/gamingDurableDocumentChunks.js';
 import { readRuntimeEnv, unsetRuntimeEnv, writeRuntimeEnv } from '../src/platform/runtime/env.js';
 import { configureLiveValidationModelRuntime } from '../scripts/start-live-validation-runtime.mjs';
@@ -231,5 +232,76 @@ describe('two table rows that give different values for one thing', () => {
     expect((await chunkGamingDocument(text, { evidenceUnits: whole })).chunks.map(chunk => chunk.text)).toEqual(units.map(row => row.text));
     const usability = (semanticEvidence: boolean) => assessGamingStructuralUsability({ units: whole, game: lance.game, prompt: lance.question, semanticEvidence }).reasonCodes;
     expect([usability(false), usability(true)]).toEqual([['CONTRADICTORY_STRUCTURAL_RECORDS'], ['STRUCTURAL_CLAIM_FIELDS_MISSING']]);
+  });
+});
+
+describe('the platform, region and edition labels of a page', () => {
+  const dock = 'Dock the ferry at the north pier.';
+  const docks = [{ text: 'Dock it at the north pier.', evidence: [says(dock)] }];
+  const ferry = { game: 'Lantern Reach', question: 'Where do I dock the ferry?' };
+  const ferryPage = (body: string): Page => ({ title: 'Lantern Reach ferry guide', body: '<h1>Ferry</h1><p>The ferry is a ship in Lantern Reach.</p>' + body });
+  const frost = { game: 'Lantern Reach', mode: 'build' as const, question: 'Which lantern suits a frost build with high stamina?' };
+  const suits = 'The Pale Lantern suits a frost build with high stamina.';
+  const frostPage = (body: string): Page => ({ title: 'Lantern Reach frost build guide', body: '<h1>Frost build</h1><p>The frost build is a character build in Lantern Reach.</p>' + body + '<p>' + suits + '</p>' });
+
+  it.each([
+    ['an inch mark', { platform: 'PS5' }, '<p>The rope is 6" thick.</p><p>This guide applies only to PS5.</p>'],
+    ['two inch marks around them', { platform: 'PS5' }, '<p>The rope is 6" thick.</p><p>This guide applies only to PS5.</p><p>Its planks are 4" wide.</p>'],
+    ['a possessive', { platform: 'PC' }, '<p>You find the crew in the guards\u2019 hall.</p><p>Platforms: PC, PS5.</p>'],
+    ['a possessive with a straight mark', { region: 'EU' }, "<p>You find the crew in the guards' hall.</p><p>Regions: EU, NA.</p>"],
+    ['a sentence that begins with "Mechanic:"', { platform: 'PC' }, '<p>Platforms: PC, PS5.</p><p>Mechanic: hold the rope while the ferry turns.</p>'],
+    ['a possessive on a page without such a label', { platform: 'PS5' }, '<p>You find the crew in the guards\u2019 hall.</p>']
+  ])('stay as they are beside %s', async (_label, request, body) => {
+    await delivers({ ...ferry, request }, [ferryPage(body + '<p>' + dock + '</p>')], docks);
+  });
+
+  it.each([
+    ['a possessive', '<p>You buy its parts in the miners\u2019 camp.</p>'],
+    ['a sentence that begins with "Mechanic:"', '<p>Mechanic: frost builds up with every hit.</p>'],
+    ['a long "Build:" line', '<p>Build: Pale Lantern keeper with two Ember Rings, the Storm Cloak, the Harbour Boots and the Salt Charm for the tower.</p>']
+  ])('leave a build guide readable beside %s', async (_label, body) => {
+    await delivers(frost, [frostPage(body)], [{ text: 'The Pale Lantern suits it.', evidence: [says(suits)] }]);
+  });
+
+  // Extraction cannot tell the scope of a statement that holds a link or that no tag closes.
+  const lift = 'the lift needs a medallion from the west tower.';
+  it.each([['a link in it', '<p>In <a href="/elden-ring">Elden Ring</a>, ' + lift + '</p>'], ['no end', '<p>In Elden Ring, ' + lift + '<p>The tower stands by the lake.</p>']])(
+    'are not missed on a page whose scope statement has %s', async (_label, statement) => {
+      const page = { title: 'Elden Ring lift guide', body: '<h1>Elden Ring lift</h1>' + statement };
+      const asked = { game: 'Elden Ring', question: 'What does the lift need?' };
+      const answer = [{ text: 'The lift needs a medallion from the west tower.', evidence: [says(lift)] }];
+      await delivers({ ...asked, request: { platform: 'PC' } }, [page], answer);
+      await delivers({ ...asked, mode: 'build', question: 'What does the lift need for a jump build?' }, [page], answer);
+      // One that names a platform must name the requested one.
+      const labelled = { ...page, body: page.body + '<p>Platforms: PS5.</p>' };
+      await withholds({ ...asked, request: { platform: 'PC' } }, [labelled], [{ ...answer[0], verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['Platforms: PS5'] }]);
+    });
+
+  it('still refuse a page of another platform, region or edition', async () => {
+    const ps5 = { verdict: 'UNSUPPORTED' as const, reason: 'DIFFERENT_SCOPE' as const, shownBy: ['applies only to PS5'] };
+    const inches = ferryPage('<p>The rope is 6" thick.</p><p>This guide applies only to PS5.</p><p>' + dock + ' Its planks are 4" wide.</p>');
+    await withholds({ ...ferry, request: { platform: 'PC' } }, [inches], [{ ...docks[0], ...ps5 }]);
+    expect((await ask({ ...ferry, request: { platform: 'PC' } }, [inches], docks)).reasons).toEqual([['PLATFORM_MISMATCH']]);
+    // The scope of the page cannot be told apart from its quotation. Only a page that names the requested platform may be read.
+    await withholds({ ...ferry, request: { platform: 'PC' } }, [ferryPage('<p>A player wrote \u201cask at the pier.</p><p>This guide applies only to PS5.</p><p>' + dock + '</p>')], [{ ...docks[0], ...ps5 }]);
+    const linked = frostPage('<p>In <a href="/reach">Lantern Reach</a>, a frost build slows its enemies. Platforms: PS5.</p>');
+    await withholds({ ...frost, request: { platform: 'PC' } }, [linked], [{ text: 'The Pale Lantern suits it.', evidence: [says(suits)], ...ps5, shownBy: ['Platforms: PS5'] }]);
+    const java = { title: 'Minecraft iron farm guide', body: '<h1>Iron farm</h1><p>The iron farm is a machine in Minecraft. You meet the golem in the villagers\u2019 hall.</p><p>Edition: Java.</p>'
+      + '<p>A flat floor suits an iron farm build.</p>' };
+    await withholds({ game: 'Minecraft', mode: 'build', question: 'Which floor suits an iron farm build?', request: { edition: 'Bedrock' } }, [java],
+      [{ text: 'A flat floor suits it.', evidence: ['A flat floor suits an iron farm build'], ...ps5, shownBy: ['Edition: Java'] }]);
+  });
+
+  it('are scanned as before in every lane without a reading, and stay uncertain where they are incomplete', () => {
+    const scan = (text: string, semanticEvidence: boolean) => extractGamingFreshnessMetadata({ publicUrl: 'https://guide-1.example.org/page', text }, { game: 'Lantern Reach', semanticEvidence });
+    for (const loose of ['The rope is 6" thick. This guide applies only to PS5.', 'You find them in the guards\u2019 hall. Platforms: PS5.', 'Platforms: PS5. Mechanic: hold the rope.']) {
+      expect(scan(loose, false).metadataUnverified).toBe(true);
+      expect(scan(loose, true)).toMatchObject({ platforms: ['PS5'] });
+      expect(scan(loose, true).metadataUnverified).toBeUndefined();
+    }
+    for (const incomplete of ['A player wrote \u201cask at the pier. This guide applies only to PS5.', 'Platforms: ' + 'PS5 and '.repeat(40), 'Mechanic: rope strength = very high.', 'Platforms: "PS5. Dock there.'])
+      expect(scan(incomplete, true).metadataUnverified).toBe(true);
+    expect(scan('Platforms: PC. Dock there. Platforms: PS5.', true).metadataConflict).toBe(true);
+    expect(scan('Mechanic: rope strength = 20.', true).mechanicValues).toEqual({ 'rope strength': '20' });
   });
 });

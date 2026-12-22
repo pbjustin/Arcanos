@@ -5,6 +5,13 @@ import { isGamingAcquiredTopicTitle } from '@services/gamingGameDetection.js';
 export type GamingIdentityResolutionState = 'IDENTITY_VERIFIED' | 'IDENTITY_UNVERIFIED'
   | 'IDENTITY_CONFLICT' | 'INSUFFICIENT_EVIDENCE';
 
+/** The mark of a measure (6" thick) and the apostrophe of a possessive (the giants’ land) open and close no quotation. Marks that no rule takes for a
+ * quotation stand in their place, so that every offset stays the same. Whole quotations are left as they are. */
+export function withoutLooseQuoteMarks(text: string): string {
+  return text.replace(/(?<=\d)["”]|(?<=\p{L})['’](?![\p{L}\p{N}])|"[^"]*"|“[^”]*”|`[^`]*`|(?:^|\s)'(?:[^']|(?<=\w)'(?=\w))*'|‘[^’]*’/gu,
+    mark => mark.length > 1 ? mark : /["”]/u.test(mark) ? '\u2033' : '\u02BC');
+}
+
 /** Internal decimal/title punctuation is not a completed scope boundary. */
 export const GAMING_ACQUIRED_SCOPE_BOUNDARY = /[,;!?\n]|\.(?=\s|$)/u;
 
