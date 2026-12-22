@@ -444,6 +444,15 @@ describe('the records a reading is offered', () => {
     return { pageChars, shown: knowledge.evidence!.map(chunk => chunk.judgeSpan?.text ?? chunk.text).join('\n') };
   };
   const answer = 'Bring a golden seed to a lamp shrine and one more charge is yours.';
+  const kinds = 'old narrow quiet broken heavy silver dusty golden crooked painted hidden wet cold bright wooden tall small round dark pale rusty empty busy green'.split(' ');
+  const nouns = ('keeper ledger rope torch map barrel window door cloak anvil fence cart market guard candle table roof drum mask net sail oar cage nest gate path coin '
+    + 'bread boot glove horn kettle ladder mirror needle pillow saddle shovel basket bottle bridge broom button cabinet carpet chimney clock curtain').split(' ');
+  let seed = 11;
+  const pick = (list: readonly string[]) => list[(seed = seed * 48_271 % 2_147_483_647) % list.length];
+  const thing = () => pick(kinds) + ' ' + pick(nouns);
+  /** Text that says something new in every sentence. The filler above repeats itself, and gives way for that alone. */
+  const varied = (count: number, line = (room: number) => `The ${thing()} keeps a ${thing()} in room ${room}, and the ${thing()} next to it opens once a ${thing()} has moved.`) =>
+    Array.from({ length: count }, (_, index) => line(index + 1)).join(' ');
   /** What a reading is shown of several submitted pages. */
   const offerPages = async (asked: { prompt: string } & Record<string, unknown>, pages: ReadonlyArray<{ path: string; title: string; body: string }>) => {
     fetchPage.mockImplementation(async url => {
@@ -460,13 +469,9 @@ describe('the records a reading is offered', () => {
   };
 
   it('include a short page beside a long one that names the thing in every section, because the two may disagree', async () => {
-    const uses = ['Throw a Fire Pot at the crabs of the west pier before they reach the ladder', 'A Fire Pot lights every lantern of the drowned chapel',
-      'Keep a Fire Pot ready when the tide comes in, because the eels hate the glare', 'The keeper of the salt cave trades a Fire Pot for two candles and a rope',
-      'A Fire Pot melts the ice on the northern stair', 'Hold a Fire Pot for a moment longer and it flies as far as the bell loft'];
-    const section = (number: number) => `<h2>Use ${number + 1}</h2>` + Array.from({ length: 9 }, (_, line) => `<p>${uses[(number + line) % uses.length]}. Step back `
-      + `afterwards, wait ${line + 2} seconds until the smoke is gone, and pick up what the fire has left behind on plank ${number}.</p>`).join('');
-    const long = { path: '/long', title: 'Elden Ring Fire Pot guide', body: '<p>This Elden Ring guide covers the Fire Pot.</p><h2>Recipe</h2><p>To craft a Fire Pot, use 1 Clay Pot and 3 Embers.</p>'
-      + Array.from({ length: 9 }, (_, number) => section(number)).join('') };
+    const uses = varied(150, room => `Throw a Fire Pot at the ${thing()} of room ${room}, and the ${thing()} drops a ${thing()} beside the ${thing()}.`);
+    const long = { path: '/long', title: 'Elden Ring Fire Pot guide',
+      body: `<p>This Elden Ring guide covers the Fire Pot.</p><h2>Recipe</h2><p>To craft a Fire Pot, use 1 Clay Pot and 3 Embers.</p><h2>Uses</h2><p>${uses}</p>` };
     const short = { path: '/short', title: 'Elden Ring crafting notes', body: '<p>These notes cover crafting in Elden Ring.</p><p>To craft a Fire Pot, use 1 Clay Pot and 4 Embers.</p>' };
     for (const pages of [[long, short], [short, long]]) {
       const shown = await offerPages({ prompt: 'How do I make a Fire Pot?' }, pages);
@@ -504,19 +509,10 @@ describe('the records a reading is offered', () => {
   });
 
   it('are ordered by the player\'s state as well, less than by the question', async () => {
-    // Ordinary text that says something new in every sentence, so that nothing but the words separates the records.
-    const nouns = ('keeper ledger rope torch map barrel window door cloak anvil fence cart market guard candle table roof drum mask net sail oar cage nest gate '
-      + 'path coin bread boot glove horn kettle ladder mirror needle pillow saddle shovel basket bottle bridge broom button cabinet carpet chimney clock curtain').split(' ');
-    const kinds = 'old narrow quiet broken heavy silver dusty golden crooked painted hidden wet cold bright wooden tall small round dark pale rusty empty busy green'.split(' ');
-    let seed = 11;
-    const pick = (list: readonly string[]) => list[(seed = seed * 48_271 % 2_147_483_647) % list.length];
-    const thing = () => pick(kinds) + ' ' + pick(nouns);
-    const rooms = (count: number) => Array.from({ length: count }, (_, index) => `<p>The ${thing()} keeps a ${thing()} in room ${index + 1}, and the ${thing()} beside it opens `
-      + `once a ${thing()} has moved the ${pick(nouns)}.</p>`).join('');
     const chapel = 'In the Drowned Chapel, pull the lever behind the altar.';
     const spear = 'The Reef Spear leans against the well.';
-    const page = { path: '/rooms', title: 'Elden Ring castle guide', body: `<p>This Elden Ring guide covers the castle.</p>${rooms(170)}<h2>South wing</h2><p>${chapel}</p>`
-      + `${rooms(60)}<h2>East wing</h2><p>${spear}</p>${rooms(60)}` };
+    const page = { path: '/rooms', title: 'Elden Ring castle guide', body: `<p>This Elden Ring guide covers the castle.</p><p>${varied(170)}</p><h2>South wing</h2><p>${chapel}</p>`
+      + `<p>${varied(60)}</p><h2>East wing</h2><p>${spear}</p><p>${varied(60)}</p>` };
     const next = { prompt: 'What should I do next?', currentArea: 'Drowned Chapel' };
     expect(await offerPages(next, [page])).toContain(chapel);
     // A guess about the player and a contradiction decide nothing.
@@ -536,7 +532,7 @@ describe('the records a reading is offered', () => {
     // The former room of 5,000 characters left the last section out.
     expect(pageChars).toBeGreaterThan(5_000);
     expect(shown).toContain(answer);
-    expect(shown).toContain('ward 23 keeps a lantern');
+    for (const topic of ['warden', 'merchant']) for (let ward = 0; ward < 24; ward++) expect(shown).toContain(`The ${topic} of ward ${ward} keeps a lantern`);
   });
 
   it('are ordered by the rare words of the question when a page is longer than the room', async () => {
@@ -546,12 +542,16 @@ describe('the records a reading is offered', () => {
     expect(shown).toContain(answer);
     // A hint of the frontend adds words. It cannot take the question's own away.
     expect((await offer('What do I need for one more charge of my flask?', pages, ['merchant', 'ledger'])).shown).toContain(answer);
+    // Every other record holds four words of this question, and the one with the answer a single one that is found nowhere else.
+    const stairs = varied(160, room => `The ${thing()} of room ${room} hangs a lantern beside the north stair and feeds a ${thing()} with the ${thing()}.`);
+    const lever: Array<[string, string]> = [['Stairs', stairs], ['Tower', `${varied(20)} Pull the third lever and it goes out. ${varied(20)}`]];
+    expect((await offer('Which lever belongs to the lantern beside the north stair?', lever)).shown).toContain('Pull the third lever');
   });
 
   it('include the passage beside the one that names the topic', async () => {
-    const { pageChars, shown } = await offer('How do I raise the potency of the crimson flask?', [['Wardens', filler(70, 'warden')],
-      ['Crimson potency', `The crimson flask has a potency of its own. ${filler(1, 'keeper')}`],
-      ['The church', 'Burn a sacred tear at any church to make each drink stronger. ' + filler(14, 'priest')], ['Merchants', filler(70, 'merchant')]]);
+    const { pageChars, shown } = await offer('How do I raise the potency of the crimson flask?', [['Rooms', varied(160)],
+      ['Crimson potency', `The crimson flask has a potency of its own. ${varied(16)}`],
+      ['The church', `Burn a sacred tear at any church to make each drink stronger. ${varied(14)}`], ['Attic', varied(60)]]);
     expect(pageChars).toBeGreaterThan(12_000);
     expect(shown).toContain('Burn a sacred tear at any church');
   });
