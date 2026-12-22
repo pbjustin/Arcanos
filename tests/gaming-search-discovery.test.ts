@@ -190,7 +190,6 @@ describe('gaming open-web source discovery', () => {
     ['search_results', 'source_policy', 'https://guide.example/index.php?query=guide'],
     ['shortened_url', 'source_policy', 'https://bit.ly/guide'],
     ['source_category_excluded', 'source_policy', 'https://youtube.com/watch?v=guide'],
-    ['source_category_excluded', 'source_policy', 'https://content-farm.example/guide'],
     ['tracking_limit', 'source_policy', 'https://guide.example/article?utm_a=1&utm_b=2&utm_c=3&gclid=4&fbclid=5'],
     ['query_parameter_limit', 'source_policy', `https://guide.example/article?${Array.from({ length: 11 }, (_, i) => `part=${i}`).join('&')}`]
   ])('returns only bounded %s diagnostics for a %s prohibition', (subreason, category, url) => {
@@ -199,6 +198,15 @@ describe('gaming open-web source discovery', () => {
       category, subreason, ruleId: `gaming.url.${subreason}`, policyVersion: GAMING_SOURCE_ADMISSION_POLICY_VERSION
     } });
     expect(JSON.stringify(result)).not.toContain(url);
+  });
+
+  it.each(['https://spam-builds.example/lantern-guide', 'https://wiki.scraper.example/drone', 'https://guides.content-farm.example/moonring-progression', 'https://clickbait.example/fishing'])
+  ('takes no word in the name of a host for a verdict on it: %s', url => {
+    expect(sanitizeGamingDiscoveryCandidateUrl(url)).toEqual({ url, rejected: false });
+    // The operator can still leave the host out, and the reviewed list still applies to its own hosts.
+    process.env.ARCANOS_GAMING_DISCOVERY_DOMAIN_BLOCKLIST = new URL(url).hostname;
+    expect(sanitizeGamingDiscoveryCandidateUrl(url).rejection).toMatchObject({ category: 'source_policy', subreason: 'domain_deny_rule' });
+    expect(sanitizeGamingDiscoveryCandidateUrl('https://www.tiktok.com/spam-builds').rejection).toMatchObject({ subreason: 'source_category_excluded' });
   });
 
   it('distinguishes configured allowlist and explicit deny rules without trusting deceptive suffixes', () => {
@@ -785,7 +793,7 @@ describe('gaming open-web source discovery', () => {
     ['search page', 'https://moonring.community/search?q=progression'],
     ['binary file', 'https://moonring.community/downloads/progression.pdf'],
     ['URL shortener', 'https://bit.ly/moonring-guide'],
-    ['content farm', 'https://guides.content-farm.example/moonring-progression'],
+    ['video platform', 'https://www.youtube.com/watch?v=moonring-progression'],
     ['sensitive signed query', 'https://moonring.community/guide?signature=private'],
     [
       'tracking-heavy URL',

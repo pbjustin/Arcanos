@@ -26,7 +26,6 @@ const SEARCH_PATH_PATTERN = /\/(?:search|search-results|results)(?:\/|$)/i;
 const SEARCH_QUERY_PARAM_PATTERN = /^(?:keyword|q|query|search|search_query)$/i;
 const SEARCH_QUERY_ENDPOINT_PATTERN = /^\/(?:index(?:\.(?:php|html?|aspx?))?)?\/?$/i;
 const RAW_URL_CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f-\u009f]/u;
-const CONTENT_FARM_DOMAIN_PATTERN = /(?:^|[.-])(?:clickbait|content-?farm|scraper|seo-?spam|spam)(?:[.-]|$)/i;
 
 export function normalizeGamingSourceDomain(hostname: string): string {
   return hostname.toLowerCase().replace(/^www\./, "").replace(/^\[|\]$/g, "").replace(/\.$/, "");
@@ -187,7 +186,8 @@ export function sanitizeGamingSourceUrl(rawUrl: string, maxUrlChars: number,
     if (GAMING_SEARCH_ENGINE_DOMAINS.some((candidate) => gamingSourceDomainMatches(domain, candidate))) {
       return rejectGamingSourceUrl("source_policy", "search_results");
     }
-    if (GAMING_LOW_SIGNAL_DOMAINS.some((candidate) => gamingSourceDomainMatches(domain, candidate)) || CONTENT_FARM_DOMAIN_PATTERN.test(domain)) {
+    // The reviewed list and the operator's blocklist decide which hosts are left out, never a word in a host's name.
+    if (GAMING_LOW_SIGNAL_DOMAINS.some((candidate) => gamingSourceDomainMatches(domain, candidate))) {
       return rejectGamingSourceUrl("source_policy", "source_category_excluded");
     }
     if (ACCOUNT_PATH_PATTERN.test(policyPath)) return rejectGamingSourceUrl("source_policy", "account_path");
