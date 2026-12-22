@@ -359,6 +359,18 @@ export function gamingExcerptJudgeSpan(chunk: Chunk, source: string, input: Gami
   return spans[0] ?? null;
 }
 
+/** The text of a record as it is read. A list of terms or of questions and answers has one entry a line, and a question stands
+ * above its answer. The record itself runs the entries together, which hides what an answer belongs to. The words and their
+ * order are those of the record. */
+function readableRecord(unit: GamingEvidenceUnit): string {
+  if (unit.kind !== 'definition') return unit.text;
+  const { heading, caption, attribution, qualifiers = [] } = unit.context;
+  const lines = (entry: (field: GamingEvidenceUnit['fields'][number]) => string) =>
+    [heading, caption, attribution && 'Reported by ' + attribution, ...unit.fields.map(entry), ...qualifiers].filter(Boolean);
+  if (lines(({ label, value }) => label + ': ' + value).join('; ') !== unit.text) return unit.text;
+  return lines(({ label, value }) => label + (label.endsWith('?') ? '\n' : ': ') + value).join('\n');
+}
+
 /** Project only server-selected evidence. The caller must separately require
  * a current CLEAR acceptance and bind the ordered projection to its verdict. */
 export function buildGamingJudgeEvidence(knowledge: GamingStoredKnowledgeContext): readonly GamingJudgePassage[] | undefined {
@@ -411,7 +423,7 @@ export function buildGamingJudgeEvidence(knowledge: GamingStoredKnowledgeContext
       }
       // The rows of one table are one passage with a line for each.
       const [first] = units;
-      append({ ...base, text: units.map(unit => unit.text).join('\n'), ...(units.length === 1
+      append({ ...base, text: units.map(readableRecord).join('\n'), ...(units.length === 1
         ? { unitId: first.id, locator: first.provenance.locator, unit: structuredClone(first) } : {}),
         ...(chunk.headingPath?.length ? { headingPath: [...chunk.headingPath] } : {}) });
     } else if (chunk.judgeSpan) {

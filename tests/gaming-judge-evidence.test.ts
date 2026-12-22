@@ -32,6 +32,25 @@ describe('server-owned judge evidence', () => {
     expect(select({ source, evidence: { ...opening.evidence, text: effects.evidence.text } })).toHaveLength(1);
   });
 
+  it('shows each entry of a question-and-answer list on its own line, and a table row as one line', async () => {
+    const { extractGamingHtmlEvidence } = await import('../src/services/gamingHtmlEvidence.js');
+    const { units } = extractGamingHtmlEvidence({ sourceUrl: source.url, contentType: 'text/html', transportTruncated: false, body: '<html><body><article><h1>One save</h1><dl>'
+      + '<dt>What happens if the whole party dies?</dt><dd>The attempt is over. The save turns into a custom game.</dd><dt>Cost of a rest</dt><dd>60 supplies</dd></dl>'
+      + '<table><tr><th>Weapon</th><th>Damage</th></tr><tr><td>Reef spear</td><td>40</td></tr></table></article></body></html>' });
+    const shown = (kind: string) => {
+      const unit = units.find(item => item.kind === kind)!;
+      return { text: unit.text, read: buildGamingJudgeEvidence(knowledge({ ...record(unit.text), evidenceUnits: [unit] }))![0].text };
+    };
+    const list = shown('definition');
+    expect(list.text).toContain('custom game.; Cost of a rest: 60 supplies');
+    expect(list.read.split('\n')).toEqual(['One save', 'What happens if the whole party dies?', 'The attempt is over. The save turns into a custom game.', 'Cost of a rest: 60 supplies']);
+    // Nothing but the separators differs from the bound record.
+    expect(list.read.replace(/[\s:;]+/gu, ' ')).toBe(list.text.replace(/[\s:;]+/gu, ' '));
+    const row = shown('table_row');
+    expect(row.read).toBe(row.text);
+    expect(row.read).not.toContain('\n');
+  });
+
   it('finds a record that holds a blank line, although one of its fragments repeats', () => {
     const text = '. Patch: 1.10. Build: 1.10.1.\n' + step + '\n\nGame: Ochre Coast';
     // Retrieval joins the blocks of a record without their blank lines.
