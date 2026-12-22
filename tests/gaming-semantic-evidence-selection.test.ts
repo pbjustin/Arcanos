@@ -479,6 +479,15 @@ describe('the records a reading is offered', () => {
     expect((await offer('Where do I meet Eurydice?', switched, undefined, 'PlayStation 5')).shown).not.toContain('Eurydice waits');
   });
 
+  it('leave room for the review however large the limit is that an operator sets', async () => {
+    writeRuntimeEnv('ARCANOS_GAMING_WEB_CONTEXT_CHARS', '50000');
+    try {
+      const { shown } = await offer('How do I drink more often before resting?', [['Wardens', filler(140, 'warden')], ['Merchants', filler(140, 'merchant')]]);
+      expect(shown.length).toBeGreaterThan(12_000);
+      expect(shown.length).toBeLessThanOrEqual(20_000);
+    } finally { unsetRuntimeEnv('ARCANOS_GAMING_WEB_CONTEXT_CHARS'); }
+  });
+
   it('stay within the limit an operator sets for web context', async () => {
     writeRuntimeEnv('ARCANOS_GAMING_WEB_CONTEXT_CHARS', '3000');
     try {

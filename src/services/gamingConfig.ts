@@ -43,6 +43,8 @@ export const DEFAULT_GAMING_DISCOVERY_MIN_CANDIDATE_SCORE = 0.45;
 export const DEFAULT_GAMING_DISCOVERY_MIN_EVIDENCE_QUALITY = 0.45;
 export const DEFAULT_GAMING_DISCOVERY_MAX_PROVIDER_RESPONSE_BYTES = 512_000;
 const HARD_MAX_GAMING_WEB_CONTEXT_CHARS = 50_000;
+// With more evidence than this, the review of a long answer would not fit its request.
+const HARD_MAX_GAMING_READING_CONTEXT_CHARS = 20_000;
 const HARD_MAX_GAMING_WEB_CONTEXT_URLS = 32;
 const HARD_MAX_GAMING_WEB_FETCH_TIMEOUT_MS = 30_000;
 const HARD_MAX_GAMING_RAG_SOURCES = 32;
@@ -79,7 +81,7 @@ export function getGamingWebContextMaxChars(): number {
 /** Room for the evidence of one reading. A limit that the operator sets for web context holds here too. */
 export function getGamingReadingContextMaxChars(): number {
   return Math.min(getOptionalEnvIntegerAtLeast("ARCANOS_GAMING_WEB_CONTEXT_CHARS", 0)
-    ?? DEFAULT_GAMING_READING_CONTEXT_CHARS, HARD_MAX_GAMING_WEB_CONTEXT_CHARS);
+    ?? DEFAULT_GAMING_READING_CONTEXT_CHARS, HARD_MAX_GAMING_READING_CONTEXT_CHARS);
 }
 
 export function getGamingWebContextMaxUrls(): number {
