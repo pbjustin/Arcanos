@@ -190,6 +190,70 @@ describe('text that extraction takes out of the prose', () => {
   });
 });
 
+describe('a line that is laid out', () => {
+  const cells = (tag: string, ...values: string[]) => '<tr>' + values.map(value => `<${tag}>${value}</${tag}>`).join('') + '</tr>';
+  const title = (value: string, tag = 'th') => `<tr><${tag} colspan="3">${value}</${tag}></tr>`;
+  const bosses = (names: number, weakness: string) => Array.from({ length: names }, (_, index) => cells('td', `${weakness} boss ${index + 1}`, weakness, '')).join('');
+  /** Every line of a passage that names the thing. */
+  const about = async (body: string, thing: string) => (await read(page(intro + body))).passages.filter(lines => lines.some(line => line.includes(thing)));
+
+  it.each(['th', 'td'])('names its own section of a long table, whichever part of the table a passage holds (%s)', async tag => {
+    const [lines] = await about(`<table>${cells('th', 'Boss', 'Weakness', 'Loot')}${title('Hard mode', tag)}${bosses(14, 'frost')}${title('Normal mode', tag)}${bosses(16, 'fire')}</table>`, 'fire boss 16');
+    expect(lines).toContain('Normal mode: Boss: fire boss 16; Weakness: fire; Loot: \u2013');
+    expect(lines.filter(line => line.includes('fire boss') && !line.startsWith('Normal mode: '))).toEqual([]);
+  });
+
+  it('is left out where a long table does not say what its columns are', async () => {
+    const rows = (count: number) => Array.from({ length: count }, (_, index) => cells('td', `Boss ${index}`, 'fire and lightning damage', 'frost and poison damage')).join('');
+    const headed = (count: number) => '<table>' + cells('td', 'Boss', 'Normal mode', 'Hard mode') + rows(count) + '</table>';
+    expect((await about(headed(3), 'Boss 2'))[0]).toEqual(expect.arrayContaining(['Boss | Normal mode | Hard mode', 'Boss 2 | fire and lightning damage | frost and poison damage']));
+    expect(await about(headed(60), 'Boss 2')).toEqual([]);
+  });
+
+  it('never stands under the heading of a section that has ended', async () => {
+    const passages = await about('<section><h2>Hard mode</h2><p>Bosses change.</p><table><tr><td>Brannoch</td><td>lightning</td></tr></table></section><section><p>Weak points:</p><table><tr><td>Ossa</td><td>frost</td></tr></table></section>', 'Ossa');
+    expect(passages.flat()).not.toContain('Hard mode');
+  });
+
+  it.each(['<div role="heading" aria-level="2">Hard mode</div>', '<p><b>Hard mode</b></p>'])('stands under what is set as a heading: %s', async heading => {
+    const [lines] = await about(`<h2>Normal mode</h2><p>Ossa roams.</p>${heading}<p>The list of bosses.</p><table><tr><td>Brannoch</td><td>frost</td></tr></table>`, 'Brannoch');
+    expect(lines.join(' ')).toMatch(/Hard mode.*Brannoch/u);
+  });
+
+  const only = 'These values hold only in hard mode. ' + 'The harbour is quiet at night. '.repeat(70);
+  it.each([
+    ['footer', `<table><tr><td>Rope</td><td>120 coins</td></tr><tfoot><tr><td colspan="2">${only}</td></tr></tfoot></table>`],
+    ['footer of a table with headers', `<table>${cells('th', 'Item', 'Price')}<tr><td>Rope</td><td>120 coins</td></tr><tfoot><tr><td colspan="2">${only}</td></tr></tfoot></table>`],
+    ['caption', `<table><caption>${only}</caption><tr><td>Rope</td><td>120 coins</td></tr></table>`],
+    ['cell', `<table><tr><td>Rope</td><td>120 coins.</td><td>${only}</td></tr></table>`]
+  ])('is left out where its %s does not fit beside it', async (_label, body) => {
+    expect(await about(body, 'Rope')).toEqual([]);
+  });
+
+  it.each([
+    ['a cell that reaches into the next group of rows', `<table><thead>${cells('th', 'Boss', 'Normal', 'Hard')}</thead><tbody><tr><td>Ossa</td><td rowspan="3">fire</td><td></td></tr></tbody><tbody>${cells('td', 'Zell', 'frost', 'ice')}</tbody></table>`],
+    ['a cell down to the end of its group', '<table><tr><td rowspan="0">Zell</td><td>one</td><td>fire</td></tr><tr><td>two</td><td>frost</td></tr></table>'],
+    ['two cells in one place', '<table><tr><td>Boss</td><td rowspan="2">Zell</td></tr><tr><td colspan="2">Ossa</td></tr></table>'],
+    ['new headers in the middle', `<table>${cells('th', 'Item', 'Price')}${cells('td', 'Rope', '3')}${cells('th', 'Item', 'Weight')}${cells('td', 'Zell oil', '5')}</table>`]
+  ])('is never read by a header that is not its own: %s', async (_label, body) => {
+    for (const line of (await about(body, 'Zell')).flat()) expect(line).not.toMatch(/Normal: fire|Price: 5|Hard: frost/u);
+    expect((await about(body, 'Zell')).flat().filter(line => /^Zell \| (?:fire|one) \| (?:frost|fire)/u.test(line))).toEqual([]);
+  });
+
+  it.each(['<table><tr><td>Rope</td><td>3</td></tr><tr hidden><td>Ossa</td><td>ice</td></tr></table>', '<ul><li>Rope: 3; new</li><li hidden>Ossa: ice; old</li></ul>', '<template><table><tr><td>Ossa</td><td>ice</td></tr></table></template>',
+    '<table><tr><td>Rope</td><td>3</td></tr><tr style="display: none"><td>Ossa</td><td>ice</td></tr></table>', '<table><tr><td>Rope</td><td><del>Ossa</del> 3</td></tr></table>', '<p>The boss is <s>Ossa</s> Zell.</p>'])('holds nothing that the page hides or strikes out: %s', async body => {
+    expect((await read(page(intro + body))).lines.join('\n')).not.toContain('Ossa');
+  });
+
+  it('keeps the number of a note apart from a value', async () => {
+    expect((await about('<table><tr><td>Rope</td><td>120<sup>2</sup></td></tr></table>', 'Rope'))[0]).toContain('Rope | 120 2');
+  });
+
+  it.each([['<p>Previously, in the closed beta these were the prices.</p>', '', 'Previously, in the closed beta these were the prices.'], ['', '<p>Prices are in coins.</p><p>* Only on market days.</p>', '* Only on market days.']])('stands beside the sentence that dates or limits it (%s%s)', async (before, after, note) => {
+    expect((await about(`${before}<table><tr><td>Rope*</td><td>120 coins</td></tr></table>${after}`, 'Rope*'))[0].join(' ')).toContain(note);
+  });
+});
+
 describe('a list whose items are links', () => {
   const links = (...names: string[]) => `<ul>${names.map(name => `<li><a href="/wiki/${encodeURIComponent(name)}">${name}</a></li>`).join('')}</ul>`;
 
@@ -330,9 +394,9 @@ describe('a record in the data of a page', () => {
     expect((await matched(page(intro + embedded), 'What does the Ember Blade cost?')).text).not.toContain(row);
   });
 
-  it('stands below its heading, with the sentences of the page that restrict it', async () => {
+  it('stands below the sentences of the page that restrict it, and below no heading: a script may stand anywhere', async () => {
     const { passages } = await read(page(`${intro}<h2>Blades</h2><p>These prices are not valid on market days.</p>${data([{ name: 'Ember Blade', price: '120 coins' }, { name: 'Ash Bow', price: '90 coins' }])}`), 'What does the Ember Blade cost?');
-    expect(passages).toContainEqual(['Blades', 'These prices are not valid on market days.', 'name: Ember Blade; price: 120 coins', 'name: Ash Bow; price: 90 coins']);
+    expect(passages).toContainEqual(['These prices are not valid on market days.', 'name: Ember Blade; price: 120 coins', 'name: Ash Bow; price: 90 coins']);
   });
 
   it.each<[string, string]>([

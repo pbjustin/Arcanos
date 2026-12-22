@@ -80,6 +80,8 @@ const PARAGRAPH_IDENTITY_FIELD = /^(Game|Edition)\s*:\s*([^;.!?\n]*?)(?=\s+(?:Ga
 const APPLICABILITY_LIST_LABEL = /^(Platforms?|Regions?|Editions?|Patch(?:es)?|Versions?|Source use|Usage restrictions)\s*:?$/iu;
 interface ApplicabilityListLabel { label: string; complete: boolean; preserveOnly: boolean; exhausted?: true }
 const APPLICABILITY_LAYOUT_LIMITS = Object.freeze({ ancestors: 16, siblings: 32 });
+/** Words that make a sentence stand beside the rows of its page. They decide nothing. */
+const RESTRICTS = new RegExp(`${QUALIFIER.source}|\\b(?:only|unless|except|requires?|must|hold|apply|applies)\\b`, 'iu');
 const INLINE_TEXT = 'a,abbr,b,bdi,br,cite,code,em,i,img,kbd,mark,q,s,small,span,strong,sub,sup,time,u,var';
 const STRUCTURED_BLOCKS = 'h1,h2,h3,h4,h5,h6,table,ul,ol,dl';
 const EMPTY_CELL = '\u2013';
@@ -468,6 +470,8 @@ export const GAMING_PLACED_TEXT_LIMITS = Object.freeze({ rowChars: 900, besideCh
 export interface GamingPlacedText {
   /** Its rows or items. `shown` marks one that a whole record or the prose shows already. It is laid out beside the others only. */
   rows: readonly { text: string; shown?: boolean }[];
+  /** A row does not say by itself what it is about, as in a table without headers. The rows are laid out all together or not at all. */
+  together?: boolean;
   caption?: string; footer?: string;
   /** What it stands under: headings, a reporter. And where the nearest of these headings stands. */
   under?: readonly string[]; underAt?: number;
@@ -486,8 +490,8 @@ export interface GamingPlacedText {
  * record without fields, which only a reading of the evidence is shown: those lanes use a record by its fields.
  *
  * It is laid out as it stands on the page, a line for each row, below its headings and between the text beside it. The sentences
- * that may restrict it are added in their place, the nearest first, as far as there is room. A row that cannot be shown whole is
- * left out. So are rows that say which game or edition they are about: every lane reads the scope of a page from its text, and
+ * that may restrict it are added in their place, the nearest first, as far as there is room. A row that cannot be shown whole, or
+ * not with its caption, footer and headings, is left out. So are rows that say which game or edition they are about: every lane reads the scope of a page from its text, and
  * what no lane had seen must not decide that. Small tables and lists share one text, because a reading is shown only a few. One
  * without a heading or a lead-in of its own never stands under those of another.
  */
@@ -500,26 +504,20 @@ export function placeGamingText(blocks: readonly GamingPlacedText[], { statesSco
   for (const block of [...blocks].sort((left, right) => left.at - right.at)) {
     const groups: Array<{ rows: string[]; size: number; shown: boolean }> = [];
     for (const { text: row, shown = false } of block.rows) {
-      // A long row goes on with the words it opens with, so that no part of it loses what it is about.
-      const opening = /^[^;]{1,160};|^[^:]{1,80}:/u.exec(row)?.[0] ?? '';
-      const parts = row.length > rowChars ? row.split(/(?<=[.!?;])\s+/u) : [row];
-      for (const [index, part] of parts.entries()) {
-        const last = groups.at(-1);
-        if (last && last.size + part.length < rowChars) {
-          last.rows.push(part); last.size += part.length + 1; last.shown &&= shown;
-          continue;
-        }
-        const first = index && opening && !part.startsWith(opening) ? `${opening} \u2026 ${part}` : part;
-        groups.push({ rows: [first], size: first.length, shown });
-      }
+      const last = groups.at(-1);
+      if (last && (block.together || last.size + row.length < rowChars)) { last.rows.push(row); last.size += row.length + 1; last.shown &&= shown; }
+      else groups.push({ rows: [row], size: row.length, shown });
     }
     for (const group of groups) {
       if (group.shown || group.size >= whole || statesScope([block.caption ?? '', ...group.rows, block.footer ?? ''].filter(Boolean), pageTitle)) continue;
       let room = whole - group.size;
-      const take = (line: string | undefined): line is string => Boolean(line) && line!.length < room && !group.rows.includes(line!) && (room -= line!.length + 1) > 0;
-      const under = [...block.under ?? []].filter(take);
-      const head = [block.caption, block.above].filter(take);
-      const tail = [block.footer, block.below].filter(take);
+      // What stands over or under the rows can restrict them. Rows for which it has no room are not laid out without it.
+      const lines = (wanted: ReadonlyArray<string | undefined>) => wanted.filter((line): line is string => Boolean(line) && !group.rows.includes(line!));
+      const under = lines(block.under ?? []);
+      const head = lines([block.caption, block.above]);
+      const tail = lines([block.footer, block.below]);
+      room -= [...under, ...head, ...tail].reduce((size, line) => size + line.length + 1, 0);
+      if (room < 0) continue;
       const piece = { block, under, head, rows: group.rows, tail, size: whole - room };
       // Pages print the same list twice, for a wide and for a narrow screen.
       const text = [...under, ...head, ...group.rows, ...tail].join('\n');
@@ -527,7 +525,7 @@ export function placeGamingText(blocks: readonly GamingPlacedText[], { statesSco
       known.add(text);
       const pack = packs.at(-1);
       const led = (part: Piece) => part.under.length + part.head.length > 0;
-      if (pack && (led(piece) || !pack.pieces.some(led)) && pack.size + piece.size < rowChars) { pack.pieces.push(piece); pack.size += piece.size + 1; }
+      if (pack && (piece.under.length > 0 || !pack.pieces.some(part => part.under.length)) && (led(piece) || !pack.pieces.some(led)) && pack.size + piece.size < rowChars) { pack.pieces.push(piece); pack.size += piece.size + 1; }
       else packs.push({ pieces: [piece], size: piece.size });
     }
   }
@@ -1042,7 +1040,16 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
   /** A whole record is shown as it is. One that names the game and nothing else is a label of the page and no gameplay. */
   const isShown = (unit: GamingEvidenceUnit | undefined): boolean => unit !== undefined
     && (isGamingReadableUnit(unit) || unit.fields.every(field => /^Game$/iu.test(field.label)));
-  const pageHeadings = $('h1,h2,h3,h4,h5,h6').toArray().filter(heading => eligible($, heading));
+  /** A paragraph that is bold as a whole is set like a heading. It stands below every real one. */
+  const boldLine = (element: Element) => { const own = text($(element).text()); return own.length > 0 && own.length <= 80 && text($(element).children('b,strong').text()) === own; };
+  const pageHeadings = $(input.reading ? 'h1,h2,h3,h4,h5,h6,[role="heading"],p,div' : 'h1,h2,h3,h4,h5,h6').toArray()
+    .filter(heading => ($(heading).is('h1,h2,h3,h4,h5,h6,[role="heading"]') || boldLine(heading) && !$(heading).closest('table,ul,ol,dl').length) && eligible($, heading));
+  const headingPlaces = pageHeadings.map(heading => {
+    const level = $(heading).is('h1,h2,h3,h4,h5,h6') ? Number((heading as cheerio.TagElement).name.slice(1)) : Number($(heading).attr('aria-level')) || ($(heading).is('[role="heading"]') ? 2 : 6.5);
+    return { heading, at: elementIndex.get(heading)!, level, highest: level, owner: $(heading).closest('section,article,main,figure').get(0) };
+  });
+  // The highest level up to each heading: above it nothing is left to find.
+  headingPlaces.forEach((place, index) => { place.highest = Math.min(place.level, headingPlaces[index - 1]?.highest ?? 7); });
   const pageTitle = pageHeadings.filter(heading => $(heading).is('h1'));
   /** The headings an element stands under, and where the nearest stands. The one title of a page is left out: every source is shown with it. */
   function headingsAbove(element: Element): { path: string; at?: number } {
@@ -1051,9 +1058,10 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
     const path: string[] = [];
     let at: number | undefined;
     let level = 7;
-    for (const heading of pageHeadings.filter(item => elementIndex.get(item)! < start).reverse()) {
-      const depth = Number((heading as cheerio.TagElement).name.slice(1));
-      const owner = $(heading).closest('section,article,main,figure').get(0);
+    let last = headingPlaces.length;
+    for (let low = 0; low < last;) { const middle = (low + last) >> 1; if (headingPlaces[middle].at < start) low = middle + 1; else last = middle; }
+    for (let index = last - 1; index >= 0 && headingPlaces[index].highest < level; index--) {
+      const { heading, level: depth, owner } = headingPlaces[index];
       if (depth >= level || owner && !around.has(owner)) continue;
       level = depth;
       if (pageTitle.length === 1 && heading === pageTitle[0]) continue;
@@ -1062,14 +1070,15 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
     }
     return { path: path.join(' > '), at };
   }
-  /** A sentence that every lane leaves out as a mere reference to another game. */
-  const refersElsewhere = (sentence: string) => selectGamingGameScopedDocument({ text: sentence, publicUrl: '' }, '').status === 'projected';
   /** The text right beside a table or list, up to the next block. Plain wrappers around it are looked through. */
   function textBeside(element: Element, side: 'prev' | 'next'): string {
     for (let node: Element | null = element; node && !$(node).is('body,article,main,section,figure,li,dd,dt,td,th'); node = node.parent) {
       const run: string[] = [];
       let block = '';
+      let beside = 0;
       for (let sibling = node[side]; sibling && !block; sibling = sibling[side]) {
+        // More than this is no text beside a list. It stays in the prose.
+        if (++beside > 200) return '';
         const own = $(sibling);
         if (sibling.type === 'comment' || own.is(`script,style,template,noscript,${EXCLUDED}`)) continue;
         if (sibling.type === 'text' || own.is(INLINE_TEXT)) { run.push(own.is('br') ? ' ' : own.text()); continue; }
@@ -1077,7 +1086,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
         if (own.is(STRUCTURED_BLOCKS) || own.find(STRUCTURED_BLOCKS).length) return '';
         block = text(own.text());
       }
-      const sentences = sentencesOf(text((side === 'prev' ? run.reverse() : run).join('')) || block).filter(sentence => sentence && !refersElsewhere(sentence));
+      const sentences = sentencesOf(text((side === 'prev' ? run.reverse() : run).join('')) || block).filter(Boolean);
       let size = 0;
       const near = (side === 'prev' ? sentences.reverse() : sentences).filter(sentence => (size += sentence.length + 1) <= GAMING_PLACED_TEXT_LIMITS.besideChars);
       if (near.length) return (side === 'prev' ? near.reverse() : near).join(' ');
@@ -1088,12 +1097,14 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
   /** The sentences outside of tables and lists that may restrict a record, with the section and the discussion post that hold them. */
   let restrictions: Array<{ at: number; text: string; section?: Element; post?: Element | null }> | undefined;
   const readRestrictions = () => restrictions ??= $(qualifierSelector).toArray().flatMap(block => {
-    if (!qualifierBlock(0, block) || !QUALIFIER.test(qualifierText(block))) return [];
+    if (!qualifierBlock(0, block)) return [];
+    const footnote = /^[*\u2020\u2021\u00a7]/u.test(qualifierText(block));
+    if (!footnote && !RESTRICTS.test(qualifierText(block))) return [];
     const node = $(block);
     if (node.closest(`${GAMING_DOCUMENT_FURNITURE_SELECTOR},blockquote,table:not([role="presentation"]),ul,ol,dl`).length) return [];
     const place = { at: elementIndex.get(block)!, section: node.closest('section,article,main,figure').get(0),
       ...(node.closest(UNRELATED_DISCUSSION).length ? { post: node.closest(DISCUSSION).get(0) ?? null } : {}) };
-    return sentencesOf(qualifierText(block)).filter(sentence => QUALIFIER.test(sentence) && !refersElsewhere(sentence))
+    return sentencesOf(qualifierText(block)).filter(sentence => footnote || RESTRICTS.test(sentence))
       .map(sentence => ({ ...place, text: sentence }));
   });
   const sourceEnd = input.body.trimEnd().length;
@@ -1110,7 +1121,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
   type PlacedRow = { text: () => string; shown?: boolean };
   /** Keep the rows or items of a table or list to lay them out where no whole record shows them. See placeGamingText. */
   function showInPlace(element: Element, rows: PlacedRow[], unitContext: GamingEvidenceUnit['context'],
-    strategy: GamingEvidenceUnit['provenance']['strategy'], caption = '', footer = '') {
+    strategy: GamingEvidenceUnit['provenance']['strategy'], caption = '', footer = '', together = false) {
     // Where the source ends inside of it, its last row or what follows may be missing.
     const cutOff = !closed(element) && ((element as LocatedElement).sourceCodeLocation?.endOffset ?? 0) >= sourceEnd;
     if (!input.reading || rows.every(row => row.shown) || cutOff || !intactTransportScope(element) || $(element).closest('header').length
@@ -1119,7 +1130,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
       || blocks.length >= limit.lists || deadlineExpired()) return;
     const place = placeOf(element);
     blocks.push({ rows: rows.map(row => ({ text: row.text(), shown: row.shown })).filter(row => /[\p{L}\p{N}]/u.test(row.text)),
-      caption, footer, above: textBeside(element, 'prev'), below: textBeside(element, 'next'), ...place, scope: unitContext.scope,
+      caption, footer, together, above: textBeside(element, 'prev'), below: textBeside(element, 'next'), ...place, scope: unitContext.scope,
       provenance: { sourceUrl: input.sourceUrl, strategy, locator: `${strategy}:element:${place.at}`, representation: 'html_dom' } });
   }
 
@@ -1161,6 +1172,13 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
       { scope: `paragraph:${index}` }, reasons);
   }
 
+  // A reading must not take for the page what its reader does not see or what is struck out. The checks of the whole page are done.
+  if (input.reading) {
+    $('template,tr[hidden],li[hidden],dt[hidden],dd[hidden],td[hidden],th[hidden],tr[aria-hidden="true"],li[aria-hidden="true"],td[aria-hidden="true"],del,s,strike').remove();
+    $('table [style],li[style],p[style],tr[style]').filter((_, element) => /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/iu.test($(element).attr('style') ?? '')).remove();
+    // "120" with a note 2 is not 1202.
+    $('sup').prepend(' ');
+  }
   result.attempts.push('html_table');
   const tables = $('table').toArray();
   for (const table of tables) {
@@ -1198,6 +1216,8 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
     });
     if (rows.length > limit.rowsPerTable) { result.truncated = true; fail('extraction_budget_exhausted'); }
     let invalidSpan = false;
+    // A cell whose place is not certain can put a value under the wrong header. Such a table is not laid out.
+    let uncertainSpan = false;
     for (const [rowIndex, row] of rows.slice(0, limit.rowsPerTable).entries()) {
       grid[rowIndex] ??= [];
       rowReasons[rowIndex] = [];
@@ -1210,6 +1230,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
           return raw === undefined ? 1 : /^\d{1,3}$/.test(raw) ? Number(raw) : 0;
         };
         let rowSpan = span('rowspan'); let colSpan = span('colspan');
+        if (input.reading && (rowSpan < 1 || colSpan < 1 || rowSpan > 1 && rows.slice(rowIndex, rowIndex + rowSpan).some(other => $(other).parent().get(0) !== $(row).parent().get(0)))) invalidSpan = uncertainSpan = true;
         if (rowSpan < 1 || colSpan < 1 || rowSpan > limit.span || colSpan > limit.span || column + colSpan > limit.columns
           || rowIndex + rowSpan > Math.min(rows.length, limit.rowsPerTable) || expandedCells + rowSpan * colSpan > limit.expandedCells) {
           invalidSpan = true;
@@ -1223,7 +1244,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
         for (let down = 0; down < rowSpan; down++) {
           grid[rowIndex + down] ??= [];
           for (let across = 0; across < colSpan; across++) {
-            if (grid[rowIndex + down][column + across]) invalidSpan = true;
+            if (grid[rowIndex + down][column + across]) invalidSpan = uncertainSpan = true;
             grid[rowIndex + down][column + across] = { element: cell, row: rowIndex, column, colSpan };
             expandedCells++;
           }
@@ -1236,13 +1257,26 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
     const sideBySide = () => Array.from(grid, cells => ({ text: () => Array.from(cells ?? [], cell => printed(cell?.element)).join(' | ') }));
     if (invalidSpan || bare) {
       if (invalidSpan) fail('ambiguous_field_mapping');
-      showInPlace(table, sideBySide(), unitContext, 'html_table', caption, footerText);
+      if (!uncertainSpan) showInPlace(table, sideBySide(), unitContext, 'html_table', caption, footerText, true);
       continue;
     }
     // A header across the whole width is a title of the table, not of a column.
     const width = Math.max(0, ...grid.map(cells => cells?.length ?? 0));
     let headerRows = 0;
     while (headerRows < grid.length && grid[headerRows]?.length && grid[headerRows].every((cell) => cell && $(cell.element).is('th') && $(cell.element).attr('scope') !== 'row')) headerRows++;
+    // A line across the whole width opens a section: "Hard mode". Each row below it is shown with it. Another row of headers
+    // in the middle changes what the columns mean, and no record is made of such a table.
+    const across = (cells: typeof grid[number] | undefined) => input.reading && width > 1 && cells?.[0] && cells[0].colSpan >= width ? cells[0] : undefined;
+    let titleRows = 0;
+    while (titleRows < headerRows && across(grid[titleRows])) titleRows++;
+    let section = grid.slice(titleRows, headerRows).map(cells => across(cells)).filter(Boolean).map(cell => whole(cell!.element)).join(' > ');
+    const columnHeaderRows = grid.slice(0, headerRows).filter((cells, index) => index < titleRows || !across(cells));
+    if (input.reading && headerRows && grid.slice(headerRows).some(cells => cells && cells.length > 1 && !across(cells)
+      && cells.every(cell => cell && $(cell.element).is('th') && $(cell.element).attr('scope') !== 'row'))) {
+      fail('ambiguous_field_mapping');
+      showInPlace(table, sideBySide(), unitContext, 'html_table', caption, footerText, true);
+      continue;
+    }
     // Without column-record boundaries, an omitted property row can qualify
     // the entire table. Explicit headers cannot make its inspected prefix whole.
     if (!headerRows && rows.length > limit.rowsPerTable) markContext(scope, 'required_context_missing');
@@ -1265,7 +1299,9 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
       const fields: Fields = [];
       const reasons = [...(rowReasons[rowIndex] ?? [])];
       if (headerRows && cells.length < Math.max(...grid.slice(0, headerRows).map((headerRow) => headerRow.length))) reasons.push('incomplete_record');
-      const qualifiers = [...(unitContext.qualifiers ?? [])];
+      const opens = across(cells);
+      if (opens) section = '';
+      const qualifiers = [...(unitContext.qualifiers ?? []), ...(section ? [section] : [])];
       const shownCells: Array<() => string> = [];
       const footnotes: string[] = [];
       const visited = new Set<Element>();
@@ -1278,7 +1314,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
         if (!closed(cell.element)) reasons.push('content_truncated');
         const explicit = ($(cell.element).attr('headers') ?? '').split(/\s+/).filter(Boolean);
         const columnHeaders = explicit.length ? explicit.map((id) => headers.get(id)?.length === 1 ? headers.get(id)![0] : undefined)
-          : rowHeader ? [rowHeader] : grid.slice(0, headerRows).map((headerRow) => headerRow[column]?.element);
+          : rowHeader ? [rowHeader] : columnHeaderRows.map((headerRow) => headerRow[column]?.element);
         if (explicit.length && columnHeaders.some((header) => !header)) reasons.push('ambiguous_field_mapping');
         if ($(cell.element).find('table,ul,ol,dl').length || columnHeaders.some((header) => header && $(header).find('table,ul,ol,dl').length)) reasons.push('required_context_missing');
         if (columnHeaders.some((header) => header && $(header).find('blockquote').length)) reasons.push('ambiguous_field_mapping', 'quoted_content_ambiguous');
@@ -1289,7 +1325,7 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
         shownCells.push(() => {
           // A cell across several columns has the headers of each. One across the whole row is a line between the rows.
           const headed = explicit.length || rowHeader ? label : cell.colSpan >= width ? ''
-            : unique(Array.from({ length: cell.colSpan }, (_, offset) => labelOf(grid.slice(0, headerRows).map(headerRow => headerRow[column + offset])
+            : unique(Array.from({ length: cell.colSpan }, (_, offset) => labelOf(columnHeaderRows.map(headerRow => headerRow[column + offset])
               .filter(header => header && header.colSpan < width).map(header => header!.element)))).join(', ');
           return (headed && `${headed}: `) + printed(cell.element);
         });
@@ -1305,7 +1341,9 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
           footnotes.push(qualifier);
         });
       }
-      const row: PlacedRow = { text: () => [...shownCells.map(cell => cell()), ...unique(footnotes)].join(headerRows || rowHeader ? '; ' : ' | ') };
+      const opened = section;
+      if (opens) section = whole(opens.element);
+      const row: PlacedRow = { text: () => (opened ? `${opened}: ` : '') + [...shownCells.map(cell => cell()), ...unique(footnotes)].join(headerRows || rowHeader ? '; ' : ' | ') };
       placed.push(row);
       if (propertyTable) {
         propertyFields.push(...fields); propertyReasons.push(...reasons); propertyQualifiers.push(...qualifiers);
@@ -1317,8 +1355,8 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
       for (const row of placed) row.shown = shown;
     }
     // A table of header cells alone has no record.
-    const titles = grid.slice(0, headerRows).flatMap(([cell]) => cell && cell.colSpan >= width && placed.length ? [whole(cell.element)] : []);
-    showInPlace(table, placed.length ? placed : sideBySide(), unitContext, 'html_table', [caption, ...titles].filter(Boolean).join(' > '), footerText);
+    const titles = grid.slice(0, input.reading ? titleRows : headerRows).flatMap(([cell]) => cell && cell.colSpan >= width && placed.length ? [whole(cell.element)] : []);
+    showInPlace(table, placed.length ? placed : sideBySide(), unitContext, 'html_table', [caption, ...titles].filter(Boolean).join(' > '), footerText, !headerRows && !propertyTable);
   }
 
   result.attempts.push('html_list', 'html_definition');
@@ -1466,13 +1504,14 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput &
       const record = addUnit('list_item', fields, item, 'html_list', { ...unitContext, scope: `${scope}/item:${itemIndex}` }, reasons);
       row.shown &&= isShown(record);
     }
-    const items = linkedItems.get(list) ?? $(list).children('li').toArray();
+    const items = (linkedItems.get(list) ?? $(list).children('li').toArray()).filter(item => !$(item).is('[hidden],[aria-hidden="true"]'));
     showInPlace(list, items.slice(0, limit.units).map(item => rowOf.get(item) ?? { text: () => whole(item) }), unitContext, 'html_list');
   }
   const scripts = new Map(embeddedRows.length ? $('script').toArray().map(script => [(script as LocatedElement).sourceCodeLocation?.startOffset, script]) : []);
   for (const { scriptAt, rows, scope, strategy } of embeddedRows) {
     const script = scripts.get(scriptAt);
-    if (script) blocks.push({ rows: rows.map(row => ({ text: row })), ...placeOf(script), scope,
+    // The place of a script says nothing about its data: the last heading of the page is not theirs.
+    if (script) blocks.push({ rows: rows.map(row => ({ text: row })), ...placeOf(script), under: [], underAt: undefined, scope,
       provenance: { sourceUrl: input.sourceUrl, strategy, locator: scope, representation: 'json_pointer', jsonOnly: true } });
   }
   if (input.reading && blocks.length) result.readingUnits = placeGamingText(blocks, input.reading, [rawTitle, ...pageTitle.map(heading => $(heading).text())].join('\n'));
