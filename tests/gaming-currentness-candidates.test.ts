@@ -150,14 +150,14 @@ describe('required official companion acquisition shares the currentness operati
     { id: 'prism-status-secondary', game: syntheticGame, hosts: ['prism.test'], path: '/status-secondary', pathMatch: 'exact',
       category: 'official_status', currentness: 'live_status', durableAllowed: false, autoStoreAllowed: false }
   ];
-  function setup(requiredUrl = officialArticle, requiredRules = ['prism-release']) {
+  function setup(requiredUrl = officialArticle, requiredRules = ['prism-release'], articleBody = '') {
     mockHttp.mockImplementation(async (url: string) => {
       const index = new URL(String(url)).pathname === '/updates/current';
       return { headers: { 'content-type': 'text/html' }, data: `<html><title>${syntheticGame} ${index ? 'current update index' : 'release notes'}</title><body><article>
         Game: ${syntheticGame}. ${index ? 'Current patch: 2.4.1. Current build: Hotfix-B.' : 'Patch: 2.4.1. Build: Hotfix-B.'}
         Effective from: ${effective}. Platforms: all. Regions: all.
         These official ${syntheticGame} release notes describe the current update, applicable equipment changes, and the release available for online play.
-        </article></body></html>` };
+        ${index ? '' : articleBody}</article></body></html>` };
     });
     const resolveDocument = jest.fn(resolveGamingDocument);
     const sourcePolicy = (url: string, scopedGame: string) => assessGamingSourcePolicy(url, scopedGame, rules);
@@ -173,10 +173,10 @@ describe('required official companion acquisition shares the currentness operati
       };
       return freshness;
     };
-    const evaluate = (urls: string[], overrides: Record<string, unknown> = {}) => evaluateGamingHybridCandidates({
+    const evaluate = (urls: string[], overrides: Record<string, unknown> = {}, reading = {}) => evaluateGamingHybridCandidates({
       game: syntheticGame, prompt: 'What is a good build now?', mode: 'build', discoveryType: 'currentness_verification',
       candidates: urls.map(url => ({ url })), ...overrides
-    }, context, { resolveDocument, sourcePolicy, extractFreshness });
+    }, { ...context, ...reading }, { resolveDocument, sourcePolicy, extractFreshness });
     return { evaluate, resolveDocument };
   }
   it('acquires a generic adapter-declared article without a game-specific branch or another caller operation', async () => {
@@ -191,6 +191,17 @@ describe('required official companion acquisition shares the currentness operati
       adapterVersion: GAMING_CURRENTNESS_ADAPTER_VERSION, status: 'incomplete'
     });
     expect(combineGamingCurrentnessEvidence(result.accepted.map(item => item.freshness), new Date())[0].currentnessMetadata?.status).toBe('verified');
+  });
+  it('keeps every record of the release article where it can be read, and those that share words with the question elsewhere', async () => {
+    const quiet = Array.from({ length: 60 }, (_, step) => `Fixed the lantern of ward ${step} so that it no longer flickers beside the northern stair.`).join(' ');
+    const { evaluate } = setup(officialArticle, ['prism-release'], `<h2>Wards</h2><p>${quiet}</p><h2>Bows</h2><p>Arrows now fly 20% faster.</p>`);
+    const asked = { mode: 'guide', prompt: 'What changed for archers in the latest patch?', protocolVersion: 'gaming-hybrid-v2' };
+    const kept = async (reading = {}) => (await evaluate([officialIndex], asked, reading)).accepted
+      .find(item => item.publicUrl === officialArticle)!.evidenceRecords!.map(record => record.searchText).join('\n');
+    const read = await kept({ evidenceReading: true });
+    expect(read).toContain('Arrows now fly 20% faster.');
+    expect(read).toContain('ward 59');
+    expect(await kept()).not.toContain('Arrows now fly 20% faster.');
   });
   it('does not refetch a required article already present in the caller candidate list', async () => {
     const { evaluate, resolveDocument } = setup();

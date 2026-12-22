@@ -629,8 +629,10 @@ export async function evaluateGamingHybridCandidates(
       const requestRequirements = v2 ? (requirements ??= buildGamingRequestRequirements(input)) : [];
       const overviewOnly = (chunk: { text: string; evidenceUnits?: readonly unknown[] }) => !chunk.evidenceUnits?.length
         && isGamingDocumentOverviewOnly(chunk.text, document.metadata, input.game);
-      const passages = evidenceReading ? joinGamingTableRows(chunks.text, chunks.chunks) : chunks.chunks;
-      let records = passages.filter(chunk => evidenceReading || !overviewOnly(chunk)).map(chunk => ({
+      // A release article that verification brings in can be read as well, when the closed report cannot print the answer.
+      const readsRecords = evidenceReading || v2 && context.evidenceReading === true && policy.currentness === 'article';
+      const passages = readsRecords ? joinGamingTableRows(chunks.text, chunks.chunks) : chunks.chunks;
+      let records = passages.filter(chunk => readsRecords || !overviewOnly(chunk)).map(chunk => ({
         recordId: `${candidateId}:${chunk.ordinal}`, recordType: input.mode === 'guide' ? 'guide' as const : input.mode === 'build' ? 'build' as const : 'meta' as const,
         title: document.metadata.title ?? null, searchText: chunk.text,
         normalized: { text: chunk.text, ...(chunk.evidenceUnits?.length ? { evidenceUnits: chunk.evidenceUnits } : {}), chunk: { ordinal: chunk.ordinal, totalChunks: chunk.totalChunks,
@@ -647,7 +649,7 @@ export async function evaluateGamingHybridCandidates(
       }));
       // Shared words order the records of a source whose evidence is read. They refuse none: a page that answers
       // in other words is still read, from its beginning when nothing ranks higher.
-      records = evidenceReading ? records.map(record => ({ ...record, relevance: Math.max(record.relevance, MIN_READ_RELEVANCE) }))
+      records = readsRecords ? records.map(record => ({ ...record, relevance: Math.max(record.relevance, MIN_READ_RELEVANCE) }))
         .sort((left, right) => right.relevance - left.relevance || left.normalized.chunk.ordinal - right.normalized.chunk.ordinal)
         .slice(0, MAX_READ_RECORDS) : records.filter(record => record.relevance >= 0.25);
       if (suggested.length) for (const record of records)
