@@ -114,6 +114,25 @@ describe('an answer from a stored page', () => {
     expect(body.answer).toBeUndefined();
   });
 
+  it.each([['is withheld when', true], ['is delivered unless', false]])('%s the page says at its beginning, far from the passage, that it describes the demo', async (_case, demo) => {
+    const about = `This ${game} guide describes the demo, in which every creature has other weaknesses.`;
+    const long = ['# Notes on the northern cliffs', demo ? about : `This ${game} guide describes the northern cliffs.`, '## Watch posts', posts(900), '## What stops a wyrm', cure].join('\n\n');
+    const [first] = rows;
+    rows = (await chunkGamingDocument(long)).chunks.map(({ text, ordinal, totalChunks, startChar, endChar, headingPath }) => ({ ...first, recordId: 'part-' + ordinal,
+      semanticKey: 'part-' + ordinal, searchText: text, normalized: { text, chunk: { ordinal, totalChunks, startChar, endChar, headingPath } }, relevance: ordinal >= totalChunks - 2 ? 0.4 : 0 }));
+    // As the repository answers: the records nearest to the given places, as many as were asked for.
+    search.mockImplementation(async query => {
+      const { near, limit } = query as unknown as { near?: Array<{ ordinal: number }>; limit: number };
+      const distance = (row: GamingKnowledgeProvenanceRecord) => Math.min(...near!.map(({ ordinal }) => Math.abs((row.normalized.chunk as { ordinal: number }).ordinal - ordinal)));
+      return near ? [...rows].sort((left, right) => distance(left) - distance(right)).slice(0, limit).map(row => ({ ...row, relevance: 0 })) : rows.filter(row => row.relevance > 0);
+    });
+    const { ask, shown } = setup(right, demo ? { statements: [{ ...rightReading.statements[0], verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: [about] }], request: [asked] } : rightReading);
+    const { body } = await ask();
+    expect(rows.length).toBeGreaterThan(22);
+    expect(shown.some(text => text.includes('Notes on the northern cliffs'))).toBe(false);
+    expect(Boolean(body.answer)).toBe(!demo);
+  });
+
   it('is withheld when the stored text changed while it was written', async () => {
     const { ask } = setup(right, rightReading);
     search.mockImplementation(async query => {

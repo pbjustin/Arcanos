@@ -23,7 +23,7 @@ import { buildGamingRetrievalTerms, GAMING_RETRIEVAL_POLICY_VERSION } from '@sha
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '@shared/gaming/gamingClearEvidence.js';
 import { GAMING_CLEAR_POLICY_VERSION, parseGamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
 import { gamingSourceHasAuthorityRestriction } from '@shared/gaming/gamingSourceAuthority.js';
-import { gamingJudgeSpan, gamingRecordJudgeSpan, gamingRecordWitnessWithheld } from '@shared/gaming/gamingJudgeEvidence.js';
+import { gamingJudgeSpan, gamingRecordJudgeSpan, gamingRecordWitnessWithheld, gamingSourceScopeLines } from '@shared/gaming/gamingJudgeEvidence.js';
 import { FINAL_SELECTION_RESERVE_CHARS, selectGamingSemanticEvidence } from '@shared/gaming/gamingSemanticSelection.js';
 import { selectGamingGameScopedDocument, selectGamingSourceEditionScopedEvidence } from '@shared/gaming/gamingStructuralEvidence.js';
 
@@ -64,7 +64,7 @@ function getStoredGamingEvidenceLimits(reading = false): GamingStoredEvidenceLim
 
 /** Bind runtime configuration to the production-shared pure selection policy. */
 export function selectStoredGamingEvidence(records: readonly GamingKnowledgeProvenanceRecord[], input: GamingStoredKnowledgeInput,
-  resolvePatch: PatchResolver = () => undefined): GamingStoredEvidenceCandidate[] {
+  resolvePatch: PatchResolver = () => undefined, openings: readonly GamingKnowledgeProvenanceRecord[] = []): GamingStoredEvidenceCandidate[] {
   const validatedRecords = records.slice(0, MAX_STORED_GAMING_CANDIDATES).map(record => {
     const assessment = parseGamingClearAssessment(record.provenance?.gamingClear);
     const bound = assessment?.profile === 'source'
@@ -89,11 +89,24 @@ export function selectStoredGamingEvidence(records: readonly GamingKnowledgeProv
   if (input.semanticEvidence) {
     const pool = projectStoredGamingEvidenceCandidates(validatedRecords, input, limits, resolvePatch);
     retainStoredJudgeSpans(pool, validatedRecords, input);
+    retainStoredScopeLines(pool, [...openings, ...records]);
     return selectGamingSemanticEvidence(pool, input, limits, input.requiredSourceIds ?? [], FINAL_SELECTION_RESERVE_CHARS);
   }
   const selected = selectStoredGamingEvidenceCore(validatedRecords, input, limits, resolvePatch, assessGamingRequestCoverage);
   retainStoredJudgeSpans(selected, validatedRecords, input);
   return selected;
+}
+
+/** What each stored page says it is about, as for a submitted one: its beginning, and the sentences that name a version. */
+function retainStoredScopeLines(pool: readonly GamingStoredEvidenceCandidate[], records: readonly GamingKnowledgeProvenanceRecord[]): void {
+  for (const sourceId of new Set(pool.map(({ source }) => source.sourceId))) {
+    const own = pool.filter(({ source }) => source.sourceId === sourceId);
+    const opening = records.find(record => record.sourceId === sourceId && pagePosition(record) === 0);
+    const spans = [...own].sort((left, right) => (left.evidence.ordinal ?? 0) - (right.evidence.ordinal ?? 0)).map(({ evidence }) => evidence.judgeSpan?.text);
+    const scopeLines = gamingSourceScopeLines({ metadata: { title: opening?.title ?? undefined },
+      text: [opening?.normalized?.text, ...spans].filter(text => typeof text === 'string').join('\n\n') });
+    for (const { source } of own) source.scopeLines = scopeLines;
+  }
 }
 
 /** Give each passage the range of its stored page that an answer is judged against. */
@@ -180,6 +193,7 @@ export async function retrieveStoredGamingKnowledge(input: GamingStoredKnowledge
   let lexicalCandidateCount = 0;
   const lexicalRecordIds = new Set<string>();
   const eligible: GamingKnowledgeProvenanceRecord[] = [];
+  let openings: GamingKnowledgeProvenanceRecord[] = [];
   let refillDeadlineReached = false;
   let records: GamingKnowledgeProvenanceRecord[];
   try {
@@ -234,6 +248,15 @@ export async function retrieveStoredGamingKnowledge(input: GamingStoredKnowledge
             eligible.push(record);
           }
         };
+        /** The active records nearest to these places, read in the time that is left. */
+        const readNear = async (near: Array<{ sourceId: string; ordinal: number }>, limit: number) => {
+          const nearMs = queryTimeoutMs - (Date.now() - lookupStartedAt);
+          if (!near.length || nearMs <= 0) return [];
+          const page = await searchActiveGamingKnowledge({ gameKey: sources?.length ? preciseGameKey : gameKey, query,
+            mode: input.hybridRetrieval ? undefined : input.mode, limit, near }, { queryTimeoutMs: nearMs, signal: controller.signal });
+          controller.signal.throwIfAborted();
+          return page;
+        };
         let offset = 0;
         // Retained rows stay available to raw owner inspection. Refill the
         // generation pool past them rather than treating one full held page as
@@ -263,18 +286,20 @@ export async function retrieveStoredGamingKnowledge(input: GamingStoredKnowledge
           }
           offset += page.length;
         }
-        // Words find the page. The passage that answers may share none with the question, so evidence that will be read is
-        // completed with the records that stand nearest on the same pages, as far as the pool has room.
-        const nearMs = queryTimeoutMs - (Date.now() - lookupStartedAt);
-        const near = input.semanticEvidence && eligible.length < MAX_STORED_GAMING_CANDIDATES ? eligible.flatMap(record => {
-          const ordinal = pagePosition(record);
-          return ordinal === undefined ? [] : [{ sourceId: record.sourceId, ordinal }];
-        }) : [];
-        if (near.length && nearMs > 0) {
-          collect(await searchActiveGamingKnowledge({ gameKey: sources?.length ? preciseGameKey : gameKey, query,
-            mode: input.hybridRetrieval ? undefined : input.mode, limit: MAX_STORED_GAMING_CANDIDATES, near },
-          { queryTimeoutMs: nearMs, signal: controller.signal }));
-          controller.signal.throwIfAborted();
+        if (input.semanticEvidence) {
+          // The beginning of a page says which version, platform or mode it is about. The passages that match may stand far from it.
+          const kept = eligible.slice(0, MAX_STORED_GAMING_CANDIDATES);
+          const pages = new Set(kept.map(({ sourceId }) => sourceId));
+          for (const record of kept) if (pagePosition(record) === 0) pages.delete(record.sourceId);
+          openings = (await readNear([...pages].map(sourceId => ({ sourceId, ordinal: 0 })), pages.size))
+            .filter(record => record.revisionId === sourceRevisions.get(record.sourceId) && !record.authorityReassessmentRequired
+              && !gamingSourceHasAuthorityRestriction(record.provenance));
+          // Words find the page. The passage that answers may share none with the question, so evidence that will be read is
+          // completed with the records that stand nearest on the same pages, as far as the pool has room.
+          if (eligible.length < MAX_STORED_GAMING_CANDIDATES) collect(await readNear(eligible.flatMap(record => {
+            const ordinal = pagePosition(record);
+            return ordinal === undefined ? [] : [{ sourceId: record.sourceId, ordinal }];
+          }), MAX_STORED_GAMING_CANDIDATES));
         }
         return eligible.slice(0, MAX_STORED_GAMING_CANDIDATES);
       }).finally(() => { activeLookups -= 1; });
@@ -302,7 +327,10 @@ export async function retrieveStoredGamingKnowledge(input: GamingStoredKnowledge
     logger.warn('gaming.stored_retrieval_failed', { module: 'gaming-stored-knowledge', mode: input.mode, errorType: error instanceof Error ? error.name : 'unknown' });
     return { context: '', sources: [], ...(sourceKnown ? { sourceKnown } : {}) };
   }
-  const candidates = selectStoredGamingEvidence(records, input, options.resolveVerifiedPatch);
+  // A page whose beginning could not be read in time may be about something else, and nobody would tell the reading.
+  const opened = new Set([...openings, ...records].filter(record => pagePosition(record) === 0).map(({ sourceId }) => sourceId));
+  if (input.semanticEvidence) records = records.filter(({ sourceId }) => opened.has(sourceId));
+  const candidates = selectStoredGamingEvidence(records, input, options.resolveVerifiedPatch, openings);
   const result = formatStoredGamingEvidence(candidates, input);
   // Assess only passages that survived formatting. The assembled live/stored
   // set is assessed again before generation, allowing complementary evidence.

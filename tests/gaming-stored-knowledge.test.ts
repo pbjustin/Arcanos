@@ -628,6 +628,55 @@ describe('stored pages that a model will read', () => {
       expect(search.mock.calls.flatMap(([query]) => (query as { near?: Array<{ ordinal: number }> }).near ?? []).map(place => place.ordinal)).toEqual([0]);
     });
 
+  describe('whose passage stands far from their beginning', () => {
+    const about = 'This Synthetic Quest guide describes the mobile edition of the coast.';
+    const dated = 'The bridges were counted in patch 1.04.';
+    const long = ['# Cobalt Coast notes', about, '## Watch posts', patrol(60, 'cliff'), '## Bridges', patrol(260, 'bridge'), dated, patrol(60, 'pier'), '## Frost wyrms', answer].join('\n\n');
+    /** Answers like the repository: the records nearest to the places, as many as were asked for. */
+    const serveNear = (rows: GamingKnowledgeProvenanceRecord[], opening: (row: GamingKnowledgeProvenanceRecord) => GamingKnowledgeProvenanceRecord[] = row => [row]) =>
+      search.mockImplementation(async (query: unknown) => {
+        const { near, limit } = query as { near?: Array<{ sourceId: string; ordinal: number }>; limit: number };
+        const place = (row: GamingKnowledgeProvenanceRecord) => (row.normalized.chunk as { ordinal: number }).ordinal;
+        if (!near) return rows.filter(row => row.relevance > 0);
+        const distance = (row: GamingKnowledgeProvenanceRecord) => Math.min(...near.filter(item => item.sourceId === row.sourceId).map(item => Math.abs(place(row) - item.ordinal)));
+        return rows.flatMap(row => place(row) === 0 ? opening(row) : [row]).sort((left, right) => distance(left) - distance(right) || place(left) - place(right))
+          .slice(0, limit).map(row => ({ ...row, relevance: 0 }));
+      });
+    const parts = async () => (await chunkGamingDocument(long)).chunks.map(({ text, ordinal, totalChunks, startChar, endChar, headingPath }) => record('part-' + ordinal, text,
+      // Two neighbours match, so that the last one can be shown from its first sentence on.
+      { relevance: ordinal >= totalChunks - 2 ? 0.4 : 0, normalized: { text, chunk: { ordinal, totalChunks, startChar, endChar, headingPath } } }));
+    const far = { ...asked, prompt: 'Where do I shoot the arrows from?' };
+
+    test('are offered with what the beginning says about them', async () => {
+      const rows = await parts();
+      expect(rows.length).toBeGreaterThan(20);
+      expect(rows.at(-1)!.searchText).toContain(answer);
+      serveNear(rows);
+      const found = await retrieve(far);
+      expect(found.context).toContain('fire arrows');
+      expect(found.evidence!.some(chunk => chunk.text.includes(about))).toBe(false);
+      // A submitted page names its title and its version sentences too, wherever they stand.
+      const lines = found.sources[0].scopeLines!.join('\n');
+      for (const line of ['Synthetic guide', about, dated]) expect(lines).toContain(line);
+      expect(found.context).not.toContain('Synthetic guide');
+    });
+
+    test.each<[string, (row: GamingKnowledgeProvenanceRecord) => GamingKnowledgeProvenanceRecord[]]>([
+      ['is not stored any more', () => []],
+      ['belongs to another revision', row => [{ ...row, revisionId: 'revision-two' }]],
+      ['is under a hold', row => [{ ...row, authorityReassessmentRequired: true }]]
+    ])('are left out when the beginning %s', async (_case, opening) => {
+      serveNear(await parts(), opening);
+      expect(await retrieve(far)).toMatchObject({ context: '', sources: [] });
+    });
+
+    test('are left out when the time is over before the beginning is read', async () => {
+      const rows = await parts();
+      search.mockImplementation((query: unknown) => beside(query) ? new Promise(() => undefined) : Promise.resolve(rows.filter(row => row.relevance > 0)));
+      expect(await retrieveStoredGamingKnowledge({ ...far, queryTimeoutMs: 20 }, { resolveVerifiedPatch: () => undefined })).toMatchObject({ context: '', sources: [] });
+    });
+  });
+
   test('still leave out a record of another game', async () => {
     const [first, second, last] = await stored(words);
     serve([first, second, { ...last, gameName: 'Another Quest' }]);
