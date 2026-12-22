@@ -181,6 +181,9 @@ const sourceMetadataBinding = (freshness: GamingFreshnessEvidence, policy: Retur
   return gamingClearHash({ freshness: metadata, policy });
 };
 
+/** What a stored page keeps of its labels. That a reading saw them holds for the request that read the page. */
+const storedFreshness = ({ labelsRead: _labelsRead, ...freshness }: GamingFreshnessEvidence) => freshness;
+
 function isReviewedOfficialCurrentnessSource(policy: ReturnType<typeof assessGamingSourcePolicy>): boolean {
   return Boolean(policy.ruleId && policy.authority === 'official'
     && (policy.category === 'official_updates' && ['current_index', 'article'].includes(policy.currentness)
@@ -593,9 +596,11 @@ export async function evaluateGamingHybridCandidates(
         onIdentityAssessment: identity => { identityDiagnostic = identity.diagnostic; }, ...(evidenceReading ? { evidenceReading } : {}),
         ...(labelsPending ? { labelsPending } : {}) });
       sourceAssessed = true;
-      // Storage never follows from a reading. A page that the rules by themselves would refuse serves this request only.
-      if (evidenceReading && policy.durableAllowed && !['accept', 'partial'].includes(assessGamingClearSource(input, document,
-        { ...assessed, freshness: readLabels(false, false) }).decision)) policy = { ...policy, durableAllowed: false, autoStoreAllowed: false };
+      // Storage never follows from a reading. A page that the rules by themselves would refuse, or whose labels they could not tell apart, serves this
+      // request only.
+      if (evidenceReading && policy.durableAllowed && (readLabels(labelsRead, false).metadataUnverified && !freshness.metadataUnverified
+        || !['accept', 'partial'].includes(assessGamingClearSource(input, document, { ...assessed, freshness: readLabels(false, false) }).decision)))
+        policy = { ...policy, durableAllowed: false, autoStoreAllowed: false };
       if (sourceAssessment.gates.identity === 'verified') updateGamingSourceEvaluation(evaluation, 'identity', 'passed', 'ACQUIRED_IDENTITY_VERIFIED', {
         identityRuleId: identityDiagnostic?.ruleId, identityCategory: identityDiagnostic?.evidenceCategory,
         identitySubjectKind: identityDiagnostic?.subjectKind, identityScope: identityDiagnostic?.scope,
@@ -1227,7 +1232,7 @@ export async function createApprovedGamingHybridIngestion(input: {
     recordType: candidate.recordType,
     sourceTrustType: candidate.sourcePolicy.authority === 'official' ? 'official' as const
       : candidate.sourcePolicy.authority === 'specialist' ? 'curated' as const : 'supplied' as const,
-    freshness: { ...candidate.freshness }, sourceAssessment: candidate.sourceAssessment,
+    freshness: storedFreshness(candidate.freshness), sourceAssessment: candidate.sourceAssessment,
     authorityRestrictionCount: candidate.authorityRestrictionCount,
     applicabilityContext: { game: candidate.sourceContext.game, mode: candidate.sourceContext.mode,
       classification: classifyGamingQuestionFreshness(candidate.sourceContext),

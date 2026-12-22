@@ -277,6 +277,16 @@ describe('Gaming hybrid durable lifecycle', () => {
     mockHttp.mockImplementation(async (url: string, options: any) => new globalThis.URL(url).pathname === '/amber-vault'
       ? { status: 302, data: '', headers: { location: destination } } : finalResponse(url, options));
   }
+  it('does not store that a reading saw the labels of a page', async () => {
+    const evaluated = await evaluateGamingHybridCandidates({ ...input, protocolVersion: 'gaming-hybrid-v2', candidates: [{ url: URL }] }, { ...context, evidenceReading: true });
+    expect(evaluated.accepted[0].freshness.labelsRead).toBe(true);
+    const queued = await store(evaluated.accepted);
+    expect((await complete((queued.payload as any).ingestionId)).sources[0].status).toBe('stored');
+    // A lane without a reading would otherwise take the stored guide for one of every platform.
+    expect(database.revisions[0].provenance.hybridFreshness).toMatchObject({ game: SOURCE_GAME });
+    expect(database.revisions[0].provenance.hybridFreshness).not.toHaveProperty('labelsRead');
+  });
+
   it('binds redirected approval, refetches on ingestion, retains final citations, and refreshes the original request', async () => {
     redirectOriginalTo('/observatory-v1');
     const evaluated = await evaluate();

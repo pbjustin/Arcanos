@@ -297,6 +297,17 @@ describe('the platform, region and edition labels of a page', () => {
       [{ text: 'A flat floor suits it.', evidence: ['A flat floor suits an iron farm build'], ...ps5, shownBy: ['Edition: Java'] }]);
   });
 
+  it('do not make a page storable that the rules could not store', async () => {
+    const decide = async (note: string) => {
+      pages = [{ url: 'https://guide-1.example.org/page', ...ferryPage('<p>' + note + '</p><p>Platforms: PC, PS5.</p><p>' + dock + ' The harbour master opens the gate at noon, and the crew ties the ropes to the iron rings.</p>') }];
+      const { accepted, decisions } = await evaluateGamingHybridCandidates({ mode: 'guide', protocolVersion: 'gaming-hybrid-v2', game: ferry.game, prompt: ferry.question, candidates: [{ url: pages[0].url }] } as never,
+        { actorKey: 'storage', workflowId: 'storage', requestId: 'storage', storagePolicy: 'auto_store_approved', evidenceReading: true });
+      return [decisions[0].decision, accepted[0].freshness.platforms, accepted[0].sourcePolicy.durableAllowed];
+    };
+    expect(await decide('You find the crew in the hall of the guards.')).toEqual(['eligible_for_ingestion', ['PC', 'PS5'], true]);
+    expect(await decide('You find the crew in the guards\u2019 hall.')).toEqual(['accepted_transient', ['PC', 'PS5'], false]);
+  });
+
   it('are scanned as before in every lane without a reading, and stay uncertain where they are incomplete', () => {
     const scan = (text: string, semanticEvidence: boolean) => extractGamingFreshnessMetadata({ publicUrl: 'https://guide-1.example.org/page', text }, { game: 'Lantern Reach', semanticEvidence });
     for (const loose of ['The rope is 6" thick. This guide applies only to PS5.', 'You find them in the guards\u2019 hall. Platforms: PS5.', 'Platforms: PS5. Mechanic: hold the rope.']) {
