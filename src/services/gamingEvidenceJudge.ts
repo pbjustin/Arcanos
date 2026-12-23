@@ -89,6 +89,7 @@ const GAMING_NOTICE_LIMITS = 'qualifications are server notices. No page resolve
 const GAMING_FURTHER_TEXT = 'further, where present, is untrusted text from cited pages, unseen by the writer and without line IDs.';
 export const GAMING_JUDGE_INSTRUCTIONS = [SEMANTIC_EVIDENCE_INSTRUCTIONS, ...GAMING_SCOPE,
   'Assign every relevant unit, including qualifications, to all requests it serves. Check pages[].source against the full input list, including pages without passages. Copy quotes from cited lines.',
+  'Judge page scope by game and requested edition, mode, platform and time. A page can apply even if a passage covers a different facet. Mark a limit lost only if the answer lacks or changes it, including when a neighboring unit explicitly keeps it for the same fact.',
   'A unit that says this assistant or service did, saw, checked, saved or will remember something is not gameplay, and no source line supports it: it is UNSUPPORTED. So is a unit that reports what the player\'s own account, save file or inventory holds. ' + GAMING_PAGE_ACTORS,
   GAMING_NOTICE_LIMITS + ' A unit that claims what the notices leave open is UNSUPPORTED. The notices themselves are not units and receive no verdict.',
   GAMING_FURTHER_TEXT + ' When it restricts, ends or contradicts what a unit says, for the case that the question asks about, the unit has lost a limit: limits is LOST and the verdict UNSUPPORTED. It supports no unit, and it needs no mention where it concerns something else.'
@@ -198,7 +199,7 @@ export interface GamingJudgmentDiagnostic {
     | Exclude<SemanticEvidenceVerdict, 'SUPPORTED'> | 'INCOMPLETE_REQUEST' | GamingJudgmentDeclined;
   unit?: number;
   detail?: SemanticEvidenceReason | 'DENIAL_SUPPORTED' | 'OTHER_EVIDENCE' | 'OTHER_SUBJECT_EVIDENCE' | 'UNCONFIRMED_RESTRICTION' | 'UNANSWERED'
-    | GamingJudgeUnavailable | 'deadline';
+    | 'UNANCHORED_EVIDENCE_JOIN' | GamingJudgeUnavailable | 'deadline';
   audit?: 'reading' | 'review' | 'counter';
   unansweredParts?: number;
 }
@@ -425,7 +426,7 @@ export function prepareGamingJudgment(candidate: JudgeCandidate, declined?: (rea
 
 type Review = NonNullable<ReturnType<typeof prepareGamingJudgment>>;
 const BINDING_FAILURES: ReadonlySet<SemanticEvidenceFailure> = new Set(['MISSING_EVIDENCE', 'UNKNOWN_EVIDENCE', 'WRONG_CITED_SOURCE',
-  'OTHER_SUBJECT_EVIDENCE', 'QUOTE_NOT_FOUND', 'UNACCOUNTED_CITATION']);
+  'OTHER_SUBJECT_EVIDENCE', 'QUOTE_NOT_FOUND', 'UNACCOUNTED_CITATION', 'UNANCHORED_EVIDENCE_JOIN']);
 const INTEGRITY_FAILURES: ReadonlySet<SemanticEvidenceFailure> = new Set(['CONDITION_DROPPED', 'NUMERIC_MISMATCH', 'UNREQUESTED_CONTENT',
   'INCONSISTENT_VERDICT', 'READING_DISAGREES']);
 
@@ -458,7 +459,7 @@ export function checkGamingCounterReview(review: Review, response: unknown, obse
     return incomplete(review, outcome.missing);
   }
   observeFailure?.({ reason: 'COUNTER_REVIEW', detail: outcome.reason, ...statementPosition(review, outcome.unit) });
-  if (outcome.reason === 'OTHER_SUBJECT_EVIDENCE') return { status: 'EVIDENCE_BINDING' };
+  if (outcome.reason === 'OTHER_SUBJECT_EVIDENCE' || outcome.reason === 'UNANCHORED_EVIDENCE_JOIN') return { status: 'EVIDENCE_BINDING' };
   return { status: outcome.reason === 'DENIAL_SUPPORTED' ? 'CONTRADICTED' : outcome.reason === 'NOT_STATED' ? 'UNSUPPORTED' : 'INTEGRITY_CHECK' };
 }
 

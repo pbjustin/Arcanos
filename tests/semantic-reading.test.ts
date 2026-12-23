@@ -158,6 +158,33 @@ describe('semantic reading assessment', () => {
     }
   });
 
+  it('discards echoed synthetic scope IDs without treating page metadata or unknown IDs as evidence', () => {
+    const made = request();
+    const reply = careful(made);
+    const [decoyId] = made.decoy.about.map(line => line.id);
+    expect(assessSemanticReading(made, { ...reply, otherSubjectLines: [decoyId, 'e4'] })).toMatchObject({
+      status: 'STATED', otherSubjectLines: ['e4']
+    });
+    for (const otherSubjectLines of [[decoyId, 'evidence'], [decoyId, 'a3'], [decoyId, decoyId]]) {
+      expect(assessSemanticReading(made, { ...reply, otherSubjectLines })).toEqual(invalid('READING_REFERENCE'));
+    }
+    expect(assessSemanticReading(made, withRow(reply, 1, { lines: [decoyId] }))).toEqual(invalid('READING_REFERENCE'));
+    expect(assessSemanticReading(made, {
+      ...withSource(reply, reply.sources.length - 1, { scope: 'APPLIES' }), otherSubjectLines: [decoyId]
+    })).toEqual(invalid('READING_CONTROL'));
+  });
+
+  it('accepts an empty echo for context without allowing evidence, omissions or a blank control', () => {
+    const made = request();
+    const reply = careful(made);
+    expect(assessSemanticReading(made, withRow(reply, 0, { asks: '' }))).toEqual(assessSemanticReading(made, reply));
+    expect(assessSemanticReading(made, withRow(reply, 0, { asks: '', lines: ['e1'] }))).toEqual(invalid('QUESTION_AS_CONTEXT'));
+    expect(assessSemanticReading(made, withRow(reply, 1, { asks: '' }))).toEqual(invalid('QUESTION_WORDS'));
+    expect(assessSemanticReading(made, withRow(reply, 3, { asks: '', status: 'CONTEXT' }))).toEqual(invalid('QUESTION_WORDS'));
+    expect(assessSemanticReading(made, { ...reply, requests: [reply.requests[0], row('q2', ''), reply.requests[3]] }))
+      .toEqual(invalid('NO_REQUEST'));
+  });
+
   it('counts no line of a source that is about something else', () => {
     const made = request();
     // The only line for the second request is on the page about the older meter.

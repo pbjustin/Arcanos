@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { SEMANTIC_CONTROL_TEMPLATES, semanticContrastLine, semanticControl, type SemanticControlTemplates } from './semanticControls.js';
-import { SEMANTIC_DENIAL_PREFIX, SEMANTIC_EVIDENCE_LIMITS, SEMANTIC_EVIDENCE_QUOTE_INSTRUCTIONS, quotesEvidenceLines, quotesLine, semanticAnswerUnits,
+import { SEMANTIC_DENIAL_PREFIX, SEMANTIC_EVIDENCE_LIMITS, SEMANTIC_EVIDENCE_QUOTE_INSTRUCTIONS, hasUnanchoredEvidenceJoin, quotesEvidenceLines, quotesLine, semanticAnswerUnits,
   type SemanticEvidenceReview, type SemanticEvidenceVerdictDocument } from './semanticEvidence.js';
 import { semanticPassageData } from './semanticReading.js';
 
@@ -97,7 +97,8 @@ type Citation = Pick<SemanticEvidenceVerdictDocument['units'][number], 'lines' |
 export type SemanticCounterOutcome =
   | { status: 'UPHELD' }
   /** The evidence supports the denial of a statement, or says nothing about it, or the two reviews found the statement in different places. */
-  | { status: 'DISPUTED'; unit: string; reason: 'DENIAL_SUPPORTED' | 'NOT_STATED' | 'OTHER_EVIDENCE' | 'OTHER_SUBJECT_EVIDENCE' | 'UNCONFIRMED_RESTRICTION' }
+  | { status: 'DISPUTED'; unit: string; reason: 'DENIAL_SUPPORTED' | 'NOT_STATED' | 'OTHER_EVIDENCE' | 'OTHER_SUBJECT_EVIDENCE'
+    | 'UNCONFIRMED_RESTRICTION' | 'UNANCHORED_EVIDENCE_JOIN' }
   /** No statement is disputed, yet part of the question has no reply. */
   | { status: 'INCOMPLETE'; missing: string[] }
   | { status: 'INVALID'; reason: SemanticCounterFailure };
@@ -125,6 +126,7 @@ export function assessSemanticCounterReview(counter: SemanticCounterReview, resp
   if (!open.has(always.id)) return invalid('COUNTER_CONTROL');
   const lines = new Map(counter.review.inventory.lines.filter(line => !counter.review.excluded.has(line.source)).map(line => [line.id, line]));
   const restrictions = new Set(counter.review.requests.flatMap(request => request.limits));
+  const readingLines = new Set([...counter.review.requests.flatMap(request => request.lines), ...restrictions]);
   const positiveLines = new Set<string>();
   const counterLines = new Set<string>();
   const needsCounter = new Map<string, string>();
@@ -144,8 +146,13 @@ export function assessSemanticCounterReview(counter: SemanticCounterReview, resp
     if (row.verdict === 'NOT_STATED') return { status: 'DISPUTED', unit, reason: 'NOT_STATED' };
     if (row.lines.some(id => counter.review.otherSubjectLines.has(id))) return { status: 'DISPUTED', unit, reason: 'OTHER_SUBJECT_EVIDENCE' };
     const cited = row.lines.map(id => lines.get(id));
-    if (!cited.length || cited.length > SEMANTIC_EVIDENCE_LIMITS.references || cited.some(line => !line || !sources.includes(line.source))
-      || !quotesEvidenceLines(counter.review.inventory, cited.filter(line => line !== undefined), row.words)) return invalid('COUNTER_REFERENCE');
+    const proofLines = cited.filter(line => line !== undefined);
+    if (!cited.length || cited.length > SEMANTIC_EVIDENCE_LIMITS.references || proofLines.length !== cited.length
+      || proofLines.some(line => !sources.includes(line.source))) return invalid('COUNTER_REFERENCE');
+    if (hasUnanchoredEvidenceJoin(counter.review.inventory, proofLines, readingLines)) {
+      return { status: 'DISPUTED', unit, reason: 'UNANCHORED_EVIDENCE_JOIN' };
+    }
+    if (!quotesEvidenceLines(counter.review.inventory, proofLines, row.words)) return invalid('COUNTER_REFERENCE');
     if (reviewed) {
       const primary = reviewed.get(unit);
       if (!primary || !row.lines.some(id => primary.lines.includes(id))) return { status: 'DISPUTED', unit, reason: 'OTHER_EVIDENCE' };

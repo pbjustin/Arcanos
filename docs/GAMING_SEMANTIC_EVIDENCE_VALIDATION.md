@@ -13,8 +13,8 @@ a failed reply never leads to a weaker check.
 
 The behavior described here has been tested with authored fixtures and
 simulated models. The [Stage 1 audit](audits/gaming/2026-12-23/semantic-reviewer-case-analysis.md)
-records the live reviewer results on an earlier revision. Another paid run
-needs its own exact-plan approval under [live validation](LIVE_VALIDATION.md).
+records the first live run. The [paired retest audit](audits/gaming/2026-12-23/semantic-reviewer-retest-comparison.md)
+compares both runs and records the offline follow-up.
 Dated evidence, the inventory of validators and the migration ledger are under
 [audits](audits/gaming/2026-12-21/semantic-evidence-validation/).
 
@@ -126,11 +126,17 @@ conflicts[]  lines[]                   lines that cannot all be true
 `limits` restrict it: a condition, exception, time, place, version or mode
 without which it would mislead.
 
+A `CONTEXT` row may leave `asks` empty. It must carry empty evidence and
+restriction lists. The backend still accounts for the original segment. An
+empty echo cannot stand in for a real request or the invented control.
+
 `otherSubjectLines` carries up to 48 distinct passage line IDs. It records
 facts the independent reading attributes exclusively to another entity in the
 page, such as a neighboring mechanic. Interactions and shared prerequisites can
 still support the request. A line can appear as requested evidence or a limit,
 or in `otherSubjectLines`. Conflicting assignments invalidate the reading.
+An echoed scope ID from the known, excluded synthetic page has no effect on
+that list. Real source metadata and unknown IDs remain invalid there.
 The reviews still see those lines to understand context and detect conflicts.
 Neither may rely on them as positive proof of a candidate's statement.
 
@@ -239,6 +245,7 @@ unsupported statement withholds the answer however many others are supported.
 | A supported unit names 1 to 24 different lines that exist and belong to a source its block cites. Only a listed restriction may come from another page. | `MISSING_EVIDENCE`, `REFERENCE_LIMIT`, `DUPLICATE_REFERENCE`, `UNKNOWN_EVIDENCE`, `WRONG_CITED_SOURCE` |
 | A quote contains 2 to 40 words or numbers from a referenced line. A continuous span can cross consecutive referenced lines of one passage with punctuation preserved. A line with only one word or number may be quoted in full. | `QUOTE_NOT_FOUND` |
 | Positive proof in either review uses no line the evidence reading attributed exclusively to another entity. | `OTHER_SUBJECT_EVIDENCE` |
+| Within a passage that a proof cites for both independently read and unlisted material, each unlisted reference adjoins an independently read line that the same proof cites. Unlisted lines cannot anchor one another. | `UNANCHORED_EVIDENCE_JOIN` |
 | Every figure the unit writes in digits is stated by those lines, their headings or the request. In a restricted guide only lines that the reading listed count. | `NUMERIC_MISMATCH` |
 | Every source a block cites is relied on by a unit of that block. | `UNACCOUNTED_CITATION` |
 | There is one row for every request the reading found and for every remaining part of the question, in order. An answered request names units that exist. | `REQUEST_INVENTORY`, `REQUEST_UNIT` |

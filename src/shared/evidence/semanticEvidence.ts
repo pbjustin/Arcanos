@@ -35,7 +35,7 @@ export const SEMANTIC_DENIAL_PREFIX = 'It is not true that: ';
 
 export const SEMANTIC_EVIDENCE_LIMITS = Object.freeze({ blocks: 24, units: 48, references: 24, quotedWords: 40, names: 32 });
 const MIN_QUOTED_WORDS = 2;
-export const SEMANTIC_EVIDENCE_QUOTE_INSTRUCTIONS = `words: copy ${MIN_QUOTED_WORDS} to ${SEMANTIC_EVIDENCE_LIMITS.quotedWords} words verbatim from a referenced evidence line. A continuous quote can cross consecutive referenced lines of one passage in page order, without omissions. For a one-word line, copy its one word. A percentage such as 10% counts as one word. Do not quote the candidate or another passage.`;
+export const SEMANTIC_EVIDENCE_QUOTE_INSTRUCTIONS = `words: copy ${MIN_QUOTED_WORDS} to ${SEMANTIC_EVIDENCE_LIMITS.quotedWords} words verbatim from a referenced evidence line. Prefer a short excerpt. For a one-word line, copy its one word. A percentage such as 10% counts as one word. Preserve source pronouns and punctuation. A continuous quote can cross consecutive referenced lines of one passage in page order, without omissions. Never copy or rephrase the candidate or denial.`;
 
 // Each row names its lines, quotes one and compares before it gives a verdict.
 const verdictSchema = z.strictObject({
@@ -217,7 +217,7 @@ export function semanticEvidenceReviewData(review: SemanticEvidenceReview) {
 export type SemanticEvidenceFailure = 'VERDICT_SCHEMA' | 'BINDING_MISMATCH' | 'UNIT_INVENTORY' | 'CONTROL_SUPPORTED' | 'CONTRAST_SUPPORTED' | 'PAGE_CONTROL' | 'INCONSISTENT_VERDICT'
   | 'MISSING_EVIDENCE' | 'REFERENCE_LIMIT' | 'UNKNOWN_EVIDENCE' | 'DUPLICATE_REFERENCE' | 'WRONG_CITED_SOURCE' | 'QUOTE_NOT_FOUND'
   | 'CONDITION_DROPPED' | 'NUMERIC_MISMATCH' | 'UNACCOUNTED_CITATION' | 'PAGE_INVENTORY' | 'REQUEST_INVENTORY' | 'REQUEST_UNIT' | 'OTHER_SUBJECT_EVIDENCE'
-  | 'UNREQUESTED_CONTENT' | 'READING_DISAGREES';
+  | 'UNREQUESTED_CONTENT' | 'READING_DISAGREES' | 'UNANCHORED_EVIDENCE_JOIN';
 
 /** What the reviewer's own comparison says is wrong with a refused unit. */
 export type SemanticEvidenceReason = 'NOT_STATED' | 'DIFFERENT_SUBJECT' | 'DIFFERENT_RELATION' | 'REVERSED' | 'DIFFERENT_AMOUNT'
@@ -281,6 +281,20 @@ export function quotesEvidenceLines(inventory: SemanticEvidenceInventory, refere
   return false;
 }
 
+/** Within a single passage, additional cited material can continue an independent
+ * reading anchor. Additional lines cannot serve as anchors for one another. */
+export function hasUnanchoredEvidenceJoin(inventory: SemanticEvidenceInventory, cited: readonly SemanticEvidenceLine[],
+  readingLines: ReadonlySet<string>): boolean {
+  const anchoredPassages = new Set(cited.filter(line => readingLines.has(line.id)).map(line => line.passage));
+  if (!anchoredPassages.size || cited.every(line => readingLines.has(line.id))) return false;
+  const citedIds = new Set(cited.map(line => line.id));
+  return inventory.lines.some((line, index) => {
+    if (!anchoredPassages.has(line.passage) || !citedIds.has(line.id) || readingLines.has(line.id)) return false;
+    return ![inventory.lines[index - 1], inventory.lines[index + 1]].some(neighbor =>
+      neighbor?.source === line.source && neighbor.passage === line.passage && citedIds.has(neighbor.id) && readingLines.has(neighbor.id));
+  });
+}
+
 /**
  * Apply every deterministic check to a verdict document. The first failure
  * decides. No count, ratio or score is computed: one unsupported unit withholds
@@ -334,6 +348,7 @@ export function assessSemanticEvidenceVerdict(review: SemanticEvidenceReview, re
     // Two pages can state one restriction. The unit names both lines, and only the page that its block cites supports it.
     const own = referenced.flatMap(line => block.citations.includes(line!.source) ? [line!] : []);
     if (!own.length || referenced.some(line => !own.includes(line!) && !restrictions.includes(line!.id))) return invalid('WRONG_CITED_SOURCE');
+    if (hasUnanchoredEvidenceJoin(review.inventory, own, listed)) return invalid('UNANCHORED_EVIDENCE_JOIN');
     // An identifier proves nothing by itself. The words it was chosen for must stand in that line.
     if (!quotesEvidenceLines(review.inventory, own, row.words)) return invalid('QUOTE_NOT_FOUND');
     // Where the answer is limited to the question, a line that is not tied to it proves no figure.

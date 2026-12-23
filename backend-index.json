@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T16:51:30.873Z",
+  "generatedAt": "2026-12-23T18:56:54.884Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -5236,6 +5236,9 @@
           "relativePath": "tests/gaming-semantic-reviewer-holdout.test.ts"
         },
         {
+          "relativePath": "tests/gaming-semantic-scope-challenge.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-semantic-wording-pairs-structure.test.ts"
         },
         {
@@ -6677,6 +6680,9 @@
         },
         {
           "relativePath": "tests/testUtils/gamingSemanticReviewerHoldout.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/gamingSemanticScopeChallenge.ts"
         },
         {
           "relativePath": "tests/testUtils/gamingSemanticWordingPairs.ts"
