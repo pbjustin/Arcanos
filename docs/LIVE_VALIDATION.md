@@ -161,8 +161,13 @@ workflows unverified.
 `scripts/live-validation-semantic-evidence.mjs` runs the
 [plan of pull request #1635](audits/gaming/2026-12-21/semantic-evidence-validation/live-validation-plan.md):
 the reviewer on 174 labelled answers, seven signed Gaming workflows, and the
-same seven on `main`. It allows at most 599 requests and USD 7.46, without a
-retry. No paid run has been approved.
+same seven on `main`. It allows at most 599 requests and USD 7.46, with zero
+retries. A new paid run requires its own authorized plan digest.
+
+The reviewer benchmark uses the request scope of qualifying hybrid-v2 guide
+requests. The labels remain fixed. An answer labelled supported can still
+fail the Gaming policy when the reading finds a conflict, the answer covers
+material outside the request, or a citation supports none of its claims.
 
 Both checkouts need installed packages and a build that names their commit.
 Rehearse first. A rehearsal uses authored pages and simulated models, reads no
@@ -173,12 +178,12 @@ node scripts/live-validation-semantic-evidence.mjs --pr 1635 --commit-sha <head>
   --baseline-dir <absolute checkout of main> --evidence-dir <new absolute directory> --rehearse
 ```
 
-It prints the plan digest only when every check passed. One of them is that a
-simulated reviewer that follows the labels gets at least 95% of the supported
-answers approved and none of the others, so a paid run measures the model and
-not the backend's own checks. The digest covers both builds, the inputs,
-models, prices, limits and decision rules, so any later commit needs a new
-rehearsal.
+It prints the plan digest only when every check passed. The rehearsal checks
+that simulated replies following the labels approve at least 95% of the
+supported answers and none of the others. The live stage measures actual
+reviewer replies and their interaction with the backend's checks. The digest
+covers both builds, the inputs, models, prices, limits and decision rules,
+so any later commit needs a new rehearsal.
 
 A paid run needs the owner's approval of that exact digest and both ceilings.
 It then takes `--authorize-plan <digest>`, `--max-spend-micro-usd 7460000`,

@@ -43,6 +43,19 @@ export function benchmarkContext(item, scopeLines) {
       gates: { identity: verified, security: verified, provenance: verified, claimSupport: verified, compatibility: verified, freshness: verified } } };
 }
 
+/** The benchmark exercises hybrid v2 research with admitted evidence in semantic mode. */
+export async function loadBenchmarkContext(load) {
+  const [{ gamingSourceScopeLines }, { GAMING_QUESTION_READ }, { gamingSemanticLaneEligible }] = await Promise.all([
+    load('shared/gaming/gamingJudgeEvidence.js'), load('shared/gaming/gamingPlayerContext.js'), load('shared/gaming/gamingSemanticLane.js')
+  ]);
+  return item => {
+    const context = benchmarkContext(item, gamingSourceScopeLines);
+    // Intake evaluates eligibility with the marker set and keeps it on the workflow only for eligible requests.
+    const request = { ...context.input, [GAMING_QUESTION_READ]: true };
+    return gamingSemanticLaneEligible(request) ? { ...context, input: request } : context;
+  };
+}
+
 /** The labelled answer with the citation form the backend gives a delivered answer. */
 export const benchmarkAnswer = item => item.answer.map(block => block.text + ' ' + block.cites.map(number => '[' + number + ']').join(' ')).join('\n\n');
 
@@ -124,11 +137,11 @@ const JUDGED = new Set(['SUPPORTED', 'UNSUPPORTED', 'CONTRADICTED', 'INSUFFICIEN
   'CITATION_SCOPE']);
 
 /** Send the audit requests for every item, a few items at a time. A failed request ends its item and never the stage. */
-export async function runReviewerStage({ judge, scopeLines, createClient, provider, items, onItem = () => undefined, stage = SEMANTIC_LIVE_STAGES.reviewer }) {
+export async function runReviewerStage({ judge, contextFor, createClient, provider, items, onItem = () => undefined, stage = SEMANTIC_LIVE_STAGES.reviewer }) {
   const observations = new Array(items.length);
   let next = 0;
   async function review(item) {
-    const context = benchmarkContext(item, scopeLines);
+    const context = contextFor(item);
     const slot = provider.open(item.id);
     const client = createClient(slot.fetch);
     const row = { id: item.id, game: item.game, category: item.category, expected: item.labels.answer };

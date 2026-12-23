@@ -4,14 +4,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { hostname, tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { localValidationChildEnvironment } from './live-validation-local.mjs';
 import { applyAdjudication, compareWorkflowStages, installedDependencies, parseSemanticLiveArguments, rehearsalProblems, requireSamePlan, runSemanticLiveValidation,
   startSemanticLiveStage } from './live-validation-semantic-evidence.mjs';
 import { labelledModels, literalModels, permissiveModels, rehearsalPages } from './live-validation-semantic-evidence-fixtures.mjs';
 import { createSemanticLivePlan, readSemanticLiveSuite, SEMANTIC_LIVE_LIMITS, SEMANTIC_LIVE_STAGES } from './live-validation-semantic-evidence-policy.mjs';
 import { createSemanticLiveProvider } from './live-validation-semantic-evidence-provider.mjs';
-import { benchmarkAnswer, decideReviewerStage, jointErrors, labelledUnits, measureWorstCase, runReviewerStage, scoreReviewerStage, upperBound95 } from './live-validation-semantic-evidence-reviewer.mjs';
+import { benchmarkAnswer, decideReviewerStage, jointErrors, labelledUnits, loadBenchmarkContext, measureWorstCase, runReviewerStage, scoreReviewerStage, upperBound95 } from './live-validation-semantic-evidence-reviewer.mjs';
 import { denyNetwork, installPageAcquisition, loadSemanticLiveBuild, recordedPages, runWorkflowStage, screenAnswer } from './live-validation-semantic-evidence-workflow.mjs';
 
 const FILE = fileURLToPath(import.meta.url);
@@ -75,8 +75,8 @@ if (process.argv[2] === '--fixture-child' && process.send) {
   let result;
   if (stageName === 'reviewer') {
     const judge = await build.load('services/gamingEvidenceJudge.js');
-    const { gamingSourceScopeLines: scopeLines } = await build.load('shared/gaming/gamingJudgeEvidence.js');
-    const options = { judge, scopeLines, createClient: build.createClient, items: used, stage: { ...stage, ...(mode === 'drop' ? {} : { concurrency: mode === 'outage' ? 1 : 3 }) } };
+    const options = { judge, contextFor: await loadBenchmarkContext(build.load), createClient: build.createClient, items: used,
+      stage: { ...stage, ...(mode === 'drop' ? {} : { concurrency: mode === 'outage' ? 1 : 3 }) } };
     result = mode === 'worst' ? await measureWorstCase({ ...options, stage: { ...options.stage, maxSpendMicroUsd: 1 }, openProvider: limits => openProvider(limits, permissiveModels()) })
       : { observations: await runReviewerStage({ ...options, provider }) };
   } else {
@@ -124,6 +124,17 @@ function stageResult(t, ...args) {
   // Its working directory can be removed only after the process has ended.
   return new Promise((resolve, reject) => child.once('close', () => result ? resolve(result) : reject(new Error(errors || 'The stage stopped.'))));
 }
+
+test('the reviewer benchmark uses the backend hybrid-v2 question marker only on eligible requests', async () => {
+  const load = file => import(pathToFileURL(path.join(root, 'dist', file)).href);
+  const [contextFor, { GAMING_QUESTION_READ }] = await Promise.all([
+    loadBenchmarkContext(load), load('shared/gaming/gamingPlayerContext.js')
+  ]);
+  const ordinary = items[0];
+  const patch = { ...ordinary, request: { ...ordinary.request, question: 'What changed in the latest patch?' } };
+  assert.equal(contextFor(ordinary).input[GAMING_QUESTION_READ], true);
+  assert.equal(contextFor(patch).input[GAMING_QUESTION_READ], undefined);
+});
 
 test('the reviewer stage sends the backend\'s own requests and scores them by label', async t => {
   const { observations, usage } = await stageResult(t, 'reviewer', 'labelled');

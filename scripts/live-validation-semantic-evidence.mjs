@@ -16,7 +16,7 @@ import { localValidationChildEnvironment, retainPrivateEvidence } from './live-v
 import { createSemanticLivePlan, readSemanticLiveSuite, SEMANTIC_LIVE_PR, SEMANTIC_LIVE_PROFILE, SEMANTIC_LIVE_ROLES, SEMANTIC_LIVE_RULES,
   SEMANTIC_LIVE_STAGE_NAMES, SEMANTIC_LIVE_STAGES, sha256, unmetRules } from './live-validation-semantic-evidence-policy.mjs';
 import { createSemanticLiveProvider } from './live-validation-semantic-evidence-provider.mjs';
-import { decideReviewerStage, measureWorstCase, runReviewerStage, scoreReviewerStage } from './live-validation-semantic-evidence-reviewer.mjs';
+import { decideReviewerStage, loadBenchmarkContext, measureWorstCase, runReviewerStage, scoreReviewerStage } from './live-validation-semantic-evidence-reviewer.mjs';
 import { denyNetwork, installPageAcquisition, loadSemanticLiveBuild, recordedPages, runWorkflowStage } from './live-validation-semantic-evidence-workflow.mjs';
 import { readProductionBuildIdentity } from './production-build-identity.mjs';
 import { inspectUniversalPr, publicGitHub } from './validate-live.mjs';
@@ -162,8 +162,7 @@ async function stageMain(config, signal, report) {
   const result = {};
   try {
     if (config.stage === 'reviewer') {
-      const { gamingSourceScopeLines: scopeLines } = await build.load('shared/gaming/gamingJudgeEvidence.js');
-      const options = { judge, scopeLines, createClient: build.createClient, items, stage };
+      const options = { judge, contextFor: await loadBenchmarkContext(build.load), createClient: build.createClient, items, stage };
       await runReviewerStage({ ...options, provider, onItem: (observation, replies) => report({ row: { observation, replies: { ...replies } } }) });
       if (!config.paid) result.worstCase = await measureWorstCase({ ...options, openProvider: limits => openProvider(limits, fixtures.permissiveModels()) });
     } else {
