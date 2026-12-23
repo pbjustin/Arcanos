@@ -181,6 +181,11 @@ no request repeats, part by part, and the reviewer has to say for each part
 whether it asks for something. A request that the reading passed over is
 therefore put before a second model and cannot be left out in silence.
 
+The response copies each offered unit, request, remaining part and page ID
+once, in input order. When there are no remaining parts, it returns an empty
+`rest` array. An `ANSWERED` request lists the supported units that serve it.
+A `NOT_ANSWERED` request has an empty `units` array.
+
 ### Counter-review
 
 A model that is asked whether a fluent statement is supported tends to agree.
@@ -193,15 +198,18 @@ claims[]   claim, lines[], words, verdict   SUPPORTED | CONTRADICTED | NOT_STATE
 open[]     the parts of the question that no statement answers
 ```
 
-The answer passes only when the evidence contradicts every denial. A reversed
-fact, a wrong number or a dropped condition makes a denial true. An invented
-detail leaves the evidence silent about it. The denial of the invented
-statement must be `NOT_STATED`, and a plain sentence of the evidence that stands
-among the denials must be `SUPPORTED`. A model that finds every denial
-contradicted by habit fails both.
+The reviewer judges the whole claim as written, including its negation.
+Evidence that affirms the original statement makes its denial
+`CONTRADICTED`. A reversed fact, a wrong number or a dropped condition can
+make a denial `SUPPORTED`. An invented detail leaves the evidence silent
+about it. The denial of the invented statement must be `NOT_STATED`, and a
+plain sentence of the evidence that stands among the denials must be
+`SUPPORTED`. The answer passes only when the evidence contradicts every
+denial of its own statements.
 
-The counter-review also receives every part of the question and one invented
-part. It lists the parts that the answer leaves open, and the invented one
+The counter-review copies each offered claim ID once, in input order. It also
+receives every part of the question and one invented part. It lists the
+distinct IDs of the parts that the answer leaves open, and the invented one
 must be among them. A part that it lists withholds the answer even when the
 reading and the review both called the question answered.
 

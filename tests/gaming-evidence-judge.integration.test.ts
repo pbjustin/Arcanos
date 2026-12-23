@@ -5,6 +5,7 @@ import request from 'supertest';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 import { ARCANOS_BEHAVIORAL_PROFILE } from '../src/shared/gpt/arcanosBehavioralProfile.js';
 import { SEMANTIC_COUNTER_SCHEMA } from '../src/shared/evidence/semanticCounterReview.js';
+import type { SemanticCounterDocument } from '../src/shared/evidence/semanticCounterReview.js';
 import { SEMANTIC_EVIDENCE_VERDICT_SCHEMA } from '../src/shared/evidence/semanticEvidence.js';
 import { SEMANTIC_READING_SCHEMA } from '../src/shared/evidence/semanticReading.js';
 import { readRuntimeEnv, unsetRuntimeEnv, writeRuntimeEnv } from '../src/platform/runtime/env.js';
@@ -83,9 +84,9 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-/** How the simulated reviewer behaves. Every other stage answers as a careful model would. */
+/** How the simulated reviews behave. The other stages answer as a careful model would. */
 type Case = 'faithful' | 'unsupported' | 'mistaken' | 'omitted' | 'foreign' | 'misquoted' | 'approving' | 'habitual' | 'scored' | 'stale' | 'inconsistent' | 'unanswered'
-  | 'missing' | 'malformed';
+  | 'missing' | 'malformed' | 'counter-reversed' | 'counter-text-id';
 /** The reviewer's reply to what it was shown. Identifiers and enumerations only. */
 function reviewerReply(kind: Case, shown: string, reading: AuthoredReading): string {
   if (kind === 'malformed') return '{';
@@ -154,6 +155,13 @@ async function run(kind: Case, mode: 'required' | 'legacy' | 'default' = 'defaul
       output = reviewerReply(kind, userText(payload), read);
     } else if (format === SEMANTIC_READING_FORMAT || format === SEMANTIC_COUNTER_FORMAT) {
       output = semanticReviewResponseText(payload, read)!;
+      if (format === SEMANTIC_COUNTER_FORMAT && (kind === 'counter-reversed' || kind === 'counter-text-id')) {
+        const reply: SemanticCounterDocument = JSON.parse(output);
+        const first = reply.claims[0];
+        if (kind === 'counter-reversed') first.verdict = 'SUPPORTED';
+        else first.claim = JSON.parse(userText(payload)).claims[0].text;
+        output = JSON.stringify(reply);
+      }
     } else if (format === 'gaming_prose_citations_v1') {
       // A careful writer cites the pages that state what it writes, and no other page it was shown.
       const prompt = allText(payload);
@@ -295,6 +303,9 @@ describe('evidence reading and review through signed Gaming MCP', () => {
     ['unsupported', { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'NOT_STATED' }],
     // The reviewer approves the invented reward and refuses the control. The counter-review finds nothing about it.
     ['mistaken', { status: 'UNSUPPORTED', reason: 'COUNTER_REVIEW', detail: 'NOT_STATED', unit: 2 }],
+    // Preserve the quote and references while the counter-review reverses the first denial or substitutes its text for its ID.
+    ['counter-reversed', { status: 'CONTRADICTED', reason: 'COUNTER_REVIEW', detail: 'DENIAL_SUPPORTED', unit: 1 }],
+    ['counter-text-id', { status: 'INVALID_VERDICT', reason: 'COUNTER_INVENTORY' }],
     // The backend owns the statement inventory. A reviewer cannot leave a statement out of its verdict.
     ['omitted', { status: 'INVALID_VERDICT', reason: 'UNIT_INVENTORY' }],
     // A reference to evidence the reviewer was never shown.

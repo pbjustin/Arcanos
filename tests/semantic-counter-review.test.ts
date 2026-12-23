@@ -84,6 +84,25 @@ describe('semantic counter-review', () => {
     expect(assessSemanticCounterReview(made, careful(made))).toEqual({ status: 'UPHELD' });
   });
 
+  it('instructs the reviewer to judge the polarity of the complete claim', () => {
+    expect(SEMANTIC_COUNTER_INSTRUCTIONS).toContain('"It is not true that:" denies the statement after it.');
+    expect(SEMANTIC_COUNTER_INSTRUCTIONS).toContain('evidence affirming the denied statement with all its conditions means CONTRADICTED');
+    expect(SEMANTIC_COUNTER_INSTRUCTIONS).toContain('Evidence ruling the denied statement out means SUPPORTED');
+    expect(SEMANTIC_COUNTER_INSTRUCTIONS).toContain('NOT_STATED when they are silent about the fact');
+    expect(SEMANTIC_COUNTER_INSTRUCTIONS).toContain('the plain claim "The reset takes four minutes." is SUPPORTED');
+  });
+
+  it('requires response IDs from the serialized claim and part inventories', () => {
+    const made = counter();
+    const data = semanticCounterReviewData(made);
+    const reply = careful(made);
+    expect(SEMANTIC_COUNTER_INSTRUCTIONS).toContain('copy each input claims[].claim ID exactly once, in input order');
+    expect(SEMANTIC_COUNTER_INSTRUCTIONS).toContain('copy only offered parts IDs');
+    expect(reply.claims.map(row => row.claim)).toEqual(data.claims.map(row => row.claim));
+    expect(assessSemanticCounterReview(made, amend(reply, data.claims[0].claim, { claim: data.claims[0].text }))).toEqual(invalid('COUNTER_INVENTORY'));
+    expect(assessSemanticCounterReview(made, { ...reply, open: [data.parts.at(-1)![1]] })).toEqual(invalid('COUNTER_REFERENCE'));
+  });
+
   it('tells both reviews how to quote a fact without accepting a one-word fragment of a longer line', () => {
     for (const instructions of [SEMANTIC_EVIDENCE_INSTRUCTIONS, SEMANTIC_COUNTER_INSTRUCTIONS]) {
       expect(instructions).toContain('copy 2 to 40 words from one referenced line');

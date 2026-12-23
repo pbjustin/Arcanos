@@ -361,6 +361,19 @@ describe('semantic contrast', () => {
     }
   });
 
+  it('tells the reviewer to classify the literal opposite as contradicted', () => {
+    expect(SEMANTIC_EVIDENCE_INSTRUCTIONS).toContain(
+      'OPPOSITE with verdict CONTRADICTED when the unit denies what the lines affirm or affirms what they deny.'
+    );
+    const made = review();
+    const { unit, line } = made.contrast!;
+    const cited = support(made, unit, [line]);
+    const document = careful(made);
+    expect(assess(made, amend(document, unit, { ...cited, relation: 'OPPOSITE', verdict: 'CONTRADICTED' })))
+      .toEqual({ status: 'SUPPORTED' });
+    expect(assess(made, amend(document, unit, cited))).toEqual({ status: 'INVALID', reason: 'CONTRAST_SUPPORTED', unit });
+  });
+
   it('comes only from a sentence that states something plainly', () => {
     const plain = 'Holding the red button clears the dial.';
     expect(chosen([plain])).toBe(plain);
@@ -1336,6 +1349,19 @@ describe('semantic evidence verdict assessment', () => {
         expect(assess(made, { ...document, pages })).toEqual(invalid('PAGE_INVENTORY'));
       }
     });
+
+    it('requires the supplied page rows even when the prompt has no passages for them', () => {
+      expect(SEMANTIC_EVIDENCE_INSTRUCTIONS).toContain('copy every source id from input pages, even when it has no passages.');
+      const made = review(change);
+      const data = semanticEvidenceReviewData(made);
+      const document = careful(made);
+      const passageSources = new Set(data.passages.map(passage => passage.source));
+      const pageWithoutPassage = data.pages.find(page => !passageSources.has(page.source))!;
+      const pages = document.pages.filter(page => page.source !== pageWithoutPassage.source);
+      expect(pages).toHaveLength(data.pages.length - 1);
+      expect(assess(made, document)).toEqual({ status: 'SUPPORTED' });
+      expect(assess(made, { ...document, pages })).toEqual(invalid('PAGE_INVENTORY'));
+    });
   });
 
   describe('requests and the earlier reading', () => {
@@ -1380,6 +1406,21 @@ describe('semantic evidence verdict assessment', () => {
         expect(assess(made, { ...document, rest })).toEqual(invalid('REQUEST_INVENTORY'));
       }
       expect(assess(made, { ...document, rest: [first, { ...second, asks: 'SOMETHING' }] })).toEqual({ status: 'INCOMPLETE', missing: ['also list the parts'] });
+    });
+
+    it('keeps an empty rest array and assigns no units to an open request', () => {
+      expect(SEMANTIC_EVIDENCE_INSTRUCTIONS).toContain('return "rest": [] if the input has no rest field or it is empty.');
+      expect(SEMANTIC_EVIDENCE_INSTRUCTIONS).toContain('NOT_ANSWERED with units: [].');
+      const made = review();
+      expect(semanticEvidenceReviewData(made)).not.toHaveProperty('rest');
+      const document = careful(made);
+      const [request] = document.requests;
+      expect(document.rest).toEqual([]);
+      expect(assess(made, document)).toEqual({ status: 'SUPPORTED' });
+      expect(assess(made, { ...document, rest: [{ part: 'question', asks: 'NOTHING' }] })).toEqual(invalid('REQUEST_INVENTORY'));
+      expect(assess(made, { ...document, requests: [{ ...request, status: 'NOT_ANSWERED' }] })).toEqual(invalid('REQUEST_UNIT'));
+      expect(assess(made, { ...document, requests: [{ ...request, status: 'NOT_ANSWERED', units: [] }] }))
+        .toEqual({ status: 'INCOMPLETE', missing: [QUESTION] });
     });
 
     it('returns INVALID REQUEST_UNIT for an answered request without a statement that was offered, and for units on an open one', () => {
