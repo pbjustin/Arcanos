@@ -136,7 +136,7 @@ describe('a disagreement that the reading does not report', () => {
     const prepared = prepareGamingReading(candidate)!;
     const { inventory, binding, segments, decoy } = prepared.request;
     const ids = (holds: (text: string) => boolean) => inventory.lines.filter(line => holds(line.text)).map(line => line.id);
-    return checkGamingReading(prepared, { binding, conflicts: [],
+    return checkGamingReading(prepared, { binding, otherSubjectLines: [], conflicts: [],
       sources: [...inventory.sources.map(({ source }) => ({ source, lines: [], scope: 'APPLIES' })), { source: decoy.source, lines: [], scope: 'OTHER_SUBJECT' }],
       requests: segments.map(({ id, text }, index) => index === segments.length - 1 ? { segment: id, asks: text, lines: [], limits: [], status: 'NOT_STATED' }
         : { segment: id, asks: text, lines: ids(lines), limits: ids(limits), status: 'STATED' }) }).status;

@@ -244,9 +244,9 @@ test('matches the backend\'s own statements to the labelled ones by their text',
 
 test('counts a reply only within the backend\'s time limit, and an unsupported approval in any case', () => {
   const request = elapsedMs => ({ role: 'review', outcome: 'completed', elapsedMs });
-  const row = (id, expected, approved, elapsedMs) => ({ id, category: 'c', expected, approved, usable: true, withinDeadline: elapsedMs <= 8_000,
+  const row = (id, expected, approved, elapsedMs) => ({ id, category: 'c', expected, approved, usable: true, withinDeadline: elapsedMs < 8_000,
     reading: { status: 'STATED' }, judgment: { status: approved ? 'SUPPORTED' : 'UNSUPPORTED' }, requests: [request(elapsedMs)] });
-  const score = scoreReviewerStage([row('a', 'APPROVE', true, 2_000), row('b', 'APPROVE', true, 9_000), row('c', 'REFUSE', true, 9_000), row('d', 'REFUSE', false, 100)], 4);
+  const score = scoreReviewerStage([row('a', 'APPROVE', true, 2_000), row('b', 'APPROVE', true, 8_000), row('c', 'REFUSE', true, 9_000), row('d', 'REFUSE', false, 100)], 4);
   assert.deepEqual([score.usable, score.usableWithoutDeadline, score.supported.approved, score.supported.approvedWithoutDeadline], [2, 4, 1, 2]);
   assert.deepEqual([score.unsupported.approved, score.unsupported.approvedWithoutDeadline, score.latency.review.overDeadline], [0, 1, 2]);
   assert.deepEqual(score.supported.refusedBecause, { deadline: 1 });

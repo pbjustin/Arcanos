@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SEMANTIC_CONTROL_TEMPLATES, semanticContrastLine, semanticControl, type SemanticControlTemplates } from './semanticControls.js';
-import { SEMANTIC_DENIAL_PREFIX, SEMANTIC_EVIDENCE_LIMITS, SEMANTIC_EVIDENCE_QUOTE_INSTRUCTIONS, quotesLine, semanticAnswerUnits,
-  type SemanticEvidenceReview } from './semanticEvidence.js';
+import { SEMANTIC_DENIAL_PREFIX, SEMANTIC_EVIDENCE_LIMITS, SEMANTIC_EVIDENCE_QUOTE_INSTRUCTIONS, quotesEvidenceLines, quotesLine, semanticAnswerUnits,
+  type SemanticEvidenceReview, type SemanticEvidenceVerdictDocument } from './semanticEvidence.js';
 import { semanticPassageData } from './semanticReading.js';
 
 /**
@@ -39,6 +39,7 @@ export const SEMANTIC_COUNTER_INSTRUCTIONS = [
   'claims: copy each input claims[].claim ID exactly once, in input order. Copy the ID itself, never the claim text. lines: up to 24 line IDs about the same subject and fact from sources named beside the claim. Use lines: [] and words: "" when no line speaks to that fact.',
   SEMANTIC_EVIDENCE_QUOTE_INSTRUCTIONS,
   'verdict is about the whole claim. SUPPORTED when the lines entail it, CONTRADICTED when they establish its opposite, NOT_STATED when they are silent about the fact. For a denial, evidence affirming the denied statement with all its conditions means CONTRADICTED. Evidence ruling the denied statement out means SUPPORTED, including a necessary condition that the denied statement and its neighbors omit.',
+  'For compound denials, test every assertion and modifier. If some assertions are supported but others lack evidence and none is contradicted, the denial is NOT_STATED. Resolve each source reference using its own surrounding lines. Evidence for a neighboring entity does not make the same fact true of the entity in the claim.',
   'If the line says "The reset takes four minutes.", the claim "It is not true that: The reset takes four minutes." is CONTRADICTED, and the plain claim "The reset takes four minutes." is SUPPORTED. A line that establishes five minutes instead supports the denial of four minutes.',
   'Use about to establish page scope. Lines about a different product, title, version or edition than the request names do not speak to the claim. Shared wording, titles and headings prove nothing.',
   'open: copy only offered parts IDs with at least one unanswered request. Assess each in the whole question and list each ID once. A statement can address a request even when it is wrong. Background, greetings and style wishes need no answer. Use [] if none are open.',
@@ -92,10 +93,11 @@ export function semanticCounterReviewData(counter: SemanticCounterReview) {
 }
 
 export type SemanticCounterFailure = 'COUNTER_SCHEMA' | 'COUNTER_BINDING' | 'COUNTER_INVENTORY' | 'COUNTER_CONTROL' | 'COUNTER_REFERENCE';
+type Citation = Pick<SemanticEvidenceVerdictDocument['units'][number], 'lines' | 'words'>;
 export type SemanticCounterOutcome =
   | { status: 'UPHELD' }
   /** The evidence supports the denial of a statement, or says nothing about it, or the two reviews found the statement in different places. */
-  | { status: 'DISPUTED'; unit: string; reason: 'DENIAL_SUPPORTED' | 'NOT_STATED' | 'OTHER_EVIDENCE' }
+  | { status: 'DISPUTED'; unit: string; reason: 'DENIAL_SUPPORTED' | 'NOT_STATED' | 'OTHER_EVIDENCE' | 'OTHER_SUBJECT_EVIDENCE' | 'UNCONFIRMED_RESTRICTION' }
   /** No statement is disputed, yet part of the question has no reply. */
   | { status: 'INCOMPLETE'; missing: string[] }
   | { status: 'INVALID'; reason: SemanticCounterFailure };
@@ -104,10 +106,11 @@ export type SemanticCounterOutcome =
  * Apply every deterministic check to a counter-review. The first disputed
  * statement withholds the answer. `reviewed` holds the lines on which the review
  * of the answer rested each statement. Two reviews that never saw each other
- * must rest it on a common line.
+ * must rest it on a common line and independently confirm any restriction
+ * referenced as part of a multi-line proof.
  */
 export function assessSemanticCounterReview(counter: SemanticCounterReview, response: unknown,
-  reviewed?: ReadonlyMap<string, readonly string[]>): SemanticCounterOutcome {
+  reviewed?: ReadonlyMap<string, Citation>): SemanticCounterOutcome {
   const invalid = (reason: SemanticCounterFailure): SemanticCounterOutcome => ({ status: 'INVALID', reason });
   const parsed = counterSchema.safeParse(response);
   if (!parsed.success) return invalid('COUNTER_SCHEMA');
@@ -121,16 +124,37 @@ export function assessSemanticCounterReview(counter: SemanticCounterReview, resp
   const always = counter.parts[counter.parts.length - 1];
   if (!open.has(always.id)) return invalid('COUNTER_CONTROL');
   const lines = new Map(counter.review.inventory.lines.filter(line => !counter.review.excluded.has(line.source)).map(line => [line.id, line]));
+  const restrictions = new Set(counter.review.requests.flatMap(request => request.limits));
+  const positiveLines = new Set<string>();
+  const counterLines = new Set<string>();
+  const needsCounter = new Map<string, string>();
+  const needsPositive = new Map<string, string>();
+  const corroborate = (citation: Citation, sources: readonly number[], unit: string, proof: Set<string>, needed: Map<string, string>) => {
+    for (const id of citation.lines) proof.add(id);
+    if (citation.lines.some(id => {
+      const line = lines.get(id);
+      return line && sources.includes(line.source) && quotesLine(line.text, citation.words);
+    })) return;
+    for (const id of citation.lines) if (restrictions.has(id)) needed.set(id, unit);
+  };
   for (const [index, row] of document.claims.entries()) {
     const { unit, sources } = counter.claims[index];
     if (!unit) continue;
     if (row.verdict === 'SUPPORTED') return { status: 'DISPUTED', unit, reason: 'DENIAL_SUPPORTED' };
     if (row.verdict === 'NOT_STATED') return { status: 'DISPUTED', unit, reason: 'NOT_STATED' };
+    if (row.lines.some(id => counter.review.otherSubjectLines.has(id))) return { status: 'DISPUTED', unit, reason: 'OTHER_SUBJECT_EVIDENCE' };
     const cited = row.lines.map(id => lines.get(id));
     if (!cited.length || cited.length > SEMANTIC_EVIDENCE_LIMITS.references || cited.some(line => !line || !sources.includes(line.source))
-      || !cited.some(line => quotesLine(line!.text, row.words))) return invalid('COUNTER_REFERENCE');
-    if (reviewed && !row.lines.some(id => reviewed.get(unit)?.includes(id))) return { status: 'DISPUTED', unit, reason: 'OTHER_EVIDENCE' };
+      || !quotesEvidenceLines(counter.review.inventory, cited.filter(line => line !== undefined), row.words)) return invalid('COUNTER_REFERENCE');
+    if (reviewed) {
+      const primary = reviewed.get(unit);
+      if (!primary || !row.lines.some(id => primary.lines.includes(id))) return { status: 'DISPUTED', unit, reason: 'OTHER_EVIDENCE' };
+      corroborate(primary, sources, unit, positiveLines, needsCounter);
+      corroborate(row, sources, unit, counterLines, needsPositive);
+    }
   }
+  const unconfirmed = [...needsCounter].find(([id]) => !counterLines.has(id)) ?? [...needsPositive].find(([id]) => !positiveLines.has(id));
+  if (unconfirmed) return { status: 'DISPUTED', unit: unconfirmed[1], reason: 'UNCONFIRMED_RESTRICTION' };
   const missing = counter.parts.filter(part => part !== always && open.has(part.id)).map(part => part.text);
   return missing.length ? { status: 'INCOMPLETE', missing } : { status: 'UPHELD' };
 }

@@ -12,8 +12,9 @@ backend decides delivery. No single model reply is enough for an answer, and
 a failed reply never leads to a weaker check.
 
 The behavior described here has been tested with authored fixtures and
-simulated models. No live model has been measured. The plan for that needs
-separate approval and is described under [live validation](LIVE_VALIDATION.md).
+simulated models. The [Stage 1 audit](audits/gaming/2026-12-23/semantic-reviewer-case-analysis.md)
+records the live reviewer results on an earlier revision. Another paid run
+needs its own exact-plan approval under [live validation](LIVE_VALIDATION.md).
 Dated evidence, the inventory of validators and the migration ledger are under
 [audits](audits/gaming/2026-12-21/semantic-evidence-validation/).
 
@@ -117,12 +118,21 @@ that version as `currentVersion`, so that "the latest patch" has a meaning.
 binding      copied exactly
 sources[]    source, lines[], scope    APPLIES | OTHER_SUBJECT | OTHER_VERSION | NOT_STATED
 requests[]   segment, asks, lines[], limits[], status    STATED | NOT_STATED | CONTEXT
+otherSubjectLines[]                    lines exclusively about a different entity within a page
 conflicts[]  lines[]                   lines that cannot all be true
 ```
 
 `asks` repeats words of the question. `lines` state the requested fact and
 `limits` restrict it: a condition, exception, time, place, version or mode
 without which it would mislead.
+
+`otherSubjectLines` carries up to 48 distinct passage line IDs. It records
+facts the independent reading attributes exclusively to another entity in the
+page, such as a neighboring mechanic. Interactions and shared prerequisites can
+still support the request. A line can appear as requested evidence or a limit,
+or in `otherSubjectLines`. Conflicting assignments invalidate the reading.
+The reviews still see those lines to understand context and detect conflicts.
+Neither may rely on them as positive proof of a candidate's statement.
 
 | Result | What follows |
 | --- | --- |
@@ -227,7 +237,8 @@ unsupported statement withholds the answer however many others are supported.
 | Every unit is `SUPPORTED`. | the verdict |
 | The verdict follows from the comparison in the same row. | `INCONSISTENT_VERDICT` |
 | A supported unit names 1 to 24 different lines that exist and belong to a source its block cites. Only a listed restriction may come from another page. | `MISSING_EVIDENCE`, `REFERENCE_LIMIT`, `DUPLICATE_REFERENCE`, `UNKNOWN_EVIDENCE`, `WRONG_CITED_SOURCE` |
-| A quote comes from one referenced line and contains 2 to 40 words or numbers. A line with only one word or number may be quoted in full. | `QUOTE_NOT_FOUND` |
+| A quote contains 2 to 40 words or numbers from a referenced line. A continuous span can cross consecutive referenced lines of one passage with punctuation preserved. A line with only one word or number may be quoted in full. | `QUOTE_NOT_FOUND` |
+| Positive proof in either review uses no line the evidence reading attributed exclusively to another entity. | `OTHER_SUBJECT_EVIDENCE` |
 | Every figure the unit writes in digits is stated by those lines, their headings or the request. In a restricted guide only lines that the reading listed count. | `NUMERIC_MISMATCH` |
 | Every source a block cites is relied on by a unit of that block. | `UNACCOUNTED_CITATION` |
 | There is one row for every request the reading found and for every remaining part of the question, in order. An answered request names units that exist. | `REQUEST_INVENTORY`, `REQUEST_UNIT` |
@@ -238,7 +249,11 @@ unsupported statement withholds the answer however many others are supported.
 | Every restriction the reading listed is stated by a unit that names that line. | `CONDITION_DROPPED` |
 | The counter-review matches its schema, binding and list, gets the backend's own items right, and names for each contradicted denial a cited line and a quote that meets the same bounds. | `COUNTER_*` |
 | No denial is supported, none is without evidence, and both reviews rest each statement on a common line. | `COUNTER_REVIEW` |
+| Both reviews independently cite any reading restriction invoked by a multi-line proof. A qualification can be stated and cited in the unit that preserves it. | `COUNTER_REVIEW` with `UNCONFIRMED_RESTRICTION` |
 | The counter-review lists no real part of the question as open. | incomplete answer |
+
+Unavailable audits report the audit role and a closed failure category, such
+as a deadline or invalid response. The diagnostic carries no response text.
 
 These checks compare identifiers, quoted words and figures. They do not
 establish that a line entails a statement, and a valid identifier is not proof
@@ -712,7 +727,9 @@ example.
 
 ## Known limitations
 
-- No live model has judged a statement. All results come from simulated models.
+- The live reviewer on the tested revision missed the progression gate.
+  The changes following that run have provider-free evidence. Their effect on
+  live prompt interpretation and scope classification remains unmeasured.
 - Whole answers only. Three frozen rows that expect a partial answer are
   withheld for this reason, and one more because a statement of its draft is
   contradicted.

@@ -7,18 +7,21 @@ import { getClearAuditModel } from '@services/openai/credentialProvider.js';
 import { normalizeOpenAIModelReasoningEffort } from '@shared/gpt/trinityReasoningPolicy.js';
 import { getTokenParameter } from '@shared/tokenParameterHelper.js';
 
+export type GamingJudgeUnavailable = 'no_budget' | 'timeout' | 'invalid_response' | 'provider_error';
+
 /** One stateless audit request. The caller validates the returned object and binds every verdict to evidence. */
 export async function requestGamingJudge(client: OpenAI, input: {
   instructions: string; data: string; schema: Record<string, unknown>; format: string; maxOutputTokens: number; timeoutMs: number; signal?: AbortSignal;
-}): Promise<unknown> {
+}, observeUnavailable?: (reason: GamingJudgeUnavailable) => void): Promise<unknown> {
   throwIfRequestAborted();
   input.signal?.throwIfAborted();
   const started = Date.now();
   const timeoutMs = Math.floor(Math.min(input.timeoutMs, getRequestRemainingMs() ?? input.timeoutMs));
-  const unavailable = (reason: 'no_budget' | 'timeout' | 'invalid_response' | 'provider_error') => {
+  const unavailable = (reason: GamingJudgeUnavailable) => {
     logger.info('gaming.evidence_judge.unavailable', {
       module: 'ARCANOS:GAMING', request: input.format, reason, elapsedMs: Date.now() - started
     });
+    observeUnavailable?.(reason);
     return undefined;
   };
   // The shared client defaults a nonpositive timeout to a fresh allocation.

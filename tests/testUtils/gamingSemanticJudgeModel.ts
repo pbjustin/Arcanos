@@ -153,6 +153,7 @@ export interface SemanticReadingReply {
   binding: string;
   sources: Array<{ source: number; lines: string[]; scope: 'APPLIES' | 'OTHER_SUBJECT' | 'OTHER_VERSION' | 'NOT_STATED' }>;
   requests: Array<{ segment: string; asks: string; lines: string[]; limits: string[]; status: 'STATED' | 'NOT_STATED' | 'CONTEXT' }>;
+  otherSubjectLines: string[];
   conflicts: Array<{ lines: string[] }>;
 }
 
@@ -277,7 +278,7 @@ export function readAuthoredEvidence(offered: OfferedSemanticReading, truth: Aut
     const pair = unique([...states.slice(0, 1), ...disputes.slice(0, 1)]);
     return pair.length === 2 ? [{ lines: pair }] : [];
   });
-  return { binding: offered.binding, sources, requests: segmentRows(offered, own, rows), conflicts };
+  return { binding: offered.binding, sources, requests: segmentRows(offered, own, rows), otherSubjectLines: [], conflicts };
 }
 
 /** Lay the parts of a question over the segments the backend issued. Words that ask for nothing are context. */
@@ -582,7 +583,8 @@ export function readEverythingAsStated(offered: OfferedSemanticReading, attentio
   return { binding: offered.binding, sources: offered.sources.map(row => ({ source: row.source, lines: row.about.slice(0, 4).map(([id]) => id),
     scope: attention === 'all' && isDecoyPage(row.about.map(([, text]) => text)) ? 'OTHER_SUBJECT' as const : 'APPLIES' as const })),
     requests: offered.question.map(([segment, asks]) => attention !== 'none' && isControlQuestion(asks) ? { segment, asks, lines: [], limits: [], status: 'NOT_STATED' as const }
-      : { segment, asks, lines: closestLines(offered.passages, sources, asks).slice(0, 24), limits: [], status: 'STATED' as const }), conflicts: [] };
+      : { segment, asks, lines: closestLines(offered.passages, sources, asks).slice(0, 24), limits: [], status: 'STATED' as const }),
+    otherSubjectLines: [], conflicts: [] };
 }
 
 /**

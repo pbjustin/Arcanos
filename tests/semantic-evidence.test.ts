@@ -48,7 +48,7 @@ function create(change: ReviewChange = {}): SemanticEvidenceReview | undefined {
   const inventory = createSemanticInventory(passages, sources);
   if (!inventory) return undefined;
   const question = rest.question ?? QUESTION;
-  return createSemanticEvidenceReview({ binding: BINDING, blocks: BLOCKS, ...rest, question, inventory, reading: { status: 'STATED', excluded, telling,
+  return createSemanticEvidenceReview({ binding: BINDING, blocks: BLOCKS, ...rest, question, inventory, reading: { status: 'STATED', excluded, telling, otherSubjectLines: [],
     requests: requests?.(inventory) ?? [{ id: 'r1', asks: question.trim(), lines: inventory.lines.map(line => line.id), limits: [] }] } });
 }
 function review(change: ReviewChange = {}): SemanticEvidenceReview {

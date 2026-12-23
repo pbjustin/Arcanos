@@ -46,7 +46,7 @@ const statedReading = (data, lines, limits = []) => ({ binding: data.binding,
   sources: data.sources.map(({ source, about }, index) => ({ source, lines: about.slice(0, 2).map(([id]) => id), scope: index === data.sources.length - 1 ? 'OTHER_SUBJECT' : 'APPLIES' })),
   requests: data.question.map(([segment, asks], index) => index === data.question.length - 1 || !lines.length
     ? { segment, asks, lines: [], limits: [], status: 'NOT_STATED' } : { segment, asks, lines: lines.slice(0, 24), limits: limits.slice(0, 8), status: 'STATED' }),
-  conflicts: [] });
+  otherSubjectLines: [], conflicts: [] });
 /** Every line that holds one of the quoted texts, or that such a text holds, with words that stand in the first of them. */
 function witness(lines, quotes) {
   const found = quotes.flatMap(text => {
@@ -92,7 +92,7 @@ export function labelledModels(items, { approve = false } = {}) {
           return (parts.length ? parts : [{ text, status: 'ANSWERED' }]).map(part => ({ segment, asks: text.includes(part.text) ? part.text : text,
             ...(part.status === 'CONTEXT' ? { lines: [], limits: [], status: 'CONTEXT' }
               : { lines: (relevant.length ? relevant : lines.map(([id]) => id)).slice(0, 24), limits: [], status: 'STATED' }) }));
-        }), conflicts: [] };
+        }), otherSubjectLines: [], conflicts: [] };
     }
     const offered = format === 'gaming_semantic_counter_v2' ? data.claims.map(({ text, sources }) => [text.startsWith(DENIAL) ? text.slice(DENIAL.length) : undefined, sources])
       : data.blocks.flatMap(block => block.units.map(([, text]) => [deniedLine(data, text) ? undefined : text, block.sources]));

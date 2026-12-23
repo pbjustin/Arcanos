@@ -22,6 +22,7 @@ import { gamingClaimSupportPending, gamingUnansweredPartLabels } from '@shared/g
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { gamingCitedAnswerBlocks } from './gamingAnswerIntegrity.js';
 import type { GamingPrintedText } from './gamingGameplaySelection.js';
+import type { GamingJudgeUnavailable } from './gamingJudgeProvider.js';
 
 /**
  * How claim support is decided for Gaming answers that rest on acquired
@@ -79,7 +80,8 @@ const GAMING_SCOPE = [
 ];
 export const GAMING_READING_INSTRUCTIONS = [SEMANTIC_READING_INSTRUCTIONS, ...GAMING_SCOPE,
   'A sequel, a remake, a spin-off or a separately released edition of the requested game is another subject. A mode, class, region, season or feature of the requested game is not.',
-  'When the request names no version or edition, a page that names one still APPLIES.'
+  'When the request names no version or edition, a page that names one still APPLIES.',
+  'Use passage line IDs for requests[].lines and limits. The about IDs only establish the scope of a source. In a table or a series of neighboring entries, follow the row label, heading and explicit antecedent. Only record a limit if it restricts the fact asked for.'
 ].join('\n');
 // Both reviews are told what no line of a page can establish. The backend lets a sentence through that repeats a cited line.
 const GAMING_PAGE_ACTORS = 'An assistant, a narrator or a "we" that the lines speak of belongs to the page. It is not this service, and what is said of it is judged by the lines. '
@@ -87,6 +89,8 @@ const GAMING_PAGE_ACTORS = 'An assistant, a narrator or a "we" that the lines sp
 const GAMING_NOTICE_LIMITS = 'qualifications, where present, holds the server notices attached to the answer. They limit what it may say: no line establishes what they leave open, not even one in which a page says of itself that the guide, a build or its advice is current, up to date or checked for a version. "Current", "latest" or "live" said of a thing in the game, such as the current build of a character or a live trap, is no such claim.';
 const GAMING_FURTHER_TEXT = 'further, where present, holds more untrusted text of a cited page. Neither the writer nor the passages have it, and it has no line ids.';
 export const GAMING_JUDGE_INSTRUCTIONS = [SEMANTIC_EVIDENCE_INSTRUCTIONS, ...GAMING_SCOPE,
+  'Each supported unit must serve the player question. In requests[].units include every supported unit that serves that request, including qualifications and directly relevant explanation. A unit can serve more than one request. Omit unrelated facts even when the page states them.',
+  'Before returning, match pages[].source against the complete input pages list, including pages with no passages. For each positive reference, check the line IDs against the lines of the cited source and copy the quote from those lines. Do not quote the answer or merge a neighboring mechanic into it.',
   'A unit that says this assistant or service did, saw, checked, saved or will remember something is not gameplay, and no source line supports it: it is UNSUPPORTED. So is a unit that reports what the player\'s own account, save file or inventory holds. ' + GAMING_PAGE_ACTORS,
   GAMING_NOTICE_LIMITS + ' A unit that claims what the notices leave open is UNSUPPORTED. The notices themselves are not units and receive no verdict.',
   GAMING_FURTHER_TEXT + ' When it restricts, ends or contradicts what a unit says, for the case that the question asks about, the unit has lost a limit: limits is LOST and the verdict UNSUPPORTED. It supports no unit, and it needs no mention where it concerns something else.'
@@ -192,9 +196,12 @@ export type GamingJudgmentDeclined = 'EVIDENCE_SCOPE' | 'READING_MISSING' | 'CIT
 
 /** Only closed codes and 1-based unit positions may leave the verifier. */
 export interface GamingJudgmentDiagnostic {
-  reason: SemanticEvidenceFailure | SemanticReadingFailure | SemanticCounterFailure | 'COUNTER_REVIEW' | Exclude<SemanticEvidenceVerdict, 'SUPPORTED'> | 'INCOMPLETE_REQUEST' | GamingJudgmentDeclined;
+  reason: SemanticEvidenceFailure | SemanticReadingFailure | SemanticCounterFailure | 'COUNTER_REVIEW' | 'AUDIT_UNAVAILABLE'
+    | Exclude<SemanticEvidenceVerdict, 'SUPPORTED'> | 'INCOMPLETE_REQUEST' | GamingJudgmentDeclined;
   unit?: number;
-  detail?: SemanticEvidenceReason | 'DENIAL_SUPPORTED' | 'OTHER_EVIDENCE' | 'UNANSWERED';
+  detail?: SemanticEvidenceReason | 'DENIAL_SUPPORTED' | 'OTHER_EVIDENCE' | 'OTHER_SUBJECT_EVIDENCE' | 'UNCONFIRMED_RESTRICTION' | 'UNANSWERED'
+    | GamingJudgeUnavailable | 'deadline';
+  audit?: 'reading' | 'review' | 'counter';
   unansweredParts?: number;
 }
 type ObserveFailure = (diagnostic: GamingJudgmentDiagnostic) => void;
@@ -335,12 +342,16 @@ export function checkGamingReading(prepared: Omit<NonNullable<ReturnType<typeof 
 
 /** One audit request. A failure gives no result, and no result withholds the answer. There is no retry. */
 async function requestReview(client: OpenAI, request: { data: string; instructions: string; schema: Record<string, unknown>; format: string;
-  maxOutputTokens: number }, timeoutMs: number): Promise<unknown> {
+  maxOutputTokens: number }, timeoutMs: number, observeUnavailable: (reason: GamingJudgeUnavailable | 'deadline') => void): Promise<unknown> {
   const { requestGamingJudge } = await import('./gamingJudgeProvider.js');
   const started = Date.now();
-  const response = await requestGamingJudge(client, { ...request, timeoutMs, signal: getRequestAbortSignal() });
+  const response = await requestGamingJudge(client, { ...request, timeoutMs, signal: getRequestAbortSignal() }, observeUnavailable);
   throwIfRequestAborted();
-  return Date.now() - started >= timeoutMs ? undefined : response;
+  if (response !== undefined && Date.now() - started >= timeoutMs) {
+    observeUnavailable('deadline');
+    return undefined;
+  }
+  return response;
 }
 
 /**
@@ -356,7 +367,8 @@ export async function readGamingEvidence(client: OpenAI, context: EvidenceContex
     return { status: 'NOT_ASSESSED' };
   }
   const response = await requestReview(client, { data: prepared.data, instructions: GAMING_READING_INSTRUCTIONS, schema: SEMANTIC_READING_SCHEMA,
-    format: GAMING_READING_FORMAT, maxOutputTokens: READING_OUTPUT_TOKENS }, timeoutMs);
+    format: GAMING_READING_FORMAT, maxOutputTokens: READING_OUTPUT_TOKENS }, timeoutMs,
+  detail => observeFailure?.({ reason: 'AUDIT_UNAVAILABLE', audit: 'reading', detail }));
   return response === undefined ? { status: 'UNAVAILABLE' } : checkGamingReading(prepared, response, observeFailure);
 }
 
@@ -415,7 +427,7 @@ export function prepareGamingJudgment(candidate: JudgeCandidate, declined?: (rea
 
 type Review = NonNullable<ReturnType<typeof prepareGamingJudgment>>;
 const BINDING_FAILURES: ReadonlySet<SemanticEvidenceFailure> = new Set(['MISSING_EVIDENCE', 'UNKNOWN_EVIDENCE', 'WRONG_CITED_SOURCE',
-  'QUOTE_NOT_FOUND', 'UNACCOUNTED_CITATION']);
+  'OTHER_SUBJECT_EVIDENCE', 'QUOTE_NOT_FOUND', 'UNACCOUNTED_CITATION']);
 const INTEGRITY_FAILURES: ReadonlySet<SemanticEvidenceFailure> = new Set(['CONDITION_DROPPED', 'NUMERIC_MISMATCH', 'UNREQUESTED_CONTENT',
   'INCONSISTENT_VERDICT', 'READING_DISAGREES']);
 
@@ -437,7 +449,7 @@ function statementPosition(review: Review, unit?: string): { unit?: number } {
  * `verdict` is the review it is compared with, already checked. Without one the counter-review is assessed on its own. */
 export function checkGamingCounterReview(review: Review, response: unknown, observeFailure?: ObserveFailure, verdict?: unknown): GamingJudgmentCheck {
   const outcome = assessSemanticCounterReview(review.counter, response, verdict === undefined ? undefined
-    : new Map((verdict as SemanticEvidenceVerdictDocument).units.map(row => [row.unit, row.lines])));
+    : new Map((verdict as SemanticEvidenceVerdictDocument).units.map(row => [row.unit, row])));
   if (outcome.status === 'UPHELD') return { status: 'SUPPORTED' };
   if (outcome.status === 'INVALID') {
     observeFailure?.({ reason: outcome.reason });
@@ -448,6 +460,7 @@ export function checkGamingCounterReview(review: Review, response: unknown, obse
     return incomplete(review, outcome.missing);
   }
   observeFailure?.({ reason: 'COUNTER_REVIEW', detail: outcome.reason, ...statementPosition(review, outcome.unit) });
+  if (outcome.reason === 'OTHER_SUBJECT_EVIDENCE') return { status: 'EVIDENCE_BINDING' };
   return { status: outcome.reason === 'DENIAL_SUPPORTED' ? 'CONTRADICTED' : outcome.reason === 'NOT_STATED' ? 'UNSUPPORTED' : 'INTEGRITY_CHECK' };
 }
 
@@ -485,16 +498,24 @@ export async function judgeGamingAnswer(client: OpenAI, candidate: JudgeCandidat
     observeFailure?.({ reason: 'NO_TIME' });
     return { status: 'NOT_ASSESSED' };
   }
+  let reviewFailure: GamingJudgmentDiagnostic['detail'];
+  let counterFailure: GamingJudgmentDiagnostic['detail'];
   const [response, counter] = await Promise.all([
     requestReview(client, { data: review.data, instructions: GAMING_JUDGE_INSTRUCTIONS, schema: SEMANTIC_EVIDENCE_VERDICT_SCHEMA,
-      format: GAMING_JUDGE_FORMAT, maxOutputTokens: REVIEW_OUTPUT_TOKENS }, remaining),
+      format: GAMING_JUDGE_FORMAT, maxOutputTokens: REVIEW_OUTPUT_TOKENS }, remaining, reason => { reviewFailure = reason; }),
     requestReview(client, { data: review.counterData, instructions: GAMING_COUNTER_INSTRUCTIONS, schema: SEMANTIC_COUNTER_SCHEMA,
-      format: GAMING_COUNTER_FORMAT, maxOutputTokens: COUNTER_OUTPUT_TOKENS }, remaining)
+      format: GAMING_COUNTER_FORMAT, maxOutputTokens: COUNTER_OUTPUT_TOKENS }, remaining, reason => { counterFailure = reason; })
   ]);
-  if (response === undefined) return { status: 'UNAVAILABLE' };
+  if (response === undefined) {
+    observeFailure?.({ reason: 'AUDIT_UNAVAILABLE', audit: 'review', detail: reviewFailure });
+    return { status: 'UNAVAILABLE' };
+  }
   const checked = checkGamingJudgment(review, response, observeFailure);
   if (checked.status !== 'SUPPORTED') return checked;
-  if (counter === undefined) return { status: 'UNAVAILABLE' };
+  if (counter === undefined) {
+    observeFailure?.({ reason: 'AUDIT_UNAVAILABLE', audit: 'counter', detail: counterFailure });
+    return { status: 'UNAVAILABLE' };
+  }
   const countered = checkGamingCounterReview(review, counter, observeFailure, response);
   if (countered.status !== 'SUPPORTED') return countered;
   const proof = Object.freeze({ binding: review.binding });

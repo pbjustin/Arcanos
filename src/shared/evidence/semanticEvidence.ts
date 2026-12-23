@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { SEMANTIC_CONTROL_TEMPLATES, semanticContrastLine, semanticControl, semanticDecoyPage, type SemanticControlTemplates, type SemanticSubject } from './semanticControls.js';
 import { numeralText, statedNumerals, statesFigures, withoutListMarkers, namedVersions } from './semanticFigures.js';
 import { SEMANTIC_INVENTORY_LIMITS, SEMANTIC_SOURCE_SCOPES, decoySource, isOtherScope, semanticPassageData, semanticQuestionParts, type SemanticEvidenceInventory,
-  type SemanticReadingOutcome, type SemanticRequest } from './semanticReading.js';
+  type SemanticEvidenceLine, type SemanticReadingOutcome, type SemanticRequest } from './semanticReading.js';
 import { LETTER, WORD, capSegments, holdsWordSequence, segmentSemanticText, semanticWords, wordPlaces } from './semanticText.js';
 
 /**
@@ -35,7 +35,7 @@ export const SEMANTIC_DENIAL_PREFIX = 'It is not true that: ';
 
 export const SEMANTIC_EVIDENCE_LIMITS = Object.freeze({ blocks: 24, units: 48, references: 24, quotedWords: 40, names: 32 });
 const MIN_QUOTED_WORDS = 2;
-export const SEMANTIC_EVIDENCE_QUOTE_INSTRUCTIONS = `words: when nonempty, copy ${MIN_QUOTED_WORDS} to ${SEMANTIC_EVIDENCE_LIMITS.quotedWords} words from one referenced line that carry the fact. For a one-word line, copy its one word. A percentage such as 10% counts as one word.`;
+export const SEMANTIC_EVIDENCE_QUOTE_INSTRUCTIONS = `words: copy ${MIN_QUOTED_WORDS} to ${SEMANTIC_EVIDENCE_LIMITS.quotedWords} words verbatim from a referenced evidence line. A continuous quote can cross consecutive referenced lines of one passage in page order, without omissions. For a one-word line, copy its one word. A percentage such as 10% counts as one word. Do not quote the candidate or another passage.`;
 
 // Each row names its lines, quotes one and compares before it gives a verdict.
 const verdictSchema = z.strictObject({
@@ -65,6 +65,7 @@ export const SEMANTIC_EVIDENCE_INSTRUCTIONS = [
   'Return one JSON object with binding, units, requests, rest and pages. Copy the input binding and ids exactly. Preserve input order without missing or extra rows.',
   'units: return exactly one row for every unit id, in the order given across blocks. Judge each unit by its full meaning against the lines. One plausible but wrong unit can invalidate the answer.',
   'Work from the evidence to the verdict. lines: the ids of the lines that state the unit, at most 24. Only lines of a source that the unit\'s block cites count. Name every line that states a part of the unit. When no line states it, leave lines and words empty.',
+  'Resolve the subject of each fact from its own source, including the surrounding lines. If a unit combines several facts, each needs evidence about that same entity. A source can contain the correct fact about one entity and a similar rule about another.',
   SEMANTIC_EVIDENCE_QUOTE_INSTRUCTIONS,
   'Then compare the unit with those lines. subject: SAME for the same thing, OTHER for a sibling or another thing, UNCLEAR for an unresolved reference. relation: compare who does, needs, gives or is what, including negation. SAME when relation and polarity agree. OPPOSITE with verdict CONTRADICTED when the unit denies what the lines affirm or affirms what they deny. Use OPPOSITE also when the unit reverses the stated relation. OTHER when the relation otherwise differs, NOT_STATED when no line states it. amount: every number, count, duration and order in digits or words. NONE when absent, SAME, OTHER when different or about another thing, NOT_STATED. scope: version, edition, mode, place, time and generality. SAME, WIDER when the unit claims more cases, OTHER, UNCLEAR. limits: conditions, exceptions and prerequisites. NONE when absent, KEPT when this unit or one beside it keeps each with the same meaning, LOST when missing or changed.',
   'verdict: SUPPORTED means every assertion in the unit is stated by, or necessarily follows from, the lines you named, with subject, relation and scope SAME, amount SAME or NONE, and no limit LOST. Different wording, synonyms, word order, active or passive voice, list or prose layout and resolved pronouns are all acceptable when the meaning is the same. Shared words, a title, a heading, a URL or a similar-looking sentence prove nothing. UNSUPPORTED: the evidence does not state it. CONTRADICTED: the evidence states something incompatible, or two lines disagree about a fact the unit relies on. INSUFFICIENT_EVIDENCE: only part is stated, or the evidence stops short of the assertion. AMBIGUOUS: the unit or the evidence can reasonably be read in more than one way and not every reading is supported.',
@@ -89,6 +90,8 @@ export interface SemanticEvidenceReview {
   /** The words of the question that no request repeats, part by part. */
   rest: ReadonlyArray<{ id: string; text: string }>;
   excluded: ReadonlySet<number>;
+  /** Other entities' evidence remains visible but cannot be used to uphold an answer. */
+  otherSubjectLines: ReadonlySet<string>;
   /**
    * What every page says it is about, for a judgment of its own. The reviewer is not told what the reading made of any of them.
    * expects: other for a page that the backend had tied to the subject and the reading left out. applies for one that only the
@@ -174,7 +177,8 @@ export function createSemanticEvidenceReview(input: {
     new Set(reading.requests.flatMap(request => request.limits)));
   if (denied) parts.push({ owner: blocks.length + 1, text: SEMANTIC_DENIAL_PREFIX + denied.text });
   return {
-    binding: input.binding, question, blocks, inventory, requests: reading.requests, rest: restOfQuestion(question, reading.requests, input.names ?? []), excluded,
+    binding: input.binding, question, blocks, inventory, requests: reading.requests, rest: restOfQuestion(question, reading.requests, input.names ?? []),
+    excluded, otherSubjectLines: new Set(reading.otherSubjectLines),
     pages: [...inventory.sources.flatMap(({ source, about, mustName }) => excluded.has(source) && mustName ? [] : [{ source,
       about: linesAboutPage(about.length ? about.map(line => line.text) : inventory.lines.filter(line => line.source === source).slice(0, 4).map(line => line.text),
         reading.telling.find(page => page.source === source)?.lines ?? []),
@@ -212,7 +216,7 @@ export function semanticEvidenceReviewData(review: SemanticEvidenceReview) {
 
 export type SemanticEvidenceFailure = 'VERDICT_SCHEMA' | 'BINDING_MISMATCH' | 'UNIT_INVENTORY' | 'CONTROL_SUPPORTED' | 'CONTRAST_SUPPORTED' | 'PAGE_CONTROL' | 'INCONSISTENT_VERDICT'
   | 'MISSING_EVIDENCE' | 'REFERENCE_LIMIT' | 'UNKNOWN_EVIDENCE' | 'DUPLICATE_REFERENCE' | 'WRONG_CITED_SOURCE' | 'QUOTE_NOT_FOUND'
-  | 'CONDITION_DROPPED' | 'NUMERIC_MISMATCH' | 'UNACCOUNTED_CITATION' | 'PAGE_INVENTORY' | 'REQUEST_INVENTORY' | 'REQUEST_UNIT'
+  | 'CONDITION_DROPPED' | 'NUMERIC_MISMATCH' | 'UNACCOUNTED_CITATION' | 'PAGE_INVENTORY' | 'REQUEST_INVENTORY' | 'REQUEST_UNIT' | 'OTHER_SUBJECT_EVIDENCE'
   | 'UNREQUESTED_CONTENT' | 'READING_DISAGREES';
 
 /** What the reviewer's own comparison says is wrong with a refused unit. */
@@ -248,6 +252,33 @@ export function quotesLine(line: string, quoted: string): boolean {
   const length = pieces.reduce((sum, piece) => sum + piece.length, 0);
   return length >= Math.min(MIN_QUOTED_WORDS, words.length) && length > 0 && length <= SEMANTIC_EVIDENCE_LIMITS.quotedWords
     && pieces.every(piece => holdsWordSequence(words, piece));
+}
+
+/** Match quotations against the evidence segments themselves. A continuous
+ * span must preserve punctuation and reference every line it crosses. */
+export function quotesEvidenceLines(inventory: SemanticEvidenceInventory, referenced: readonly SemanticEvidenceLine[], quoted: string): boolean {
+  if (referenced.some(line => quotesLine(line.text, quoted))) return true;
+  if (/\u2026|\.{3,}/u.test(quoted)) return false;
+  const length = semanticWords(quoted).length;
+  if (length < MIN_QUOTED_WORDS || length > SEMANTIC_EVIDENCE_LIMITS.quotedWords) return false;
+  const normalize = (text: string) => text.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+  const literal = normalize(quoted).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  const bounded = new RegExp(`(?<![\\p{L}\\p{N}\\p{M}])${literal}(?![\\p{L}\\p{N}\\p{M}])`, 'u');
+  const selected = new Set(referenced.map(line => line.id));
+  let previous: SemanticEvidenceLine | undefined;
+  let text = '';
+  for (const line of inventory.lines) {
+    if (!selected.has(line.id)) {
+      previous = undefined;
+      continue;
+    }
+    const joins = previous?.source === line.source && previous.passage === line.passage;
+    const segment = normalize(line.text);
+    text = joins ? `${text} ${segment}` : segment;
+    previous = line;
+    if (joins && bounded.test(text)) return true;
+  }
+  return false;
 }
 
 /**
@@ -296,6 +327,7 @@ export function assessSemanticEvidenceVerdict(review: SemanticEvidenceReview, re
     if (!row.lines.length) return invalid('MISSING_EVIDENCE');
     if (row.lines.length > SEMANTIC_EVIDENCE_LIMITS.references) return invalid('REFERENCE_LIMIT');
     if (new Set(row.lines).size !== row.lines.length) return invalid('DUPLICATE_REFERENCE');
+    if (row.lines.some(id => review.otherSubjectLines.has(id))) return invalid('OTHER_SUBJECT_EVIDENCE');
     const block = review.blocks[unit.block - 1];
     const referenced = row.lines.map(id => lines.get(id));
     if (referenced.some(line => !line)) return invalid('UNKNOWN_EVIDENCE');
@@ -303,7 +335,7 @@ export function assessSemanticEvidenceVerdict(review: SemanticEvidenceReview, re
     const own = referenced.flatMap(line => block.citations.includes(line!.source) ? [line!] : []);
     if (!own.length || referenced.some(line => !own.includes(line!) && !restrictions.includes(line!.id))) return invalid('WRONG_CITED_SOURCE');
     // An identifier proves nothing by itself. The words it was chosen for must stand in that line.
-    if (!own.some(line => quotesLine(line.text, row.words))) return invalid('QUOTE_NOT_FOUND');
+    if (!quotesEvidenceLines(review.inventory, own, row.words)) return invalid('QUOTE_NOT_FOUND');
     // Where the answer is limited to the question, a line that is not tied to it proves no figure.
     const proving = review.requireRequestScope ? own.filter(line => tied.has(line.id)) : own;
     const proven = new Set(proving.flatMap(line => [line.text, ...(review.inventory.passages[line.passage].context ?? [])])

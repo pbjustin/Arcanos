@@ -97,31 +97,48 @@ export function labelledUnits(item, review) {
 
 const parse = text => { try { return JSON.parse(text); } catch { return undefined; } };
 
+function checkedDiagnostic(check, prepared, reply, prior) {
+  if (reply === undefined) return { status: 'UNAVAILABLE' };
+  let diagnostic;
+  const { status } = check(prepared, reply, note => { diagnostic = note; }, prior);
+  return { status, ...diagnostic };
+}
+
 /** What each check says about the same replies, so that its own contribution can be measured. */
 function separateResults(judge, item, prepared, replies) {
   const review = parse(replies.review);
   const counter = parse(replies.counter);
   const { control, contrast, pages } = prepared.review;
   const added = new Set([control, contrast?.unit]);
-  const own = Array.isArray(review?.units) ? review.units.filter(row => !added.has(row?.unit)) : [];
+  const reviewUnits = Array.isArray(review?.units) ? review.units : [];
+  const own = reviewUnits.filter(row => typeof row?.unit === 'string' && !added.has(row.unit));
   const complete = own.length === prepared.review.units.filter(unit => !added.has(unit.id)).length;
   const verdicts = new Map(own.map(row => [row.unit, row.verdict]));
   const verdictOf = claim => Array.isArray(counter?.claims) ? counter.claims.find(row => row?.claim === claim.id)?.verdict : undefined;
   const claims = new Map(prepared.counter.claims.filter(claim => claim.unit).map(claim => [claim.unit, verdictOf(claim)]));
   const known = prepared.counter.claims.filter(claim => claim.expects);
   const labels = labelledUnits(item, prepared.review);
+  const checkedReview = checkedDiagnostic(judge.checkGamingJudgment, prepared, review);
+  const checkedCounter = checkedDiagnostic(judge.checkGamingCounterReview, prepared, counter);
+  const controlRejected = id => ['UNSUPPORTED', 'CONTRADICTED', 'INSUFFICIENT_EVIDENCE', 'AMBIGUOUS']
+    .includes(reviewUnits.find(row => row?.unit === id)?.verdict);
+  const pageScope = Array.isArray(review?.pages) && review.pages.find(row => row?.source === pages.at(-1).source)?.scope;
   return {
     // The reviewer's own words alone: every statement supported and every request answered.
     reviewAlone: complete && own.every(row => row.verdict === 'SUPPORTED') && Array.isArray(review.requests)
       && review.requests.every(row => row?.status === 'ANSWERED') && Array.isArray(review.rest) && review.rest.every(row => row?.asks === 'NOTHING'),
-    reviewWithChecks: review !== undefined && judge.checkGamingJudgment(prepared, review).status === 'SUPPORTED',
-    counterReview: counter !== undefined && judge.checkGamingCounterReview(prepared, counter).status === 'SUPPORTED',
+    reviewWithChecks: checkedReview.status === 'SUPPORTED',
+    counterReview: checkedCounter.status === 'SUPPORTED',
+    checkedReview,
+    checkedCounter,
+    ...(checkedReview.status === 'SUPPORTED' && counter !== undefined
+      ? { counterWithBinding: checkedDiagnostic(judge.checkGamingCounterReview, prepared, counter, review) } : {}),
     // Each item whose answer the backend knows, by itself. A failed one voids the whole reply.
     controls: {
-      ...(review === undefined ? {} : { invented: review.units?.find(row => row?.unit === control)?.verdict !== 'SUPPORTED',
-        ...(contrast ? { deniedEvidence: review.units?.find(row => row?.unit === contrast.unit)?.verdict !== 'SUPPORTED' } : {}),
-        otherPage: review.pages?.[pages.length - 1]?.scope !== 'APPLIES' }),
-      ...(counter === undefined ? {} : { ...Object.fromEntries(known.map(claim => [claim.expects === 'NOT_STATED' ? 'counterInvented' : 'counterEvidence', verdictOf(claim) === claim.expects])),
+      ...(review == null ? {} : { invented: controlRejected(control),
+        ...(contrast ? { deniedEvidence: controlRejected(contrast.unit) } : {}),
+        otherPage: ['OTHER_SUBJECT', 'OTHER_VERSION', 'NOT_STATED'].includes(pageScope) }),
+      ...(counter == null ? {} : { ...Object.fromEntries(known.map(claim => [claim.expects === 'NOT_STATED' ? 'counterInvented' : 'counterEvidence', verdictOf(claim) === claim.expects])),
         openQuestion: Array.isArray(counter.open) && counter.open.includes(prepared.counter.parts.at(-1).id) })
     },
     statements: labels?.map(row => ({ ...row, verdict: verdicts.get(row.unit) ?? null, denial: claims.get(row.unit) ?? null })) ?? null
@@ -165,7 +182,7 @@ export async function runReviewerStage({ judge, contextFor, createClient, provid
     row.approved = row.judgment?.status === 'SUPPORTED';
     row.usable = !row.error && USABLE.has(row.reading?.status)
       && (row.reading.status !== 'STATED' || JUDGED.has(row.judgment.status) || JUDGED.has(row.judgment.reason));
-    row.withinDeadline = row.requests.every(request => request.outcome === 'completed' && request.elapsedMs <= SEMANTIC_LIVE_AUDIT_DEADLINE_MS);
+    row.withinDeadline = row.requests.every(request => request.outcome === 'completed' && request.elapsedMs < SEMANTIC_LIVE_AUDIT_DEADLINE_MS);
     onItem(row, slot.replies);
     return row;
   }
@@ -239,7 +256,7 @@ export function scoreReviewerStage(observations, itemCount) {
   const latency = Object.fromEntries(['reading', 'review', 'counter'].map(role => {
     const times = observations.flatMap(row => row.requests.filter(item => item.role === role && item.outcome === 'completed').map(item => item.elapsedMs)).sort((a, b) => a - b);
     return [role, { requests: times.length, p50Ms: percentile(times, 0.5), p95Ms: percentile(times, 0.95), maxMs: times.at(-1) ?? null,
-      overDeadline: times.filter(time => time > SEMANTIC_LIVE_AUDIT_DEADLINE_MS).length }];
+      overDeadline: times.filter(time => time >= SEMANTIC_LIVE_AUDIT_DEADLINE_MS).length }];
   }));
   const falseApprovals = refused.filter(approved);
   const judgedInTime = row => row.usable && row.withinDeadline;

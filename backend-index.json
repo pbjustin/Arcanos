@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T22:14:41.653Z",
+  "generatedAt": "2026-12-23T16:51:30.873Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -5194,6 +5194,9 @@
           "relativePath": "tests/gaming-reviewer-benchmark-structure.test.ts"
         },
         {
+          "relativePath": "tests/gaming-reviewer-subject-binding.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-row-header-extraction.test.ts"
         },
         {
@@ -5228,6 +5231,9 @@
         },
         {
           "relativePath": "tests/gaming-semantic-reasons.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-semantic-reviewer-holdout.test.ts"
         },
         {
           "relativePath": "tests/gaming-semantic-wording-pairs-structure.test.ts"
@@ -6475,6 +6481,9 @@
           "relativePath": "tests/semantic-reading.test.ts"
         },
         {
+          "relativePath": "tests/semantic-review-quote-binding.test.ts"
+        },
+        {
           "relativePath": "tests/semantic-text.test.ts"
         },
         {
@@ -6665,6 +6674,9 @@
         },
         {
           "relativePath": "tests/testUtils/gamingSemanticJudgeModel.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/gamingSemanticReviewerHoldout.ts"
         },
         {
           "relativePath": "tests/testUtils/gamingSemanticWordingPairs.ts"

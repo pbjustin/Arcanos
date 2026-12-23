@@ -15,7 +15,7 @@ function counter(binding = COUNTER_BINDING, asks = ['How do I reset the meter'],
   const review = createSemanticEvidenceReview({ binding: BINDING, question: 'I live here. How do I reset the meter? What does it cost?', inventory, blocks: [
     { block: 1, text: 'Hold the red button until the dial clears. The reset takes four minutes.', citations: [1] },
     { block: 2, text: 'Close the cover afterwards.', citations: [2] }],
-  reading: { status: 'STATED', excluded: [{ source: 3, scope: 'OTHER_VERSION' }], telling: [],
+  reading: { status: 'STATED', excluded: [{ source: 3, scope: 'OTHER_VERSION' }], telling: [], otherSubjectLines: [],
     requests: asks.map((text, index) => ({ id: 'r' + (index + 1), asks: text, lines: ['e1'], limits: [] })) } })!;
   const made = createSemanticCounterReview(review, binding);
   if (!made) throw new Error('The fixture counter-review was refused.');
@@ -105,7 +105,8 @@ describe('semantic counter-review', () => {
 
   it('tells both reviews how to quote a fact without accepting a one-word fragment of a longer line', () => {
     for (const instructions of [SEMANTIC_EVIDENCE_INSTRUCTIONS, SEMANTIC_COUNTER_INSTRUCTIONS]) {
-      expect(instructions).toContain('copy 2 to 40 words from one referenced line');
+      expect(instructions).toContain('copy 2 to 40 words verbatim from a referenced evidence line');
+      expect(instructions).toContain('consecutive referenced lines of one passage in page order');
       expect(instructions).toContain('For a one-word line, copy its one word');
     }
     const made = counter();
@@ -128,7 +129,9 @@ describe('semantic counter-review', () => {
   it('must rest every statement on a line that the other review named as well', () => {
     const made = counter();
     const units = made.claims.map(claim => claim.unit);
-    const reviewed = (...lines: string[][]) => new Map(lines.map((ids, index) => [units[index]!, ids]));
+    const reviewed = (...lines: string[][]) => new Map(lines.map((ids, index) => [units[index]!, {
+      lines: ids, words: made.review.inventory.lines.find(line => line.id === ids[0])!.text
+    }]));
     expect(assessSemanticCounterReview(made, careful(made), reviewed(['e1'], ['e2', 'e1'], ['e3']))).toEqual({ status: 'UPHELD' });
     expect(assessSemanticCounterReview(made, careful(made), reviewed(['e1'], ['e1'], ['e3']))).toEqual({ status: 'DISPUTED', unit: units[1], reason: 'OTHER_EVIDENCE' });
     expect(assessSemanticCounterReview(made, careful(made), reviewed(['e1'], ['e2']))).toEqual({ status: 'DISPUTED', unit: units[2], reason: 'OTHER_EVIDENCE' });

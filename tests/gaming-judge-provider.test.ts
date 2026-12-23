@@ -93,8 +93,11 @@ describe('Gaming evidence judge provider', () => {
     ['empty', { output: [] }]
   ] as const)('withholds %s without retry, fallback or raw diagnostic content', async (_kind, override) => {
     create.mockResolvedValue({ ...completed, ...override });
-    await expect(requestGamingJudge(client, input)).resolves.toBeUndefined();
+    const unavailable = jest.fn();
+    await expect(requestGamingJudge(client, input, unavailable)).resolves.toBeUndefined();
     expect(create).toHaveBeenCalledTimes(1);
+    expect(unavailable).toHaveBeenCalledTimes(1);
+    expect(unavailable).toHaveBeenCalledWith(expect.stringMatching(/^(invalid_response|provider_error)$/u));
     expect(JSON.stringify(jest.mocked(logger.info).mock.calls)).not.toMatch(/synthetic-private|private refusal|verdict/u);
     // One good reply keeps the shared circuit breaker closed for the next case.
     create.mockReset().mockResolvedValue(completed);
@@ -102,8 +105,10 @@ describe('Gaming evidence judge provider', () => {
   });
 
   it.each([0, -1, Number.NaN])('does not dispatch with an unusable timeout %s', async timeoutMs => {
-    await expect(requestGamingJudge(client, { ...input, timeoutMs })).resolves.toBeUndefined();
+    const unavailable = jest.fn();
+    await expect(requestGamingJudge(client, { ...input, timeoutMs }, unavailable)).resolves.toBeUndefined();
     expect(create).not.toHaveBeenCalled();
+    expect(unavailable).toHaveBeenCalledWith('no_budget');
   });
 
   it('clamps to a shorter ambient deadline and aborts an unresponsive provider once', async () => {
