@@ -166,8 +166,10 @@ pages[]     source, scope              APPLIES | OTHER_SUBJECT | OTHER_VERSION |
 
 The reviewer names its lines and quotes the words that carry the fact before
 it compares, and it compares before it gives a verdict. It is told what the
-question asks and which lines restrict the answer. It is not told where the
-reading found the answer.
+question asks and which lines restrict the answer. A supported unit names
+every listed line that establishes the restriction it keeps, even when the
+answer states that condition once. The reader's answer lines stay private to
+the backend check.
 
 It also says of every page, also of those the reading left out, whether that
 page is about the request. It is not told what the reading found. A page that
@@ -217,7 +219,7 @@ unsupported statement withholds the answer however many others are supported.
 | Every unit is `SUPPORTED`. | the verdict |
 | The verdict follows from the comparison in the same row. | `INCONSISTENT_VERDICT` |
 | A supported unit names 1 to 24 different lines that exist and belong to a source its block cites. Only a listed restriction may come from another page. | `MISSING_EVIDENCE`, `REFERENCE_LIMIT`, `DUPLICATE_REFERENCE`, `UNKNOWN_EVIDENCE`, `WRONG_CITED_SOURCE` |
-| The quoted words stand together in one of those lines. | `QUOTE_NOT_FOUND` |
+| A quote comes from one referenced line and contains 2 to 40 words or numbers. A line with only one word or number may be quoted in full. | `QUOTE_NOT_FOUND` |
 | Every figure the unit writes in digits is stated by those lines, their headings or the request. In a restricted guide only lines that the reading listed count. | `NUMERIC_MISMATCH` |
 | Every source a block cites is relied on by a unit of that block. | `UNACCOUNTED_CITATION` |
 | There is one row for every request the reading found and for every remaining part of the question, in order. An answered request names units that exist. | `REQUEST_INVENTORY`, `REQUEST_UNIT` |
@@ -226,7 +228,7 @@ unsupported statement withholds the answer however many others are supported.
 | Each request is answered by a unit that rests on a line the reading listed for that request. | `READING_DISAGREES` |
 | In guide mode, unless the spoiler preference is `full`, the review finds that every unit serves a request, and the unit rests on a page on which the reading listed a line. Where the player asked for no or few spoilers, it rests on a listed line itself. | `UNREQUESTED_CONTENT`, `READING_DISAGREES` |
 | Every restriction the reading listed is stated by a unit that names that line. | `CONDITION_DROPPED` |
-| The counter-review matches its schema, binding and list, gets the backend's own items right, and names for each contradicted denial a cited line and words that stand in it. | `COUNTER_*` |
+| The counter-review matches its schema, binding and list, gets the backend's own items right, and names for each contradicted denial a cited line and a quote that meets the same bounds. | `COUNTER_*` |
 | No denial is supported, none is without evidence, and both reviews rest each statement on a common line. | `COUNTER_REVIEW` |
 | The counter-review lists no real part of the question as open. | incomplete answer |
 

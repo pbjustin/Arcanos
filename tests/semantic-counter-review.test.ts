@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
-import { SEMANTIC_COUNTER_SCHEMA, assessSemanticCounterReview, createSemanticCounterReview, semanticCounterReviewData } from '../src/shared/evidence/semanticCounterReview.js';
+import { SEMANTIC_COUNTER_INSTRUCTIONS, SEMANTIC_COUNTER_SCHEMA, assessSemanticCounterReview, createSemanticCounterReview, semanticCounterReviewData } from '../src/shared/evidence/semanticCounterReview.js';
 import type { SemanticCounterDocument, SemanticCounterReview } from '../src/shared/evidence/semanticCounterReview.js';
-import { SEMANTIC_DENIAL_PREFIX, createSemanticEvidenceReview } from '../src/shared/evidence/semanticEvidence.js';
+import { SEMANTIC_DENIAL_PREFIX, SEMANTIC_EVIDENCE_INSTRUCTIONS, createSemanticEvidenceReview, quotesLine } from '../src/shared/evidence/semanticEvidence.js';
 import { createSemanticInventory } from '../src/shared/evidence/semanticReading.js';
 
 /** The denial of every statement of an answer. A workshop manual stands in for any domain. */
@@ -82,6 +82,19 @@ describe('semantic counter-review', () => {
   it('upholds an answer when the evidence contradicts every denial', () => {
     const made = counter();
     expect(assessSemanticCounterReview(made, careful(made))).toEqual({ status: 'UPHELD' });
+  });
+
+  it('tells both reviews how to quote a fact without accepting a one-word fragment of a longer line', () => {
+    for (const instructions of [SEMANTIC_EVIDENCE_INSTRUCTIONS, SEMANTIC_COUNTER_INSTRUCTIONS]) {
+      expect(instructions).toContain('copy 2 to 40 words from one referenced line');
+      expect(instructions).toContain('For a one-word line, copy its one word');
+    }
+    const made = counter();
+    expect(assessSemanticCounterReview(made, amend(careful(made), 'c2', { words: 'four' }))).toEqual(invalid('COUNTER_REFERENCE'));
+    expect(assessSemanticCounterReview(made, careful(made))).toEqual({ status: 'UPHELD' });
+    expect(quotesLine('Tier 2: 10% reduction', '10%')).toBe(false);
+    expect(quotesLine('Tier 2: 10% reduction', '10% reduction')).toBe(true);
+    expect(quotesLine('10%', '10%')).toBe(true);
   });
 
   it.each([['c1', 0], ['c2', 1], ['c3', 2]] as const)('withholds the answer when the evidence supports the denial %s or is silent about it', (claim, index) => {

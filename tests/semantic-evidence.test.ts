@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from '@jest/globals';
 import { SEMANTIC_CONTROL_TEMPLATES, semanticContrastLine, semanticControl, semanticDecoyPage } from '../src/shared/evidence/semanticControls.js';
-import { SEMANTIC_DENIAL_PREFIX, SEMANTIC_EVIDENCE_LIMITS, SEMANTIC_EVIDENCE_VERDICTS, SEMANTIC_EVIDENCE_VERDICT_SCHEMA, assessSemanticEvidenceVerdict,
+import { SEMANTIC_DENIAL_PREFIX, SEMANTIC_EVIDENCE_INSTRUCTIONS, SEMANTIC_EVIDENCE_LIMITS, SEMANTIC_EVIDENCE_VERDICTS, SEMANTIC_EVIDENCE_VERDICT_SCHEMA, assessSemanticEvidenceVerdict,
   createSemanticEvidenceReview, semanticAnswerUnits, semanticEvidenceReviewData } from '../src/shared/evidence/semanticEvidence.js';
 import type { SemanticEvidenceReview, SemanticEvidenceVerdictDocument } from '../src/shared/evidence/semanticEvidence.js';
 import { SEMANTIC_INVENTORY_LIMITS, createSemanticInventory } from '../src/shared/evidence/semanticReading.js';
@@ -1448,6 +1448,26 @@ describe('semantic evidence verdict assessment', () => {
       // The line of a statement the reviewer refuses keeps nothing, and the refusal itself decides.
       expect(assess(made, amend(kept, cover, { limits: 'LOST', verdict: 'UNSUPPORTED' })))
         .toEqual({ status: 'REJECTED', verdict: 'UNSUPPORTED', reason: 'CONDITION_DROPPED', unit: cover });
+    });
+
+    it('requires every witness for a restriction stated once in the answer', () => {
+      const question = 'When can the signal arm lock?';
+      const made = review({
+        question,
+        passages: [{ source: 1, text: 'The signal arm can lock if it has stayed still. Moving the arm prevents it from locking.' }],
+        blocks: [{ block: 1, text: 'The signal arm can lock only if it has not moved.', citations: [1] }],
+        requests: inventory => {
+          const trigger = lineIn(inventory, 'has stayed still');
+          return [{ id: 'r1', asks: question, lines: [trigger], limits: [trigger, lineIn(inventory, 'prevents it from locking')] }];
+        }
+      });
+      const [unit] = realUnits(made);
+      const [trigger, consequence] = made.requests[0].limits;
+      const row = support(made, unit, [trigger, consequence]);
+
+      expect(SEMANTIC_EVIDENCE_INSTRUCTIONS).toContain('Name every listed restriction id in a supported unit that keeps the restriction.');
+      expect(assess(made, amend(approving(made), unit, { ...row, limits: 'KEPT' }))).toEqual({ status: 'SUPPORTED' });
+      expect(assess(made, amend(approving(made), unit, { ...row, limits: 'KEPT', lines: [trigger] }))).toEqual(invalid('CONDITION_DROPPED'));
     });
   });
 });
