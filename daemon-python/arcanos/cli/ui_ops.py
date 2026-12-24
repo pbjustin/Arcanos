@@ -19,6 +19,7 @@ from ..cli_midlayer import translate
 from ..voice_boundary import Persona
 from ..cli_intents import truncate_for_tts
 from .context import _UNSET_FILTER
+from .conversation_failures import WITHHELD_ANSWER_NOTICE
 from .trust_state import TrustState
 from .cli_policy import load_cli_policy, resolve_workspace_root
 from . import state
@@ -60,10 +61,18 @@ def speak_to_user(
         cli.console.print(Segments([Segment(filtered)]), soft_wrap=True)
         cli.console.print()
     else:
-        cli.console.print("No displayable response was returned.")
+        report_undisplayed_answer(cli, withheld=isinstance(raw_text, str) and bool(raw_text.strip()))
         return None
 
     return filtered
+
+
+def report_undisplayed_answer(cli: "ArcanosCLI", *, withheld: bool) -> None:
+    """Print the only notice for an answer that is not shown. The other modes keep their neutral sentence."""
+    if withheld and Config.is_core_client():
+        cli.console.print(WITHHELD_ANSWER_NOTICE, style="red", markup=False)
+    else:
+        cli.console.print("No displayable response was returned.")
 
 
 def _reported_boolean(value: Any) -> str:
@@ -404,5 +413,6 @@ __all__ = [
     "handle_stats",
     "render_execution_context_summary",
     "render_system_state_table",
+    "report_undisplayed_answer",
     "speak_to_user",
 ]

@@ -939,6 +939,7 @@ def test_a_reduced_answer_is_marked_incomplete_even_after_a_crash(recovery_profi
     screen = cli.console.file.getvalue()
     marked = Config.is_core_client()  # The other modes deliver this answer as they did before.
     assert ANSWER in screen and screen.count("Response incomplete:") == int(marked)
+    assert cli._last_response == ("Response incomplete: " if marked else "") + ANSWER  # `/speak` replays this.
     _assert_saved_once(cli)
     event = _execution_events(capsys.readouterr().out)[-1]
     assert (event["event"], event.get("reason")) == (

@@ -7,6 +7,8 @@ resolution, so a connection to any other destination is recorded instead of assu
 
 from __future__ import annotations
 
+from contextlib import closing
+import http.client
 import io
 import json
 import os
@@ -17,6 +19,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -37,6 +40,7 @@ from arcanos.cli.context import ConversationResult
 from arcanos.cli.conversation_failures import describe_failure
 from arcanos.cli_runner import _dispatch_command, process_input
 from arcanos.config import Config, validate_core_client_config
+from arcanos.debug_server import DebugAPIHandler, ThreadingHTTPServer
 from arcanos.env_store import upsert_env_values
 from arcanos.gpt_client import DeferredGPTClient, GPTClient
 from tests.test_cli_diagnostic_audit import _execution_events
@@ -164,7 +168,44 @@ def _history(cli):
     return [(turn["user"], turn["ai"]) for turn in cli.memory.get_recent_conversations()]
 
 
-def test_the_network_guard_notices_a_direct_provider_call(core):
+@pytest.fixture
+def debug_http(core, monkeypatch):
+    """Call the real debug server of a running client over a loopback socket."""
+    servers = []
+    monkeypatch.setenv("ARCANOS_AUTOMATION_SECRET", "")
+    for name, value in {"DEBUG_SERVER_TOKEN": "synthetic-debug-token-0123456789", "DEBUG_SERVER_RATE_LIMIT": 0,
+                        "DEBUG_SERVER_METRICS_ENABLED": False}.items():
+        monkeypatch.setattr(Config, name, value)
+
+    def call(cli, path, body=None):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), type("Bound", (DebugAPIHandler,), {"cli_instance": cli}))
+        servers.append(server)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+        connection.sock = socket.socket()  # A numeric address needs no name lookup, which the guard would refuse.
+        connection.sock.connect(("127.0.0.1", server.server_port))
+        with closing(connection):  # An open connection would make the server wait for it when a test fails.
+            connection.request("POST" if body is not None else "GET", path, json.dumps(body) if body is not None else None,
+                               {"X-Debug-Token": Config.DEBUG_SERVER_TOKEN, "Content-Type": "application/json"})
+            response = connection.getresponse()
+            return response.status, json.loads(response.read())
+
+    yield call
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.fixture(params=[None, "http://proxy.example.test:8080"], ids=["no proxy", "inherited proxy"])
+def inherited_proxy(request, monkeypatch):
+    """Settings that exist before any other fixture starts."""
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.setenv(name, request.param) if request.param else monkeypatch.delenv(name, raising=False)
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_the_network_guard_notices_a_direct_provider_call(inherited_proxy, core):
     """Without this check, an SDK that changed its transport could make the guard blind."""
     with pytest.raises(openai.APIConnectionError):
         openai.OpenAI(api_key="mock-api-key", base_url="https://api.openai.com/v1", max_retries=0).models.list()
@@ -558,6 +599,29 @@ def test_each_turn_reaches_the_audit_history_once(core, monkeypatch, agentic):
     assert _audit_messages() == [("user", "Explain gravity."), ("assistant", "Fixture answer.")]
 
 
+def test_the_coding_loop_shows_an_approved_answer_as_the_filter_left_it(core, monkeypatch):
+    """Filtering it a second time once cut this answer after the credential, but still offered its command."""
+    asked = []
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr("builtins.input", lambda prompt="": asked.append(prompt) or "n")
+    monkeypatch.setattr(Config, "AGENTIC_ENABLED", True)
+    cli = core.start()
+    core.backend.replies = [core_reply("Command:\necho reset\n\nFirst call `login(access_token: {})`. Never run this against production.")]
+    cli.handle_ask("How do I reset it?")
+    assert "Never run this against production." in _screen(cli)
+    assert _history(cli)[0][1] in _screen(cli)
+
+
+def test_a_blank_answer_keeps_its_question_in_the_export_of_the_other_modes(core, monkeypatch):
+    monkeypatch.setattr(cli_module, "GPTClient", Mock())
+    for name, value in {"AGENTIC_ENABLED": True, "BACKEND_ROUTING_MODE": "hybrid", "BACKEND_GPT_ID": "arcanos-core"}.items():
+        monkeypatch.setattr(Config, name, value)
+    cli = core.start()
+    core.backend.replies = [core_reply("  \n")]
+    cli.handle_ask("Say nothing.")
+    assert _audit_messages() == [("user", "Say nothing."), ("assistant", "")]
+
+
 def test_a_busy_audit_history_does_not_hide_a_delivered_answer(core, monkeypatch, capsys):
     monkeypatch.setattr(HistoryDB, "log_message", Mock(side_effect=sqlite3.OperationalError("database is locked")))
     cli = core.start()
@@ -645,6 +709,48 @@ def test_shortened_or_reduced_answers_are_shown_as_incomplete(core, monkeypatch,
     assert (outcome["event"], outcome["reason"]) == ("execute_unconfirmed", "response_incomplete")
 
 
+@pytest.mark.parametrize("reply", [
+    {"result": CODE_ANSWER, "meta": {"gptId": "arcanos-core", "truncated": True}},
+    core_reply(CODE_ANSWER, fallbackFlag=True),
+    (200, core_reply(CODE_ANSWER), {"x-ai-timeout-kind": "pipeline_timeout"}),
+])
+def test_an_incomplete_answer_never_starts_an_action_or_another_question(core, monkeypatch, reply):
+    """The missing part may be the condition, the warning or the rest of the command."""
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("An incomplete answer must not open an approval prompt."))
+    monkeypatch.setattr(Config, "AGENTIC_ENABLED", True)
+    cli = core.start()
+    cli.terminal.execute = Mock()
+    core.backend.replies = [reply]
+    cli.handle_ask("How do I rebuild this project?")
+    screen = _screen(cli)
+    assert CODE_ANSWER in screen and screen.count("Response incomplete:") == 1
+    assert "Its proposed changes and commands are not offered" in screen and "PROPOSAL" not in screen
+    cli.terminal.execute.assert_not_called()
+    assert len(core.backend.conversations) == 1 and _history(cli) == [("How do I rebuild this project?", CODE_ANSWER)]
+
+
+def test_a_spoken_answer_says_that_it_is_incomplete(core, monkeypatch):
+    """Nobody who only listens can see the notice on the screen."""
+    monkeypatch.setattr(Config, "SPEAK_RESPONSES", True)
+    cli = core.start()
+    core.backend.replies = [core_reply("Take the first exit, then", fallbackFlag=True), core_reply("Turn left.")]
+    cli.handle_ask("Give me directions.")
+    cli.handle_speak()
+    cli.handle_ask("And then?")
+    assert [call.args[0] for call in cli.audio.speak.call_args_list] == ["Response incomplete: Take the first exit, then"] * 2 + ["Turn left."]
+    assert _history(cli)[0] == ("Give me directions.", "Take the first exit, then")
+
+
+def test_the_spoken_state_does_not_replace_an_answer_without_sentences(core, monkeypatch):
+    """Speech is cut at the end of a sentence. The state must not be the only sentence that it finds."""
+    monkeypatch.setattr(Config, "SPEAK_RESPONSES", True)
+    cli = core.start()
+    core.backend.replies = [core_reply("\n".join(f"- step {number} of the list" for number in range(60)), fallbackFlag=True)]
+    cli.handle_ask("Give me the steps.")
+    assert "Response incomplete: - step 0 of the list\n- step 1" in cli.audio.speak.call_args.args[0]
+
+
 def test_the_incomplete_notice_comes_before_anything_that_can_delay_or_interrupt_it(core):
     """The usage report follows the answer and can hang. Until then the answer would look complete."""
     cli = core.start()
@@ -695,6 +801,16 @@ def test_a_job_that_holds_no_answer_from_core_is_named_and_retired(core, reply, 
     assert UNRELATED_PROSE not in screen and _history(cli) == []
     cli.handle_resume(JOB)
     assert "No pending conversation belongs to this client and session." in _screen(cli)
+
+
+def test_a_withheld_answer_that_is_read_by_hand_says_so_once_and_in_the_audit(core, capsys):
+    cli = core.start()
+    core.backend.replies, core.backend.elsewhere[JOB_PATH] = [ACCEPTED], stored_job(WITHHELD)
+    cli.handle_ask("Explain gravity.")
+    cli.handle_resume(JOB)
+    outcome = _execution_events(capsys.readouterr().out)[-1]
+    assert (outcome["event"], outcome["reason"]) == ("execute_failed", "response_withheld")
+    assert _screen(cli).count("Response withheld:") == 1 and _history(cli) == [("Explain gravity.", "")]
 
 
 @pytest.mark.parametrize(("stored", "reason"), [
@@ -1059,16 +1175,45 @@ def test_an_unconfigured_backend_is_reported_without_spending_the_local_allowanc
     assert cli.rate_limiter.get_usage_stats()["requests_this_hour"] == 0
 
 
+WITHHELD = '<vbl severity="4" />\nprivate draft'
+
+
 @pytest.mark.parametrize("agentic", [False, True])
-@pytest.mark.parametrize("blocked", ['<vbl severity="4" />\nprivate draft', "private\x1b[2Jdraft\rprivate draft"])
+@pytest.mark.parametrize("blocked", [WITHHELD, "private\x1b[2Jdraft\rprivate draft"])
 def test_answers_blocked_by_output_validation_are_reported_as_withheld(core, monkeypatch, capsys, blocked, agentic):
     monkeypatch.setattr(Config, "AGENTIC_ENABLED", agentic)
     cli = core.start()
     core.backend.replies = [core_reply(blocked)]
     cli.handle_ask("Explain gravity.")
     assert _screen(cli).count("Response withheld:") == 1 and "private draft" not in _screen(cli)
+    assert "No displayable response" not in _screen(cli)  # One answer gets one notice.
+    assert _audit_messages() == [("user", "Explain gravity."), ("assistant", "")]
     outcome = _execution_events(capsys.readouterr().out)[-1]
     assert (outcome["event"], outcome["reason"]) == ("execute_failed", "response_withheld")
+
+
+def test_a_structured_answer_is_the_text_that_the_console_would_show(core, debug_http):
+    """Private sections of an unmarked answer are removed on every path, and the rest is delivered."""
+    cli = core.start()
+    core.backend.replies = [core_reply("### Answer\nThe public part.\n\n### Audit Summary\nprivate tail", presentation=None), core_reply(CODE_ANSWER, fallbackFlag=True)]
+    status, answer = debug_http(cli, "/debug/ask", {"message": "Explain gravity."})
+    assert (status, answer["ok"], answer["withheld"], answer["response_text"]) == (200, True, False, "The public part.")
+    _, reduced = debug_http(cli, "/debug/ask", {"message": "How do I rebuild this project?"})
+    assert (reduced["ok"], reduced["incomplete"], reduced["response_text"]) == (True, True, CODE_ANSWER)
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    (WITHHELD, {"ok": False, "withheld": True, "response_text": ""}),
+    ("A terminal window.", {"ok": True, "withheld": False, "response_text": "A terminal window."}),
+    (" \n", {"ok": True, "withheld": False, "response_text": ""}),
+])
+def test_a_screen_analysis_follows_the_same_disclosure_decision(core, debug_http, monkeypatch, text, expected):
+    monkeypatch.setattr(Config, "BACKEND_VISION_ENABLED", True)
+    monkeypatch.setattr(local_ops.backend_ops, "perform_backend_vision",
+                        lambda *_: ConversationResult(text, 5, 0.0, "fixture-model", "backend", "public-answer-v1"))
+    status, answer = debug_http(core.start(), "/debug/see", {})
+    assert status == 200 and expected.items() <= answer.items()
+    assert "private draft" not in json.dumps(answer)
 
 
 @pytest.mark.parametrize("message", [

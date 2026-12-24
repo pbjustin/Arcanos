@@ -9,7 +9,7 @@ from ..assistant.translator import translate_response
 from ..cli.cli_policy import redact_output
 from ..cli.idempotency import command_fingerprint
 from ..cli import run_ops, ui_ops
-from ..cli.conversation_failures import INCOMPLETE_ANSWER_NOTICE, WITHHELD_ANSWER_NOTICE
+from ..cli.conversation_failures import INCOMPLETE_ANSWER_NOTICE
 from ..voice_boundary import Persona
 from .history_db import HistoryDB
 from .patch_orchestrator import PatchOrchestrator
@@ -44,7 +44,7 @@ def run_agentic_loop(cli: Any, user_message: str, *, domain: Optional[str], from
     """Multi-step loop: ask backend -> detect proposals -> request approval -> execute -> send tool results back.
 
     Notes:
-    - We translate raw backend output for a clean, assistant-like UX.
+    - handle_ask has already approved every answer for display. The loop only takes proposals from it.
     - Complete approved answers remain visible alongside approval-gated proposals.
     """
     history = HistoryDB()
@@ -62,35 +62,30 @@ def run_agentic_loop(cli: Any, user_message: str, *, domain: Optional[str], from
             speak_response=False,
             return_result=True,
             from_debug=from_debug,
+            user_text=root_user_message,
         )
         if convo is None:
             return
+        # Already approved for display. A withheld answer arrives without its text.
         response_text = getattr(convo, "response_text", None)
+        withheld = getattr(convo, "withheld", False) is True
+        incomplete = getattr(convo, "incomplete", False) is True
 
-        # Translate and extract proposals.
-        tr = translate_response(
-            root_user_message,
-            response_text,
-            source="backend",
-            debug=from_debug,
-            suppress_proposals_in_display=False,
-            presentation=getattr(convo, "presentation", None),
-        )
-        ui_ops.speak_to_user(
-            cli,
-            response_text,
-            persona=Persona.CALM,
-            user_text=root_user_message,
-            memory=cli.memory,
-            debug_voice=from_debug,
-            filtered_text=tr.message if tr.should_show else None,
-        )
-        if tr.should_show and getattr(convo, "incomplete", False) is True:
+        tr = translate_response(root_user_message, response_text, approved=True)
+        if withheld:
+            ui_ops.report_undisplayed_answer(cli, withheld=True)
+        else:
+            ui_ops.speak_to_user(
+                cli,
+                response_text,
+                persona=Persona.CALM,
+                user_text=root_user_message,
+                memory=cli.memory,
+                debug_voice=from_debug,
+                filtered_text=tr.message if tr.should_show else None,
+            )
+        if tr.should_show and incomplete:
             cli.console.print(INCOMPLETE_ANSWER_NOTICE, style="yellow", markup=False)
-        elif not tr.should_show and Config.is_core_client():
-            cli.console.print(WITHHELD_ANSWER_NOTICE, style="red", markup=False)
-        if not isinstance(response_text, str) or not response_text:
-            return
 
         history.log_message(cli.instance_id, "user", prompt)
         history.log_message(cli.instance_id, "assistant", tr.message if tr.should_show else "")
@@ -99,6 +94,10 @@ def run_agentic_loop(cli: Any, user_message: str, *, domain: Optional[str], from
         commands = tr.commands
 
         if not patches and not commands:
+            return
+        if incomplete:
+            # The missing part may change what the rest means, and nothing may be asked of Core again unprompted.
+            cli.console.print("Its proposed changes and commands are not offered, because they may be cut short too.", markup=False)
             return
 
         results: list[ToolResult] = []

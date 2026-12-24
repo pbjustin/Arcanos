@@ -5,16 +5,18 @@ Local GPT/vision/audio operations and multimodal command handlers.
 from __future__ import annotations
 
 import uuid
-from dataclasses import asdict
+from dataclasses import replace
 from typing import Optional, TYPE_CHECKING
 
 from ..cli_intents import truncate_for_tts
+from ..cli_midlayer import translate
 from ..config import Config
 from ..gpt_client import DeferredGPTClient, GPT4O_MINI_INPUT_COST, GPT4O_MINI_OUTPUT_COST
 from ..media_routing import parse_vision_route_args, parse_voice_route_args
 from ..openai.unified_client import has_valid_api_key
 from . import backend_ops, ui_ops
 from .context import ConversationResult
+from .conversation_failures import describe_result
 
 if TYPE_CHECKING:
     from .cli import ArcanosCLI
@@ -184,7 +186,11 @@ def handle_see(cli: "ArcanosCLI", args: list[str], return_result: bool = False) 
     backend_ops.send_backend_update(cli, "vision_usage", update_payload)
 
     if return_result:
-        return {"ok": True, **asdict(result)}
+        # A structured caller gets the text that the console would show, or the withheld state.
+        approved, show = translate(
+            " ".join(args), result.response_text, source="backend", presentation=getattr(result, "presentation", None),
+        )
+        return describe_result(replace(result, response_text=approved, withheld=not show and bool(result.response_text.strip())))
 
     if Config.SPEAK_RESPONSES:
         truncated = truncate_for_tts(response_for_user or "")

@@ -16,7 +16,9 @@ from . import state, ui_ops
 from .audit import record as audit_record
 from .cli_policy import redact_output
 from .context import resolve_persona
-from .conversation_failures import INCOMPLETE_ANSWER_NOTICE, describe_failure, pause_cause, report_failure
+from .conversation_failures import (
+    INCOMPLETE_ANSWER_NOTICE, INCOMPLETE_SPEECH_PREFIX, describe_failure, pause_cause, report_failure,
+)
 
 if TYPE_CHECKING:
     from .cli import ArcanosCLI
@@ -305,20 +307,26 @@ class ConversationRecovery:
                     )
                     self.cli._last_response = completed["ai"]
                     if record.get("result") == _INCOMPLETE:
+                        self.cli._last_response = INCOMPLETE_SPEECH_PREFIX + completed["ai"]
                         self.cli.console.print(INCOMPLETE_ANSWER_NOTICE, markup=False)
                 else:
                     self.cli._last_response = None
-                    self.cli.console.print("The completed answer was withheld by output validation.", markup=False)
+                    if Config.is_core_client():
+                        self.cli.console.print(f"No answer for: {_question_label(record)}", markup=False)
+                        ui_ops.report_undisplayed_answer(self.cli, withheld=True)
+                    else:
+                        self.cli.console.print("The completed answer was withheld by output validation.", markup=False)
                 self.cli.memory.mark_recovered_displayed(delivery_id)
             state.recompute_trust_state(self.cli)
             if self.cli.memory.claim_recovered_audit(delivery_id):
                 accepted = completed.get("output_accepted", bool(completed["ai"]))
                 incomplete = accepted and record.get("result") == _INCOMPLETE
+                reason = "response_incomplete" if incomplete else "" if accepted or not Config.is_core_client() else "response_withheld"
                 audit_record("execute_unconfirmed" if incomplete else "execute_success" if accepted else "execute_failed",
                              command="conversation_recovery", source="backend", job_id=record["job_id"],
                              conversation_id=hashlib.sha256(record["session_id"].encode()).hexdigest(),
                              trust=self.cli._trust_state.name,
-                             **({"reason": "response_incomplete"} if incomplete else {}))
+                             **({"reason": reason} if reason else {}))
             self.store.remove(record["job_id"])
             self.cli._pending_backend_conversations.pop(record["job_id"], None)
             self.cli.rate_limiter.release_request(self._delivery_id(record["job_id"]))

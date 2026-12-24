@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any, Mapping, Optional, TYPE_CHECKING
 from uuid import UUID
 
@@ -12,6 +12,7 @@ from ..backend_client.chat import undelivered_answer_reason
 from ..backend_client_models import BackendRequestError
 from ..config import Config
 from .cli_policy import redact_output
+from .context import ConversationResult
 
 if TYPE_CHECKING:
     from .cli import ArcanosCLI
@@ -321,7 +322,14 @@ INCOMPLETE_ANSWER_NOTICE = (
     "Response incomplete: the backend marked this answer as shortened or reduced, so parts may be missing. "
     "Ask again, or ask a narrower question, for a full answer."
 )
+INCOMPLETE_SPEECH_PREFIX = "Response incomplete: "  # Speech is cut at the end of a sentence, so this must not end one.
 WITHHELD_ANSWER_NOTICE = "Response withheld: output validation blocked this answer. Nothing was written in its place."
+
+
+def describe_result(result: ConversationResult) -> dict[str, Any]:
+    """Describe an answer to a structured caller, such as the debug server. A withheld one is not a success."""
+    fields = {"ok": not result.withheld, **asdict(result)}
+    return {**fields, "error": WITHHELD_ANSWER_NOTICE} if result.withheld else fields
 
 
 def report_failure(cli: "ArcanosCLI", failure: ConversationFailure) -> None:
@@ -336,5 +344,6 @@ def report_failure(cli: "ArcanosCLI", failure: ConversationFailure) -> None:
 
 
 __all__ = [
-    "INCOMPLETE_ANSWER_NOTICE", "WITHHELD_ANSWER_NOTICE", "ConversationFailure", "describe_failure", "pause_cause", "report_failure",
+    "INCOMPLETE_ANSWER_NOTICE", "INCOMPLETE_SPEECH_PREFIX", "WITHHELD_ANSWER_NOTICE", "ConversationFailure",
+    "describe_failure", "describe_result", "pause_cause", "report_failure",
 ]

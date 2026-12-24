@@ -80,7 +80,7 @@ from . import (
 )
 from .context import ConversationResult, _UNSET_FILTER, get_or_create_instance_id, resolve_persona
 from .conversation_failures import (
-    INCOMPLETE_ANSWER_NOTICE, WITHHELD_ANSWER_NOTICE, describe_failure, pause_cause, report_failure,
+    INCOMPLETE_ANSWER_NOTICE, INCOMPLETE_SPEECH_PREFIX, describe_failure, pause_cause, report_failure,
 )
 from .local_bridge import DEFAULT_BRIDGE_HOST, DEFAULT_BRIDGE_PORT, run_local_bridge
 from ..cli_midlayer import translate
@@ -599,10 +599,12 @@ class ArcanosCLI:
         speak_response: bool = False,
         return_result: bool = False,
         from_debug: bool = False,
+        user_text: Optional[str] = None,
     ) -> Optional[_ConversationResult]:
         """
         Purpose: Route and handle a conversation request locally or via backend.
-        Inputs/Outputs: message text + routing flags; prints response and updates state.
+        Inputs/Outputs: message text + routing flags; prints response and updates state. `user_text` is
+        what the user wrote when `message` is not, as in the coding loop's reports of its own results.
         Edge cases: The Core client has one destination and no fallback. Other modes fall back to the
         local model when the backend is unavailable and fallback is enabled.
         """
@@ -813,7 +815,7 @@ class ArcanosCLI:
             with self._conversation_state_lock():
                 return self._finish_conversation(
                     route_decision.normalized_message, result, speak_response, return_result, from_debug,
-                    reservation_id=reservation_id,
+                    reservation_id=reservation_id, user_text=user_text,
                 )
         finally:
             self.rate_limiter.release_request(
@@ -838,11 +840,16 @@ class ArcanosCLI:
         continuation_job_id: Optional[str] = None,
         delivery_state: Optional[dict[str, bool]] = None,
         reservation_id: Optional[str] = None,
+        user_text: Optional[str] = None,
     ) -> Optional[_ConversationResult]:
-        """Apply the same presentation, privacy, history and usage rules to completed answers."""
+        """Apply the same presentation, privacy, history and usage rules to completed answers.
+
+        A caller that wants the result itself gets exactly the text that the console would show.
+        """
         response_for_user: Optional[str] = None
+        # Only the user's own words can ask for text that looks private to be quoted back.
         translated, show = translate(
-            message,
+            user_text or message,
             result.response_text,
             source=result.source,
             debug=from_debug,
@@ -859,12 +866,9 @@ class ArcanosCLI:
                 filtered_text=translated if show else None,
             )
         incomplete = show and result.incomplete
-        if not return_result:
+        if incomplete and not return_result:
             # Said before anything else can delay or interrupt it, so the answer never looks complete.
-            if incomplete:
-                self.console.print(INCOMPLETE_ANSWER_NOTICE, style="yellow", markup=False)
-            elif not show and Config.is_core_client():
-                self.console.print(WITHHELD_ANSWER_NOTICE, style="red", markup=False)
+            self.console.print(INCOMPLETE_ANSWER_NOTICE, style="yellow", markup=False)
 
         update_payload = {
             "eventId": str(uuid.uuid4()),
@@ -889,15 +893,18 @@ class ArcanosCLI:
             result.cost_usd,
             reservation_id=reservation_id,
         )
+        # Speech has no notice beside it, so the state is part of what is said.
+        spoken = f"{INCOMPLETE_SPEECH_PREFIX}{response_for_user}" if incomplete and response_for_user else response_for_user
         if not return_result:
-            memory_ops.remember_last_response(self, response_for_user)
+            memory_ops.remember_last_response(self, spoken)
             if Config.is_core_client():
                 self._record_audit_history(message, conversation_response)
 
         if continuation_job_id is None:
             backend_ops.send_backend_update(self, "conversation_usage", update_payload)
+        # The other modes audit a withheld answer as before.
         accepted = show or (continuation_job_id is None and not Config.is_core_client())
-        reason = "response_incomplete" if incomplete else "" if accepted or continuation_job_id else "response_withheld"
+        reason = "response_incomplete" if incomplete else "" if accepted or not Config.is_core_client() else "response_withheld"
         audit_record(
             "execute_unconfirmed" if incomplete else "execute_success" if accepted else "execute_failed",
             command="resume" if continuation_job_id else "ask", trust=self._trust_state.name,
@@ -919,11 +926,12 @@ class ArcanosCLI:
             memory_ops.update_short_term_summary(self)
 
         if return_result:
-            return result
+            withheld = not show and isinstance(result.response_text, str) and bool(result.response_text.strip())
+            return replace(result, response_text=conversation_response, withheld=withheld)
 
         should_speak = speak_response or Config.SPEAK_RESPONSES
         if should_speak:
-            truncated = truncate_for_tts(response_for_user or "")
+            truncated = truncate_for_tts(spoken or "")
             if truncated:
                 self.audio.speak(truncated, wait=True)
 
