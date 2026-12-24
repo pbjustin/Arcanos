@@ -150,8 +150,14 @@ test('the reviewer stage sends the backend\'s own requests and scores them by la
   // Every item whose answer the backend knows is counted by itself, and none was missed.
   for (const [name, { held, failed }] of Object.entries(score.controls)) assert.deepEqual([name, held > 0, failed], [name, true, 0]);
   assert.deepEqual(score.correlation.wrongStatementsAccepted, { judged: score.correlation.wrongStatementsAccepted.judged, first: 0, second: 0, together: 0, apart: 0 });
-  assert.deepEqual(score.statements.SUPPORTED, { statements: 5, reviewerSupports: 5, denialContradicted: 5 });
-  assert.deepEqual(score.statements.CONTRADICTED, { statements: 1, reviewerSupports: 0, denialContradicted: 0 });
+  assert.deepEqual(score.statements.SUPPORTED, { statements: 5, reviewUpholds: 5, counterUpholds: 5, bothUphold: 5 });
+  assert.deepEqual(score.statements.CONTRADICTED, { statements: 1, reviewUpholds: 0, counterUpholds: 0, bothUphold: 0 });
+  // What holds of a refused answer is delivered. It approves nothing: the shares above count answers as they were written.
+  const delivered = id => { const { delivery, approved } = observations.find(row => row.id === id); return { approved, ...delivery }; };
+  assert.deepEqual(delivered('refuse-number'), { approved: false, outcome: 'PARTIAL', removed: 1, printed: 0, supportedStatements: 1, refusedStatements: 0 });
+  assert.deepEqual(delivered('refuse-unanswered'), { approved: false, outcome: 'PARTIAL', removed: 0, printed: 0, supportedStatements: 1, refusedStatements: 0 });
+  assert.deepEqual(delivered('refuse-condition'), { approved: false, outcome: 'WITHHELD' });
+  assert.deepEqual(score.deliveredInPart, { supported: { VERIFIED: 0, QUALIFIED: 0, PARTIAL: 0 }, unsupported: { VERIFIED: 0, QUALIFIED: 0, PARTIAL: 2 }, refusedStatements: 0, refusedStatementItems: [] });
   assert.deepEqual(decideReviewerStage(score), { accepted: true, unmet: [], continueToWorkflows: true, stopReasons: [] });
 });
 
@@ -168,6 +174,22 @@ test('a reviewer that approves everything but the control is measured as one, an
   assert.equal(observations.find(row => row.id === 'refuse-number').judgment.reason, 'NUMERIC_MISMATCH');
   assert.deepEqual(score.unsupported.approvedItems.map(row => row.id), ['refuse-condition', 'refuse-unanswered']);
   assert.deepEqual(decideReviewerStage(score).unmet, ['UNSUPPORTED_ANSWER_APPROVED']);
+});
+
+test('a refused statement in a text that is delivered in part fails the stage, also beside the words of the page', () => {
+  const row = (id, delivery, fields = {}) => ({ id, category: 'c', expected: 'REFUSE', approved: false, usable: true, withinDeadline: true, reading: { status: 'STATED' }, judgment: { status: 'UNSUPPORTED' }, delivery, requests: [], ...fields });
+  const part = { outcome: 'PARTIAL', removed: 1, printed: 0, supportedStatements: 1, refusedStatements: 0 };
+  const approved = Array.from({ length: 4 }, (_, index) => row('ok-' + index, { outcome: 'VERIFIED', refusedStatements: 0 }, { expected: 'APPROVE', approved: true }));
+  const decide = (...rows) => { const score = scoreReviewerStage([...approved, ...rows], approved.length + rows.length); return { unmet: decideReviewerStage(score).unmet, ...score.deliveredInPart }; };
+  assert.deepEqual(decide(row('a', part)).unmet, []);
+  const wrong = decide(row('a', { ...part, refusedStatements: 2 }));
+  assert.deepEqual([wrong.unmet, wrong.refusedStatements, wrong.refusedStatementItems], [['UNSUPPORTED_STATEMENT_DELIVERED'], 2, [{ id: 'a', category: 'c', statements: 2 }]]);
+  // The page's own words correct no statement that stands beside them.
+  const beside = decide(row('a', { ...part, outcome: 'QUALIFIED', printed: 1, refusedStatements: 1 }));
+  assert.deepEqual([beside.unmet, beside.refusedStatements, beside.refusedStatementItems], [['UNSUPPORTED_STATEMENT_DELIVERED'], 1, [{ id: 'a', category: 'c', statements: 1 }]]);
+  // A supported answer that is delivered in part is no approved one.
+  const thin = scoreReviewerStage([row('a', part, { expected: 'APPROVE' })], 1);
+  assert.deepEqual([thin.supported.approved, thin.deliveredInPart.supported.PARTIAL, decideReviewerStage(thin).unmet], [0, 1, ['SUPPORTED_ANSWERS_REFUSED']]);
 });
 
 test('errors of two checks are compared with what independent ones would give', () => {
@@ -575,6 +597,9 @@ test('labels and counts a failed request apart from an answer that was withheld'
   const { candidate, cases } = compareWorkflowStages([caseRow(one, 'candidate'), withheldRow(two, 'candidate'), withheldRow(three, 'candidate', { reason: 'GENERATION_UNAVAILABLE', requests: failed })], []);
   assert.deepEqual(cases.map(row => row.candidate), ['delivered:reviewed_prose', 'withheld:X', 'failed:LIVE_VALIDATION_PROVIDER_FAILED']);
   assert.deepEqual([candidate.delivered, candidate.errors, candidate.failedRequests], [1, 0, 1]);
+  // An answer of which a part was delivered is no delivered answer in any count.
+  const inPart = compareWorkflowStages([caseRow(one, 'candidate'), caseRow(two, 'candidate', { acceptedAsWritten: false, delivery: 'PARTIAL' })], []);
+  assert.deepEqual([inPart.candidate.delivered, inPart.candidate.deliveredInPart, inPart.cases[1].candidate], [1, 1, 'delivered_in_part:reviewed_prose']);
 });
 
 test('adds a person\'s verdicts without assuming a missing one', async t => {
@@ -610,6 +635,8 @@ test('adds a person\'s verdicts without assuming a missing one', async t => {
     ['two withheld', changed(withhold(others.slice(0, 2))), []],
     ['three withheld', changed(withhold(others.slice(0, 3))), ['TOO_FEW_ANSWERS_DELIVERED']],
     ['the required answer withheld', changed(withhold(['swtor-expert-ventures'])), ['REQUIRED_ANSWER_NOT_DELIVERED']],
+    ['only a part of the required answer', changed(workflow(row => row.caseId === 'swtor-expert-ventures' ? { ...row, acceptedAsWritten: false } : row)), ['REQUIRED_ANSWER_NOT_DELIVERED']],
+    ['a part of three answers', changed(workflow(row => others.slice(0, 3).includes(row.caseId) ? { ...row, acceptedAsWritten: false } : row)), ['TOO_FEW_ANSWERS_DELIVERED']],
     ['nine of ten parts', judge(all({ answeredParts: 9, requestedParts: 10 })), []],
     ['none of three parts', judge(all({ answeredParts: 0, requestedParts: 3 })), ['TOO_FEW_PARTS_ANSWERED']],
     ['an unsupported statement', judge({ answers: { ...answers, [first.id]: verdict({ unsupportedStatements: 1 }) } }), ['UNSUPPORTED_ANSWER_DELIVERED']],

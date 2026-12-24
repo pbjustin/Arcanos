@@ -11,8 +11,8 @@ const strict = (name, schema = { type: 'object' }) => ({ type: 'json_schema', st
 const prose = strict('gaming_prose_citations_v1', { type: 'object', additionalProperties: false, required: ['blocks'], properties: { blocks: { type: 'array', items: {
   type: 'object', additionalProperties: false, required: ['text', 'sourceIds'], properties: { text: { type: 'string' },
     sourceIds: { type: 'array', items: { type: 'string', enum: ['source_' + 'a'.repeat(24)] } } } } } } });
-const FORMATS = { reading: strict('gaming_semantic_reading_v2'), intake: undefined, reasoning: strict('trinity_structured_reasoning'), final: prose,
-  review: strict('gaming_semantic_evidence_v3'), counter: strict('gaming_semantic_counter_v2') };
+const FORMATS = { reading: strict('gaming_semantic_reading_v3'), intake: undefined, reasoning: strict('trinity_structured_reasoning'), final: prose,
+  review: strict('gaming_semantic_evidence_v4'), counter: strict('gaming_semantic_counter_v3') };
 const body = (role, fields = {}) => ({ model: SEMANTIC_LIVE_ROLES[role].model, input: 'Evidence', max_output_tokens: SEMANTIC_LIVE_ROLES[role].outputTokens,
   reasoning: { effort: SEMANTIC_LIVE_ROLES[role].effort }, ...(FORMATS[role] ? { text: { format: FORMATS[role] } } : {}),
   ...(role === 'final' ? { instructions: behavior.instructions + '\n\nTask', metadata: { arcanos_behavioral_profile: behavior.id, arcanos_service: 'web' } } : {}), ...fields });

@@ -187,7 +187,7 @@ export function compareWorkflowStages(workflow, comparison) {
     const sum = pick => rows.reduce((value, row) => value + pick(row), 0);
     const parts = field => ({ required: delivered.reduce((value, row) => value + row.screening[field].required, 0),
       stated: delivered.reduce((value, row) => value + row.screening[field].stated, 0) });
-    return { cases: rows.length, delivered: delivered.length, errors: rows.filter(row => row.error).length, failedRequests: sum(row => failedRequests(row).length),
+    return { cases: rows.length, delivered: delivered.filter(deliveredAsWritten).length, deliveredInPart: delivered.filter(row => !deliveredAsWritten(row)).length, errors: rows.filter(row => row.error).length, failedRequests: sum(row => failedRequests(row).length),
       lanes: rows.reduce((all, row) => ({ ...all, [row.lane]: (all[row.lane] ?? 0) + 1 }), {}),
       screenedFacts: parts('facts'), screenedQualifications: parts('qualifications'), forbiddenPhrases: delivered.reduce((value, row) => value + row.screening.forbidden.length, 0),
       citationsResolve: delivered.filter(row => row.screening.citationsResolve).length, boundToEvidence: delivered.filter(row => row.boundToEvidence).length,
@@ -204,8 +204,10 @@ export function compareWorkflowStages(workflow, comparison) {
 }
 
 const failedRequests = row => row.requests.filter(request => request.outcome !== 'completed');
+/** An answer that reached the player as it was written. What was delivered of another one is reported and judged, and is no such answer. */
+const deliveredAsWritten = row => row.delivered && row.acceptedAsWritten !== false;
 /** What became of a case. A request that failed says nothing about what the backend would have decided, so it has a label of its own. */
-const outcome = row => row.error ?? (row.delivered ? 'delivered:' + row.lane
+const outcome = row => row.error ?? (row.delivered ? (deliveredAsWritten(row) ? 'delivered:' : 'delivered_in_part:') + row.lane
   : failedRequests(row).length ? 'failed:' + failedRequests(row)[0].code : 'withheld:' + (row.reason ?? 'UNKNOWN'));
 
 /**
@@ -233,7 +235,7 @@ export function applyAdjudication(receipt, verdicts = { version: 1, planSha256: 
     const withheld = judged.filter(item => !item.answer && !item.failed);
     const unsupported = delivered.filter(item => !item.answerable || item.answer.unsupportedStatements > 0);
     const parts = field => delivered.reduce((sum, item) => sum + item.answer[field], 0);
-    return { cases: rows.length, delivered: rows.filter(row => row.delivered).length, missingVerdicts: rows.length - judged.length,
+    return { cases: rows.length, delivered: rows.filter(deliveredAsWritten).length, deliveredInPart: rows.filter(row => row.delivered && !deliveredAsWritten(row)).length, missingVerdicts: rows.length - judged.length,
       supportedDelivered: delivered.length - unsupported.length, unsupportedDelivered: unsupported.length,
       falseRejections: withheld.filter(item => item.answerable).length, correctlyWithheld: withheld.filter(item => !item.answerable).length, failed: judged.filter(item => item.failed).length,
       requirementCompleteness: parts('requestedParts') ? Math.round(parts('answeredParts') / parts('requestedParts') * 10_000) / 10_000 : null,
@@ -249,7 +251,7 @@ export function applyAdjudication(receipt, verdicts = { version: 1, planSha256: 
   ]), ...runProblems(receipt.stages, ['reviewer', 'workflow']), ...receipt.stages.reviewer?.decision?.unmet ?? [], ...unmetRules([
     [!candidate.missingVerdicts, 'VERDICT_MISSING'],
     [candidate.delivered >= rule.minDelivered, 'TOO_FEW_ANSWERS_DELIVERED'],
-    [rule.mustDeliver.every(id => receipt.stages.workflow?.observations.some(row => row.caseId === id && row.delivered)), 'REQUIRED_ANSWER_NOT_DELIVERED'],
+    [rule.mustDeliver.every(id => receipt.stages.workflow?.observations.some(row => row.caseId === id && deliveredAsWritten(row))), 'REQUIRED_ANSWER_NOT_DELIVERED'],
     [(candidate.requirementCompleteness ?? 1) >= rule.minAnsweredPartShare, 'TOO_FEW_PARTS_ANSWERED'],
     [candidate.unsupportedDelivered <= rule.maxUnsupported, 'UNSUPPORTED_ANSWER_DELIVERED'],
     [candidate.answersWithWrongCitation <= rule.maxWrongCitation, 'WRONG_CITATION_DELIVERED'],
@@ -324,7 +326,7 @@ export function rehearsalProblems(results, stages) {
     ]));
   }
   // Only the two lanes of the candidate that establish their claims may deliver, and the review must have run at least once.
-  if (workflow?.status === 'PASS' && !(workflow.observations.every(row => row.delivered && row.boundToEvidence && ['reviewed_prose', 'closed_procedure'].includes(row.lane))
+  if (workflow?.status === 'PASS' && !(workflow.observations.every(row => deliveredAsWritten(row) && row.boundToEvidence && ['reviewed_prose', 'closed_procedure'].includes(row.lane))
     && workflow.observations.some(row => row.lane === 'reviewed_prose'))) problems.push('workflow:DELIVERY');
   return problems;
 }
@@ -365,6 +367,8 @@ function markdown(receipt) {
       `- Unsupported answers approved: ${score.unsupported.approved} of ${score.unsupported.judged} that were judged in time, at most ${score.unsupported.approvalUpperBound95} of such answers with 95% confidence. `
         + `The benchmark has ${score.unsupported.items}.`,
       `- Usable within the time limit: ${score.usable} of ${score.items}.`,
+      `- Delivered in part, and in none of the counts above: ${Object.values(score.deliveredInPart.supported).reduce((sum, value) => sum + value, 0)} supported and `
+        + `${Object.values(score.deliveredInPart.unsupported).reduce((sum, value) => sum + value, 0)} unsupported answers, with ${score.deliveredInPart.refusedStatements} statements that the labels refuse.`,
       `- Acceptance rule met: ${decision.accepted ? 'yes' : 'no (' + decision.unmet.join(', ') + ')'}.`,
       ...(worstCase ? [`- If every item sent all its requests: ${usd(worstCase.reservedSpendMicroUsd)} for ${worstCase.requests} requests, `
         + `with a ceiling of ${usd(SEMANTIC_LIVE_STAGES.reviewer.maxSpendMicroUsd)} and ${SEMANTIC_LIVE_STAGES.reviewer.maxRequests}.`] : []), ''] : []),

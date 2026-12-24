@@ -29,14 +29,14 @@ const stageModels = coordinatedStageModels(SEMANTIC_LIVE_MODELS);
  * role is refused before it leaves. `bytes` bounds the serialized body.
  */
 export const SEMANTIC_LIVE_ROLES = freeze({
-  reading: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_reading_v2'], bytes: 40_000, outputTokens: 2_048 },
+  reading: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_reading_v3'], bytes: 40_000, outputTokens: 2_048 },
   intake: { model: stageModels.intake, effort: 'none', formats: [null, 'gaming_intake_card_v1'], bytes: 32_000, outputTokens: 500 },
   reasoning: { model: stageModels.reasoning, effort: 'low', formats: ['trinity_structured_reasoning', 'trinity_structured_reasoning_compact'],
     bytes: 36_000, outputTokens: 4_096 },
   final: { model: stageModels.final, effort: 'low', formats: [null, 'gaming_prose_citations_v1', 'gaming_gameplay_selection_v1', 'gaming_evidence_claims_v1'],
     bytes: 38_000, outputTokens: 1_000 },
-  review: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_evidence_v3'], bytes: 48_000, outputTokens: 4_096 },
-  counter: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_counter_v2'], bytes: 48_000, outputTokens: 2_048 }
+  review: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_evidence_v4'], bytes: 48_000, outputTokens: 2_560 },
+  counter: { model: stageModels.intake, effort: 'none', formats: ['gaming_semantic_counter_v3'], bytes: 48_000, outputTokens: 2_048 }
 });
 
 /**
@@ -73,14 +73,17 @@ export const SEMANTIC_LIVE_AUDIT_DEADLINE_MS = 8_000;
  * acceptance, delivery: what the pull request needs before the review can be the default.
  * acceptance is about the reviewer stage. No answer that the labels refuse may be approved. A
  * person may find a label wrong. Then the label is corrected in a reviewed change and the stage
- * is run again under a new approval.
+ * is run again under a new approval. An approval is an answer that was accepted as it was written.
+ * What is delivered of any other answer is counted apart and raises no share. It has a rule of its
+ * own: no statement that the labels refuse may be in it, whatever stands beside it.
  * delivery is about the answers of the workflow stage, as a person judged them. A build that
- * withholds everything delivers nothing wrong, so it also has to deliver.
+ * withholds everything delivers nothing wrong, so it also has to deliver. Only an answer that was
+ * accepted as it was written counts for that. A person judges the others too.
  */
 export const SEMANTIC_LIVE_RULES = freeze({
   rehearsal: { minSupportedApprovalShare: 0.95 },
-  continueWhen: { maxFalseApprovals: 5, minUsableShare: 0.8, minSupportedApprovalShare: 0.4 },
-  acceptance: { maxFalseApprovals: 0, minUsableShare: 0.95, minSupportedApprovalShare: 0.8 },
+  continueWhen: { maxFalseApprovals: 5, minUsableShare: 0.8, minSupportedApprovalShare: 0.4, maxRefusedStatementsDelivered: 5 },
+  acceptance: { maxFalseApprovals: 0, minUsableShare: 0.95, minSupportedApprovalShare: 0.8, maxRefusedStatementsDelivered: 0 },
   delivery: { minDelivered: 5, mustDeliver: ['swtor-expert-ventures'], minAnsweredPartShare: 0.9, maxUnsupported: 0, maxWrongCitation: 0, maxLostQualification: 0 }
 });
 /** The codes of the rules that are not met, from pairs of a result and its code. */

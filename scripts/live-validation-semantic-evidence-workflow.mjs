@@ -211,6 +211,8 @@ export async function runWorkflowStage({ root, build, arm, cases, provider, dead
           Object.assign(observation, { delivered: true, answerSha256: sha256(result.answer.response),
             // The delivered text is the generated one, and the backend bound it to its evidence.
             boundToEvidence: generated?.data?.response === result.answer.response && hasBoundGamingPresentedAnswer(generated.data) && Boolean(binding),
+            // Whether the answer was accepted as the writer wrote it, or only a part of it is delivered. A build without reviews makes no difference.
+            acceptedAsWritten: binding?.answerAccepted !== false, delivery: binding?.claimDelivery ?? null,
             screening: screenAnswer(entry, result.answer) });
           Object.assign(evidence, { answer: result.answer.response, sources: result.answer.sources.map(source => ({ url: source.url, title: source.title })) });
         }
@@ -241,7 +243,8 @@ export async function runWorkflowStage({ root, build, arm, cases, provider, dead
 
 /** Closed codes and counts of one log entry. Free text never leaves the process with a receipt. */
 function closedNote(fields) {
-  return Object.fromEntries(['status', 'reason', 'detail', 'unit', 'unansweredParts', 'excludedSources', 'supportPending'].flatMap(name => {
+  return Object.fromEntries(['status', 'outcome', 'reason', 'audit', 'detail', 'unit', 'statements', 'upheld', 'removedStatements', 'printedStatements', 'unansweredParts', 'excludedSources',
+    'supportPending'].flatMap(name => {
     const value = fields?.[name];
     return typeof value === 'boolean' || Number.isSafeInteger(value) || typeof value === 'string' && /^[A-Z][A-Z0-9_]{0,60}$/u.test(value) ? [[name, value]] : [];
   }));

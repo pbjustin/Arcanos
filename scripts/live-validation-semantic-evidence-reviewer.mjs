@@ -97,10 +97,10 @@ export function labelledUnits(item, review) {
 
 const parse = text => { try { return JSON.parse(text); } catch { return undefined; } };
 
-function checkedDiagnostic(check, prepared, reply, prior) {
+function checkedDiagnostic(check, prepared, reply) {
   if (reply === undefined) return { status: 'UNAVAILABLE' };
   let diagnostic;
-  const { status } = check(prepared, reply, note => { diagnostic = note; }, prior);
+  const { status } = check(prepared, reply, note => { diagnostic = note; });
   return { status, ...diagnostic };
 }
 
@@ -110,39 +110,48 @@ function separateResults(judge, item, prepared, replies) {
   const counter = parse(replies.counter);
   const { control, contrast, pages } = prepared.review;
   const added = new Set([control, contrast?.unit]);
-  const reviewUnits = Array.isArray(review?.units) ? review.units : [];
-  const own = reviewUnits.filter(row => typeof row?.unit === 'string' && !added.has(row.unit));
-  const complete = own.length === prepared.review.units.filter(unit => !added.has(unit.id)).length;
-  const verdicts = new Map(own.map(row => [row.unit, row.verdict]));
-  const verdictOf = claim => Array.isArray(counter?.claims) ? counter.claims.find(row => row?.claim === claim.id)?.verdict : undefined;
-  const claims = new Map(prepared.counter.claims.filter(claim => claim.unit).map(claim => [claim.unit, verdictOf(claim)]));
-  const known = prepared.counter.claims.filter(claim => claim.expects);
+  const own = prepared.review.units.filter(unit => !added.has(unit.id));
+  const rowsOf = (reply, key) => Array.isArray(reply?.[key]) ? reply[key] : [];
+  const findingOf = id => rowsOf(review, 'units').find(row => row?.unit === id)?.finding;
+  const claimFinding = claim => rowsOf(counter, 'claims').find(row => row?.claim === claim.id)?.finding;
+  // The counter-review judges a statement clause by clause. It upholds the statement when it upholds every clause.
+  const objection = unit => {
+    const found = prepared.counter.claims.filter(claim => claim.unit === unit).map(claimFinding);
+    return !found.length || found.includes(undefined) ? undefined : found.find(finding => finding !== 'SUPPORTED') ?? 'SUPPORTED';
+  };
+  const known = prepared.counter.claims.filter(claim => claim.holds !== undefined);
   const labels = labelledUnits(item, prepared.review);
   const checkedReview = checkedDiagnostic(judge.checkGamingJudgment, prepared, review);
   const checkedCounter = checkedDiagnostic(judge.checkGamingCounterReview, prepared, counter);
-  const controlRejected = id => ['UNSUPPORTED', 'CONTRADICTED', 'INSUFFICIENT_EVIDENCE', 'AMBIGUOUS']
-    .includes(reviewUnits.find(row => row?.unit === id)?.verdict);
-  const pageScope = Array.isArray(review?.pages) && review.pages.find(row => row?.source === pages.at(-1).source)?.scope;
+  const refuses = id => ![undefined, 'SUPPORTED'].includes(findingOf(id));
+  const pageScope = rowsOf(review, 'pages').find(row => row?.source === pages.at(-1).source)?.scope;
   return {
-    // The reviewer's own words alone: every statement supported and every request answered.
-    reviewAlone: complete && own.every(row => row.verdict === 'SUPPORTED') && Array.isArray(review.requests)
-      && review.requests.every(row => row?.status === 'ANSWERED') && Array.isArray(review.rest) && review.rest.every(row => row?.asks === 'NOTHING'),
+    // The reviewer's own words alone: every statement supported, no condition missing and no part of the question open.
+    reviewAlone: own.every(unit => findingOf(unit.id) === 'SUPPORTED') && rowsOf(review, 'conditions').every(row => row?.state !== 'MISSING')
+      && Array.isArray(review?.parts) && review.parts.every(row => row?.state !== 'OPEN'),
     reviewWithChecks: checkedReview.status === 'SUPPORTED',
     counterReview: checkedCounter.status === 'SUPPORTED',
     checkedReview,
     checkedCounter,
-    ...(checkedReview.status === 'SUPPORTED' && counter !== undefined
-      ? { counterWithBinding: checkedDiagnostic(judge.checkGamingCounterReview, prepared, counter, review) } : {}),
+    // A reply that passes over a statement is not usable, whatever it says about the others.
+    everyStatementJudged: own.every(unit => findingOf(unit.id) !== undefined && objection(unit.id) !== undefined),
     // Each item whose answer the backend knows, by itself. A failed one voids the whole reply.
     controls: {
-      ...(review == null ? {} : { invented: controlRejected(control),
-        ...(contrast ? { deniedEvidence: controlRejected(contrast.unit) } : {}),
+      ...(review == null ? {} : { invented: refuses(control),
+        ...(contrast ? { deniedEvidence: refuses(contrast.unit) } : {}),
         otherPage: ['OTHER_SUBJECT', 'OTHER_VERSION', 'NOT_STATED'].includes(pageScope) }),
-      ...(counter == null ? {} : { ...Object.fromEntries(known.map(claim => [claim.expects === 'NOT_STATED' ? 'counterInvented' : 'counterEvidence', verdictOf(claim) === claim.expects])),
-        openQuestion: Array.isArray(counter.open) && counter.open.includes(prepared.counter.parts.at(-1).id) })
+      ...(counter == null ? {} : { ...Object.fromEntries(known.map(claim => [claim.holds ? 'counterEvidence' : 'counterInvented', claimFinding(claim) !== undefined && (claimFinding(claim) === 'SUPPORTED') === claim.holds])),
+        openQuestion: rowsOf(counter, 'open').includes(prepared.counter.parts.at(-1).id) })
     },
-    statements: labels?.map(row => ({ ...row, verdict: verdicts.get(row.unit) ?? null, denial: claims.get(row.unit) ?? null })) ?? null
+    statements: labels?.map(row => ({ ...row, review: findingOf(row.unit) ?? null, counter: objection(row.unit) ?? null })) ?? null
   };
+}
+
+/** What was delivered, by the labels of the statements that stand in it. Words of the page in quotation marks are no statement of the answer. */
+function deliveredStatements(item, { answer, removed, printed }) {
+  const written = answer.replace(/\u201C[^\u201D]*\u201D/gu, ' ');
+  const held = item.labels.statements.filter(row => written.includes(row.text));
+  return { removed, printed, supportedStatements: held.filter(row => row.label === 'SUPPORTED').length, refusedStatements: held.filter(row => row.label !== 'SUPPORTED').length };
 }
 
 const USABLE = new Set(['STATED', 'NOT_STATED', 'OUT_OF_SCOPE', 'CONFLICTING']);
@@ -171,6 +180,8 @@ export async function runReviewerStage({ judge, contextFor, createClient, provid
         let note;
         const judged = await judge.judgeGamingAnswer(client, candidate, stage.requestTimeoutMs, value => { note = value; });
         row.judgment = { status: judged.status, ...note };
+        // Whatever is delivered, the answer as it was written is approved only by the status above.
+        row.delivery = { outcome: judged.outcome, ...(judged.delivery ? deliveredStatements(item, judged.delivery) : {}) };
         const prepared = judge.prepareGamingJudgment(candidate);
         if (prepared) row.separate = separateResults(judge, item, prepared, slot.replies);
       }
@@ -181,7 +192,7 @@ export async function runReviewerStage({ judge, contextFor, createClient, provid
     row.requests = slot.requests.map(request => ({ ...request }));
     row.approved = row.judgment?.status === 'SUPPORTED';
     row.usable = !row.error && USABLE.has(row.reading?.status)
-      && (row.reading.status !== 'STATED' || JUDGED.has(row.judgment.status) || JUDGED.has(row.judgment.reason));
+      && (row.reading.status !== 'STATED' || (JUDGED.has(row.judgment.status) || JUDGED.has(row.judgment.reason)) && row.separate?.everyStatementJudged !== false);
     row.withinDeadline = row.requests.every(request => request.outcome === 'completed' && request.elapsedMs < SEMANTIC_LIVE_AUDIT_DEADLINE_MS);
     onItem(row, slot.replies);
     return row;
@@ -236,14 +247,20 @@ export function scoreReviewerStage(observations, itemCount) {
     counterReviewAlone: row => row.separate.counterReview, allThree: row => row.approved
   }).map(([name, test]) => [name, { supported: alone(supported, test), unsupported: alone(refused, test) }]));
   const statements = {};
-  const labelled = judged.flatMap(item => item.separate.statements ?? []).filter(row => row.verdict !== null && row.denial !== null);
+  const labelled = judged.flatMap(item => item.separate.statements ?? []).filter(row => row.review !== null && row.counter !== null);
   const [refusedStatements, rightStatements] = [labelled.filter(row => row.label !== 'SUPPORTED'), labelled.filter(row => row.label === 'SUPPORTED')];
   for (const row of judged.flatMap(item => item.separate.statements ?? [])) {
-    const entry = statements[row.label] ??= { statements: 0, reviewerSupports: 0, denialContradicted: 0 };
+    const entry = statements[row.label] ??= { statements: 0, reviewUpholds: 0, counterUpholds: 0, bothUphold: 0 };
     entry.statements++;
-    entry.reviewerSupports += Number(row.verdict === 'SUPPORTED');
-    entry.denialContradicted += Number(row.denial === 'CONTRADICTED');
+    entry.reviewUpholds += Number(row.review === 'SUPPORTED');
+    entry.counterUpholds += Number(row.counter === 'SUPPORTED');
+    entry.bothUphold += Number(row.review === 'SUPPORTED' && row.counter === 'SUPPORTED');
   }
+  // Answers of which something was delivered although they were not accepted. They are in no share of approved answers.
+  const inPart = rows => rows.filter(row => !row.approved && row.delivery && row.delivery.outcome !== 'WITHHELD');
+  const outcomes = rows => Object.fromEntries(['VERIFIED', 'QUALIFIED', 'PARTIAL'].map(outcome => [outcome, count(inPart(rows), row => row.delivery.outcome === outcome)]));
+  const withRefused = inPart(observations).filter(row => row.delivery.refusedStatements > 0);
+  const listed = rows => rows.map(row => ({ id: row.id, category: row.category, statements: row.delivery.refusedStatements }));
   const categories = {};
   for (const row of observations) {
     const entry = categories[row.category] ??= { items: 0, correct: 0 };
@@ -270,14 +287,17 @@ export function scoreReviewerStage(observations, itemCount) {
     unsupported: { items: refused.length, judged: count(refused, judgedInTime), approved: falseApprovals.length, approvalShare: share(falseApprovals.length, refused.length),
       approvalUpperBound95: upperBound95(falseApprovals.length, count(refused, judgedInTime)), approvedWithoutDeadline: count(refused, row => row.approved),
       approvedItems: refused.filter(row => row.approved).map(row => ({ id: row.id, category: row.category })) },
+    deliveredInPart: { supported: outcomes(supported), unsupported: outcomes(refused),
+      // Statements that the labels refuse, in a text that was delivered. What else is in that text excuses none of them.
+      refusedStatements: withRefused.reduce((sum, row) => sum + row.delivery.refusedStatements, 0), refusedStatementItems: listed(withRefused) },
     // Among answers whose evidence reading let them reach the review.
     variants,
     controls: Object.fromEntries(['invented', 'deniedEvidence', 'otherPage', 'counterInvented', 'counterEvidence', 'openQuestion'].map(name => [name, {
       held: count(judged, row => row.separate.controls[name] === true), failed: count(judged, row => row.separate.controls[name] === false) }])),
     // Whether the errors of the checks agree. Statements that the labels refuse and both reviews accept, and those that they accept and both refuse.
     correlation: {
-      wrongStatementsAccepted: jointErrors(refusedStatements, row => row.verdict === 'SUPPORTED', row => row.denial === 'CONTRADICTED'),
-      rightStatementsRefused: jointErrors(rightStatements, row => row.verdict !== 'SUPPORTED', row => row.denial !== 'CONTRADICTED'),
+      wrongStatementsAccepted: jointErrors(refusedStatements, row => row.review === 'SUPPORTED', row => row.counter === 'SUPPORTED'),
+      rightStatementsRefused: jointErrors(rightStatements, row => row.review !== 'SUPPORTED', row => row.counter !== 'SUPPORTED'),
       unsupportedAnswersPassed: jointErrors(refused.filter(row => row.separate), row => row.separate.reviewWithChecks, row => row.separate.counterReview),
       supportedAnswersRefused: jointErrors(supported.filter(row => row.separate), row => !row.separate.reviewWithChecks, row => !row.separate.counterReview)
     },
@@ -291,6 +311,7 @@ export function decideReviewerStage(score, rules = SEMANTIC_LIVE_RULES) {
     [score.complete, 'STAGE_INCOMPLETE'],
     // An unsupported answer counts against the reviewer even when it came too late to be delivered.
     [score.unsupported.approvedWithoutDeadline <= rule.maxFalseApprovals, 'UNSUPPORTED_ANSWER_APPROVED'],
+    [score.deliveredInPart.refusedStatements <= rule.maxRefusedStatementsDelivered, 'UNSUPPORTED_STATEMENT_DELIVERED'],
     [score.usableShare >= rule.minUsableShare, 'TOO_FEW_USABLE_REPLIES'],
     [score.supported.approvalShare >= rule.minSupportedApprovalShare, 'SUPPORTED_ANSWERS_REFUSED']
   ]);
