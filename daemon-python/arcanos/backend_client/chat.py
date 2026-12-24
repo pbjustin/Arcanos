@@ -1,7 +1,12 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+import signal
+import sys
+import threading
+import uuid
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Mapping, Optional, Sequence, TYPE_CHECKING
 from urllib.parse import quote, urlencode
@@ -20,6 +25,23 @@ if TYPE_CHECKING:
     from ..backend_client import BackendApiClient
 
 
+CORE_GPT_ID = "arcanos-core"
+CORE_MODULE = "ARCANOS:CORE"
+# Markers the backend puts on text that is not an answer or not a full one (docs/API.md).
+_TIMEOUT_NOTICE_MODEL = "static-timeout-fallback"
+_TIMEOUT_AUDIT_FLAG = "CORE_PIPELINE_TIMEOUT_FALLBACK"
+_PLACEHOLDER_MODEL = "MOCK"
+_OPERATOR_HANDLER = "gpt-access-dispatch"
+# The backend's fixed sentences for an answer that it generated but did not deliver.
+_UNDELIVERED_ANSWER = re.compile(
+    r"(?:MODULE_ERROR: )?(?:(?P<cut_short>OpenAI completion for \S{1,200} ended before a complete answer was available\.)"
+    r"|Trinity structured output rejected: (?P<rejected>[a-z_]+)"
+    r"|(?P<failed_checks>Trinity direct-answer output failed integrity validation\.)"
+    r"|(?P<session_limit>Session token limit exceeded \(\d+ > \d+\)))"
+)
+# The backend may hold a conversation request for up to 60 seconds. A shorter read
+# timeout would abandon an answer, or an accepted job's handle, that is still coming.
+CORE_REPLY_TIMEOUT_SECONDS = 65
 JOB_READ_TOKEN_ENV_NAME = "ARCANOS_JOB_READ_TOKEN"
 JOB_READ_TOKEN_HEADER_NAME = "x-arcanos-job-read-token"
 _JOB_READ_TOKEN_PATTERN = re.compile(r"^v1\.[A-Za-z0-9_-]{43}$")
@@ -401,6 +423,126 @@ def request_chat_completion(
     return client._parse_chat_response(response.value)
 
 
+def request_core_conversation(
+    client: "BackendApiClient",
+    messages: Sequence[Mapping[str, str]],
+    metadata: Optional[Mapping[str, Any]] = None,
+    *,
+    job_backed: bool = False,
+) -> BackendResponse[BackendChatResult]:
+    """
+    Purpose: Send one ordinary conversation turn to ARCANOS Core, and nowhere else.
+    Inputs/Outputs: earlier turns ending with the current question; returns a complete answer or a structured error.
+    Edge cases: model choice, tone and policy stay with the backend, so none are sent. `job_backed` asks
+    for a durable job, which a console with automatic recovery can still read after an interruption.
+    """
+    conversation = list(messages)
+    payload = _build_backend_payload(
+        # The explicit action keeps the backend from handing the text to another module,
+        # a memory command or a repository scan because of its wording.
+        action="query",
+        # Core uses the earlier turns only when the prompt equals the last user message.
+        prompt=conversation[-1]["content"],
+        messages=conversation,
+        executionMode="async" if job_backed else None,
+    )
+    _copy_backend_context_fields(client, payload, metadata)
+
+    request_id = f"daemon-{uuid.uuid4()}"
+    try:
+        with _reply_survives_ctrl_c():
+            response = client._request_json(
+                "post", f"/gpt/{CORE_GPT_ID}", payload, require_completed_chat=True, request_id=request_id,
+                reply_timeout_seconds=CORE_REPLY_TIMEOUT_SECONDS,
+            )
+    except KeyboardInterrupt:
+        # The user stopped waiting for this answer, not the client. The backend may have accepted it.
+        response = BackendResponse(ok=False, error=BackendRequestError(kind="interrupted", message="Stopped waiting."))
+    except (RecursionError, OverflowError):
+        # Nesting or numbers that no real reply contains. Report them like any other unreadable reply.
+        response = BackendResponse(ok=False, error=BackendRequestError(kind="parse", message="Backend response is not readable"))
+    if response.ok and response.value:
+        response = _read_core_reply(client, response.value, degraded=response.degraded)
+        if response.ok:
+            return response
+    error = response.error or BackendRequestError(kind="failed", message="ARCANOS Core returned no answer.", reason="missing")
+    return BackendResponse(ok=False, error=replace(error, request_id=request_id))
+
+
+@contextmanager
+def _reply_survives_ctrl_c():
+    """Keep the reply that is on its way when the user presses Ctrl+C on Windows.
+
+    A network wait there ends only with the reply or the timeout, so it cannot be cut short. Raising
+    afterwards would throw away the answer that just arrived, or the handle of an accepted job.
+    """
+    previous = signal.getsignal(signal.SIGINT)
+    if sys.platform != "win32" or previous is None or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    signal.signal(signal.SIGINT, lambda *_: None)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
+def _read_core_reply(
+    client: "BackendApiClient", reply: Mapping[str, Any], *, degraded: bool,
+) -> BackendResponse[BackendChatResult]:
+    """Accept only text that Core produced, and keep the backend's own incomplete markers on it."""
+    shortened = _is_shortened_reply(reply) and isinstance(reply.get("result"), str)
+    reason = _unfinished_answer_reason(_without_size_marker(reply) if shortened else reply, core=True)
+    if reason is None and not _is_core_answer(reply):
+        reason = "diverted"
+    if reason is None:
+        parsed = client._parse_chat_response(reply)
+        if parsed.ok and parsed.value is not None and parsed.value.response_text.strip():
+            return BackendResponse(ok=True, value=replace(
+                parsed.value, incomplete=shortened or degraded or _is_reduced_answer(reply),
+            ))
+        reason = "missing"
+    return BackendResponse(ok=False, error=BackendRequestError(
+        kind="failed", message="ARCANOS Core returned no complete answer.", status_code=200, reason=reason,
+    ))
+
+
+def _is_core_answer(reply: Mapping[str, Any]) -> bool:
+    """Require the backend's own evidence that Core generated this text.
+
+    An operator notice or a diagnostic also arrives as HTTP 200 from the Core route, but it
+    names no model. Another module names itself. The public size limit removes the model name
+    from a real answer too. A direct answer then keeps Core's id in `meta`, and a job's answer
+    keeps its job id. An oversized operator notice has neither, or starts with its own marker.
+    """
+    route, meta = reply.get("_route"), reply.get("meta")
+    if not isinstance(route, Mapping):
+        return isinstance(meta, Mapping) and meta.get("gptId") == CORE_GPT_ID
+    if route.get("module") != CORE_MODULE:
+        return False
+    if route.get("truncated") is True:
+        # The backend replaces an oversized structured result by the start of its JSON text.
+        operator_output = f'"handledBy":"{_OPERATOR_HANDLER}"' in str(reply.get("result"))[:200]
+        return isinstance(reply.get("jobId"), str) and not operator_output
+    records = [record for record in (reply, reply.get("result")) if isinstance(record, Mapping)]
+    return any(isinstance(record.get("activeModel"), str) for record in records)
+
+
+def undelivered_answer_reason(message: Any) -> Optional[str]:
+    """Say why the backend kept an answer back, from its fixed error sentences.
+
+    Any other wording returns None and stays an ordinary generation failure.
+    """
+    match = _UNDELIVERED_ANSWER.fullmatch(message) if isinstance(message, str) else None
+    if match is None:
+        return None
+    if match["session_limit"]:
+        return "session_limit"
+    if match["cut_short"] or match["rejected"] in ("provider_incomplete", "empty_output"):
+        return "incomplete"
+    return "withheld"
+
+
 def _is_system_state_timestamp(value: Any) -> bool:
     """Accept a timezone-aware server timestamp or an explicitly unknown value."""
     if value is None:
@@ -757,6 +899,12 @@ def request_chat_job_result(
             status_code=error.status_code if error else None,
         ))
     payload = response.value
+    if isinstance(payload, Mapping) and payload.get("truncated") is True and "jobId" not in payload:
+        # When even the metadata exceeds the public size limit, only this marker is left. It does not say
+        # how the job ended, and reading it again cannot help.
+        return BackendResponse(ok=False, error=BackendRequestError(
+            kind="failed", message="The stored conversation result is too large to read.", reason="unreadable",
+        ))
     if not isinstance(payload, Mapping) or payload.get("jobId") != continuation.job_id:
         return BackendResponse(ok=False, error=BackendRequestError(
             kind="parse", message="The job result did not match this conversation request.",
@@ -764,6 +912,8 @@ def request_chat_job_result(
     status = payload.get("status")
     if status != "completed":
         job_status = payload.get("jobStatus")
+        failure = payload.get("error") if isinstance(payload.get("error"), Mapping) else {}
+        reason = None
         if status == "pending":
             kind, message = "pending", "The original conversation job is still pending."
         elif status == "expired":
@@ -772,14 +922,16 @@ def request_chat_job_result(
             kind, message = "cancelled", "The original conversation job was cancelled."
         elif status == "failed":
             kind, message = "failed", "The original conversation job failed."
-            if isinstance(payload.get("error"), Mapping) and payload["error"].get("code") == "JOB_RESULT_UNAVAILABLE":
+            reason = undelivered_answer_reason(failure.get("message"))
+            if failure.get("code") == "JOB_RESULT_UNAVAILABLE":
                 message = "The completed job has no retained output. The original answer is unavailable."
+                reason = "missing"
         elif status == "not_found":
             kind, message = "unavailable", "The original conversation job is unavailable or inaccessible."
         else:
             kind, message = "parse", "The conversation job returned an unsupported result state."
         return BackendResponse(ok=False, error=BackendRequestError(
-            kind=kind, message=message,
+            kind=kind, message=message, reason=reason,
             continuation=BackendChatContinuation(
                 continuation.job_id, continuation.job_read_token, _job_expiry(payload),
             ) if kind == "pending" else None,
@@ -796,27 +948,75 @@ def request_chat_job_result(
         ))
 
     envelope = payload["result"]
-    if isinstance(envelope, Mapping) and _is_completed_chat_job_output(envelope):
+    core_client = Config.is_core_client()
+    # An oversized lookup keeps its completed status but carries only a serialized preview.
+    reason = "oversized" if _is_shortened_reply(payload) else _unfinished_answer_reason(envelope, core=core_client)
+    if core_client and reason is None and _is_from_another_module(envelope):
+        reason = "diverted"
+    if reason is None:
         parsed = client._parse_chat_response(envelope)
         if parsed.ok and parsed.value is not None:
-            value = parsed.value
-            return BackendResponse(ok=True, value=BackendChatResult(
-                value.response_text, value.tokens_used, value.cost_usd, value.model,
-                value.presentation, _job_expiry(payload),
+            return BackendResponse(ok=True, value=replace(
+                parsed.value, continuation_expires_at=_job_expiry(payload),
+                incomplete=core_client and _is_reduced_answer(envelope),
             ))
 
     # The matching job is terminal. Polling its stored output cannot repair it.
     return BackendResponse(ok=False, error=BackendRequestError(
         kind="failed", message="The completed conversation job has no valid complete answer.",
+        reason=reason or "missing",
     ))
 
 
-def _is_completed_chat_job_output(envelope: Any) -> bool:
-    """Reject empty or explicitly incomplete durable outputs before chat parsing."""
+def _is_shortened_reply(reply: Mapping[str, Any]) -> bool:
+    """Detect a reply cut to the backend's public size limit, wherever it puts the marker."""
+    return any(
+        isinstance(record, Mapping) and record.get("truncated") is True
+        for record in (reply, reply.get("_route"), reply.get("meta"))
+    )
+
+
+def _without_size_marker(reply: Mapping[str, Any]) -> dict[str, Any]:
+    """Let a cut reply be checked like a whole one. A cut direct answer also loses `ok` and `_route`."""
+    rest = {"ok": True, "_route": {}, **reply, "truncated": None}
+    for name in ("_route", "meta"):
+        if isinstance(rest.get(name), Mapping):
+            rest[name] = {**rest[name], "truncated": None}
+    return rest
+
+
+def _is_from_another_module(envelope: Mapping[str, Any]) -> bool:
+    """Detect a job for Core that something else answered. Jobs for other GPT ids keep their own module."""
+    route = envelope["_route"]
+    return route.get("gptId") == CORE_GPT_ID and route.get("module", CORE_MODULE) != CORE_MODULE
+
+
+def _is_reduced_answer(envelope: Mapping[str, Any]) -> bool:
+    """Apply the documented contract: a fallback or timed-out result is degraded, not successful."""
+    for record in (envelope, envelope.get("result")):
+        if not isinstance(record, Mapping):
+            continue
+        audit = record.get("auditSafe")
+        flags = audit.get("auditFlags") if isinstance(audit, Mapping) else None
+        if (
+            record.get("fallbackFlag") is True or record.get("timeoutKind") == "pipeline_timeout"
+            or record.get("degradedModeReason")
+            or isinstance(flags, list) and _TIMEOUT_AUDIT_FLAG in flags
+        ):
+            return True
+    return False
+
+
+def _unfinished_answer_reason(envelope: Any, *, core: bool) -> Optional[str]:
+    """Say why a finished reply is not an answer, or None when it is one.
+
+    Direct replies and stored job outputs follow the same rule. Only contract
+    metadata is read, never the wording of an answer.
+    """
     if not isinstance(envelope, Mapping) or envelope.get("ok") is not True:
-        return False
+        return "missing"
     if not isinstance(envelope.get("_route"), Mapping):
-        return False
+        return "missing"
     records = [envelope]
     metadata_fields = {
         "ok", "_route", "presentation", "tokens", "cost", "meta", "model", "activeModel",
@@ -828,10 +1028,10 @@ def _is_completed_chat_job_output(envelope: Any) -> bool:
     for _ in range(8):
         if isinstance(answer, str):
             if not answer.strip():
-                return False
+                return "missing"
             break
         if not isinstance(answer, Mapping) or not answer:
-            return False
+            return "missing"
         records.append(answer)
         # Follow only canonical result wrappers with known execution metadata.
         # Other module fields remain structured answer content, including zero,
@@ -839,15 +1039,15 @@ def _is_completed_chat_job_output(envelope: Any) -> bool:
         if "result" in answer and answer.keys() <= metadata_fields | {"result"}:
             nested = answer["result"]
             if nested is None:
-                return False
+                return "missing"
             if isinstance(nested, (Mapping, str)):
                 answer = nested
                 continue
         if answer.keys() <= metadata_fields:
-            return False
+            return "missing"
         break
     else:
-        return False
+        return "missing"
     # Inspect only contract metadata, within a fixed depth; never interpret
     # ordinary answer prose or arbitrary nested user data as completion state.
     for record in list(records):
@@ -855,19 +1055,31 @@ def _is_completed_chat_job_output(envelope: Any) -> bool:
             if isinstance(record.get(key), Mapping):
                 records.append(record[key])
     for record in records:
+        if core:
+            # Finished text that is still not an answer from Core. Other modes show it as they did before.
+            model = record.get("activeModel")
+            if isinstance(model, str) and _TIMEOUT_NOTICE_MODEL in model:
+                return "timed_out"
+            if model == _PLACEHOLDER_MODEL:
+                return "placeholder"
+            if record.get("handledBy") == _OPERATOR_HANDLER:
+                return "diverted"
         if record.get("ok") is False or record.get("error"):
-            return False
-        if record.get("status") in ("pending", "queued", "running", "incomplete", "failed", "cancelled", "expired", "timeout"):
-            return False
-        if any(record.get(key) is True for key in (
-            "incomplete", "truncated", "length_truncated", "lengthTruncated", "content_filtered", "contentFiltered",
-        )):
-            return False
-        if record.get("finish_reason", record.get("finishReason")) in ("length", "content_filter"):
-            return False
-        if record.get("response_status", record.get("responseStatus")) == "incomplete":
-            return False
-    return True
+            return "missing"
+        finish_reason = record.get("finish_reason", record.get("finishReason"))
+        if finish_reason == "content_filter" or record.get("content_filtered") is True or record.get("contentFiltered") is True:
+            return "withheld"
+        status = record.get("status")
+        if status in ("failed", "cancelled", "expired", "timeout"):
+            return "missing"
+        if (
+            status in ("pending", "queued", "running", "incomplete")
+            or finish_reason == "length"
+            or any(record.get(key) is True for key in ("incomplete", "truncated", "length_truncated", "lengthTruncated"))
+            or record.get("response_status", record.get("responseStatus")) == "incomplete"
+        ):
+            return "incomplete"
+    return None
 
 
 def request_job_status(

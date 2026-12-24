@@ -8,9 +8,16 @@
     "publicAnswerValue": "public-answer-v1",
     "semantics": "Optional top-level server-owned format metadata for a finalized public answer. Preserve its headings; this is not execution success or permission to disclose credentials, private records, or developer output.",
     "missingOrUnknown": "Retain legacy private-section protection. Never trust a request, model text, or nested result presentation property.",
-    "producerScope": "Finalized in-process Trinity answers and successful /api/vision output. Unmarked module output, restored durable job output, local provider output, and legacy deployments remain unmarked."
+    "producerScope": "Finalized in-process Trinity answers, the durable job output that stores them, and successful /api/vision output. Unmarked module output, local provider output, and legacy deployments remain unmarked."
   },
   "operations": {
+    "request_core_conversation": {
+      "endpoint": "/gpt/{gptId}",
+      "method": "POST",
+      "plane": "writing",
+      "canonicalAction": "query",
+      "preferredClientSurface": "First-party conversation. Send every turn to arcanos-core with the current question as both `prompt` and the last message, and request executionMode async only when this client can recover the job. Accept a direct reply only when it names its model and the ARCANOS:CORE module. The public size limit removes the model name: accept such a cut reply only with `meta.gptId` arcanos-core, or with its `jobId` and the ARCANOS:CORE module. Report degraded, truncated and undelivered answers as such."
+    },
     "request_query": {
       "endpoint": "/gpt/{gptId}",
       "method": "POST",
@@ -72,6 +79,7 @@
       "pythonClientMethods": [
         "request_ask_with_domain",
         "request_chat_completion",
+        "request_core_conversation",
         "request_query",
         "request_query_and_wait"
       ],
@@ -81,11 +89,13 @@
         "executionMode",
         "gptId(path)",
         "messages",
+        "metadata",
         "mode",
         "pollIntervalMs",
         "patch",
         "prompt",
         "expectedVersion",
+        "sessionId",
         "timeoutMs",
         "waitForResultMs",
         "payload"

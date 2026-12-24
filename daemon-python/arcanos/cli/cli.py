@@ -7,11 +7,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sqlite3
 import sys
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any, Callable, Mapping, Optional
 
@@ -49,10 +50,10 @@ from ..cli_config import (
 from ..cli_types import DaemonCommand
 from ..cli_intents import detect_domain_intent, is_system_health_query, truncate_for_tts
 from ..cli_runner import run_debug_mode, run_interactive_mode
-from ..config import Config, validate_required_config
+from ..config import Config, validate_core_client_config, validate_required_config
 from ..credential_bootstrap import CredentialBootstrapError, bootstrap_credentials
 from ..error_handler import handle_errors, logger as error_logger
-from ..gpt_client import GPTClient
+from ..gpt_client import DeferredGPTClient, GPTClient
 from ..rate_limiter import RateLimiter
 from ..schema import Memory
 from ..terminal import TerminalController
@@ -77,6 +78,9 @@ from . import (
     ui_ops,
 )
 from .context import ConversationResult, _UNSET_FILTER, get_or_create_instance_id, resolve_persona
+from .conversation_failures import (
+    INCOMPLETE_ANSWER_NOTICE, WITHHELD_ANSWER_NOTICE, describe_failure, pause_cause, report_failure,
+)
 from .local_bridge import DEFAULT_BRIDGE_HOST, DEFAULT_BRIDGE_PORT, run_local_bridge
 from ..cli_midlayer import translate
 
@@ -141,7 +145,12 @@ class ArcanosCLI:
         self._command_poll_interval = Config.DAEMON_COMMAND_POLL_INTERVAL_SECONDS
 
         try:
-            self.gpt_client = GPTClient()
+            # Backend-only startup neither needs a provider key nor builds a provider client.
+            self.gpt_client = (
+                DeferredGPTClient()
+                if Config.is_core_client() or not (Config.OPENAI_API_KEY or Config.requires_local_provider())
+                else GPTClient()
+            )
         except ValueError as exc:
             self.console.print(f"[red]⚠️  Error: {exc}[/red]")
             self.console.print(f"\n[yellow]💡 Add your API key to {Config.ENV_PATH}[/yellow]")
@@ -193,7 +202,8 @@ class ArcanosCLI:
         self._idempotency_guard = IdempotencyGuard()
         self._recompute_trust_state()
 
-        if self.backend_client:
+        # Backend state feeds only the local system prompt, which Core conversations do not send.
+        if self.backend_client and not Config.is_core_client():
             state_payload = backend_ops.request_backend_system_state_payload(self)
             if state_payload:
                 state.hydrate_session_from_backend_state(self, state_payload)
@@ -543,7 +553,16 @@ class ArcanosCLI:
                         del self._pending_backend_conversations[job_id]
                         if pending.reservation_id:
                             self.rate_limiter.release_request(pending.reservation_id)
-                    backend_ops.report_backend_error(self, "conversation continuation", error)
+                    if Config.is_core_client() and job_id in self._pending_backend_conversations:
+                        # The accepted answer can still be read, so the user must not ask for a second one.
+                        self.console.print(
+                            f"Recovery paused: {pause_cause(error)}. The original job is kept. "
+                            f"Use /resume {job_id} to read it again.", markup=False,
+                        )
+                    elif Config.is_core_client():
+                        report_failure(self, replace(describe_failure(error), job_id=job_id))
+                    else:
+                        backend_ops.report_backend_error(self, "conversation continuation", error)
                     audit_record("execute_failed", **audit_fields, reason="continuation_read_failed")
                 return
             # Consume before delivery: replay cannot duplicate history, usage or an answer.
@@ -554,7 +573,7 @@ class ArcanosCLI:
                 self._finish_conversation(
                     pending.message,
                     ConversationResult(value.response_text, value.tokens_used, value.cost_usd,
-                                       value.model, "backend", value.presentation),
+                                       value.model, "backend", value.presentation, value.incomplete),
                     continuation_job_id=job_id, delivery_state=delivery_state,
                     reservation_id=pending.reservation_id,
                 )
@@ -579,8 +598,10 @@ class ArcanosCLI:
         """
         Purpose: Route and handle a conversation request locally or via backend.
         Inputs/Outputs: message text + routing flags; prints response and updates state.
-        Edge cases: Falls back to local model when backend is unavailable and fallback is enabled.
+        Edge cases: The Core client has one destination and no fallback. Other modes fall back to the
+        local model when the backend is unavailable and fallback is enabled.
         """
+        core_client = Config.is_core_client()
         self._append_activity("ask", message)
         self._recompute_trust_state()
 
@@ -589,7 +610,9 @@ class ArcanosCLI:
             routing_mode=Config.BACKEND_ROUTING_MODE,
             deep_prefixes=Config.BACKEND_DEEP_PREFIXES,
         )
-        diagnostic_query = is_system_health_query(route_decision.normalized_message, Config.BACKEND_DEEP_PREFIXES)
+        diagnostic_query = is_system_health_query(
+            route_decision.normalized_message, Config.BACKEND_DEEP_PREFIXES, conversation_first=core_client,
+        )
         diagnostic_fields = {"source": "diagnostic", "operation": "status"} if diagnostic_query else {}
         audit_record("execute_attempt", command="ask", trust=self._trust_state.name, **diagnostic_fields)
 
@@ -622,12 +645,12 @@ class ArcanosCLI:
 
         self.session.turn_count += 1
 
-        if self.backend_client:
+        if self.backend_client and not core_client:
             state_payload = backend_ops.request_backend_system_state_payload(self)
         else:
             state_payload = None
 
-        if state.is_working_context_query(message):
+        if not core_client and state.is_working_context_query(message):
             if not state_payload:
                 self.console.print("[red]Failed to fetch backend system state.[/red]")
                 return None
@@ -661,7 +684,14 @@ class ArcanosCLI:
 
         self.system_prompt = state.build_system_prompt(self)
 
-        if route_override in {"local", "backend"}:
+        if core_client:
+            # Neither wording, a prefix, backend state nor a caller's override selects another destination.
+            route_decision = ConversationRouteDecision(
+                route="backend",
+                normalized_message=message.strip() or message,
+                used_prefix=None,
+            )
+        elif route_override in {"local", "backend"}:
             route_decision = ConversationRouteDecision(
                 route=route_override,
                 normalized_message=message.strip() or message,
@@ -674,7 +704,10 @@ class ArcanosCLI:
                 used_prefix=None,
             )
 
-        domain = detect_domain_intent(message, DOMAIN_KEYWORDS) if route_decision.route == "backend" else None
+        domain = (
+            detect_domain_intent(message, DOMAIN_KEYWORDS)
+            if route_decision.route == "backend" and not core_client else None
+        )
 
         # The agentic loop admits its individual handle_ask(return_result=True) calls.
         if route_decision.route == "backend" and Config.AGENTIC_ENABLED and not return_result:
@@ -687,7 +720,7 @@ class ArcanosCLI:
             self.console.print(f"[red]Rate limit: {deny_reason}[/red]")
             return None
         generation_started = False
-        backend_outcome: dict[str, bool] = {}
+        backend_outcome: dict[str, Any] = {}
         try:
             result: Optional[ConversationResult] = None
             use_streaming = Config.STREAM_RESPONSES and route_decision.route == "local" and not return_result
@@ -704,6 +737,7 @@ class ArcanosCLI:
                             domain=domain,
                             from_debug=from_debug,
                             outcome=backend_outcome, quota_reservation_id=reservation_id,
+                            needs_inline_answer=return_result,
                         )
                         if backend_outcome.get("capacity_denied", False):
                             self._recompute_trust_state()
@@ -713,12 +747,22 @@ class ArcanosCLI:
                             )
                             return None
                         if backend_outcome.get("pending", False):
+                            job_fields = {"job_id": backend_outcome["job_id"]} if core_client and backend_outcome.get("job_id") else {}
                             audit_record(
                                 "execute_unconfirmed", command="ask", trust=self._trust_state.name,
-                                source="backend", reason="backend_pending",
+                                source="backend", reason="backend_pending", **job_fields,
                             )
                             return None
-                        if result is None and Config.BACKEND_FALLBACK_TO_LOCAL and not backend_outcome.get("confirmation_handled", False):
+                        failure = backend_outcome.get("failure")
+                        if failure is not None:
+                            audit_record(
+                                "execute_unconfirmed" if failure.outcome_unknown else "execute_failed",
+                                command="ask", trust=self._trust_state.name,
+                                source="backend", reason=failure.state, status_code=failure.status_code,
+                                code=failure.code, request_id=failure.request_id, job_id=failure.job_id,
+                            )
+                            return None
+                        if result is None and Config.local_fallback_allowed() and not backend_outcome.get("confirmation_handled", False):
                             try:
                                 import json as _json
 
@@ -763,6 +807,18 @@ class ArcanosCLI:
                 reservation_id, refund=not (generation_started or backend_outcome.get("generation_started", False)),
             )
 
+    def _record_audit_history(self, message: str, answer: str) -> None:
+        """Keep the turn for `/audit export`, as the coding loop does for the turns that it runs."""
+        from ..agentic.history_db import HistoryDB
+
+        try:
+            history = HistoryDB()
+            history.log_message(self.instance_id, "user", message)
+            history.log_message(self.instance_id, "assistant", answer)
+        except (OSError, sqlite3.Error) as error:
+            # The answer is delivered and saved, so a damaged or busy audit file must not hide that.
+            error_logger.warning("Audit history was not updated: %s", type(error).__name__)
+
     def _finish_conversation(
         self, message: str, result: ConversationResult, speak_response: bool = False,
         return_result: bool = False, from_debug: bool = False, *,
@@ -789,6 +845,13 @@ class ArcanosCLI:
                 debug_voice=from_debug,
                 filtered_text=translated if show else None,
             )
+        incomplete = show and result.incomplete
+        if not return_result:
+            # Said before anything else can delay or interrupt it, so the answer never looks complete.
+            if incomplete:
+                self.console.print(INCOMPLETE_ANSWER_NOTICE, style="yellow", markup=False)
+            elif not show and Config.is_core_client():
+                self.console.print(WITHHELD_ANSWER_NOTICE, style="red", markup=False)
 
         update_payload = {
             "eventId": str(uuid.uuid4()),
@@ -815,18 +878,26 @@ class ArcanosCLI:
         )
         if not return_result:
             memory_ops.remember_last_response(self, response_for_user)
+            if Config.is_core_client():
+                self._record_audit_history(message, conversation_response)
 
         if continuation_job_id is None:
             backend_ops.send_backend_update(self, "conversation_usage", update_payload)
+        accepted = show or (continuation_job_id is None and not Config.is_core_client())
+        reason = "response_incomplete" if incomplete else "" if accepted or continuation_job_id else "response_withheld"
         audit_record(
-            "execute_success" if show or continuation_job_id is None else "execute_failed",
+            "execute_unconfirmed" if incomplete else "execute_success" if accepted else "execute_failed",
             command="resume" if continuation_job_id else "ask", trust=self._trust_state.name,
             source=result.source, **({"job_id": continuation_job_id} if continuation_job_id else {}),
+            **({"reason": reason} if reason else {}),
         )
         if delivery_state is not None:
             delivery_state["outcome_recorded"] = True
 
-        if result.source == "backend" and self.backend_client and continuation_job_id is None:
+        if (
+            result.source == "backend" and self.backend_client
+            and continuation_job_id is None and not Config.is_core_client()
+        ):
             refreshed_state = backend_ops.request_backend_system_state_payload(self)
             if refreshed_state:
                 state.hydrate_session_from_backend_state(self, refreshed_state)
@@ -1233,6 +1304,8 @@ def main() -> None:
         sys.exit(1)
 
     validate_required_config(exit_on_error=True)
+    if args.command != "context":
+        validate_core_client_config(exit_on_error=True, conversation=args.command != "status")
 
     cli = ArcanosCLI()
 

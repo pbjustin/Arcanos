@@ -29,6 +29,7 @@ class ConversationResult:
     model: str
     source: str
     presentation: str | None = None
+    incomplete: bool = False
 
 
 _UNSET_FILTER: object = object()

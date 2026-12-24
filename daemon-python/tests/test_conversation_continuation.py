@@ -22,6 +22,11 @@ TOKEN = "v1." + "C" * 43
 ANSWER = "Here is the original **complete answer**.\n\n```python\nprint('café 雪')\n```"
 
 
+def conversation_method():
+    """Name the client method that carries an ordinary question in the selected mode."""
+    return "request_core_conversation" if Config.is_core_client() else "request_chat_completion"
+
+
 def accepted(job_id=JOB):
     """Use the current queued GPT wire shape, including its header-only capability."""
     return {"ok": True, "status": "timeout", "jobId": job_id, "result": {},
@@ -37,9 +42,10 @@ def completed(job_id=JOB):
                                   "model": "controlled-provider"}}}
 
 
-@pytest.fixture
-def continuation_cli(diagnostic_cli, monkeypatch):
+@pytest.fixture(params=["hybrid", "core"])
+def continuation_cli(diagnostic_cli, monkeypatch, request):
     """Keep the actual client, orchestration, translator and memory writer with fixture HTTP."""
+    monkeypatch.setattr(Config, "BACKEND_ROUTING_MODE", request.param)
     cli, scenario, observed, clock = diagnostic_cli
     original_sender = cli.backend_client._request_sender
     scenario.update(accepted=accepted(), lookup=completed(), lookup_http=200, gets=0, posts=0)
@@ -251,7 +257,12 @@ def test_capacity_does_not_block_existing_explicit_job_reads(continuation_cli, m
         scenario["accepted"] = accepted(f"00000000-0000-4000-8000-{number:012d}")
         cli.handle_ask("original question")
     result = backend_ops.perform_backend_conversation(cli, f"GET /jobs/{JOB}/result")
-    assert result.model == "backend-jobs"
+    if Config.is_core_client():
+        # Typed text is conversation in the Core client; /resume <jobId> is its job read.
+        assert result is None and scenario["gets"] == 0
+        cli.handle_resume("00000000-0000-4000-8000-000000000000")
+    else:
+        assert result.model == "backend-jobs"
     assert scenario["posts"] == cli_module.MAX_PENDING_CONVERSATIONS
     assert scenario["gets"] == 1
     assert len(cli._pending_backend_conversations) == cli_module.MAX_PENDING_CONVERSATIONS
@@ -440,7 +451,7 @@ def test_ordinary_completion_and_resume_serialize_history_writes(continuation_cl
         return record_actual_turn(cli_arg, message, *args, **kwargs)
 
     # A real synchronous result still goes through the normal CLI completion path.
-    monkeypatch.setattr(cli.backend_client, "request_chat_completion", lambda **_: cli.backend_client._parse_chat_response({"response": "ordinary answer"}))
+    monkeypatch.setattr(cli.backend_client, conversation_method(), lambda *_, **__: cli.backend_client._parse_chat_response({"response": "ordinary answer"}))
     monkeypatch.setattr(backend_ops, "perform_backend_conversation", perform)
     monkeypatch.setattr(cli_module.memory_ops, "record_conversation_turn", record)
     monkeypatch.setattr(cli_module.memory_ops, "update_short_term_summary", lambda *_: None)

@@ -5,13 +5,14 @@ import gc
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import sys
 import threading
 import time
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, Mock
 from urllib.parse import urlsplit
 
 import pytest
@@ -26,6 +27,7 @@ from arcanos.config import Config
 from arcanos.continuation_store import ContinuationStorageError
 from arcanos.rate_limiter import RateLimiter
 from arcanos.schema import Memory
+from tests.test_cli_diagnostic_audit import _execution_events
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Actual Windows user-bound protected storage required")
 JOB = "4a858089-b030-4596-abd2-aa0115df0001"
@@ -198,10 +200,15 @@ def test_real_sqlite_exclusive_reader_contention_cannot_outlive_shutdown(recover
     assert wire["posts"] == wire["providers"] == wire["gets"] == 1
 
 
-@pytest.fixture
-def recovery_profile(tmp_path, monkeypatch):
-    """Isolate actual history/protection paths and all provider/action-adjacent configuration."""
+@pytest.fixture(params=["hybrid", "core"])
+def recovery_profile(tmp_path, monkeypatch, request):
+    """Isolate actual history/protection paths and all provider/action-adjacent configuration.
+
+    Every recovery guarantee holds for the Core client as well as the earlier modes.
+    """
+    chat_path = "/gpt/arcanos-core" if request.param == "core" else "/gpt/arcanos-daemon"
     for name, value in {
+        "BACKEND_ROUTING_MODE": request.param,
         "DATA_DIR": tmp_path, "MEMORY_FILE": tmp_path / "memory.json", "HISTORY_DB_PATH": tmp_path / "history.db",
         "DEBUG_LOG_PATH": tmp_path / "debug.log", "LOG_DIR": tmp_path / "logs",
         "CONTROL_PLANE_ACCESS_TOKEN": CONTROL_TOKEN, "DAEMON_ACCESS_TOKEN": DAEMON_TOKEN,
@@ -234,12 +241,16 @@ def recovery_profile(tmp_path, monkeypatch):
                 assert options["headers"].get("x-arcanos-daemon-token") == DAEMON_TOKEN
                 return _response(200, {"version": 1, "updatedAt": "2026-11-05T00:00:00Z", "endpoints": [],
                                        "modules": [], "daemonTools": [], "core": []})
-            if path == "/gpt/arcanos-daemon":
+            if path == chat_path:
                 assert method == "post"
                 wire["posts"] += 1
                 wire["providers"] += 1
                 if wire["immediate"]:
-                    return _response(200, {"response": ANSWER, "presentation": "public-answer-v1", "tokens": 17, "cost": 0.0123})
+                    envelope = {
+                        "ok": True, "gptId": "arcanos-core", "action": "query", "result": ANSWER,
+                        "activeModel": "fixture-model", "_route": {"gptId": "arcanos-core", "module": "ARCANOS:CORE"},
+                    } if request.param == "core" else {"response": ANSWER}
+                    return _response(200, {**envelope, "presentation": "public-answer-v1", "tokens": 17, "cost": 0.0123})
                 job_id = JOB if wire["posts"] == 1 else OTHER_JOB
                 wire["jobs"][job_id] = options["json"]["prompt"]
                 wire["states"].setdefault(job_id, ["pending", "completed"])
@@ -258,6 +269,8 @@ def recovery_profile(tmp_path, monkeypatch):
                 wire["gets"] += 1
                 if wire["fault"] == "offline":
                     raise requests.ConnectionError("synthetic offline " + CAPABILITY)
+                if wire["fault"] == "slow":
+                    raise requests.ReadTimeout("synthetic slow backend")
                 if wire["fault"] in (401, 403, 503):
                     return _response(wire["fault"], {"error": CAPABILITY})
                 job_id = path.split("/")[2]
@@ -265,11 +278,19 @@ def recovery_profile(tmp_path, monkeypatch):
                 status = states.pop(0) if len(states) > 1 else states[0]
                 if status == "empty":
                     return _response(200, {})
-                if status in ("completed", "completed_incomplete"):
+                if status in ("completed", "completed_incomplete", "completed_reduced"):
                     result = _completed(job_id, wire["response_answer"])
                     if status == "completed_incomplete":
                         result["result"]["result"]["finish_reason"] = "length"
+                    if status == "completed_reduced":
+                        result["result"]["result"].update(
+                            timeoutKind="pipeline_timeout", degradedModeReason="arcanos_core_pipeline_timeout_direct_answer",
+                        )
                     return _response(200, result)
+                if status == "completed_oversized":
+                    return _response(200, {**_completed(job_id), "result": '{"ok":true,"result":"Orig', "truncated": True})
+                if status == "unreadable":
+                    return _response(200, {"result": "", "truncated": True})
                 if status == "lost":
                     return _response(200, {"jobId": job_id, "status": "failed", "jobStatus": "completed",
                                            "error": {"code": "JOB_RESULT_UNAVAILABLE"}, "result": None})
@@ -528,6 +549,7 @@ def test_post_commit_unlock_fault_cannot_duplicate_history_after_process_restart
 import io,json,os,sys
 from contextlib import redirect_stdout
 from pathlib import Path
+import re
 with redirect_stdout(io.StringIO()):
     profile=Path(sys.argv[2])
     os.environ.update(DATA_DIR=str(profile),MEMORY_FILE=str(profile/'memory.json'),LOG_DIR=str(profile/'logs'),HISTORY_DB_PATH=str(profile/'history.db'))
@@ -535,10 +557,11 @@ with redirect_stdout(io.StringIO()):
     import arcanos.env as runtime_env
     runtime_env._BOOTSTRAPPED=True
     runtime_env._BASE_DIR=profile
+    from types import SimpleNamespace
     from pytest import MonkeyPatch
     from tests.test_automatic_conversation_recovery import recovery_profile
     patch=MonkeyPatch()
-    fixture=recovery_profile.__wrapped__(profile,patch)
+    fixture=recovery_profile.__wrapped__(profile,patch,SimpleNamespace(param=sys.argv[3]))
     make_cli,wire=next(fixture)
     cli=make_cli(instance='actual-fresh-process-after-unlock-fault')
     cli._conversation_recovery.tick()
@@ -552,7 +575,7 @@ with redirect_stdout(io.StringIO()):
     patch.undo()
 print(json.dumps(receipt))
 '''
-    child = subprocess.run([sys.executable, "-B", "-c", command, str(Path(__file__).resolve().parents[1]), str(Config.DATA_DIR)],
+    child = subprocess.run([sys.executable, "-B", "-c", command, str(Path(__file__).resolve().parents[1]), str(Config.DATA_DIR), Config.BACKEND_ROUTING_MODE],
                            capture_output=True, text=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
     assert child.returncode == 0 and child.stderr == ""
     result = json.loads(child.stdout)
@@ -829,3 +852,97 @@ def _accept_during_snapshot_read(cli, monkeypatch):
         return records
 
     monkeypatch.setattr(controller.store, "load", accept_after_reading)
+
+
+@pytest.mark.parametrize(("outcome", "state", "report"), [
+    ("failed", "generation_failed", "Generation failed: The backend accepted the question, but its job failed without an answer.\n"),
+    ("cancelled", "generation_failed", "Generation failed: The backend accepted the question, but its job was cancelled without an answer.\n"),
+    ("expired", "result_unavailable", "Result unavailable: This question has expired on the backend, which may never have produced an answer.\n"),
+    ("not_found", "result_unavailable", "Result unavailable: The backend no longer offers this answer to this client.\n"),
+    ("lost", "result_unavailable", "Result unavailable: The backend replied, but its reply contained no readable answer.\n"),
+    ("completed_oversized", "result_unavailable", "Result unavailable: The backend has this answer, but it is too large to read back.\n"
+     "Ask for a shorter answer, or for one section at a time.\n"),
+    ("unreadable", "result_unavailable", "Result unavailable: The backend's record of this question is too large to read back, so its outcome is unknown.\n"),
+    ("completed_incomplete", "response_incomplete", "Response incomplete: The answer was cut off before it was complete, so none of it is shown.\n"
+     "The backend does not say whether a length limit or a content filter stopped it. "),
+    (401, "authentication_rejected", "Authentication rejected: The backend rejected this client's credential.\n"),
+])
+def test_an_answer_that_cannot_arrive_names_its_state_question_and_job(recovery_profile, capsys, outcome, state, report):
+    """The user may have typed several questions since, so a bare failure would be ambiguous."""
+    make_cli, wire = recovery_profile
+    cli = make_cli()
+    cli.handle_ask("original question")
+    if isinstance(outcome, int):
+        wire["fault"] = outcome
+    else:
+        wire["states"][JOB] = [outcome]
+    cli._conversation_recovery.tick()
+    screen = cli.console.file.getvalue()
+    assert f"No answer for: original question\n{report}" in screen
+    assert re.search(rf"\nReference: (HTTP 401, )?job {JOB}\n", screen)
+    event = _execution_events(capsys.readouterr().out)[-1]
+    assert (event["event"], event["reason"], event["job_id"]) == ("execute_failed", state, JOB)
+    assert CAPABILITY not in screen
+
+
+@pytest.mark.parametrize(("fault", "cause"), [
+    ("offline", "the backend cannot be reached"), ("slow", "the backend did not reply in time"),
+    (503, "the backend answered with HTTP 503"),
+])
+def test_paused_recovery_names_its_cause_once_and_reports_when_it_resumes(recovery_profile, fault, cause):
+    """A pause is visible and distinct from a failure. The original job is only read again."""
+    make_cli, wire = recovery_profile
+    cli = make_cli()
+    cli.handle_ask("original question")
+    controller = cli._conversation_recovery
+    wire["fault"], wire["states"][JOB] = fault, ["pending"]
+    for _ in range(3):
+        controller.tick()
+        wire["clock"][0] = controller.schedule[JOB][0]
+    assert cli.console.file.getvalue().count("Recovery paused: ") == 1
+    assert f"Recovery paused: {cause}." in cli.console.file.getvalue()
+    wire["fault"] = None
+    for _ in range(2):
+        controller.tick()
+        wire["clock"][0] = controller.schedule[JOB][0]
+    assert cli.console.file.getvalue().count("Recovery resumed.") == 1
+    assert len(controller.store.load()) == 1
+    assert wire["posts"] == 1
+
+
+@pytest.mark.parametrize("crash", [None, "before_state_change", "before_display"])
+def test_a_reduced_answer_is_marked_incomplete_even_after_a_crash(recovery_profile, monkeypatch, capsys, crash):
+    """The backend's marker is stored with the job, so a restart cannot present it as a full answer."""
+    make_cli, wire = recovery_profile
+    cli = make_cli()
+    cli.handle_ask("original question")
+    wire["states"][JOB] = ["completed_reduced"]
+    if crash:
+        controller = cli._conversation_recovery
+        update = controller.store.update
+
+        def interrupted(job_id, **fields):
+            """Stop after history is saved but before the job is marked as recorded."""
+            if fields.get("state") == "recorded":
+                raise RuntimeError("synthetic crash")
+            return update(job_id, **fields)
+
+        if crash == "before_state_change":
+            monkeypatch.setattr(controller.store, "update", interrupted)
+        else:
+            monkeypatch.setattr(controller, "_deliver", Mock(side_effect=RuntimeError("synthetic crash")))
+        controller.tick()
+        assert ANSWER not in cli.console.file.getvalue()
+        controller.stop()
+        cli = make_cli(instance="after-crash")
+    cli._conversation_recovery.tick()
+    screen = cli.console.file.getvalue()
+    marked = Config.is_core_client()  # The other modes deliver this answer as they did before.
+    assert ANSWER in screen and screen.count("Response incomplete:") == int(marked)
+    _assert_saved_once(cli)
+    event = _execution_events(capsys.readouterr().out)[-1]
+    assert (event["event"], event.get("reason")) == (
+        ("execute_unconfirmed", "response_incomplete") if marked else ("execute_success", None)
+    )
+    assert cli._conversation_recovery.store.load() == []
+    assert wire["posts"] == wire["gets"] == 1

@@ -9,6 +9,7 @@ from ..assistant.translator import translate_response
 from ..cli.cli_policy import redact_output
 from ..cli.idempotency import command_fingerprint
 from ..cli import run_ops, ui_ops
+from ..cli.conversation_failures import INCOMPLETE_ANSWER_NOTICE, WITHHELD_ANSWER_NOTICE
 from ..voice_boundary import Persona
 from .history_db import HistoryDB
 from .patch_orchestrator import PatchOrchestrator
@@ -84,6 +85,10 @@ def run_agentic_loop(cli: Any, user_message: str, *, domain: Optional[str], from
             debug_voice=from_debug,
             filtered_text=tr.message if tr.should_show else None,
         )
+        if tr.should_show and getattr(convo, "incomplete", False) is True:
+            cli.console.print(INCOMPLETE_ANSWER_NOTICE, style="yellow", markup=False)
+        elif not tr.should_show and Config.is_core_client():
+            cli.console.print(WITHHELD_ANSWER_NOTICE, style="red", markup=False)
         if not isinstance(response_text, str) or not response_text:
             return
 

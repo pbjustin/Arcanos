@@ -11,6 +11,7 @@ from arcanos.config import Config
 from arcanos.cli import cli as cli_module
 from arcanos.rate_limiter import RateLimiter
 from tests.test_automatic_conversation_recovery import recovery_profile, JOB
+from tests.test_conversation_continuation import conversation_method
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Actual protected Windows recovery context required")
@@ -27,7 +28,7 @@ def test_local_continuation_capacity_denial_has_its_own_audit_and_refunds_quota(
     cli = make_cli()
     wire["states"][JOB] = ["pending"]
     entered, release = threading.Event(), threading.Event()
-    original = cli.backend_client.request_chat_completion
+    original = getattr(cli.backend_client, conversation_method())
 
     def held_request(*args, **kwargs):
         """Hold only the first actual generation boundary for the overlap case."""
@@ -40,7 +41,7 @@ def test_local_continuation_capacity_denial_has_its_own_audit_and_refunds_quota(
         if stage == "accepted":
             cli.handle_ask("original accepted question")
         else:
-            monkeypatch.setattr(cli.backend_client, "request_chat_completion", held_request)
+            monkeypatch.setattr(cli.backend_client, conversation_method(), held_request)
             first = pool.submit(cli.handle_ask, "original in-flight question")
             assert entered.wait(5), "Original generation did not reach dispatch"
         capsys.readouterr()
@@ -160,7 +161,7 @@ def test_overlapping_pending_acceptances_respect_hourly_limit(recovery_profile, 
     monkeypatch.setattr(Config, "MAX_REQUESTS_PER_HOUR", 1)
     cli = make_cli()
     first_entered, release_first = threading.Event(), threading.Event()
-    original = cli.backend_client.request_chat_completion
+    original = getattr(cli.backend_client, conversation_method())
 
     def held_original(*args, **kwargs):
         if not first_entered.is_set():
@@ -168,7 +169,7 @@ def test_overlapping_pending_acceptances_respect_hourly_limit(recovery_profile, 
             assert release_first.wait(5), "Original request was not released"
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(cli.backend_client, "request_chat_completion", held_original)
+    monkeypatch.setattr(cli.backend_client, conversation_method(), held_original)
     with ThreadPoolExecutor(max_workers=1) as pool:
         first = pool.submit(cli.handle_ask, "first original question")
         try:

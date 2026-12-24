@@ -190,7 +190,8 @@ def bootstrap_credentials(
 
     _seed_env_file_if_missing(resolved_env_path, trace_path)
 
-    if not openai_api_key:
+    # A rejected backend credential also runs this bootstrap, so it must not ask for a provider key.
+    if not openai_api_key and Config.requires_local_provider():
         openai_api_key = prompt_for_value(
             "OpenAI API key: ",
             input_provider

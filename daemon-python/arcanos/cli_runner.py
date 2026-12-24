@@ -428,7 +428,8 @@ def process_input(cli: "ArcanosCLI", user_input: str) -> None:
         return
 
     # //audit assumption: fallback routes use intent parsing; risk: misclassification; invariant: either intent or chat; strategy: parse then default.
-    intent = detect_run_see_intent(
+    # In the Core client only a command word selects a command. Phrases in a question never do.
+    intent = None if Config.is_core_client() else detect_run_see_intent(
         user_input,
         RUN_COMMAND_PATTERNS,
         CAMERA_INTENT_PATTERN,
