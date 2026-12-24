@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import sqlite3
 import time
 import uuid
 from dataclasses import dataclass
@@ -760,6 +761,18 @@ def perform_backend_conversation(
             cli._release_backend_conversation()
 
 
+def _answered_turns(cli: "ArcanosCLI", limit: int) -> list[Mapping[str, Any]]:
+    """Read the earlier turns that a Core question carries."""
+    try:
+        turns = cli.memory.get_recent_conversations(limit=limit)
+    except sqlite3.Error:
+        # A busy or damaged database holds recovered answers only. It must not stop the conversation.
+        turns = cli.memory.data["conversations"][-limit:]
+        cli.console.print("The history database cannot be read, so this question is sent without recovered answers.", markup=False)
+    # A question whose answer was withheld would look unanswered, and Core could answer it again.
+    return [turn for turn in turns if (turn.get("ai") or "").strip()]
+
+
 def _report_core_failure(
     cli: "ArcanosCLI",
     error: Optional[BackendRequestError],
@@ -820,7 +833,10 @@ def _perform_backend_conversation(
 
     # //audit assumption: history limit must not be negative; risk: invalid slice behavior; invariant: non-negative history count; strategy: clamp to zero.
     history_limit = max(0, Config.BACKEND_HISTORY_LIMIT)
-    history = cli.memory.get_recent_conversations(limit=history_limit) if history_limit else []
+    if core_client:
+        history = _answered_turns(cli, history_limit) if history_limit else []
+    else:
+        history = cli.memory.get_recent_conversations(limit=history_limit) if history_limit else []
     messages = build_conversation_messages(
         # Core owns its identity, policy and module choice. It receives the conversation only.
         system_prompt=None if core_client else cli.system_prompt,

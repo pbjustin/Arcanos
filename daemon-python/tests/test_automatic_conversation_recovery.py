@@ -910,6 +910,31 @@ def test_paused_recovery_names_its_cause_once_and_reports_when_it_resumes(recove
     assert wire["posts"] == 1
 
 
+@pytest.mark.parametrize("manual", [False, True])
+def test_a_withheld_recovered_answer_names_its_question_and_state_once(recovery_profile, capsys, manual):
+    """The user may have asked several questions since. The text stays out of every sink, and nothing is asked again."""
+    make_cli, wire = recovery_profile
+    cli = make_cli()
+    cli.handle_ask("original question")
+    wire["response_answer"], wire["states"][JOB] = '<vbl severity="4" />\nprivate draft', ["completed"]
+    cli.handle_resume(JOB) if manual else cli._conversation_recovery.tick()
+    cli._conversation_recovery.tick()
+    screen, core = cli.console.file.getvalue(), Config.is_core_client()
+    notice = "No answer for: original question\nResponse withheld: output validation blocked this answer." if core else (
+        "The completed answer was withheld by output validation.")
+    assert screen.count(notice) == 1 and "No displayable response" not in screen
+    event = _execution_events(capsys.readouterr().out)[-1]
+    assert (event["event"], event.get("reason")) == ("execute_failed", "response_withheld" if core else None)
+    export = Config.DATA_DIR / "export.json"
+    cli.memory._recovery_history().export_audit(export)
+    exported = json.loads(export.read_text(encoding="utf-8"))
+    assert [row[2:] for row in exported["messages"]] == [["user", "original question"], ["assistant", ""]]
+    assert [row[3] for row in exported["policyEvents"]] == ["conversation.withheld"]
+    assert "private draft" not in screen + export.read_text(encoding="utf-8") + repr(cli.memory.get_recent_conversations())
+    assert cli._last_response is None and cli._conversation_recovery.store.load() == []
+    assert wire["posts"] == wire["gets"] == 1
+
+
 @pytest.mark.parametrize("crash", [None, "before_state_change", "before_display"])
 def test_a_reduced_answer_is_marked_incomplete_even_after_a_crash(recovery_profile, monkeypatch, capsys, crash):
     """The backend's marker is stored with the job, so a restart cannot present it as a full answer."""
@@ -945,5 +970,9 @@ def test_a_reduced_answer_is_marked_incomplete_even_after_a_crash(recovery_profi
     assert (event["event"], event.get("reason")) == (
         ("execute_unconfirmed", "response_incomplete") if marked else ("execute_success", None)
     )
+    with sqlite3.connect(Config.HISTORY_DB_PATH) as history:  # An export must not call it complete either.
+        assert history.execute("SELECT event FROM policy_events").fetchall() == [
+            ("conversation.incomplete" if marked else "conversation.completed",)
+        ]
     assert cli._conversation_recovery.store.load() == []
     assert wire["posts"] == wire["gets"] == 1

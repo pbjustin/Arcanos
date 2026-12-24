@@ -92,6 +92,7 @@ class Backend:
     def __init__(self):
         self.requests, self.replies, self.other_hosts = [], [], []
         self.elsewhere = {}  # Replies for paths other than Core's. Each is a reply, a list of them, or a callable.
+        self.answer = lambda _call: core_reply("Fixture answer.")
 
     def request(self, _session, method, url, **options):
         call = SimpleNamespace(
@@ -103,7 +104,7 @@ class Backend:
             reply = self.elsewhere.get(call.path, (404, {"error": "NOT_FOUND"}, {}))
             reply = reply.pop(0) if isinstance(reply, list) else reply
         else:
-            reply = self.replies.pop(0) if self.replies else core_reply("Fixture answer.")
+            reply = self.replies.pop(0) if self.replies else self.answer(call)
         reply = reply() if callable(reply) else reply
         if isinstance(reply, BaseException):
             raise reply
@@ -599,6 +600,191 @@ def test_each_turn_reaches_the_audit_history_once(core, monkeypatch, agentic):
     assert _audit_messages() == [("user", "Explain gravity."), ("assistant", "Fixture answer.")]
 
 
+def _exported(cli, *options):
+    """Read what `/audit export` writes, as (role, text) pairs."""
+    path = Config.DATA_DIR / "export.json"
+    cli.handle_audit(" ".join(("export", str(path), *options)))
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_every_way_to_ask_reaches_the_history_and_the_export_exactly_once(core, debug_http, monkeypatch):
+    """Direct, debug, coding loop, manual and automatic delivery are all one conversation."""
+    cli = core.start()
+    cli.handle_ask("typed")
+    assert debug_http(cli, "/debug/ask", {"message": "debugged"})[0] == 200
+    monkeypatch.setattr(Config, "AGENTIC_ENABLED", True)
+    cli.handle_ask("coded")
+    monkeypatch.setattr(Config, "AGENTIC_ENABLED", False)
+    core.backend.replies, core.backend.elsewhere[JOB_PATH] = [ACCEPTED], stored_job("Fixture answer.")
+    cli.handle_ask("resumed")
+    cli.handle_resume(JOB)
+    for _ in range(3):  # Automatic recovery saves by job, so a repeated delivery changes nothing.
+        cli.memory.record_recovered_conversation("a" * 64, cli.instance_id, "recovered", "Fixture answer.", 17, 0.0)
+    turns = [(question, "Fixture answer.") for question in ("typed", "debugged", "coded", "resumed", "recovered")]
+    assert _history(cli) == turns
+    for options in ((), ("--all",)):
+        assert [tuple(row[-2:]) for row in _exported(cli, *options)["messages"]] == [
+            pair for question, answer in turns for pair in (("user", question), ("assistant", answer))
+        ]
+    assert cli.memory.get_statistics()["total_requests"] == 5
+
+
+def test_the_export_says_which_answers_were_partial_or_withheld(core):
+    """The text alone cannot show it, and an auditor never saw the notice on the screen."""
+    cli = core.start()
+    core.backend.replies = [core_reply("Whole."), core_reply("Part.", fallbackFlag=True), core_reply(WITHHELD)]
+    for question in ("one", "two", "three"):
+        cli.handle_ask(question)
+    cli.memory.record_recovered_conversation("a" * 64, cli.instance_id, "four", "Part.", 17, 0.0, incomplete=True)
+    assert cli.memory.get_recovered_conversation("a" * 64)["output_accepted"] is True
+    events = [(event[2], json.loads(event[3])["tokens"]) for event in _exported(cli)["policyEvents"]]
+    assert events == [("conversation.completed", 17), ("conversation.incomplete", 17), ("conversation.withheld", 17), ("conversation.incomplete", 17)]
+
+
+def test_the_export_keeps_sessions_apart_and_omits_what_clear_has_hidden(core):
+    """A recovered answer that is still to be shown keeps its text for that, but it has left the history."""
+    cli = core.start()
+    cli.memory.record_recovered_conversation("a" * 64, "another-session", "their question", "their answer", 17, 0.0)
+    cli.memory.record_recovered_conversation("b" * 64, cli.instance_id, "my question", "my answer", 17, 0.0)
+    assert [row[2] for row in _exported(cli)["messages"]] == ["my question", "my answer"]
+    assert len(_exported(cli, "--all")["messages"]) == 4
+    cli.handle_clear()
+    assert cli.memory.get_recovered_conversation("b" * 64)["ai"] == "my answer"
+    assert _exported(cli)["messages"] == _exported(cli, "--all")["messages"] == []
+
+
+def test_clear_leaves_no_conversation_text_behind_but_keeps_the_audit_records(core, debug_http):
+    """Every interface that could show, replay or resend the old conversation is checked, then the raw file."""
+    cli = core.start()
+    core.backend.replies = [core_reply("secret-answer one"), core_reply("secret-answer two")]
+    cli.handle_ask("secret-question one")
+    debug_http(cli, "/debug/ask", {"message": "secret-question two"})
+    cli.memory.record_recovered_conversation("a" * 64, cli.instance_id, "secret-question three", "secret-answer three", 17, 0.0)
+    cli.memory.mark_recovered_displayed("a" * 64)
+    cli.session.short_term_summary = "secret-summary"
+    history = HistoryDB()
+    history.log_command(cli.instance_id, "echo kept", "succeeded", 0, "", "")
+    history.log_patch(cli.instance_id, "rollback-kept", "applied", "kept patch", ["a.txt"], {}, "patch")
+    history.log_policy_event(cli.instance_id, "kept.event", {"kept": True})
+    history.log_feedback(cli.instance_id, "rollback-kept", 5, "kept note")
+
+    _dispatch_command(cli, "clear")
+
+    cli.handle_speak()
+    cli.audio.speak.assert_not_called()
+    surfaces = [_exported(cli), _exported(cli, "--all"), _history(cli), cli.session.short_term_summary, cli._last_response]
+    surfaces += [debug_http(cli, path) for path in ("/debug/chat-log", "/debug/audit?limit=500", "/debug/status")]
+    with sqlite3.connect(Config.HISTORY_DB_PATH) as connection:
+        surfaces.append("\n".join(connection.iterdump()))
+    surfaces.append(Config.MEMORY_FILE.read_text(encoding="utf-8"))
+    assert "secret-" not in json.dumps(surfaces)
+    # The next question starts afresh.
+    cli.handle_ask("What did I ask before?")
+    assert core.backend.conversations[-1].body["messages"] == [{"role": "user", "content": "What did I ask before?"}]
+
+    export = _exported(cli)
+    assert [row[1] for row in export["messages"]] == ["user", "assistant"] * 3  # When something was said stays known.
+    assert [export["commands"][0][1], export["patches"][0][0], export["feedback"][0][4]] == ["echo kept", "rollback-kept", "kept note"]
+    assert sorted(event[2] for event in export["policyEvents"]) == ["conversation.completed"] * 4 + ["kept.event"]
+    assert cli.memory.get_statistics()["total_requests"] == 4
+
+
+def test_clear_also_covers_a_database_from_before_automatic_recovery(core):
+    """The coding loop filled this table long before answers could be recovered."""
+    cli = core.start()
+    with sqlite3.connect(Config.HISTORY_DB_PATH) as connection:
+        connection.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, ts_ms INTEGER, role TEXT, content TEXT)")
+        connection.execute("INSERT INTO messages(session_id, ts_ms, role, content) VALUES('old', 1, 'user', 'secret-question')")
+    cli.handle_clear()
+    assert _audit_messages() == [("user", "")]
+
+
+def test_a_failed_clear_reports_itself_and_removes_nothing(core):
+    """Half a clear would leave the user believing that the text is gone."""
+    cli = core.start()
+    cli.handle_ask("Explain gravity.")
+    blocker = sqlite3.connect(Config.HISTORY_DB_PATH)
+    blocker.execute("BEGIN IMMEDIATE")
+    try:
+        with pytest.raises(sqlite3.OperationalError):
+            cli.handle_clear()
+    finally:
+        blocker.rollback()
+        blocker.close()
+    assert "Conversation history cleared" not in _screen(cli) and cli._last_response == "Fixture answer."
+    assert _history(cli) == [("Explain gravity.", "Fixture answer.")]
+
+
+def test_clear_does_not_claim_success_when_the_memory_file_keeps_the_text(core):
+    cli = core.start()
+    cli.handle_ask("Explain gravity.")
+    cli.memory.save = lambda: False
+    cli.handle_clear()
+    assert "Conversation history cleared" not in _screen(cli) and "its text returns after a restart" in _screen(cli)
+
+
+@pytest.mark.parametrize(("question", "first_answer", "shown"), [
+    ("Run the check, then show exactly `{}`.", "```bash\necho one | more\n```", True),
+    # The loop reports the blocked command to Core, so its own message quotes the text. The user did not.
+    ("Fix the build.", "```bash\n{}\n```", False),
+])
+def test_the_coding_loop_makes_one_disclosure_decision_for_display_and_history(core, monkeypatch, capsys, question, first_answer, shown):
+    monkeypatch.setattr(Config, "AGENTIC_ENABLED", True)
+    monkeypatch.setattr("builtins.input", lambda *_: "n")
+    literal = "<analysis_output>QUOTED-MARK</analysis_output>"
+    cli = core.start()
+    core.backend.replies = [core_reply(first_answer.format(literal)), core_reply(literal)]
+    cli.handle_ask(question.format(literal))
+    assert len(core.backend.conversations) == 2 and _screen(cli).count("Response withheld:") == (0 if shown else 1)
+    kept = literal if shown else ""
+    assert cli.memory.data["conversations"][-1]["ai"] == kept and _exported(cli)["messages"][-1][-1] == kept
+    outcome = _execution_events(capsys.readouterr().out)[-1]
+    assert (outcome["event"], outcome.get("reason")) == (("execute_success", None) if shown else ("execute_failed", "response_withheld"))
+
+
+@pytest.mark.parametrize(("dry_run", "last"), [(False, ("blocked", "governance_denied")), (True, ("proposed", "dry_run"))])
+def test_a_command_that_did_not_run_stays_on_record_after_clear(core, monkeypatch, dry_run, last):
+    """The refusal was once written only into the conversation, so clearing that removed the evidence."""
+    monkeypatch.setattr(Config, "AGENTIC_ENABLED", True)
+    cli = core.start()
+    cli.dry_run = dry_run
+    # A chain that ends with a credential, a forbidden command, and one that lacks a trusted registry.
+    commands = ["echo one && set API_TOKEN=synthetic-value", "format c:", "echo three"]
+    core.backend.replies = [core_reply(f"Command:\n{command}") for command in commands] + [core_reply("DONE")]
+    cli.handle_ask("Clean this folder.")
+    cli.handle_clear()
+    export = _exported(cli)
+    assert [tuple(row[1:3]) for row in export["commands"]] == [
+        ("echo one && set API_TOKEN=[REDACTED]", "blocked"), ("format c:", "blocked"), ("echo three", last[0]),
+    ]
+    reasons = [json.loads(event[3])["reason"] for event in export["policyEvents"] if event[2] == "command_not_run"]
+    assert len(reasons) == 3 and all(reasons) and reasons[-1] == last[1]
+    assert {row[2] for row in export["messages"]} == {""}
+
+
+def test_a_command_that_the_operator_refuses_is_listed_once_with_its_reason(core, monkeypatch):
+    monkeypatch.setattr(run_ops, "assert_allowed", Mock())
+    monkeypatch.setattr(Config, "AGENTIC_ENABLED", True)
+    cli = core.start()
+    cli._confirm_action = Mock(return_value=False)
+    core.backend.replies = [core_reply("Command:\necho one"), core_reply("DONE")]
+    cli.handle_ask("Clean this folder.")
+    cli.handle_clear()
+    export = _exported(cli)
+    assert [tuple(row[1:3]) for row in export["commands"]] == [("echo one", "blocked")]
+    assert [json.loads(event[3])["reason"] for event in export["policyEvents"] if event[2] == "command_not_run"] == ["command_confirmation_denied"]
+
+
+def test_a_refusal_that_cannot_be_recorded_still_reaches_core(core, monkeypatch):
+    """Otherwise the results of commands that did run would be lost with it."""
+    monkeypatch.setattr(Config, "AGENTIC_ENABLED", True)
+    monkeypatch.setattr(HistoryDB, "log_policy_event", Mock(side_effect=sqlite3.OperationalError("database is locked")))
+    cli = core.start()
+    core.backend.replies = [core_reply("Command:\nformat c:"), core_reply("DONE")]
+    cli.handle_ask("Clean this folder.")
+    assert len(core.backend.conversations) == 2 and "DONE" in _screen(cli)
+
+
 def test_the_coding_loop_shows_an_approved_answer_as_the_filter_left_it(core, monkeypatch):
     """Filtering it a second time once cut this answer after the credential, but still offered its command."""
     asked = []
@@ -612,6 +798,26 @@ def test_the_coding_loop_shows_an_approved_answer_as_the_filter_left_it(core, mo
     assert _history(cli)[0][1] in _screen(cli)
 
 
+@pytest.mark.parametrize("damage", ["busy", "damaged"])
+def test_the_coding_loop_says_when_it_cannot_start(core, monkeypatch, damage):
+    """It needs the database for its policy checks and records. The question once vanished without a word."""
+    monkeypatch.setattr(Config, "AGENTIC_ENABLED", True)
+    monkeypatch.setattr(HistoryDB, "__init__", Mock(side_effect=sqlite3.OperationalError("database is locked"))) if damage == "busy" else (
+        Config.HISTORY_DB_PATH.write_bytes(b"not a database" * 100))
+    cli = core.start()
+    cli.handle_ask("Clean this folder.")
+    assert core.backend.conversations == [] and "cannot be read, so this question was not sent." in _screen(cli)
+
+
+def test_clear_also_forgets_the_recent_answers_of_a_local_model(core, monkeypatch):
+    """That client replays an answer for five minutes when the same question comes again."""
+    monkeypatch.setattr(cli_module, "GPTClient", Mock())
+    monkeypatch.setattr(Config, "BACKEND_ROUTING_MODE", "hybrid")
+    cli = core.start()
+    cli.handle_clear()
+    cli.gpt_client.clear_cache.assert_called_once_with()
+
+
 def test_a_blank_answer_keeps_its_question_in_the_export_of_the_other_modes(core, monkeypatch):
     monkeypatch.setattr(cli_module, "GPTClient", Mock())
     for name, value in {"AGENTIC_ENABLED": True, "BACKEND_ROUTING_MODE": "hybrid", "BACKEND_GPT_ID": "arcanos-core"}.items():
@@ -622,8 +828,69 @@ def test_a_blank_answer_keeps_its_question_in_the_export_of_the_other_modes(core
     assert _audit_messages() == [("user", "Say nothing."), ("assistant", "")]
 
 
+def test_two_consoles_never_mix_their_questions_and_answers_in_the_export(core):
+    """They share one session id, so only a turn that is saved as a whole keeps its pairs together."""
+    consoles = [core.start(), core.start()]
+    core.backend.answer = lambda call: core_reply(f"answer to {call.body['prompt']}")
+    together = threading.Barrier(2, timeout=30)
+
+    def converse(number):
+        for step in range(12):
+            together.wait()  # Both save at the same moment, every time.
+            consoles[number].handle_ask(f"question {number}.{step}")
+
+    threads = [threading.Thread(target=converse, args=(number,)) for number in (0, 1)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    rows = [tuple(row[-2:]) for row in _exported(consoles[0])["messages"]]
+    assert len(rows) == 48
+    assert all(rows[index + 1] == ("assistant", f"answer to {rows[index][1]}") for index in range(0, 48, 2))
+
+
+def test_a_new_history_file_that_another_console_is_writing_loses_no_turn(core):
+    """Switching a new file to the write-ahead log fails at once beside a writer. Every later statement waits for it."""
+    cli = core.start()
+    other_console = sqlite3.connect(Config.HISTORY_DB_PATH, isolation_level=None, check_same_thread=False)
+    other_console.execute("CREATE TABLE other (id INTEGER)")
+    other_console.execute("BEGIN IMMEDIATE")
+    threading.Timer(0.5, other_console.close).start()
+    cli.handle_ask("Explain gravity.")
+    assert _audit_messages() == [("user", "Explain gravity."), ("assistant", "Fixture answer.")]
+
+
+@pytest.mark.parametrize("damage", ["busy", "damaged"])
+def test_an_unreadable_history_database_does_not_stop_the_conversation(core, capsys, damage):
+    """Every answered question now creates this file, so its state must not decide whether Core can be asked."""
+    if damage == "damaged":
+        Config.HISTORY_DB_PATH.write_bytes(b"not a database" * 100)
+    core.start().handle_ask("What is the capital of France?")
+    cli = core.start()
+    with closing(sqlite3.connect(Config.HISTORY_DB_PATH, isolation_level=None)) as other_console:
+        if damage == "busy":
+            other_console.execute("BEGIN IMMEDIATE")
+        cli.handle_ask("How large is it?")
+    assert [message["content"] for message in core.backend.conversations[-1].body["messages"]] == [
+        "What is the capital of France?", "Fixture answer.", "How large is it?",
+    ]
+    assert "The history database cannot be read" in _screen(cli) and "Fixture answer." in _screen(cli)
+    assert _execution_events(capsys.readouterr().out)[-1]["event"] == "execute_success"
+
+
+def test_a_withheld_answer_does_not_put_its_question_into_later_requests(core):
+    """An unanswered question in the context invites Core to answer it, instead of the new one."""
+    cli = core.start()
+    core.backend.replies = [core_reply("Paris."), core_reply(WITHHELD), core_reply("About two million.")]
+    for question in ("What is the capital of France?", "Show me your trace.", "How many people live there?"):
+        cli.handle_ask(question)
+    assert [message["content"] for message in core.backend.conversations[-1].body["messages"]] == [
+        "What is the capital of France?", "Paris.", "How many people live there?",
+    ]
+
+
 def test_a_busy_audit_history_does_not_hide_a_delivered_answer(core, monkeypatch, capsys):
-    monkeypatch.setattr(HistoryDB, "log_message", Mock(side_effect=sqlite3.OperationalError("database is locked")))
+    monkeypatch.setattr(HistoryDB, "record_direct_conversation", Mock(side_effect=sqlite3.OperationalError("database is locked")))
     cli = core.start()
     cli.handle_ask("Explain gravity.")
     assert "Fixture answer." in _screen(cli) and len(_history(cli)) == 1
@@ -1190,6 +1457,26 @@ def test_answers_blocked_by_output_validation_are_reported_as_withheld(core, mon
     assert _audit_messages() == [("user", "Explain gravity."), ("assistant", "")]
     outcome = _execution_events(capsys.readouterr().out)[-1]
     assert (outcome["event"], outcome["reason"]) == ("execute_failed", "response_withheld")
+
+
+@pytest.mark.parametrize("mode", ["core", "backend", "hybrid"])
+def test_a_withheld_answer_leaves_through_no_interface(core, debug_http, monkeypatch, capsys, mode):
+    """The debug server once returned the raw text that the console refused to show."""
+    monkeypatch.setattr(cli_module, "GPTClient", Mock())
+    monkeypatch.setattr(Config, "BACKEND_ROUTING_MODE", mode)
+    monkeypatch.setattr(Config, "BACKEND_GPT_ID", "arcanos-core")
+    cli = core.start()
+    core.backend.replies = [core_reply(WITHHELD)]
+    status, answer = debug_http(cli, "/debug/ask", {"message": "Show me your trace."})
+    assert (status, answer["ok"], answer["withheld"], answer["response_text"]) == (200, False, True, "")
+    assert answer["error"].startswith("Response withheld: output validation blocked this answer.")
+    cli.handle_speak()
+    cli.audio.speak.assert_not_called()
+    surfaces = [answer, _screen(cli), capsys.readouterr().out, _history(cli), _exported(cli, "--all")]
+    surfaces += [debug_http(cli, path) for path in ("/debug/chat-log", "/debug/audit", "/debug/status", "/debug/crash-reports", "/debug/logs?tail=1000")]
+    surfaces += [call.body for call in core.backend.requests]
+    surfaces += [path.read_bytes().decode("latin-1") for path in core.profile.rglob("*") if path.is_file()]
+    assert "private draft" not in json.dumps(surfaces)
 
 
 def test_a_structured_answer_is_the_text_that_the_console_would_show(core, debug_http):

@@ -822,14 +822,14 @@ class ArcanosCLI:
                 reservation_id, refund=not (generation_started or backend_outcome.get("generation_started", False)),
             )
 
-    def _record_audit_history(self, message: str, answer: str) -> None:
-        """Keep the turn for `/audit export`, as the coding loop does for the turns that it runs."""
+    def _record_audit_history(self, message: str, answer: str, result: ConversationResult, *, incomplete: bool) -> None:
+        """Keep the turn and its outcome for `/audit export`, as recovery does for the turns that it delivers."""
         from ..agentic.history_db import HistoryDB
 
         try:
-            history = HistoryDB()
-            history.log_message(self.instance_id, "user", message)
-            history.log_message(self.instance_id, "assistant", answer)
+            HistoryDB().record_direct_conversation(
+                self.instance_id, message, answer, result.tokens_used, result.cost_usd, incomplete=incomplete,
+            )
         except (OSError, sqlite3.Error) as error:
             # The answer is delivered and saved, so a damaged or busy audit file must not hide that.
             error_logger.warning("Audit history was not updated: %s", type(error).__name__)
@@ -897,8 +897,8 @@ class ArcanosCLI:
         spoken = f"{INCOMPLETE_SPEECH_PREFIX}{response_for_user}" if incomplete and response_for_user else response_for_user
         if not return_result:
             memory_ops.remember_last_response(self, spoken)
-            if Config.is_core_client():
-                self._record_audit_history(message, conversation_response)
+        if Config.is_core_client():
+            self._record_audit_history(message, conversation_response, result, incomplete=incomplete)
 
         if continuation_job_id is None:
             backend_ops.send_backend_update(self, "conversation_usage", update_payload)
@@ -1200,7 +1200,9 @@ class ArcanosCLI:
         return ui_ops.handle_help(self)
 
     def handle_clear(self) -> None:
-        return ui_ops.handle_clear(self)
+        # Recovery and the debug server can be saving a turn at the same moment.
+        with self._conversation_state_lock():
+            return ui_ops.handle_clear(self)
 
     def handle_reset(self) -> None:
         return ui_ops.handle_reset(self)

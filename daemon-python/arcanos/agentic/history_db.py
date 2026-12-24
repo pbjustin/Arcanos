@@ -40,6 +40,13 @@ def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
+def conversation_event(*, answered: bool, incomplete: bool = False) -> str:
+    """Name the audit event of one exchange, so an export never presents a partial answer as a full one."""
+    if not answered:
+        return "conversation.withheld"
+    return "conversation.incomplete" if incomplete else "conversation.completed"
+
+
 def _sanitize_json_value(value: Any) -> Any:
     """
     Purpose: Recursively sanitize JSON-like values before serialization/storage.
@@ -89,6 +96,8 @@ class HistoryDB:
         conn = sqlite3.connect(str(self.path), timeout=self._connection_timeout)
         try:
             conn.execute("PRAGMA journal_mode=WAL;")
+        except sqlite3.OperationalError:
+            pass  # Another console is preparing a new file at this moment. Every statement after this one waits its turn.
         except sqlite3.Error:
             conn.close()
             raise
@@ -219,7 +228,7 @@ class HistoryDB:
 
     def record_recovered_conversation(
         self, delivery_id: str, session_id: str, user: str, response: str,
-        tokens: int, cost: float,
+        tokens: int, cost: float, *, incomplete: bool = False,
     ) -> bool:
         """Atomically retain one approved turn, usage, and completion audit per job.
 
@@ -288,7 +297,7 @@ class HistoryDB:
                 c.execute(
                     "INSERT INTO policy_events(id,session_id,ts_ms,event,detail_json) VALUES(?,?,?,?,?)",
                     ("conversation-delivery:" + delivery_id, normalized_session, int(now * 1000),
-                     "conversation.completed" if normalized_answer else "conversation.withheld",
+                     conversation_event(answered=bool(normalized_answer), incomplete=incomplete),
                      json.dumps({"delivery_id": delivery_id, "tokens": tokens, "cost": cost})),
                 )
             return True
@@ -319,7 +328,7 @@ class HistoryDB:
             "tokens": row["tokens"], "cost": row["cost"], "created_at": row["created_at"],
             "displayed": bool(row["displayed"]), "audit_emitted": bool(row["audit_emitted"]),
             "output_accepted": (
-                row["completion_event"] == "conversation.completed"
+                row["completion_event"] != conversation_event(answered=False)
                 if "completion_event" in row.keys() and row["completion_event"] is not None
                 else bool(row["answer_text"])
             ),
@@ -374,10 +383,15 @@ class HistoryDB:
             row = c.execute("SELECT value_json FROM kv_state WHERE key=?", (_RECOVERED_TOTALS_KEY,)).fetchone()
         return json.loads(row[0]) if row else {"total_requests": 0, "total_tokens": 0, "total_cost": 0.0}
 
-    def clear_recovered_history(self) -> None:
-        """Clear displayed content; hide undisplayed work until it can be acknowledged."""
+    def clear_conversation_history(self) -> None:
+        """Clear conversation text; hide undisplayed work until it can be acknowledged.
+
+        Every question and answer keeps an empty row that shows when it was exchanged. Commands,
+        patches, snapshots, policy events and feedback are audit records of actions, so they stay.
+        """
         with closing(self._conn()) as c, c:
             c.execute("PRAGMA synchronous=FULL")
+            c.execute("UPDATE messages SET content='' WHERE content<>''")
             c.execute("UPDATE conversation_deliveries SET history_visible=0")
             self._scrub_cleared_recovered_content(c)
 
@@ -392,16 +406,36 @@ class HistoryDB:
     # -----------------------
     # Messages
     # -----------------------
-    def log_message(self, session_id: str, role: str, content: str) -> None:
-        normalized_session_id = sanitize_utf8_text(session_id)
-        normalized_role = sanitize_utf8_text(role)
+    @staticmethod
+    def _insert_message(c: sqlite3.Connection, session_id: str, ts_ms: int, role: str, content: str) -> None:
         normalized_content = sanitize_utf8_text(redact_output(
             content, apply_truncation=False, preserve_literal_unicode=True
         ))
+        c.execute(
+            "INSERT INTO messages(session_id, ts_ms, role, content) VALUES(?,?,?,?)",
+            (sanitize_utf8_text(session_id), ts_ms, sanitize_utf8_text(role), normalized_content),
+        )
+
+    def log_message(self, session_id: str, role: str, content: str) -> None:
         with self._conn() as c:
+            self._insert_message(c, session_id, _now_ms(), role, content)
+
+    def record_direct_conversation(
+        self, session_id: str, user: str, answer: str, tokens: int, cost: float, *, incomplete: bool = False,
+    ) -> None:
+        """Commit one directly answered turn and its outcome together, as recovery does for its turns.
+
+        Two consoles of one installation share a session id, so rows that were saved one by one
+        could interleave and pair a question with the other console's answer.
+        """
+        now = _now_ms()
+        with closing(self._conn()) as c, c:
+            self._insert_message(c, session_id, now, "user", user)
+            self._insert_message(c, session_id, now, "assistant", answer)
             c.execute(
-                "INSERT INTO messages(session_id, ts_ms, role, content) VALUES(?,?,?,?)",
-                (normalized_session_id, _now_ms(), normalized_role, normalized_content),
+                "INSERT INTO policy_events(id, session_id, ts_ms, event, detail_json) VALUES(?,?,?,?,?)",
+                (str(uuid.uuid4()), sanitize_utf8_text(session_id), now,
+                 conversation_event(answered=bool(answer), incomplete=incomplete), json.dumps({"tokens": tokens, "cost": cost})),
             )
 
     # -----------------------
@@ -619,20 +653,29 @@ class HistoryDB:
     # Audit export
     # -----------------------
     def export_audit(self, out_path: Path, session_id: str | None = None) -> None:
+        """Write one session's records, or all of them. Recovered turns appear beside the direct ones."""
         out_path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as c:
             def q(sql: str, params=()):
                 return c.execute(sql, params).fetchall()
 
+            # A recovered turn has its own table, which already holds it once however often it is read.
+            recovered = [
+                (delivery[0], int(delivery[1] * 1000), role, text)
+                for delivery in q("SELECT session_id, created_at, user_text, answer_text FROM conversation_deliveries WHERE history_visible=1")
+                for role, text in (("user", delivery[2]), ("assistant", delivery[3]))
+            ]
             if session_id:
-                msgs = q("SELECT ts_ms, role, content FROM messages WHERE session_id=? ORDER BY ts_ms", (session_id,))
+                msgs = q("SELECT ts_ms, role, content FROM messages WHERE session_id=? ORDER BY ts_ms, id", (session_id,))
+                msgs = sorted(msgs + [row[1:] for row in recovered if row[0] == session_id], key=lambda row: row[0])
                 patches = q("SELECT rollback_id, ts_ms, status, summary, files_json, backups_json, patch_sha256, error FROM patches WHERE session_id=? ORDER BY ts_ms", (session_id,))
                 cmds = q("SELECT ts_ms, command, status, return_code FROM commands WHERE session_id=? ORDER BY ts_ms", (session_id,))
                 snaps = q("SELECT id, ts_ms, git_head, repo_root, repo_index_sha256 FROM snapshots WHERE session_id=? ORDER BY ts_ms", (session_id,))
                 pol = q("SELECT id, ts_ms, event, detail_json FROM policy_events WHERE session_id=? ORDER BY ts_ms", (session_id,))
                 fb = q("SELECT id, ts_ms, target_id, rating, note FROM feedback WHERE session_id=? ORDER BY ts_ms", (session_id,))
             else:
-                msgs = q("SELECT session_id, ts_ms, role, content FROM messages ORDER BY ts_ms")
+                msgs = q("SELECT session_id, ts_ms, role, content FROM messages ORDER BY ts_ms, id")
+                msgs = sorted(msgs + recovered, key=lambda row: row[1])
                 patches = q("SELECT session_id, rollback_id, ts_ms, status, summary, files_json, backups_json, patch_sha256, error FROM patches ORDER BY ts_ms")
                 cmds = q("SELECT session_id, ts_ms, command, status, return_code FROM commands ORDER BY ts_ms")
                 snaps = q("SELECT session_id, id, ts_ms, git_head, repo_root, repo_index_sha256 FROM snapshots ORDER BY ts_ms")

@@ -283,7 +283,7 @@ class ConversationRecovery:
                         self.store.update(job_id, result=_INCOMPLETE)
                     self.cli.memory.record_recovered_conversation(
                         delivery_id, record["session_id"], record["question"], approved if show else "",
-                        value.tokens_used, value.cost_usd,
+                        value.tokens_used, value.cost_usd, incomplete=value.incomplete,
                     )
                     self._sync_usage()
                 record = self.store.update(job_id, state="recorded", accounted=True,
