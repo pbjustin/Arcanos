@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 import threading
@@ -108,6 +109,10 @@ class _PendingConversation:
 
 
 MAX_PENDING_CONVERSATIONS = 8
+
+# A message that is nothing but the jobs API route of a real job. The backend refuses it, and some similar
+# messages too. Only this exact form is held back, so that no question ever is. The rest goes to Core unchanged.
+_JOB_ROUTE = re.compile(r"(?:GET\s+)?/jobs/(?P<job_id>[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:/result)?/?", re.IGNORECASE)
 
 
 class ArcanosCLI:
@@ -602,6 +607,14 @@ class ArcanosCLI:
         local model when the backend is unavailable and fallback is enabled.
         """
         core_client = Config.is_core_client()
+        if core_client and (route := _JOB_ROUTE.fullmatch(message.strip())):
+            # Core answers questions. A job is read through its own API, with the capability that `/resume` holds.
+            self.console.print(
+                "This is a job route, not a question, so it was not sent. "
+                f"Use /resume {route['job_id'].lower()} to read that job's answer.",
+                markup=False, soft_wrap=True,
+            )
+            return None
         self._append_activity("ask", message)
         self._recompute_trust_state()
 

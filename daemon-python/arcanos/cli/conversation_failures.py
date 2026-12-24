@@ -237,7 +237,7 @@ def describe_failure(error: Optional[BackendRequestError]) -> ConversationFailur
         return failure(
             "request_rejected", "Request rejected",
             "The backend read this message as a job lookup and refused it.",
-            "Use /resume <jobId> to read an accepted answer.",
+            f"{_UNCHANGED_QUESTION} To read an accepted answer, use /resume <jobId>.",
         )
     if code in _JOB_STORAGE_CODES:
         return failure(

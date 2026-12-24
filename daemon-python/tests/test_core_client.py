@@ -445,6 +445,34 @@ def test_accepted_work_is_requested_only_when_this_console_can_recover_it(core, 
     assert (outcome["event"], outcome["reason"], outcome["job_id"]) == ("execute_unconfirmed", "backend_pending", JOB)
 
 
+@pytest.mark.parametrize("route", [
+    f"GET /jobs/{JOB}/result", f"/jobs/{JOB}/result", f"get  /JOBS/{JOB.upper()}/Result/ ", f"GET /jobs/{JOB}", f"/jobs/{JOB}",
+])
+@pytest.mark.parametrize("agentic", [False, True])
+def test_a_job_route_is_answered_with_resume_guidance_and_never_sent(core, monkeypatch, capsys, route, agentic):
+    """Job reads belong to the jobs API. Core would only refuse the route, after using up a request."""
+    monkeypatch.setattr(Config, "AGENTIC_ENABLED", agentic)
+    cli = core.start()
+    capsys.readouterr()
+    cli.handle_ask(route)
+    assert f"so it was not sent. Use /resume {JOB} to read that job's answer." in _screen(cli)
+    assert core.backend.requests == [] and _history(cli) == [] and _execution_events(capsys.readouterr().out) == []
+    assert cli.rate_limiter.get_usage_stats()["requests_this_hour"] == 0
+
+
+@pytest.mark.parametrize("question", [
+    f"What does GET /jobs/{JOB}/result return?", f"Explain /jobs/{JOB}/result", f"/jobs/{JOB}/result returned 404, why?",
+    "How do I design a /jobs/{id}/result endpoint?", f"curl https://api.example.test/jobs/{JOB}/result", "GET /jobs", "/jobs",
+    f"GET /jobs/{JOB}/result\nIs this REST?", f"POST /jobs/{JOB}/cancel", "Get jobs in Ohio", "/deep/jobs/answer/result",
+    # None of these is only the route of a real job. The backend may refuse one, and the console then says so.
+    "/jobs/<jobId>/result", "GET /jobs/{id}/result", "/jobs/123/result", f"GET /jobs/{JOB}/result?", f"`GET /jobs/{JOB}/result`",
+])
+def test_a_question_that_mentions_a_job_route_still_goes_to_core(core, question):
+    cli = core.start()
+    cli.handle_ask(question)
+    assert [call.body["prompt"] for call in core.backend.conversations] == [question]
+
+
 @pytest.mark.parametrize("question", ["Is your backend healthy?", "Is your system stable?", "What is the system status?"])
 def test_status_questions_about_arcanos_itself_still_use_evidence(core, capsys, question):
     """An established guard: the model never guesses its own operational health."""
@@ -913,7 +941,7 @@ def test_a_missed_deadline_is_final_only_when_no_job_can_follow_it(core, job_bac
     pytest.param(coded(503, "OPENAI_API_KEY_MISSING"), "invalid_configuration", "has no model provider configured", id="backend-without-key"),
     pytest.param(core_reply("[MOCK RESPONSE] " + UNRELATED_PROSE, activeModel="MOCK"), "invalid_configuration", "has no model provider configured", id="mock-text"),
     pytest.param(coded(400, "CONTROL_PLANE_REQUIRES_DIRECT_ENDPOINT"), "request_rejected", "as a system operation and refused it.\nYour message was sent unchanged.", id="wording-guard"),
-    pytest.param(coded(400, "JOB_ID_REQUIRED"), "request_rejected", "as a job lookup and refused it.\nUse /resume <jobId>", id="job-lookup"),
+    pytest.param(coded(400, "JOB_ID_REQUIRED"), "request_rejected", "as a job lookup and refused it.\nYour message was sent unchanged. Asking in different words may work. To read an accepted answer, use /resume <jobId>.", id="job-lookup"),
     pytest.param(coded(400, "REQUEST_BODY_TOO_LARGE"), "request_rejected", "too large for the backend.\nAsk a shorter question, or use /clear", id="too-large"),
     pytest.param(coded(400, "BAD_REQUEST"), "request_rejected", "The backend refused this request.", id="other-refusal"),
     pytest.param(core_reply(OPERATOR_NOTICE, activeModel=None), "request_rejected", "handled this message as a system operation instead", id="operator-notice"),
