@@ -787,3 +787,45 @@ def test_every_manual_resume_reports_still_pending_result(recovery_profile):
         assert wire["gets"] == expected_reads
         assert cli.memory.get_recent_conversations() == []
     assert wire["posts"] == wire["providers"] == 1
+
+
+def test_a_question_accepted_during_a_snapshot_read_stays_with_its_console(recovery_profile, monkeypatch):
+    """A stale snapshot cannot retire newer work and hand its answer to another console."""
+    make_cli, wire = recovery_profile
+    cli = make_cli()
+    controller = cli._conversation_recovery
+    _accept_during_snapshot_read(cli, monkeypatch)
+    assert controller.restore() == []
+    assert controller.store.owns(JOB)
+    assert JOB in cli._pending_backend_conversations
+    wire["states"][JOB] = ["completed"]
+    # A console that is not the recovery leader delivers only work that it still owns.
+    controller.tick(adopt=False)
+    _assert_saved_once(cli)
+    assert wire["posts"] == wire["gets"] == 1
+
+
+def test_that_question_is_still_retired_when_another_console_finishes_it(recovery_profile, monkeypatch):
+    """Surviving the race must not leave a pending entry that nothing can remove."""
+    make_cli, _ = recovery_profile
+    cli = make_cli()
+    controller = cli._conversation_recovery
+    _accept_during_snapshot_read(cli, monkeypatch)
+    controller.restore()
+    controller.store.remove(JOB)
+    controller.restore()
+    assert cli._pending_backend_conversations == {}
+
+
+def _accept_during_snapshot_read(cli, monkeypatch):
+    """Reproduce the foreground accepting a job between the worker's read and its lock."""
+    controller = cli._conversation_recovery
+    read_snapshot = controller.store.load
+
+    def accept_after_reading():
+        records = read_snapshot()
+        monkeypatch.setattr(controller.store, "load", read_snapshot)
+        cli.handle_ask("original question")
+        return records
+
+    monkeypatch.setattr(controller.store, "load", accept_after_reading)

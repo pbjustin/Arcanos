@@ -74,12 +74,15 @@ class ConversationRecovery:
         """Restore matching protected work across process IDs while retaining its original question."""
         if self.stop_event.is_set():
             return []
+        # A question can be accepted while the snapshot is being read. Only a job that was
+        # already known before the read can be judged retired by its absence.
+        known = set(self._protected_jobs)
         records = self.store.load()
         with self.cli._conversation_state_lock():
             active = {record["job_id"] for record in records}
             for record in records:
                 self.cli.rate_limiter.restore_request(self._delivery_id(record["job_id"]), record["created_at"])
-            for retired in self._protected_jobs - active:
+            for retired in known - active:
                 self.cli._pending_backend_conversations.pop(retired, None)
                 self.store.release_ownership(retired)
             owned = []
@@ -98,7 +101,7 @@ class ConversationRecovery:
                     ), record["session_id"],
                 )
             self._sync_usage()
-            self._protected_jobs = active
+            self._protected_jobs = active | (self._protected_jobs - known)
         return owned
 
     def retain(self, question: str, handle: BackendChatContinuation, session_id: str) -> None:
