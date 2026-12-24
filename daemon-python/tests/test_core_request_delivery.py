@@ -59,15 +59,16 @@ def server(monkeypatch, certificate):
     for name in ("NO_PROXY", "no_proxy"):
         monkeypatch.setenv(name, "*")
     listener = socket.create_server(("127.0.0.1", 0))
-    received, connections, threads = [], [], []
+    listener.settimeout(0.1)  # Closing the socket does not wake a waiting accept() on Linux.
+    received, connections, threads, stopping = [], [], [], threading.Event()
 
     def start(behaviour):
         def accept():
-            while True:
+            while not stopping.is_set():
                 try:
                     connection, _ = listener.accept()
-                except OSError:
-                    return
+                except TimeoutError:
+                    continue
                 connections.append(connection)
                 try:
                     behaviour(connection, received)
@@ -82,9 +83,11 @@ def server(monkeypatch, certificate):
 
     start.received, start.connections = received, connections
     yield start
-    listener.close()
+    stopping.set()
     for thread in threads:
         thread.join(timeout=5)
+        assert not thread.is_alive()
+    listener.close()
 
 
 def read_request(stream):

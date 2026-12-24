@@ -337,7 +337,7 @@ describe('Core conversation contract', () => {
     expect(long.startsWith(direct.text!.slice(0, 5_000))).toBe(true);
     // In time or later, a job's cut reply is reported the same way, and nothing polls for a better one.
     expect(jobBacked).toMatchObject({ accepted: false, state: 'result_unavailable', job_id: jobIds[0] });
-    expect(unreadable).toMatchObject({ accepted: true, state: 'result_unavailable' });
+    expect(unreadable).toMatchObject({ accepted: true, state: 'result_unavailable', job_id: jobIds[1] });
     expect([jobBacked.text, unreadable.text]).toEqual([undefined, undefined]);
     expect(provider).toHaveBeenCalledTimes(3);
   }, 60_000);
