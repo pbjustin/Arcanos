@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T09:45:43.865Z",
+  "generatedAt": "2026-12-24T20:40:35.568Z",
   "scopes": [
     {
       "scope": "clients",
@@ -671,6 +671,9 @@
         },
         {
           "relativePath": "daemon-python/tests/test_core_client.py"
+        },
+        {
+          "relativePath": "daemon-python/tests/test_core_request_delivery.py"
         },
         {
           "relativePath": "daemon-python/tests/test_credential_bootstrap_backend_auth.py"

@@ -57,6 +57,8 @@ class BackendResponse(Generic[T]):
     error: Optional[BackendRequestError] = None
     # The backend's headers say it answered on a reduced path after running short of time.
     degraded: bool = False
+    # They also say when it chose a durable job for the request, whoever asked for one.
+    job_planned: bool = False
 
 
 @dataclass(frozen=True)

@@ -32,7 +32,9 @@ from arcanos import config as config_module, credential_bootstrap
 from arcanos.agentic.history_db import HistoryDB
 from arcanos.backend_client import BackendApiClient
 from arcanos.backend_client.chat import read_chat_continuation, undelivered_answer_reason
-from arcanos.cli import bootstrap, cli as cli_module, local_ops
+from arcanos.cli import bootstrap, cli as cli_module, local_ops, run_ops
+from arcanos.cli.context import ConversationResult
+from arcanos.cli.conversation_failures import describe_failure
 from arcanos.cli_runner import _dispatch_command, process_input
 from arcanos.config import Config, validate_core_client_config
 from arcanos.env_store import upsert_env_values
@@ -859,6 +861,7 @@ FILTERED = {"ok": True, "result": {"result": UNRELATED_PROSE, "finish_reason": "
             "_route": {"module": "ARCANOS:CORE"}}
 REFUSED = requests.ConnectionError(MaxRetryError(None, CORE_PATH, NewConnectionError(None, TOKEN)))
 AGAIN_CAN_DUPLICATE = "The question may already have been accepted, so asking again can generate a second answer."
+ASK_NARROWER = "Ask again, or ask a narrower question. The backend's operator can allow more time."
 
 
 def coded(status, code, **fields):
@@ -866,15 +869,41 @@ def coded(status, code, **fields):
     return status, {"error": {"code": code, "message": UNRELATED_PROSE}, **fields}, {}
 
 
+@pytest.mark.parametrize(("job_backed", "fields", "queue_bypassed", "guidance"), [
+    # The backend stops waiting before it has stored the job, and can still store and run it.
+    (True, {}, None, AGAIN_CAN_DUPLICATE),
+    (True, {"jobId": JOB, "status": "completed"}, "false", ASK_NARROWER),
+    # A backend can also prefer jobs by itself. Its reply says so.
+    (False, {}, "false", AGAIN_CAN_DUPLICATE),
+    (False, {}, "true", ASK_NARROWER),
+    (False, {}, None, ASK_NARROWER),
+])
+def test_a_missed_deadline_is_final_only_when_no_job_can_follow_it(core, job_backed, fields, queue_bypassed, guidance):
+    client = core.start().backend_client
+    headers = {"x-gpt-queue-bypassed": queue_bypassed} if queue_bypassed else {}
+    core.backend.replies = [(200, core_reply("ignored", result=TIMEOUT_NOTICE, **fields), headers)]
+    failure = describe_failure(client.request_core_conversation([{"role": "user", "content": "Explain gravity."}], job_backed=job_backed).error)
+    assert failure.guidance == guidance and failure.outcome_unknown is (guidance == AGAIN_CAN_DUPLICATE)
+    assert failure.request_id and len(core.backend.conversations) == 1
+
+
 @pytest.mark.parametrize(("reply", "state", "said"), [
     # Nothing was sent, so asking again is safe. In every other lost connection the question may be running.
     pytest.param(REFUSED, "backend_unavailable", "so the question was not sent.\nCheck BACKEND_URL and your connection, then ask again.", id="refused"),
     pytest.param(requests.ConnectTimeout(TOKEN), "backend_unavailable", "so the question was not sent.\nCheck BACKEND_URL", id="connect-timeout"),
-    pytest.param(requests.ConnectionError(TOKEN), "backend_unavailable", f"was lost before its reply arrived.\n{AGAIN_CAN_DUPLICATE}", id="connection-lost"),
+    pytest.param(requests.ConnectionError(TOKEN), "backend_unavailable", f"was lost before its reply arrived. If every question ends this way, check BACKEND_URL.\n{AGAIN_CAN_DUPLICATE}", id="connection-lost"),
     pytest.param(requests.ReadTimeout(TOKEN), "backend_unavailable", f"did not reply in time.\n{AGAIN_CAN_DUPLICATE}", id="reply-timeout"),
     pytest.param((500, "<html>" + UNRELATED_PROSE, {}), "backend_unavailable", f"not able to answer right now, and no other model answered in its place.\n{AGAIN_CAN_DUPLICATE}", id="html-500"),
     pytest.param((502, {"jobId": TOKEN}, {}), "backend_unavailable", AGAIN_CAN_DUPLICATE, id="gateway-echoes-the-credential"),
-    pytest.param((503, {"status": "degraded", "data": UNRELATED_PROSE}, {}), "backend_unavailable", "\nAsk again later.", id="degraded-503"),
+    # A gateway sends 503 as well when the backend behind it has already accepted the question.
+    pytest.param((503, {"status": "degraded", "data": UNRELATED_PROSE}, {}), "backend_unavailable", AGAIN_CAN_DUPLICATE, id="degraded-503"),
+    pytest.param(coded(503, "JOB_READ_PROVENANCE_UNAVAILABLE"), "backend_unavailable", AGAIN_CAN_DUPLICATE, id="job-stored-without-a-handle"),
+    # The backend stopped waiting or lost its own state. The job that it had stored can still finish.
+    pytest.param(coded(503, "REQUEST_ABORTED"), "backend_unavailable", AGAIN_CAN_DUPLICATE, id="aborted-wait"),
+    pytest.param(coded(500, "GPT_DISPATCHER_UNEXPECTED_ERROR"), "backend_unavailable", AGAIN_CAN_DUPLICATE, id="unexpected-500"),
+    # These gates refuse before anything is accepted.
+    pytest.param((503, {"error": "UNSAFE_TO_PROCEED"}, {}), "backend_unavailable", "\nAsk again later.", id="unsafe-503"),
+    pytest.param(coded(503, "REDIS_DEPENDENCY_UNAVAILABLE"), "backend_unavailable", "\nAsk again later.", id="admission-503"),
     pytest.param(coded(503, "ASYNC_GPT_JOBS_UNAVAILABLE"), "backend_unavailable", "set CONVERSATION_RECOVERY_ENABLED=false in ", id="no-job-storage"),
     pytest.param((401, {"error": UNRELATED_PROSE}, {}), "authentication_rejected", "rejected this client's credential.\nCheck BACKEND_TOKEN in ", id="401"),
     pytest.param((403, {"error": UNRELATED_PROSE}, {}), "authentication_rejected", "rejected this client's credential.", id="403"),
@@ -899,7 +928,8 @@ def coded(status, code, **fields):
     pytest.param((429, {"error": "Rate limit exceeded", "message": UNRELATED_PROSE, "retryAfter": 61}, {}), "rate_limited", "Request rejected: The backend is limiting requests. Rate limit exceeded. Try again in 2 minutes.", id="429"),
     pytest.param(module_error("provider exploded: " + UNRELATED_PROSE), "generation_failed", "accepted the question but could not produce an answer", id="module-error"),
     pytest.param(coded(504, "MODULE_TIMEOUT"), "generation_failed", "accepted the question but could not produce an answer", id="module-timeout"),
-    pytest.param(core_reply("ignored", result=TIMEOUT_NOTICE), "generation_failed", "ran out of time", id="static-notice"),
+    pytest.param(coded(400, "REQUEST_ABORTED"), "generation_failed", "accepted the question but could not produce an answer", id="aborted-generation"),
+    pytest.param(core_reply("ignored", result=TIMEOUT_NOTICE), "generation_failed", f"ran out of time before it finished an answer.\n{ASK_NARROWER}", id="static-notice"),
     pytest.param(coded(500, "ASYNC_GPT_JOB_FAILED", jobId=JOB), "generation_failed", f"could not produce an answer.\nReference: HTTP 500, ASYNC_GPT_JOB_FAILED, request ", id="job-failed"),
     pytest.param(coded(500, "ASYNC_GPT_JOB_MISSING", jobId=JOB), "generation_failed", "lost this question before it was finished", id="job-lost"),
     pytest.param(coded(500, "ASYNC_GPT_JOB_OUTPUT_INVALID", jobId=JOB), "result_unavailable", "finished this question, but the backend has no readable answer", id="job-output-lost"),

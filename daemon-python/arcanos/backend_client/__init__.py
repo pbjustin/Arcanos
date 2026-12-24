@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import ssl
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional, Sequence
@@ -13,7 +14,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 import requests
-from urllib3.exceptions import NewConnectionError, ProxyError, SSLError
+from urllib3.exceptions import ConnectTimeoutError, NewConnectionError, ProxyError, SSLError
 
 from .continuation_transport import get_response as _get_continuation_response
 from .continuation_transport import MAX_RESPONSE_BYTES as MAX_CONTINUATION_RESPONSE_BYTES
@@ -129,10 +130,19 @@ class BackendRequestContext:
         return self.url.split("?", 1)[0] if self.is_system_state else self.url
 
 
-def _never_connected(exc: requests.RequestException) -> bool:
-    """Tell a request that was never sent from one whose reply was lost."""
+def _never_sent(exc: requests.RequestException) -> bool:
+    """Tell a request that was never sent from one whose reply was lost.
+
+    Two causes prove it: the connection never opened, or the server's certificate was refused, which
+    happens before any content is sent. Another TLS or proxy error can also follow a request that the
+    backend has read, and it looks the same, so anything else counts as possibly accepted.
+    """
+    if isinstance(exc, requests.ConnectTimeout):
+        return True
     cause = getattr(exc.args[0], "reason", None) if exc.args else None
-    return isinstance(exc, requests.ConnectTimeout) or isinstance(cause, (NewConnectionError, ProxyError, SSLError))
+    while isinstance(cause, (ProxyError, SSLError)) and cause.args:
+        cause = cause.args[-1]  # Both only wrap the error that ended the connection.
+    return isinstance(cause, (NewConnectionError, ConnectTimeoutError, ssl.SSLCertVerificationError))
 
 
 class BackendApiClient:
@@ -1003,7 +1013,7 @@ class BackendApiClient:
                 method,
                 context,
                 BackendRequestError(kind="timeout", message="Backend request timed out", details=None if context.is_system_state else str(exc),
-                                    reason="not_sent" if _never_connected(exc) else None),
+                                    reason="not_sent" if _never_sent(exc) else None),
                 error_kind="timeout",
             )
         except requests.RequestException as exc:
@@ -1011,7 +1021,7 @@ class BackendApiClient:
                 method,
                 context,
                 BackendRequestError(kind="network", message="Backend request failed", details=None if context.is_system_state else str(exc),
-                                    reason="not_sent" if _never_connected(exc) else None),
+                                    reason="not_sent" if _never_sent(exc) else None),
                 error_kind="network",
             )
 
@@ -1247,7 +1257,7 @@ class BackendApiClient:
         reply_headers = getattr(response, "headers", None) or {}
         return BackendResponse(ok=True, value=parsed, degraded=require_completed_chat and any(
             isinstance(reply_headers.get(name), str) for name in ("x-ai-degraded-reason", "x-ai-timeout-kind")
-        ))
+        ), job_planned=reply_headers.get("x-gpt-queue-bypassed") == "false")
 
     def request_confirm_daemon_actions(
         self,

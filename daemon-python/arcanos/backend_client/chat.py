@@ -466,7 +466,9 @@ def request_core_conversation(
         # Nesting or numbers that no real reply contains. Report them like any other unreadable reply.
         response = BackendResponse(ok=False, error=BackendRequestError(kind="parse", message="Backend response is not readable"))
     if response.ok and response.value:
-        response = _read_core_reply(client, response.value, degraded=response.degraded)
+        response = _read_core_reply(
+            client, response.value, degraded=response.degraded, job_expected=job_backed or response.job_planned,
+        )
         if response.ok:
             return response
     error = response.error or BackendRequestError(kind="failed", message="ARCANOS Core returned no answer.", reason="missing")
@@ -492,7 +494,7 @@ def _reply_survives_ctrl_c():
 
 
 def _read_core_reply(
-    client: "BackendApiClient", reply: Mapping[str, Any], *, degraded: bool,
+    client: "BackendApiClient", reply: Mapping[str, Any], *, degraded: bool, job_expected: bool,
 ) -> BackendResponse[BackendChatResult]:
     """Read a finished reply to a Core question, whether or not a job produced it."""
     job_id = reply.get("jobId")
@@ -502,6 +504,11 @@ def _read_core_reply(
         answer, reason = _read_answer(client, reply, core=True, degraded=degraded)
     if answer is not None:
         return BackendResponse(ok=True, value=answer)
+    if reason == "timed_out" and job_expected and job_id is None:
+        # The backend stopped waiting before it had stored the job. It can still store and run it.
+        return BackendResponse(ok=False, error=BackendRequestError(
+            kind="timeout", message="The backend confirmed no job in time.", status_code=200,
+        ))
     return BackendResponse(ok=False, error=BackendRequestError(
         kind="failed", message="ARCANOS Core returned no complete answer.", status_code=200, reason=reason,
         # A job keeps its identity in the report, as it does when its result is read later.

@@ -53,9 +53,10 @@ _SYSTEM_OPERATION_CODES = frozenset({
 })
 _JOB_LOOKUP_CODES = frozenset({"JOB_ID_REQUIRED", "JOB_LOOKUP_REQUIRES_JOBS_API"})
 _MEMORY_COMMAND_CODES = frozenset({"MEMORY_AUTH_REQUIRED", "MEMORY_AUTH_UNAVAILABLE"})
-# These statuses vary (400, 409, 410, 500, 504), so the code decides that generation failed.
+# These statuses vary (400, 409, 410, 500, 504), so the code decides that generation failed. With 503,
+# REQUEST_ABORTED means only that the backend stopped waiting. The job that it had stored can still finish.
 _GENERATION_CODES = frozenset({
-    "MODULE_ERROR", "MODULE_TIMEOUT", "REQUEST_ABORTED", "GPT_DISPATCHER_UNEXPECTED_ERROR",
+    "MODULE_ERROR", "MODULE_TIMEOUT", "REQUEST_ABORTED",
     "ASYNC_GPT_JOB_FAILED", "ASYNC_GPT_JOB_CANCELLED", "ASYNC_GPT_JOB_EXPIRED",
 })
 _BACKEND_SETUP_CODES = frozenset({"NO_DEFAULT_ACTION", "UNKNOWN_GPT"})
@@ -63,6 +64,8 @@ _JOB_STORAGE_CODES = frozenset({
     "ASYNC_GPT_JOBS_UNAVAILABLE", "IDEMPOTENCY_UNAVAILABLE", "JOB_REPOSITORY_UNAVAILABLE",
     "JOB_READ_AUTH_UNAVAILABLE",
 })
+# Refused before the backend accepts or generates anything, so asking again cannot duplicate an answer.
+_NOT_ACCEPTED_CODES = frozenset({"UNSAFE_TO_PROCEED", "REDIS_DEPENDENCY_UNAVAILABLE"})
 # The backend refuses some ordinary wording. The client reports that; it never rewrites the question.
 _UNCHANGED_QUESTION = "Your message was sent unchanged. Asking in different words may work."
 _MAY_BE_ACCEPTED = "The question may already have been accepted, so asking again can generate a second answer."
@@ -171,7 +174,7 @@ def describe_failure(error: Optional[BackendRequestError]) -> ConversationFailur
         return failure(
             "generation_failed", "Generation failed",
             "ARCANOS Core ran out of time before it finished an answer.",
-            "Ask again, or ask a narrower question.",
+            "Ask again, or ask a narrower question. The backend's operator can allow more time.",
         )
     if reason == "placeholder" or code == "OPENAI_API_KEY_MISSING":
         return failure(
@@ -250,7 +253,7 @@ def describe_failure(error: Optional[BackendRequestError]) -> ConversationFailur
             "result_unavailable", "Result unavailable",
             "ARCANOS Core finished this question, but the backend has no readable answer.",
         )
-    if code in _GENERATION_CODES:
+    if code in _GENERATION_CODES and status != 503:
         return failure(
             "generation_failed", "Generation failed",
             "ARCANOS Core accepted the question but could not produce an answer.",
@@ -265,15 +268,16 @@ def describe_failure(error: Optional[BackendRequestError]) -> ConversationFailur
         return failure("backend_unavailable", "Backend unavailable", "ARCANOS Core did not reply in time.", _MAY_BE_ACCEPTED)
     if error.kind == "network":
         return failure(
-            "backend_unavailable", "Backend unavailable", "The connection to ARCANOS Core was lost before its reply arrived.",
+            "backend_unavailable", "Backend unavailable",
+            "The connection to ARCANOS Core was lost before its reply arrived. If every question ends this way, check BACKEND_URL.",
             _MAY_BE_ACCEPTED,
         )
     if status is not None and status >= 500:
         return failure(
             "backend_unavailable", "Backend unavailable",
             "The backend is not able to answer right now, and no other model answered in its place.",
-            # 503 means that the request was refused. Other server errors can also follow acceptance.
-            "Ask again later." if status == 503 else _MAY_BE_ACCEPTED,
+            # The status proves nothing: a gateway also sends 503 for a backend that accepted the question.
+            "Ask again later." if code in _NOT_ACCEPTED_CODES else _MAY_BE_ACCEPTED,
         )
     if status is not None and 300 <= status < 400:
         return failure(
