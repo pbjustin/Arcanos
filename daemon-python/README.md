@@ -84,23 +84,43 @@ With `AGENTIC_ENABLED=true`, an answer can continue:
 `BACKEND_ROUTING_MODE=core` is the default. Every ordinary question goes to
 `/gpt/arcanos-core`. Its wording, a `deep:` prefix, `/deep`, a voice transcript
 or a caller's route override cannot select another destination, and no local
-model answers in place of the backend. The file-based `--debug-mode` still reads
-a leading command word, such as `run` or `clear`, as that command.
+model answers in place of the backend. Only push-to-talk with a screenshot, which
+needs an OpenAI key, is answered by the local vision model. The
+file-based `--debug-mode` still reads a leading command word, such as `run` or
+`clear`, as that command.
 
 Each request carries the question unchanged, up to `BACKEND_HISTORY_LIMIT`
 earlier turns, the stable session id, and a request id that starts with
 `daemon-` and appears in the backend's logs. It carries no system prompt, model,
 module or repository listing, because the backend owns those decisions. The
-client accepts a direct reply only when it names its model and the
-`ARCANOS:CORE` module. The backend's size limit removes the model name from a
-long answer, so such a reply must carry Core's id or its own job id instead.
+client accepts a reply only when the backend's own metadata names its model and
+the `ARCANOS:CORE` module. The wording of a reply never decides, so an answer may
+quote an operator notice. The same rule applies to a direct reply, to a job that
+finishes in time and to an answer that is read later. An older job that was
+accepted for another GPT id, before a switch to Core mode, is still delivered.
 
-On Windows the console asks for a durable job, so that a restart can still
-deliver the answer. The coding loop and `/debug/ask` need the answer at once and
-do not ask for a job. A question that is still pending is not part of the next
-request, because Core could then answer it twice: name the subject again, or wait
-for the answer. A late answer joins the history when it arrives. It is shown but
-not spoken.
+The backend cuts a reply above its public size limit, 32 KiB unless its operator
+sets [`CLIENT_RESPONSE_MAX_BYTES`](../docs/CONFIGURATION.md#selected-environment-variable-reference).
+The limit also counts the metadata that is stored with an answer, so a short
+answer that needed much reasoning can exceed it. The cut removes the model name.
+A direct reply keeps Core's id, so the part that arrived is shown with a notice.
+A reply from a job keeps nothing that tells an answer from an operator notice, so
+none of it is shown. Core also writes at most 1,000 output tokens for one answer.
+A request for a long text can therefore end as `Response incomplete`: ask for one
+section at a time.
+
+On Windows, a console with [automatic recovery](#async-backend-client-flow) asks
+for a durable job, so that a restart can still deliver the answer. The coding
+loop and `/debug/ask` need the answer at once and ask for it in the same reply. A
+question that is still pending is not part of the next request, because Core
+could then answer it twice: name the subject again, or wait for the answer. The
+same holds for a question whose answer was withheld. A late answer joins the
+history when it arrives. It is shown but not spoken.
+
+A message that is only the jobs API route of a job, `GET /jobs/<uuid>/result` with
+or without `GET`, is not a question. It is not sent, and the console names the
+`/resume` command for that job instead. A question that mentions a route goes to
+Core as usual.
 
 Direct questions about ARCANOS's own health are the one exception. They use
 [read-only status evidence](#registry-trust-and-operational-status) in every
@@ -122,6 +142,8 @@ limit. It ends when the backend restarts, or when its operator raises
 | `backend` | The backend GPT in `BACKEND_GPT_ID`, or a module that a keyword selects. After a failure, the local model answers unless `BACKEND_FALLBACK_TO_LOCAL=false`. | Only while the fallback is on |
 | `hybrid`, `local` | As `backend` while `BACKEND_URL` is set, unless the backend's reported state prefers local. The local model without it. | Yes |
 
+`SERVER_URL` and `ARCANOS_BACKEND_URL` have the same effect as `BACKEND_URL`.
+
 An existing `.env` that sets `BACKEND_ROUTING_MODE` keeps that mode after an
 update. One that does not set it changes from `hybrid` to `core`, and startup
 stops if it has no `BACKEND_URL` or `BACKEND_TOKEN`; set
@@ -139,14 +161,14 @@ substitute an answer.
 
 | Message | Meaning |
 | --- | --- |
-| `Backend unavailable` | The backend could not be reached, did not reply in time, or cannot serve requests now. The message says whether the question was not sent or may already have been accepted. |
+| `Backend unavailable` | The backend could not be reached, did not reply in time, or cannot serve requests now. The message says that the question was not sent only when no connection was opened or the server's certificate was refused. After any other TLS error, a broken connection, a gateway error or a wait that the backend gave up, the question may already have been accepted, so asking again can generate a second answer. |
 | `Authentication rejected` | The backend, or a gateway in front of it, refused the credential. Core's GPT route does not check `BACKEND_TOKEN` itself, so an answer does not prove that the token is valid. |
 | `Invalid configuration` | An address, credential or backend setting is missing or wrong. |
 | `Request rejected` | The backend refused the question, is limiting requests, or handled the question as a system operation. |
-| `Generation failed` | Core accepted the question but failed, lost it, ran out of time, or reached its token limit for the session. |
+| `Generation failed` | Core accepted the question but failed, lost it, ran out of time, or reached its token limit for the session. The backend's time limit is [`GPT_ROUTE_HARD_TIMEOUT_MS`](../docs/CONFIGURATION.md#selected-environment-variable-reference), 6 seconds by default, also for a job that its web process answers. A job that a worker answers has `ARCANOS_CORE_BACKGROUND_PIPELINE_TIMEOUT_MS`, 120 seconds by default. |
 | `Response withheld` | The backend rejected its own draft, or the client's output checks blocked the answer. Those checks protect private diagnostics, so they also stop an answer with a line that starts like one, such as `Stack trace:`. |
-| `Response incomplete` | A length limit or a content filter cut the answer off, and the unfinished draft is not shown. Text that the backend itself released in shortened or reduced form is shown with this notice. |
-| `Result unavailable` | The question expired, or its answer was not retained, is too large to read back, or could not be read. |
+| `Response incomplete` | A length limit or a content filter cut the answer off, and the unfinished draft is not shown. An answer that the backend released in reduced form, or shortened in a direct reply, is shown with this notice. The coding loop offers no patch or command from it. |
+| `Result unavailable` | The question expired, or its answer was not retained, was cut by the backend's size limit, or could not be read. |
 | `Backend request is pending` | The backend accepted the question as a job. With [automatic recovery](#async-backend-client-flow) the answer appears in this console when it is ready. Otherwise use the `/resume` command that the message names. |
 | `Recovery paused`, `Recovery resumed` | The original job cannot be read for now, with the cause, and later can be again. It is never generated again. |
 | `Stopped waiting` | You pressed Ctrl+C. The message says whether the question was sent, and the console stays open. On Windows, Ctrl+C cannot shorten the wait for Core's reply, at most 65 seconds by default. The reply is kept, so an answer or an accepted job is not lost. |
@@ -181,7 +203,7 @@ it. Legacy stored results without this field keep the existing protection.
 
 Disclosure labels, private machine records, and credentials remain protected
 for every presentation format, including debug display mode. Unsafe terminal
-controls withhold the complete answer and show one neutral notice. Safe styling
+controls withhold the complete answer and show one notice. Safe styling
 can be removed; significant code whitespace remains intact. The existing CLI
 redaction policy applies without answer-length truncation.
 Structured backend errors are also inspected after JSON decoding so escaped
@@ -202,7 +224,9 @@ permission; existing confirmation and policy checks still apply.
 - Python 3.10+
 - `git` for patch validation and application
 - the address of an ARCANOS backend and a credential for it
-- an OpenAI API key only for modes that use a local model, and for `/see`, `/voice` and push-to-talk on this computer
+- an OpenAI API key only for modes that use a local model, for push-to-talk, and for `/see` and `/voice` on this computer.
+  `/see backend` and `/voice backend` let the backend analyze the image or transcribe the speech instead, and
+  `BACKEND_VISION_ENABLED=true` and `BACKEND_TRANSCRIBE_ENABLED=true` make that the default. Spoken answers need no key
 
 ## Install
 
@@ -276,7 +300,9 @@ BACKEND_TOKEN=your-backend-token
 A Windows console asks the backend to keep each answer until it is delivered. That
 needs a backend with PostgreSQL and `ARCANOS_JOB_READ_CAPABILITY_SECRET`. For one
 without them, such as a simple local backend, also set
-`CONVERSATION_RECOVERY_ENABLED=false`; otherwise it refuses every question.
+`CONVERSATION_RECOVERY_ENABLED=false`; otherwise it refuses every question. The
+backend also needs a running [worker](../docs/RUN_LOCAL.md#run-locally): without
+one, a question that arrives while another is answered stays pending.
 
 Daemon actions such as heartbeat, commands and confirmations also need
 `ARCANOS_DAEMON_ACCESS_TOKEN`. Conversation does not. Explicit local commands
@@ -572,6 +598,11 @@ DEBUG_SERVER_TOKEN=your-strong-random-token
 
 Query-string token authentication is disabled by default and should remain disabled. Use `GET /debug/help` for the live endpoint catalog; it includes status, instance/chat/log/audit/crash inspection and the authenticated `/debug/ask`, `/debug/run`, and `/debug/see` operations.
 
+`/debug/ask` and `/debug/see` return only the text that the console would show.
+When the output checks block an answer, the reply has `ok: false`,
+`withheld: true`, an empty `response_text` and the reason in `error`.
+In Core mode, `incomplete: true` marks an answer that the backend shortened or reduced.
+
 Example:
 
 ```bash
@@ -581,7 +612,24 @@ curl -H "X-Debug-Token: $DEBUG_SERVER_TOKEN" http://127.0.0.1:9999/debug/status
 
 ## Audit, history, and multi-step behavior
 
-Audit events contain sanitized metadata. Command output is redacted and truncated before history storage. Patch history stores redacted previews and hashes rather than raw patch text, and audit exports omit command output and raw patches.
+Audit events contain sanitized metadata. Command output is redacted and truncated before history storage. Patch history stores redacted previews and hashes rather than raw patch text. The command and patch records in an audit export omit output and raw patches. Its conversation records are complete, so they can repeat both: the coding loop reports its results to the backend as messages.
+
+In Core mode every question that Core answers is in the history and in `/audit export` once,
+whether it was typed, sent to `/debug/ask`, asked by the coding loop or recovered
+later. A withheld answer is recorded with empty text. The history keeps the last
+100 direct turns. A recovered turn can leave the history and the export after
+eight days, but its audit event stays.
+
+`/clear` removes the text of questions and answers from the saved history, the
+audit database, the activity log, the session summary and spoken replay, and later
+requests no longer carry it. It keeps the records of what this computer did:
+commands, also ones that did not run, patches, snapshots, policy events, feedback,
+usage totals, and when a question or answer was exchanged. If the database is busy
+or damaged, `/clear` reports the error and removes nothing. A question that is
+still pending joins the history when its answer arrives. `/clear` does not reach
+the backend's own record of the session, the input line, which recalls typed lines
+until the console closes, or another open console, which keeps its copy and can
+save it again.
 
 When a response contains proposals, the agent loop:
 
@@ -658,8 +706,9 @@ valid protected records and resumes same-job reads. A new process instance ID
 does not invalidate legitimate recovery. Stored session IDs identify the original
 conversation and do not grant server authentication. Missing protected storage
 disables restart recovery; a still-running process retains the existing guarded
-manual fallback. Set `CONVERSATION_RECOVERY_ENABLED=false` to retain manual-only
-operation. No plaintext migration or replacement generation is attempted when
+manual fallback. `CONVERSATION_RECOVERY_ENABLED=false` turns automatic recovery
+off. Core mode then requests no job, so `/resume` normally has nothing to read; the
+other modes keep it. No plaintext migration or replacement generation is attempted when
 old process-only state or protected data is unavailable.
 
 Before display, approved question/answer text, authoritative available usage,
@@ -680,7 +729,8 @@ history callers retain their existing five-second lock wait. A failed connection
 setup closes its native handle before propagating the storage error.
 
 Clearing history removes acknowledged question, answer and session text from the
-active SQLite rows while retaining non-content replay, usage and audit receipts.
+active SQLite rows, including directly answered turns, while retaining non-content
+replay, usage and audit receipts.
 Unacknowledged answers are hidden and remain available until display acknowledgement,
 then their cleared text is removed. This is logical deletion: SQLite pages, WAL
 files, independent backups and prior terminal output can retain earlier bytes.
@@ -741,6 +791,7 @@ for the incident evidence and its limits.
 - `/history` or `/patchlog`: show recent patches and rollback IDs
 - `/rollback <rollback_id>`: restore files from backups
 - `/audit export <path> [--all]`: export audit history as JSON
+- `/clear`: remove conversation text, but keep audit records of actions
 - `/intents`: show the last detected proposals
 - `/resume [jobId]`: optionally list retained conversations or read one accepted result once; automatic Windows recovery runs without it
 - `/dryrun on|off`: proposal-only mode
@@ -859,7 +910,7 @@ Prepare a fresh session with these cases in order:
 | Basic question | Ask for a short explanation of why the Moon has phases. Record whether a complete answer appears. |
 | Follow-up | Ask how the preceding explanation accounts for a half-lit Moon. Check that the same conversation supplies the reference. |
 | Reasoning | Give a small decision problem with conflicting constraints and ask for a recommendation, trade-offs, and one uncertainty. Check the answer against all constraints and use backend stage evidence when available. |
-| Long answer and continuation | Ask for a short, multi-section guide on a benign topic with a final marker. Check the terminal text and the marker. On Windows, every Core question requests a durable job: HTTP 200 means that the answer was ready in time, and 202 that it follows automatically. Record the actual status. |
+| Long answer and continuation | Ask for a short, multi-section guide on a benign topic with a final marker. Check the terminal text and the marker. For an accepted job, use a real Windows terminal, not a pipe, with `BACKEND_TOKEN`, usable protected storage, automatic recovery enabled (`CONVERSATION_RECOVERY_ENABLED=true`, the default) and the coding loop disabled (`AGENTIC_ENABLED=false`, the Core default), and a backend with PostgreSQL, `ARCANOS_JOB_READ_CAPABILITY_SECRET` and a running worker. Apart from `BACKEND_TOKEN`, conversation does not need these conditions; they belong to this test. Then HTTP 200 means that the answer was ready in time, and 202 that it follows automatically. Record the actual HTTP status. |
 | Restart or interruption | Use an accepted job from the preceding case. Interrupt only the isolated client's result reads, restart it, and verify one delivered answer or an explicit terminal error for the original job. Check there was one generation submission and no local fallback. |
 
 Use the provider-free native suite for actual filesystem changes, sandbox

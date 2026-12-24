@@ -645,7 +645,8 @@ def validate_core_client_config(exit_on_error: bool = True, *, conversation: boo
     for error in errors:
         print(f"  - {error}")
     print(f"Edit {Config.ENV_PATH}, then start again.")
-    print("To use a local OpenAI model instead, set OPENAI_API_KEY and BACKEND_ROUTING_MODE=local, and leave BACKEND_URL unset.")
+    print("To use a local OpenAI model instead, set OPENAI_API_KEY and BACKEND_ROUTING_MODE=local, "
+          "and leave BACKEND_URL, SERVER_URL and ARCANOS_BACKEND_URL unset.")
     if exit_on_error:
         sys.exit(1)
     return False

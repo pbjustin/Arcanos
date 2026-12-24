@@ -62,7 +62,10 @@ python -m arcanos.cli
   - For authoritative generation, select the [service's authority](docs/CONFIGURATION.md#trinity-and-clear-model-lanes).
 - Daemon minimum:
   - `BACKEND_URL` and `BACKEND_TOKEN` of an ARCANOS backend, or
-    `BACKEND_ROUTING_MODE=local` and `OPENAI_API_KEY` for a local model
+    `BACKEND_ROUTING_MODE=local` and `OPENAI_API_KEY` for a local model.
+    Leave `BACKEND_URL`, `SERVER_URL` and `ARCANOS_BACKEND_URL` unset for a
+    local model: while one of them is set, that mode still sends questions to
+    the backend
 - Keep secrets out of git. Use placeholders in all `*.env.example` files.
 
 ## Required Local Validation

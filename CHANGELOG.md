@@ -376,7 +376,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) where practical
   `/resume [jobId]` remains an optional one-shot read. Recovery never submits
   another generation request, preserves the original question and history once,
   and retains server-approved presentation. Set
-  `CONVERSATION_RECOVERY_ENABLED=false` for manual-only operation.
+  `CONVERSATION_RECOVERY_ENABLED=false` to turn automatic recovery off.
 
 - Tutor MCP prompt validation now accepts ordinary and multiline prompts in
   connectors that match the entire schema pattern, preserving the existing
@@ -413,7 +413,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) where practical
 - In Core mode the daemon CLI names why a question has no answer, with a
   reference that the backend's logs share. Withheld, cut-off, truncated, diverted
   and timed-out replies are not shown or audited as complete answers, and a
-  refused question is not sent twice.
+  refused question is not sent twice. Only the backend's metadata decides whether
+  Core wrote a reply, whether it arrives directly or is read from its job later.
+  An incomplete answer starts no local action.
+- The daemon's `/debug/ask` and `/debug/see` return only text that the console
+  would show, in every mode. A withheld answer is reported as `withheld` without
+  its text.
+- The daemon's `/clear` also removes question and answer text from the audit
+  database, the activity log, the session summary and spoken replay. Records of
+  commands, patches and policy decisions stay. `/audit export` now includes
+  answers that were recovered later.
+- After a broken connection, a gateway error or an abandoned wait the daemon no
+  longer says that a question was not sent or that it failed, because the backend
+  may have accepted it.
 - Automatic conversation recovery keeps a question with its console when it is
   accepted while the pending store is being read, and states why an answer is
   delayed or lost.

@@ -62,7 +62,9 @@ CONVERSATION_RECOVERY_ENABLED=false
 A Windows console asks the backend to keep each answer until it is delivered. A
 local backend without PostgreSQL or `ARCANOS_JOB_READ_CAPABILITY_SECRET` refuses
 such questions, so the last line turns that off. Remove it once the backend has
-both: the console can then recover an answer after a restart.
+both and its [worker](#run-locally) runs: the console can then recover an answer
+after a restart. Without a worker, a question that arrives while another is
+answered stays pending.
 
 Put the same `ARCANOS_DAEMON_ACCESS_TOKEN` in the backend root `.env` and
 `daemon-python/.env`. It is required for registry, heartbeat, command, result,
