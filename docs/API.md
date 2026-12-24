@@ -187,18 +187,28 @@ the state: `answer_ready`, `clarification_required`, `discovery_required`,
 it must not parse prose to decide whether to search. `answer` preserves backend
 citations and request provenance. Structured patch, build and verification
 fields describe verified applicability. Source dates in the qualification
-describe publication, last update, or access as labeled. A complete answer has
-`answer_ready` with `ACCEPTED_EVIDENCE`. When the evidence leaves a part of the
-question open, no answer is delivered: the result is `discovery_required` with
-`QUESTION_COVERAGE_INSUFFICIENT` and that part in `missingCoverage`. Only the
-rollback mode `ARCANOS_GAMING_EVIDENCE_JUDGE=legacy` returns `answer_ready` with
-`ACCEPTED_PARTIAL_EVIDENCE`. It identifies a source-bound answer with a visible
-limitation, for example when an optional draft detail was withheld, selected
-extraction was incomplete, or the final selection reported a part of the
-question as not stated by the selected sources. In that last case the result also has `coverageSatisfied: false`,
-the unanswered parts in `missingCoverage`, `gapAssessmentStatus: assessed`, and the
-backend notice at the start of `qualification` and at the end of the answer.
-`nextAction` stays `answer`. Required claims and source bindings still gate delivery.
+describe publication, last update, or access as labeled. An answer that gives
+every requested fact has `answer_ready` with `ACCEPTED_EVIDENCE`. It can carry
+limits that the server states, such as how current a guide is, a condition in
+the words of the page, or that sources disagree. When the evidence leaves a
+part of the question open and a search is left, no answer is delivered yet:
+the result is `discovery_required` with `QUESTION_COVERAGE_INSUFFICIENT` and
+that part in `missingCoverage`.
+
+`answer_ready` with `ACCEPTED_PARTIAL_EVIDENCE` is an answer of which a part was
+left out or stays open. Every statement in it passed the same checks. A notice
+in the answer says what is missing, and `nextAction` stays `answer`:
+
+| What is missing | Fields beside the answer |
+| --- | --- |
+| A statement that was not supported. Every part of the question is still answered. | `coverageSatisfied: true` |
+| A part of the question | `coverageSatisfied: false`, the part in `missingCoverage`, `gapAssessmentStatus: assessed`, and the notice at the start of `qualification` |
+| The checks do not agree whether every part is answered | `coverageSatisfied: false`, an empty `missingCoverage`, `gapAssessmentStatus: unknown`, and the notice at the start of `qualification` |
+
+A client must keep the citations, the conditions, the printed passages and the
+notices of an answer. It may change tone and layout. The approval covers the
+delivered text only, so a client may add no fact, and may not fill a named gap
+from its own knowledge.
 `temporarily_unavailable` with `INVALID_GENERATED_ANSWER` means the provider
 answered and the backend's answer check withheld the result. `GENERATION_UNAVAILABLE`
 and the timeout reasons mean generation itself did not complete. See

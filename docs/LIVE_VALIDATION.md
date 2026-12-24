@@ -165,9 +165,15 @@ same seven on `main`. It allows at most 599 requests and USD 7.46, with zero
 retries. A new paid run requires its own authorized plan digest.
 
 The reviewer benchmark uses the request scope of qualifying hybrid-v2 guide
-requests. The labels remain fixed. An answer labelled supported can still
-fail the Gaming policy when the reading finds a conflict, the answer covers
-material outside the request, or a citation supports none of its claims.
+requests. The labels, the cases and the acceptance shares are fixed. An
+approval is an answer that was accepted as it was written. What would be
+delivered of any other answer, with or without a limit that the server states,
+is reported beside the shares and raises none of them.
+
+Partial delivery has a rule of its own: no statement that the labels refuse may
+be in a delivered text, whatever stands beside it. The report lists every item
+that breaks it. Stage 2 counts an answer that was delivered in part neither as
+delivered nor as the required one.
 
 Both checkouts need installed packages and a build that names their commit.
 Rehearse first. A rehearsal uses authored pages and simulated models, reads no

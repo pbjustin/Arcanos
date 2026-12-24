@@ -512,9 +512,9 @@ Gaming applies its server-owned presentation policy during Trinity generation.
 Gaming uses no answer scoring. A guide, build or meta answer that rests on
 acquired evidence needs three audit requests before delivery: a reading of the
 evidence before the answer is written, then a review of every statement and a
-review of every denial, sent together. The server selects the routine CLEAR
+counter-review of every clause, sent together. The server selects the routine CLEAR
 audit model through the shared model policy. The requests can use up to 2,048,
-4,096 and 2,048 output tokens, and eight seconds each inside the existing
+2,560 and 2,048 output tokens, and eight seconds each inside the existing
 request deadline. They have no retries, escalation, repair or alternate model.
 A missing, invalid or unavailable reply withholds delivery. Source and
 evidence admission continue to use their deterministic policies.

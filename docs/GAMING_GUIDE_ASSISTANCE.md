@@ -325,15 +325,17 @@ patch reports keep the dedicated contracts described in this document.
 
 #### Parts the selected sources do not state
 
-By default an answer is delivered whole or withheld. When the evidence
-reading finds that a part of the question is not stated, no answer is written.
-The result is `QUESTION_COVERAGE_INSUFFICIENT` with that part in
-`missingCoverage` and a search for it, within the existing recovery limits.
-See [controlled partial delivery](GAMING_SEMANTIC_EVIDENCE_VALIDATION.md#controlled-partial-delivery).
+When the evidence reading finds that a part of the question is not stated and
+the workflow can still search, no answer is written yet. The result is
+`QUESTION_COVERAGE_INSUFFICIENT` with that part in `missingCoverage` and a
+search for it, within the existing recovery limits. When no search is left,
+the other parts are answered. The answer names the open part, and hybrid v2
+returns `ACCEPTED_PARTIAL_EVIDENCE` with `coverageSatisfied: false` and the
+part in `missingCoverage`. When the evidence states no part, nothing is
+written. See [what is delivered](GAMING_SEMANTIC_EVIDENCE_VALIDATION.md#what-is-delivered).
 
 The rest of this section describes the passage selection of the rollback mode,
-`ARCANOS_GAMING_EVIDENCE_JUDGE=legacy`. Only that mode still delivers an answer
-with a part left open.
+`ARCANOS_GAMING_EVIDENCE_JUDGE=legacy`.
 
 For a general question the catalog also lists `Request parts`. These are the
 backend's reading of the player's words, each named by a label and a few of
@@ -1903,24 +1905,37 @@ report printed from the publisher's own release needs no review.
 2. **Reading.** Before an answer exists, one audit request reads the evidence
    for the question. It decides which sources apply, which lines state each
    part of the question, which lines restrict them and whether lines
-   contradict each other. When a part is not stated, no writer is asked, and
-   the part is named in the existing discovery handoff.
+   contradict each other, and names what each line is about. When a part is not
+   stated and a search is left, no writer is asked, and the part is named in
+   the existing discovery handoff.
 3. **Writing.** Trinity writes from the sources that apply, each block with
-   its own source numbers.
+   its own source numbers, and is told the conditions and disagreements that
+   the reading found.
 4. **Review.** The backend splits the answer into statements. Two audit
-   requests are sent side by side: one judges every statement, the other
-   judges the denial of every statement. Neither sees the other's reply.
-5. **Comparison.** The backend checks the replies against each other, the
-   evidence and the answer: bindings, complete lists, line identifiers, cited
-   sources, quoted words, figures, restrictions, accounted citations, what each
-   page is about and the complete question. Every request also holds items
-   whose right reply the backend knows. A reply that gets one wrong is refused.
+   requests are sent side by side: one judges every statement, the other looks
+   for what is wrong with each clause. Neither sees the other's reply.
+5. **Decision.** The backend decides each statement from the replies, the
+   evidence and the answer: bindings, line identifiers, cited sources, places
+   on the page, what each line is about, figures, restrictions, conflicts and
+   the complete question. No reply copies a quotation. Every request also
+   holds items whose right reply the backend knows. A reply that gets one
+   wrong is refused, and the answer with it.
+6. **Delivery.** The backend delivers the statements that hold, the words of
+   the page where the answer left a condition out or sources disagree, and its
+   own notices for what is missing. An unsupported statement is never
+   delivered, with or without a notice.
 
-The complete answer is delivered or withheld. One unsupported statement
-withholds it, no score or share is computed, and there is no retry and no
-return to the wording checks. A mistake that all three replies share remains a
-model risk. The existing MCP response schema and authorization decisions are
-unchanged.
+No score or share is computed, and there is no retry and no return to the
+wording checks. An answer from which something was taken out is not an accepted
+one: its own status is kept and logged apart from what is delivered. A mistake
+that both reviews share remains a model risk. The existing MCP response schema
+and authorization decisions are unchanged.
+
+The age of a guide is no reason to refuse it. An older guide is delivered with
+what was checked: the version it was written for, the publisher's notes that
+were compared, or that its compatibility is unknown. A sentence that calls a
+guide or build current is refused by the backend whatever the reviews find.
+See [freshness and uncertainty](GAMING_SEMANTIC_EVIDENCE_VALIDATION.md#freshness-and-uncertainty).
 
 A process-local proof binds the reading and the approval to the request, the
 answer, the ordered sources, passages, revisions and CLEAR fingerprints. The
@@ -1941,8 +1956,8 @@ for every answer. Every other value, and none, selects the review. A client
 cannot supply an approval, select a model, or enable or disable a review.
 
 `gaming.evidence_reading.completed` and `gaming.evidence_judge.completed`
-carry a closed status and reason, the one-based position of a refused
-statement and counts. They omit text, quotations and bindings.
+carry a closed status and reason, the outcome of the delivery, the one-based
+position of a refused statement and counts. They omit text and bindings.
 
 Each of the three requests has eight seconds at most inside the existing
 deadline, the two reviews together. None is retried or escalated. A reviewed
