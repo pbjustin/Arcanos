@@ -2224,21 +2224,23 @@ The semantic planner can only propose one registered action plus a JSON-object p
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `OPENAI_API_KEY` | none | Required by the current daemon startup validator, including backend and hybrid routing modes. |
+| `OPENAI_API_KEY` | none | Local model credential. Core mode neither requires it nor uses it for conversation. The other routing modes require it whenever a local model can answer. `/see`, `/voice` and push-to-talk use it on this computer. |
 | `OPENAI_MODEL` | `gpt-4.1-mini` | Local OpenAI model. The daemon templates assign `gpt-4o-mini` as an example. |
 | `MAX_TOKENS` | `2048` | Local OpenAI output budget. The daemon templates assign `500` as an example. |
 | `ARCANOS_BACKEND_URL`, `SERVER_URL`, `BACKEND_URL` | none | Python selects the first configured backend URL in this order. |
 | `BACKEND_TOKEN`, `ARCANOS_API_KEY`, `ADMIN_KEY` | none | Python uses the first nonblank generic bearer value in this order. The generic client requires a credential by default. Daemon and [control-plane operations](#http-control-plane-authentication) have their own credentials. |
 | `ARCANOS_DAEMON_ACCESS_TOKEN` | none | Required for generic daemon heartbeat and command threads and every `/api/daemon/*` request. The Python client sends it only as `x-arcanos-daemon-token`, with no `BACKEND_TOKEN`/API-key/admin-key fallback. |
-| `BACKEND_GPT_ID` | `arcanos-daemon` | GPT routing identifier and optional caller-supplied `x-gpt-id` metadata; it is not authenticated daemon identity. |
+| `BACKEND_GPT_ID` | `arcanos-daemon` | GPT routing identifier for the other routing modes, and optional caller-supplied `x-gpt-id` metadata; it is not authenticated daemon identity. Core mode always uses `arcanos-core`. |
 | `BACKEND_ALLOW_GPT_ID_AUTH` | `false` | Compatibility client flag that permits requests without a generic bearer and adds `x-gpt-id` in `daemon-python/arcanos/backend_client/__init__.py`. It does not authenticate current protected backend routes or replace `ARCANOS_DAEMON_ACCESS_TOKEN`. |
-| `BACKEND_ROUTING_MODE` | `hybrid` | `local`, `backend`, or `hybrid`. |
-| `BACKEND_REQUEST_TIMEOUT` | `15` | Python daemon timeout, in seconds, used by its main backend API and protocol clients. |
+| `BACKEND_ROUTING_MODE` | `core` | `core`, `backend`, `hybrid`, or `local`. In Core mode every ordinary question goes to ARCANOS Core and nothing else answers it. The default was `hybrid` before Core mode existed. See [Core conversation](../daemon-python/README.md#core-conversation) for the other modes. |
+| `BACKEND_FALLBACK_TO_LOCAL` | `true` | Lets the other routing modes answer with a local model after a backend failure. Core mode ignores it and reports the failure. |
+| `BACKEND_REQUEST_TIMEOUT` | `15` | Python daemon timeout, in seconds, used by its main backend API and protocol clients. Core conversation uses it to connect, then waits up to 65 seconds for the reply, or longer if this value is larger, because the backend can hold a request for 60. |
 | `CONVERSATION_RECOVERY_ENABLED` | `true` | Foreground Python CLI recovery of original accepted conversation jobs. Windows DPAPI protects at most eight pending records under `DATA_DIR`. Sequential production GETs each use one short-lived Requests helper with a two-second elapsed deadline, cancellation/reaping, a child hard lifetime, 512 KiB response cap and 4 KiB anonymous request pipe. Job/writing credentials never enter helper arguments or environment. Pending backoff is 1–30 seconds; transient errors use 1–60 seconds. See the [daemon guide](../daemon-python/README.md#async-backend-client-flow). Native ownership preserves the submitting console; one leader adopts work after its owner exits. It does not enable command polling, actions or self-healing. `false` preserves manual `/resume`; unavailable protected storage or editor setup disables automatic delivery. |
 | `REQUEST_TIMEOUT` | `30` | Python daemon timeout, in seconds, supplied to non-streaming chat, fallback chat streaming, vision, transcription, and inline agentic confirmed command execution. It is not a Node/backend HTTP-server deadline. |
-| `AGENTIC_ENABLED` | `true` | Enables multi-step reasoning loop (ask → propose → approve → apply/run → continue). |
+| `AGENTIC_ENABLED` | `false` in Core mode, otherwise `true` | Enables multi-step reasoning loop (ask → propose → approve → apply/run → continue). |
+| `SHOW_STATS` | `false` in Core mode, otherwise `true` | Shows the local usage table after each answer. `/stats` always works. |
 | `AGENT_MAX_STEPS` | `6` | Max loop iterations per user request. |
-| `REPO_INDEX_ENABLED` | `true` | Enables lightweight repo indexing context injection. |
+| `REPO_INDEX_ENABLED` | `true` | Enables lightweight repo indexing context injection. Core conversation never sends it. |
 | `REPO_INDEX_MAX_FILES` | `800` | Upper bound for indexed file count. |
 | `REPO_INDEX_MAX_CHARS` | `50000` | Upper bound for serialized context payload size. |
 | `HISTORY_DB_PATH` | `history.db` | SQLite file for messages/patch/command history and audit. |

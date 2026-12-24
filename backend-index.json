@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T07:48:28.290Z",
+  "generatedAt": "2026-12-24T09:45:43.865Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -4367,6 +4367,9 @@
         },
         {
           "relativePath": "tests/daemon-conversation-continuation-pg18.e2e.test.ts"
+        },
+        {
+          "relativePath": "tests/daemon-core-client-http.e2e.test.ts"
         },
         {
           "relativePath": "tests/daemon-plane-http-auth.test.ts"

@@ -27,10 +27,10 @@ services, and capability-specific readiness.
 
 ### Optional local daemon (Python)
 The repository includes an **optional local daemon CLI** in `daemon-python/` that turns Arcanos into a personal coding assistant on your machine:
-- routes module-bound daemon chat through `/gpt/arcanos-daemon`
-- detects inline unified diffs in AI responses and prompts **Apply patch? [y/N]**
-- detects command proposals and prompts **Run? [y/N]** (allowlisted)
-- injects lightweight **repo indexing context** into backend requests
+- holds ordinary conversations with ARCANOS Core through `/gpt/arcanos-core`, without a local OpenAI key
+- with `AGENTIC_ENABLED=true`, detects inline unified diffs in AI responses and prompts **Apply patch? [y/N]**
+- with `AGENTIC_ENABLED=true`, detects command proposals and prompts **Run? [y/N]** (allowlisted)
+- in the routing modes other than Core, injects lightweight **repo indexing context** into backend requests
 - keeps **SQLite audit/history** with backups + `/rollback`
 
 See the [Python daemon guide](daemon-python/README.md).

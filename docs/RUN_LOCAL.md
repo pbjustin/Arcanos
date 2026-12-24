@@ -54,15 +54,20 @@ For optional daemon setup, follow the platform-specific
 Backend local defaults are documented in [Configuration](CONFIGURATION.md). For daemon routing to backend, set:
 ```env
 BACKEND_URL=http://localhost:3000
-BACKEND_ROUTING_MODE=hybrid
 BACKEND_TOKEN=<generic-backend-credential>
 ARCANOS_DAEMON_ACCESS_TOKEN=<same-distinct-32-plus-character-value-as-backend>
+CONVERSATION_RECOVERY_ENABLED=false
 ```
+
+A Windows console asks the backend to keep each answer until it is delivered. A
+local backend without PostgreSQL or `ARCANOS_JOB_READ_CAPABILITY_SECRET` refuses
+such questions, so the last line turns that off. Remove it once the backend has
+both: the console can then recover an answer after a restart.
 
 Put the same `ARCANOS_DAEMON_ACCESS_TOKEN` in the backend root `.env` and
 `daemon-python/.env`. It is required for registry, heartbeat, command, result,
 and confirmation traffic. Supply `BACKEND_TOKEN` for ordinary Python
-backend/GPT requests. See the [daemon credential guide](../daemon-python/README.md#minimal-backend-routed-configuration)
+backend/GPT requests. See the [daemon credential guide](../daemon-python/README.md#minimal-core-configuration)
 for the separate `/system-state` bearer.
 
 ## Run locally
@@ -200,7 +205,7 @@ Then follow `RAILWAY_DEPLOYMENT.md`.
 
 ## Troubleshooting
 - Backend won't start: check `PORT`, `.env` loading, and the startup error in the terminal.
-- Daemon exits immediately: ensure daemon `.env` has `OPENAI_API_KEY`.
+- Daemon exits immediately: set the `BACKEND_URL` or `BACKEND_TOKEN` that it names in the daemon `.env`. Routing modes that can use a local model also need `OPENAI_API_KEY`.
 - Daemon registry/heartbeat/command calls fail: verify `BACKEND_URL` and that
   both processes have the same valid `ARCANOS_DAEMON_ACCESS_TOKEN`. Generic
   GPT/backend failures may separately require `BACKEND_TOKEN`.

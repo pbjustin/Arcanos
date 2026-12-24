@@ -161,6 +161,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) where practical
 - Kept native Railway PR environments passive while accepting both the legacy
   `Arcanos-pr-N` name and Railway's current exact `pr-<six-hex>-N` name under
   the existing project/environment identity checks.
+- The Python daemon CLI now starts in Core mode. Ordinary questions go only to
+  ARCANOS Core, whatever their wording, and startup needs no local OpenAI key.
+  A backend failure is reported instead of being answered by a local model. The
+  coding loop and the usage table are off by default in this mode. A `.env` file
+  that sets `BACKEND_ROUTING_MODE` keeps its mode. One without it changes from
+  `hybrid` to `core`; set `BACKEND_ROUTING_MODE=hybrid` to keep the earlier
+  behaviour. The welcome screen names the active mode. See
+  [Core conversation](daemon-python/README.md#core-conversation).
 
 ### Security
 
@@ -402,6 +410,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) where practical
 - Wired claim-generation and DAG-snapshot PostgreSQL 18 integration suites into
   the isolated CI database job instead of allowing their database cases to
   remain skipped.
+- In Core mode the daemon CLI names why a question has no answer, with a
+  reference that the backend's logs share. Withheld, cut-off, truncated, diverted
+  and timed-out replies are not shown or audited as complete answers, and a
+  refused question is not sent twice.
+- Automatic conversation recovery keeps a question with its console when it is
+  accepted while the pending store is being read, and states why an answer is
+  delayed or lost.
 
 ### Removed
 

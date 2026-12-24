@@ -61,7 +61,8 @@ python -m arcanos.cli
   - `OPENAI_API_KEY=your-openai-api-key-here` (optional for mock-mode tests)
   - For authoritative generation, select the [service's authority](docs/CONFIGURATION.md#trinity-and-clear-model-lanes).
 - Daemon minimum:
-  - `OPENAI_API_KEY=your-openai-api-key-here`
+  - `BACKEND_URL` and `BACKEND_TOKEN` of an ARCANOS backend, or
+    `BACKEND_ROUTING_MODE=local` and `OPENAI_API_KEY` for a local model
 - Keep secrets out of git. Use placeholders in all `*.env.example` files.
 
 ## Required Local Validation
