@@ -250,7 +250,8 @@ describe('the parts of the question', () => {
 
   it('does not let the reading and the review outvote a counter-review that finds a part unanswered', () => {
     for (const partly of [false, true]) {
-      expect(decide({ ...setting, partly }, { review })).toMatchObject({ accepted: true, partlyCovered: false });
+      // Nor do both reviews outvote a reading that finds something of it unstated.
+      expect(decide({ ...setting, partly }, { review })).toMatchObject({ accepted: !partly, partlyCovered: partly });
       const doubted = decide({ ...setting, partly }, { review, open: ['What does the pump run on?'] });
       // The statements hold as before, and the part keeps its answer. It is no complete one.
       expect(doubted).toMatchObject({ accepted: false, partlyCovered: true, open: [], faults: [undefined] });

@@ -372,10 +372,10 @@ export function assessSemanticReading(request: SemanticReadingRequest, response:
   // Lines conflict where they bear on the question and stand in sources that apply. A page that the backend itself tied to
   // the subject counts as one of them: a reading that leaves it out and still reports the conflict contradicts itself.
   const counts = (id: string) => inScope(id) || !inventory.sources.find(item => item.source === lines.get(id)!.source)!.mustName;
-  const disputed = groups.map(ids => ids.filter(counts)).filter(ids => ids.length > 1 && ids.some(id => inScope(id) && relevant.has(id)));
-  const beyond = disputed.find(ids => !ids.every(inScope));
+  const disputed = groups.map(ids => ids.filter(counts)).filter(ids => ids.length > 1);
+  const beyond = disputed.find(ids => !ids.every(inScope) && ids.some(id => inScope(id) && relevant.has(id)));
   if (beyond) return { status: 'CONFLICTING', lines: beyond };
   if (!requests.length) return { status: 'NOT_STATED', missing: open.map(part => part.text), excluded };
-  return { status: 'STATED', requests, open, conditions, conflicts: disputed, excluded, ...checkedThings(document, inventory, inScope),
+  return { status: 'STATED', requests, open, conditions, conflicts: disputed.map(ids => ids.filter(inScope)).filter(ids => ids.length > 1), excluded, ...checkedThings(document, inventory, inScope),
     telling: pages.map(({ source, lines: ids }) => ({ source, lines: ids.map(id => (lines.get(id) ?? about.get(id))!.text) })) };
 }

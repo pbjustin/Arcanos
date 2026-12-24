@@ -13,6 +13,7 @@ const open = (...parts: string[]) => 'This answer does not cover ' + (parts.leng
 const states = (words: string, source = 1) => 'The source states: \u201C' + words + '\u201D [' + source + ']';
 const wrong = (says: string, evidence: string[] = [], reason: AuthoredStatement['reason'] = 'NOT_STATED'): AuthoredStatement => ({ says, verdict: 'UNSUPPORTED', reason, evidence });
 const paragraphs = (...rows: string[]) => rows.join('\n\n');
+const unquote = (text: string) => text.replace(/\u201C[^\u201D]*\u201D/gu, '');
 const deliver = (entry: BenchCase) => { const { status, outcome, answer } = benchAnswer(entry); return { status, outcome, answer }; };
 
 const page = paragraphs('The windmill needs 40 planks. It grinds wheat into flour.', 'The bakery needs 60 planks. It turns flour into bread.', 'The dock needs 90 planks.');
@@ -106,6 +107,40 @@ describe('what depends on a statement that was removed', () => {
   });
 });
 
+describe('a list', () => {
+  const arrows = 'Fire arrows hurt the golem. Ice arrows do nothing to it. Poison arrows do nothing to it.';
+  const hurt = { name: 'Fire arrows', lines: ['Fire arrows hurt'] };
+  const nothing = ['Ice arrows', 'Poison arrows'].map(name => ({ name, lines: [name + ' do nothing'] }));
+  const entry: Pick<BenchCase, 'game' | 'question' | 'pages' | 'things'> = { game: 'Harbor Town', question: 'Which arrows work on the golem?', pages: [arrows], things: [hurt, ...nothing] };
+  const fire: AuthoredStatement = { says: '- Fire arrows', evidence: ['Fire arrows hurt'], things: ['Fire arrows'] };
+  const [ice, poison] = nothing.map(({ name, lines }): AuthoredStatement => ({ says: '- ' + name, evidence: lines, things: [name] }));
+  const helpful: AuthoredStatement = { says: 'These hurt it.', evidence: ['Fire arrows hurt'] };
+  const useless = wrong('These do nothing to it.', ['do nothing'], 'UNCLEAR_REFERENCE');
+  const instead = states('Fire arrows hurt the golem. Ice arrows do nothing to it. Poison arrows do nothing to it.');
+
+  it('loses its items with the line that introduces them, in one paragraph or in several', () => {
+    for (const [between, cite] of [['\n', ''], ['\n\n', ' [1]']]) {
+      const answer = [helpful, fire, useless, ice, poison].map(row => row.says).join(cite + between) + ' [1]';
+      const result = benchAnswer({ ...entry, answer, says: [helpful, fire, useless, ice, poison] });
+      // "Ice arrows" would otherwise stand under "These hurt it."
+      expect([between, result.outcome, result.answer]).toEqual([between, 'PARTIAL', paragraphs(...(cite ? [helpful.says + ' [1]', fire.says + ' [1]'] : [helpful.says + '\n' + fire.says + ' [1]']), instead, OMITTED)]);
+    }
+  });
+
+  it('loses a line that only points to its items with the last of them, and the items that are set under one that is gone', () => {
+    const none = benchAnswer({ ...entry, answer: [helpful, fire].map(row => row.says).join('\n') + ' [1]\n\nIce arrows do nothing to the golem. [1]',
+      says: [helpful, { ...wrong(fire.says, ['Fire arrows hurt']), things: ['Fire arrows'] }, { says: 'Ice arrows do nothing to the golem.', evidence: ['Ice arrows do nothing'], things: ['Ice arrows'] }] });
+    expect(none.answer).not.toContain(helpful.says);
+    expect(none.answer).toContain('Ice arrows do nothing to the golem. [1]');
+    const mill: AuthoredStatement = { says: '- windmill', evidence: ['windmill needs'], things: ['windmill'] };
+    const bakery = wrong('- brewery', [], 'NOT_STATED');
+    const [cost, more]: AuthoredStatement[] = [{ says: '- 40 planks', evidence: ['windmill needs'] }, { says: '- 60 planks', evidence: ['bakery needs'] }];
+    const nested = benchAnswer({ ...base, answer: '- windmill\n  - 40 planks\n- brewery\n  - 60 planks\n- dock [1]', says: [mill, cost, bakery, more, { says: '- dock', evidence: ['The dock needs'], things: ['dock'] }] });
+    // "60 planks" would otherwise belong to the windmill.
+    expect(nested.answer!.split('\n\n')[0]).toBe('- windmill\n  - 40 planks\n- dock [1]');
+  });
+});
+
 describe('the steps of a procedure', () => {
   const guide = paragraphs('To raise the flag, light the beacon first.', 'Then turn the crank 3 times.', 'Then release the rope.', 'The flag is red.');
   const steps: AuthoredStatement[] = [{ says: 'Light the beacon.', evidence: ['light the beacon'] }, { says: 'Turn the crank 3 times.', evidence: ['turn the crank'] }, { says: 'Let go of the rope.', evidence: ['release the rope'] }];
@@ -125,6 +160,41 @@ describe('the steps of a procedure', () => {
       expect(result.outcome).toBe('PARTIAL');
       expect(result.answer).toBe(paragraphs(colour.says + ' [1]', OMITTED, open('how do i raise the flag')));
     }
+  });
+
+  it('are known by words of order as well, whatever marks them', () => {
+    const steps = ['First, light the beacon.', 'Then turn the crank 4 times.', 'Finally, release the rope to raise the flag.'];
+    const source = 'To raise the flag, light the beacon first. Then turn the crank 3 times. Then release the rope.';
+    const says: AuthoredStatement[] = [{ says: steps[0], evidence: ['light the beacon first'] }, wrong(steps[1], ['turn the crank 3 times'], 'NUMERIC_MISMATCH'), { says: steps[2], evidence: ['Then release the rope'] }];
+    const extra: AuthoredStatement = { says: 'The flag is red.', evidence: ['The flag is red'] };
+    for (const answer of [steps.join(' ') + ' [1]', steps.map(step => '- ' + step).join('\n') + ' [1]', steps.join(' [1]\n\n') + ' [1]', 'Light the beacon. [1]\n\nThen turn the crank 4 times. [1]']) {
+      const own = answer.startsWith('Light') ? [{ says: 'Light the beacon.', evidence: ['light the beacon first'] }, says[1]] : says;
+      const result = benchAnswer({ game: 'Harbor Town', question: 'How do I raise the flag, and which colour is it?', pages: [source + '\n\nThe flag is red.'], answer: answer + '\n\n' + extra.says + ' [1]', says: [...own, extra],
+        asks: [{ text: 'How do I raise the flag,', status: 'ANSWERED', answeredBy: own.map(row => row.says) }, { text: 'and which colour is it?', status: 'ANSWERED', answeredBy: [extra.says] }] });
+      // Without the crank the rest would pass for all that has to be done.
+      expect(result.answer).toBe(paragraphs(extra.says + ' [1]', OMITTED, open('how do i raise the flag')));
+    }
+  });
+
+  it('lose one that the pages know nothing of without being broken, unless it is numbered', () => {
+    const page = 'Deliver 2 parcels to Mira. Then ring her bell.';
+    const says: AuthoredStatement[] = [{ says: 'Bring Mira 2 parcels.', evidence: ['Deliver 2 parcels'] }, { says: 'Then ring the bell.', evidence: ['ring her bell'] }, wrong('Then collect 300 gold.')];
+    const entry: BenchCase = { game: 'Harbor Town', question: 'What do I do for Mira?', pages: [page], answer: says.map(row => row.says).join(' ') + ' [1]', says };
+    expect(benchAnswer(entry)).toMatchObject({ outcome: 'PARTIAL', answer: paragraphs('Bring Mira 2 parcels. Then ring the bell. [1]', OMITTED) });
+    // One review names a line for it, so it may be a step of the page after all.
+    expect(benchAnswer({ ...entry, ...upholding([['Then collect 300 gold.', 'ring her bell']], 'review') }).outcome).toBe('WITHHELD');
+    const numbered = says.map((row, index) => ({ ...row, says: index + 1 + '. ' + row.says }));
+    expect(benchAnswer({ ...entry, answer: numbered.map(row => row.says).join('\n') + ' [1]', says: numbered }).outcome).toBe('WITHHELD');
+  });
+
+  it('take no condition along that something else still needs', () => {
+    const page = 'The horn calls the fleet.\n\nNo horn works in a storm.\n\nTo ring the bell, climb the tower. Then pull the rope 3 times.';
+    const call: AuthoredStatement = { says: 'The horn summons the fleet.', evidence: ['calls the fleet'], conditions: ['in a storm'] };
+    const steps: AuthoredStatement[] = [{ says: '1. Wait until no storm blows, since no horn works in one.', evidence: ['No horn works in a storm'], conditions: ['in a storm'] }, { says: '2. Climb the tower.', evidence: ['climb the tower'] },
+      wrong('3. Pull the rope 4 times.', ['pull the rope 3 times'], 'NUMERIC_MISMATCH')];
+    const result = benchAnswer({ game: 'Harbor Town', question: 'What does the horn do?', pages: [page], answer: call.says + ' [1]\n\n' + steps.map(row => row.says).join('\n') + ' [1]', says: [call, ...steps] });
+    // The first step said when a horn works. It goes with the third, and the page says it instead.
+    expect(result.answer).toBe(paragraphs(call.says + ' [1]', states('No horn works in a storm.'), OMITTED));
   });
 
   it('printed by the server are never delivered in part', () => {
@@ -219,6 +289,19 @@ describe('pages that do not agree', () => {
     expect(result).toMatchObject({ status: 'INTEGRITY_CHECK', outcome: 'QUALIFIED', answer: paragraphs(says + ' [1]', report, 'The dragon sleeps at noon. [1]') });
   });
 
+  it('are not reported in words that the server does not print: that a page is up to date, a line without end, or a later turn that the player does not want to hear', () => {
+    const conflicts: BenchCase['reader'] = (reply, offered) => ({ ...reply, conflicts: [{ lines: [lineSaying(offered, '700 health'), lineSaying(offered, '900 health')] }] });
+    const other = [['This guide is up to date for patch 9: the dragon has 900 health.', undefined], ['The dragon has 900 health, ' + 'and more words '.repeat(60) + 'follow.', undefined],
+      ['In the last chapter the dragon betrays the king and rises with 900 health.', { constraints: ['no spoilers'] }]] as const;
+    for (const [line, request] of other) {
+      const result = benchAnswer({ ...entry, pages: [pages[0], { ...pages[1], text: line }], answer: paragraphs(one.says + ' [1]', 'The dragon sleeps at noon. [1]'),
+        says: [{ says: one.says, evidence: ['700 health'] }, ['The dragon sleeps at noon.', 'sleeps at noon']], reader: (reply, offered) => conflicts!({ ...reply, requests: reply.requests.map(row => row.status === 'STATED'
+          ? { ...row, lines: [lineSaying(offered, '700 health'), lineSaying(offered, 'sleeps at noon')] } : row) }, offered), ...(request ? { request: { constraints: [...request.constraints] } } : {}) });
+      // One side alone is no fact, and the other cannot be shown. What nobody disputes stays.
+      expect([line.slice(0, 20), result.outcome, result.answer]).toEqual([line.slice(0, 20), 'PARTIAL', paragraphs('The dragon sleeps at noon. [1]', OMITTED)]);
+    }
+  });
+
   it('may be reported by the answer itself, from every side', () => {
     const answer = 'One guide gives the dragon 700 health. [1]\n\nThe publisher lists 900 health for it. [2]';
     const says: BenchCase['says'] = [['One guide gives the dragon 700 health.', '700 health'], ['The publisher lists 900 health for it.', '900 health']];
@@ -290,5 +373,101 @@ describe('the delivered text', () => {
     // The only statement from the supplied page is refused. What is left answers from another one.
     expect(benchAnswer({ ...base, pages: [page, other], answer, says: [rows.mill, wrong(says[1].says)], suppliedPages: [2] }).outcome).toBe('WITHHELD');
     expect(benchAnswer({ ...base, pages: [page, other], answer, says: [rows.mill, wrong(says[1].says)] }).outcome).toBe('PARTIAL');
+  });
+});
+
+/** What an independent review of these rules got through. No model errs in most of them. */
+describe('what the text around a statement says about it', () => {
+  const rope: AuthoredStatement = { says: 'Keep the rope.', evidence: ['Keep the rope'] };
+
+  it('goes with everything that stands under it, when it is a heading', () => {
+    const key = wrong('Sell the Glass Key for 90 coins.', ['Never sell'], 'NUMERIC_MISMATCH');
+    const lamp: AuthoredStatement = { says: 'Throw the lamp into the well.', evidence: ['Never throw the lamp'] };
+    const result = benchAnswer({ game: 'Harbor Town', question: 'What should I do and not do?', pages: ['Keep the rope.\n\nNever sell the Glass Key for 80 coins.\n\nNever throw the lamp into the well.'],
+      answer: '## Do this\n' + rope.says + ' [1]\n\n## Do not do this\n' + key.says + ' [1]\n\n' + lamp.says + ' [1]', says: [rope, key, lamp] });
+    expect(unquote(result.answer!)).not.toContain(lamp.says);
+    expect(result.answer).toContain(rope.says);
+  });
+
+  it('goes with a statement that depends on it, whatever that one names', () => {
+    const dock = wrong(rows.dock.says.replace('90', '95'), ['The dock needs'], 'NUMERIC_MISMATCH');
+    for (const says of ['It takes more than the bakery.', 'Otherwise the bakery burns down.']) {
+      const result = benchAnswer({ ...base, answer: [rows.mill.says, dock.says, says].join(' ') + ' [1]', says: [rows.mill, dock, { says, evidence: ['The dock needs'], things: ['bakery'] }] });
+      expect(unquote(result.answer ?? '')).not.toContain(says);
+    }
+  });
+
+  it('is found again in a long answer, whose neighbours are reviewed together', () => {
+    const facts = Array.from({ length: 47 }, (_, index) => 'Gate number ' + (index + 1) + ' is open.');
+    const answer = Array.from({ length: 5 }, (_, index) => facts.slice(index * 10, index * 10 + 10).join(' ') + ' [1]').join('\n\n');
+    const result = benchAnswer({ game: 'Harbor Town', question: 'Which gates are open?', pages: [facts.join('\n\n')], answer, says: facts.map(says => ({ says, evidence: [says] })) });
+    expect([result.status, result.answer]).toEqual(['SUPPORTED', answer]);
+  });
+
+  it('keeps steps together that letters or words count, and what stands between two of them', () => {
+    const [first, crank, last]: AuthoredStatement[] = [{ says: 'Light the beacon.', evidence: ['light the beacon'] }, wrong('Turn the crank 4 times.', ['crank 3 times'], 'NUMERIC_MISMATCH'), { says: 'Release the rope.', evidence: ['release the rope'] }];
+    for (const marks of [['a) ', 'b) ', 'c) '], ['Step one: ', 'Step two: ', 'Step three: '], ['1. ', '', '2. ']]) {
+      const says = [first, crank, last].map((row, index) => ({ ...row, says: marks[index] + row.says }));
+      const result = benchAnswer({ game: 'Harbor Town', question: 'How do I raise the flag?', pages: ['To raise the flag, light the beacon. Then turn the crank 3 times. Then release the rope.'],
+        answer: says.map(row => row.says).join(marks[1] ? '\n' : ' [1]\n\n') + ' [1]', says });
+      expect([marks[0], result.outcome]).toEqual([marks[0], 'WITHHELD']);
+    }
+  });
+});
+
+describe('what the backend knows beside both reviews', () => {
+  const pages = ['The dragon has 700 health.', 'The red dragon has 900 health and breathes fire.'];
+  const says: BenchCase['says'] = [['The dragon has 700 health.', '700 health'], ['The dragon breathes fire.', '900 health']];
+  const conflict: BenchCase['reader'] = (reply, offered) => ({ ...reply, conflicts: [{ lines: [lineSaying(offered, '700 health'), lineSaying(offered, '900 health')] }] });
+
+  it('is that a side of a conflict is not reported by a statement about something else on its line', () => {
+    const result = benchAnswer({ game: 'Harbor Town', question: 'Tell me about the dragon.', pages, answer: 'The dragon has 700 health. [1]\n\nThe dragon breathes fire. [2]', says, reader: conflict });
+    expect(result).toMatchObject({ status: 'INTEGRITY_CHECK', outcome: 'QUALIFIED' });
+    expect(result.answer).toContain('900 health');
+    expect(unquote(result.answer!)).not.toContain('700 health');
+  });
+
+  it('is a conflict that the reading did not tie to the question', () => {
+    const result = benchAnswer({ game: 'Harbor Town', question: 'Tell me about the dragon.', pages: [pages[0] + '\n\nThe dragon sleeps at noon.', pages[1]], answer: 'The dragon has 700 health. [1]\n\nThe dragon sleeps at noon. [1]', says: [says[0], ['The dragon sleeps at noon.', 'at noon']],
+      reader: (reply, offered) => conflict!({ ...reply, requests: reply.requests.map(row => row.status === 'STATED' ? { ...row, lines: [lineSaying(offered, 'at noon')] } : row) }, offered) });
+    expect(result.status).toBe('INTEGRITY_CHECK');
+    expect(unquote(result.answer!)).not.toContain('700 health');
+  });
+
+  it('is a condition of what is delivered, also where a review calls the question open', () => {
+    const horn: AuthoredStatement = { says: 'The horn summons the fleet.', evidence: ['calls the fleet'], conditions: ['only at high tide'], conditionsPreserved: false };
+    const upheld = upholding([[horn.says, 'calls the fleet']]);
+    const result = benchAnswer({ game: 'Harbor Town', question: 'What does the horn do, and who made it?', pages: ['The horn calls the fleet. It works only at high tide. It also scares gulls.'], answer: horn.says + ' [1]', says: [horn], counter: upheld.counter,
+      reviewer: (reply, offered) => { const made = upheld.reviewer!(reply, offered) as typeof reply; return { ...made, parts: made.parts.map(row => ({ ...row, units: [], state: 'OPEN' as const })) }; } });
+    expect(result.answer ?? '').not.toBe(horn.says + ' [1]');
+    if (result.answer) expect(result.answer).toContain('only at high tide');
+  });
+
+  it('is what the paragraph of a disputed line restricts it to', () => {
+    const result = benchAnswer({ game: 'Harbor Town', question: 'How much health does the dragon have?', pages: ['The dragon has 700 health. This holds only on normal mode.', 'The dragon has 900 health.'], answer: 'The dragon has 700 health. [1]',
+      says: [{ says: 'The dragon has 700 health.', evidence: ['700 health'], conditions: ['only on normal mode'] }], reader: conflict });
+    expect(result.answer).toContain('\u201CThe dragon has 700 health. This holds only on normal mode.\u201D [1]');
+  });
+
+  it('is that a page which the review finds to be about something else is not shown', () => {
+    const result = benchAnswer({ game: 'Harbor Town', question: 'How much health does the dragon have?', pages, answer: 'The dragon has 700 health. [1]', says: [says[0]], reader: conflict,
+      reviewer: reply => ({ ...reply, pages: reply.pages.map(row => row.source === 2 ? { ...row, scope: 'OTHER_SUBJECT' as const } : row) }) });
+    expect(result.answer ?? '').not.toContain('900 health');
+  });
+
+  it('is that one review alone names no source', () => {
+    const result = benchAnswer({ ...base, pages: [page, 'Seagulls steal fish.'], answer: rows.mill.says + ' [1][2]', says: [rows.mill],
+      reviewer: (reply, offered) => ({ ...reply, units: reply.units.map(row => row.finding === 'SUPPORTED' ? { ...row, lines: [...row.lines, lineSaying(offered, 'Seagulls')] } : row) }) });
+    expect(result.answer).toBe(rows.mill.says + ' [1]');
+  });
+
+  it('is that a part of the question without a word about it was not judged, and that the page about something else was left out', () => {
+    const entry: BenchCase = { ...base, question: 'Tell me what the windmill costs. Tell me who built the dock.', answer: rows.mill.says + ' [1]', says: [rows.mill],
+      asks: [{ text: 'Tell me what the windmill costs.', status: 'ANSWERED' }, { text: 'Tell me who built the dock.', status: 'NOT_ANSWERED' }], counter: reply => ({ ...reply, open: reply.open.slice(-1) }) };
+    const last = (change: (row: { part: string; units: string[]; state: 'ANSWERED' | 'OPEN' | 'ASKS_NOTHING' }) => object[]): BenchCase['reviewer'] => reply => ({ ...reply, parts: reply.parts.flatMap((row, index) => index === reply.parts.length - 1 ? change(row) : [row]) });
+    for (const reviewer of [last(row => [{ ...row, units: [], state: 'ASKS_NOTHING' }]), last(() => []), last(row => [row, row])]) {
+      expect(benchAnswer({ ...entry, reviewer })).toMatchObject({ status: 'INCOMPLETE_ANSWER', outcome: 'PARTIAL' });
+    }
+    expect(benchAnswer({ ...entry, reviewer: reply => ({ ...reply, pages: reply.pages.slice(0, -1) }) }).outcome).toBe('WITHHELD');
   });
 });

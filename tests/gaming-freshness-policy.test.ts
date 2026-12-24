@@ -242,7 +242,7 @@ describe('the seven states of a guide', () => {
     expect(body.reason).toBe('ACCEPTED_EVIDENCE');
     expect(response).toContain(text(statement));
     // The later page comes first. The server does not say which of them is right.
-    expect(response).toMatch(/The cited sources do not agree on this, and which of them applies now was not established\. A page published on 2026-08-09 states: \u201CRaise intelligence to 80 before anything else\.\u201D \[2\] Another page published on 2025-03-01 that names version 1\.9 states: \u201C[^\u201D]*raise intelligence to 60\.\u201D \[1\]/u);
+    expect(response).toMatch(/The cited sources do not agree on this, and which of them applies now was not established\. A page published on 2026-08-09 states: \u201C[^\u201D]*Raise intelligence to 80 before anything else\.\u201D \[2\] Another page published on 2025-03-01 that names version 1\.9 states: \u201C[^\u201D]*raise intelligence to 60\.\u201D \[1\]/u);
     expect(response).not.toContain(settled.says);
   });
 

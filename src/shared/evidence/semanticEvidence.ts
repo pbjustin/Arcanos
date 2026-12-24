@@ -240,6 +240,8 @@ export function semanticItem(said: string, offered: ReadonlyArray<{ id: string; 
   const same = words ? offered.filter(item => semanticWords(item.text).join(' ') === words) : [];
   return same.length === 1 ? same[0].id : undefined;
 }
+/** The ids of the offered items that a list in a reply means. */
+export const semanticItems = (said: readonly string[], offered: ReadonlyArray<{ id: string; text: string }>): string[] => said.flatMap(name => semanticItem(name, offered) ?? []);
 /** The rows of a reply by the item they judge. Two rows for one item contradict each other, so neither counts. */
 export function semanticRows<Item>(rows: readonly Item[], key: (row: Item) => string, offered: ReadonlyArray<{ id: string; text: string }>): Map<string, Item> {
   const known = rows.flatMap(row => { const id = semanticItem(key(row), offered); return id === undefined ? [] : [[id, row] as const]; });
@@ -267,7 +269,11 @@ export function readSemanticEvidenceVerdict(review: SemanticEvidenceReview, resp
     if (units.get(unit)!.finding === 'SUPPORTED') return invalid(reason);
   }
   const pages = new Map(data.pages.filter(({ source }) => data.pages.filter(row => row.source === source).length === 1).map(({ source, scope }) => [source, scope]));
-  if (review.pages.some(page => page.expects === 'decoy' && pages.get(page.source) === 'APPLIES')) return invalid('PAGE_CONTROL');
-  return { status: 'READ', units, pages, conditions: semanticRows(data.conditions, row => row.condition, review.reading.conditions), parts: semanticRows(data.parts, row => row.part, review.parts),
-    stray: new Set(data.stray) };
+  if (review.pages.some(page => page.expects === 'decoy' && (pages.get(page.source) ?? 'APPLIES') === 'APPLIES')) return invalid('PAGE_CONTROL');
+  const naming = <Named extends { units: string[] }>(rows: Map<string, Named>) => new Map([...rows].map(([id, row]) => [id, { ...row, units: semanticItems(row.units, review.units) }]));
+  const things = review.reading.things.map(({ id, name }) => ({ id, text: name }));
+  return { status: 'READ', pages, units: new Map([...units].map(([id, row]) => [id, { ...row, things: semanticItems(row.things, things) }])),
+    conditions: naming(semanticRows(data.conditions, row => row.condition, review.reading.conditions)), parts: naming(semanticRows(data.parts, row => row.part, review.parts)),
+    // An objection counts against every statement that it can mean.
+    stray: new Set(data.stray.flatMap(said => review.units.filter(unit => unit.id === said || semanticItem(said, [unit]) !== undefined).map(unit => unit.id))) };
 }

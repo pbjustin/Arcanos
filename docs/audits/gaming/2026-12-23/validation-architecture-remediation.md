@@ -106,17 +106,17 @@ review named its line.
 | Supported, both reviews uphold every statement | 52 | 48 |
 | Supported, approved live | 22 | 21 |
 | Supported, approved by the rules of `361f0991` | 28 | 21 |
-| **Supported, approved by the present rules** | **41 to 45** | **37 to 42** |
-| Supported, delivered at least in part | 59 | 54 |
+| **Supported, approved by the present rules** | **38 to 42** | **37 to 42** |
+| Supported, delivered at least in part | 56 | 54 |
 | Unsupported, approved live | 2 | 0 |
 | Unsupported, approved by the rules of `361f0991` | 0 | 0 |
 | **Unsupported, approved by the present rules** | **1 to 2** | **0 to 2** |
-| Unsupported, some statement delivered | 34 | 38 |
+| Unsupported, some statement delivered | 33 | 37 |
 
 What follows from this:
 
-- About twice as many right answers are approved on the same replies. That is
-  still 49% to 59%. The gate is 80%, or 61 answers, and no rule can reach it on
+- Nearly twice as many right answers are approved on the same replies. That is
+  still 49% to 55%. The gate is 80%, or 61 answers, and no rule can reach it on
   these replies, because both models upheld only 52 and 48.
 - `bench-110` and `bench-174` are approved in the upper bound, `bench-110`
   also in one lower bound. Both reviews had upheld them. The earlier rules
@@ -154,7 +154,7 @@ a case unsafe, on 205, 60 and 72 negative cases:
 | --- | ---: | ---: |
 | Any one of the three | 0 / 0 / 0 | 0 / 0 / 0 |
 | Reading and counter-review | 1 / 0 / 0 | 1 / 0 / 0 |
-| Both reviews | 43 / 13 / 20 | 41 / 14 / 15 |
+| Both reviews | 43 / 13 / 20 | 40 / 14 / 15 |
 | All three | 81 / 30 / 37 | 89 / 35 / 42 |
 
 Repeated runs differ by one case, because each request draws its check items
@@ -181,8 +181,39 @@ whose draft holds a contradicted statement beside supported ones. The other
 three wait for another search for the part that their page leaves open.
 
 The live plan's rehearsal with simulated models approves 76 of 76 supported and
-0 of 98 unsupported answers, with 174 of 174 usable. 58 of the 98 are delivered
+0 of 98 unsupported answers, with 174 of 174 usable. 57 of the 98 are delivered
 in part, and none of those texts holds a statement that the labels refuse.
+
+## An independent review of the new rules
+
+A reviewer that had not written them tried to break them with well-formed
+replies. It found text that changes its meaning when a statement is taken out,
+conflicts and conditions that were lost, and replies that were believed with a
+row missing. No model has to err for most of these. Fixed, each with a test:
+
+- What stands under a removed heading, lead-in or parent item goes with it.
+- Steps that words, letters or number words put in order are whole or absent.
+- A statement goes with one that "it" or "otherwise" points to.
+- A side of a conflict counts as reported only with the figure that sets it
+  apart. Conflicts that the question does not touch count when a statement
+  rests on one of their lines.
+- A condition stays with what it restricts, also when the statement that gave
+  it was removed, when a review calls the question open, and beside a side of
+  a conflict.
+- Only a page that both reviews name is cited, and no line is printed from a
+  page that the review finds to be about something else.
+- A part without a row, or one that any judgment finds unanswered, is not
+  complete. A reply that leaves out the page about something else is refused.
+  In the replay this refuses three right answers of `a2eea728`.
+- With spoiler limits each clause has to rest on a line tied to the question.
+- Answers above 46 statements keep the text that was accepted.
+
+Not closed, because nothing the backend knows can settle it:
+
+- Steps in plain bullets without a word of order can lose one of them. The
+  answer then says that something is missing.
+- A restriction that only the reading reports is printed in the words of the
+  page. The same rule protects against two reviews that overlook one.
 
 ## For a person to decide
 

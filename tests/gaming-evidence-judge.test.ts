@@ -74,6 +74,9 @@ function fixture(change: FixtureChange = {}) {
     answer: change.answer ?? answer, requiredSourceIds: ['guide-0'], qualifications: [] as string[], reading: undefined as EvidenceReading | undefined };
 }
 type Candidate = ReturnType<typeof fixture>;
+/** The same two facts, not told as steps: one of them can be left out without breaking a procedure. */
+const apart = { answer: 'Both lamps have to be out. Turning the wheel lifts the gate. [1]', reading: { ...reading,
+  statements: [{ ...reading.statements[0], says: 'Both lamps have to be out' }, { ...reading.statements[1], says: 'Turning the wheel' }] } as AuthoredReading };
 type Prepared = NonNullable<ReturnType<typeof prepareGamingJudgment>>;
 type Row = SemanticVerdictDocument['units'][number];
 
@@ -425,15 +428,19 @@ describe('Gaming semantic evidence authorization', () => {
     ['NOT_STATED', 'UNSUPPORTED'], ['OTHER_THING', 'UNSUPPORTED'], ['REVERSED', 'CONTRADICTED'], ['OTHER_VALUE', 'CONTRADICTED'], ['CONDITION_MISSING', 'UNSUPPORTED'],
     ['TOO_BROAD', 'UNSUPPORTED'], ['PARTLY_STATED', 'INSUFFICIENT_EVIDENCE'], ['UNCLEAR', 'AMBIGUOUS']
   ] as const)('does not accept an answer with a statement that is %s, and delivers none of that statement', async (finding, status) => {
-    const { candidate, review, response } = setup();
-    const unit = unitOf(review, 'Then turn the brass wheel');
-    audit(reading, { [SEMANTIC_JUDGE_FORMAT]: () => amend(response, unit, { finding }) });
+    const { candidate, review, response } = reviewed(fixture({ answer: apart.answer }), apart.reading);
+    const unit = unitOf(review, 'Turning the wheel');
+    audit(apart.reading, { [SEMANTIC_JUDGE_FORMAT]: () => amend(response, unit, { finding }) });
     const observe = jest.fn();
     const result = await judgeGamingAnswer(client, candidate, 500, observe);
     expect(result).toMatchObject({ status, outcome: 'PARTIAL', delivery: { removed: 1 } });
     expect(observe.mock.calls).toEqual([[{ reason: finding, audit: 'review', unit: position(review, unit), statements: 2, upheld: 1 }]]);
-    expect(result.delivery!.answer).toMatch(/^Wait for both lamps to go out\. \[1\]/u);
-    expect(result.delivery!.answer).not.toContain('Then turn the brass wheel');
+    expect(result.delivery!.answer).toMatch(/^Both lamps have to be out\. \[1\]/u);
+    expect(result.delivery!.answer).not.toContain('Turning the wheel');
+    // Told as steps, the first one alone would pass for all that has to be done.
+    const steps = setup();
+    audit(reading, { [SEMANTIC_JUDGE_FORMAT]: () => amend(steps.response, unitOf(steps.review, 'Then turn the brass wheel'), { finding }) });
+    expect(await judgeGamingAnswer(client, steps.candidate, 500)).toEqual(withheld(status));
     // The proof belongs to the text that is delivered. The answer as it was written has none.
     expect(hasCurrentGamingJudgment(result.proof, candidate)).toBe(false);
     expect(hasCurrentGamingJudgment(result.proof, { ...candidate, answer: result.delivery!.answer })).toBe(true);
@@ -504,13 +511,13 @@ describe('Gaming semantic evidence authorization', () => {
     });
 
     it('takes a statement that the review supports out of the answer when it finds the evidence against it or silent about it', async () => {
-      const { candidate, review } = setup();
-      const says = 'turn the brass wheel';
-      const objecting = (verdict: 'CONTRADICTED' | 'UNSUPPORTED', reason: 'NEGATION' | 'NOT_STATED'): AuthoredReading => ({ ...reading,
-        statements: reading.statements.map(item => item.says === says ? { ...item, verdict, reason } : item) });
+      const { candidate, review } = reviewed(fixture({ answer: apart.answer }), apart.reading);
+      const says = 'Turning the wheel';
+      const objecting = (verdict: 'CONTRADICTED' | 'UNSUPPORTED', reason: 'NEGATION' | 'NOT_STATED'): AuthoredReading => ({ ...apart.reading,
+        statements: apart.reading.statements.map(item => item.says === says ? { ...item, verdict, reason } : item) });
       for (const [verdict, reason, status, finding] of [['CONTRADICTED', 'NEGATION', 'CONTRADICTED', 'REVERSED'], ['UNSUPPORTED', 'NOT_STATED', 'UNSUPPORTED', 'NOT_STATED']] as const) {
         const observe = jest.fn();
-        audit(reading, { [SEMANTIC_COUNTER_FORMAT]: request => semanticAuditReply(request, objecting(verdict, reason)) });
+        audit(apart.reading, { [SEMANTIC_COUNTER_FORMAT]: request => semanticAuditReply(request, objecting(verdict, reason)) });
         const result = await judgeGamingAnswer(client, candidate, 500, observe);
         expect(result).toMatchObject({ status, outcome: 'PARTIAL' });
         expect(result.delivery!.answer).not.toContain(says);

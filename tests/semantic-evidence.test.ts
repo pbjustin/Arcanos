@@ -1317,8 +1317,8 @@ describe('semantic evidence verdict assessment', () => {
       for (const parts of [[first, rest], [first, second, second, rest], [first, { ...second, part: 'p9' }, rest], [first, { ...second, units: [] }, rest], [first, { ...second, units: ['u99', made.control] }, rest]]) {
         expect(assess(made, { ...reply, parts })).toEqual({ status: 'INCOMPLETE', missing: ['how long does it take'] });
       }
-      // The words that the reading found to ask for nothing are open only when the review finds that they do ask.
-      expect(assess(made, { ...reply, parts: [first, second] })).toEqual({ status: 'SUPPORTED' });
+      // The words that the reading found to ask for nothing are open only when the review finds that they do ask. Without a word about them nobody knows.
+      expect(assess(made, { ...reply, parts: [first, second] })).toEqual({ status: 'QUALIFIED' });
       expect(assess(made, { ...reply, parts: [first, second, { ...rest, state: 'OPEN' }] })).toEqual({ status: 'INCOMPLETE', missing: ['and'] });
     });
 
@@ -1343,6 +1343,16 @@ describe('semantic evidence verdict assessment', () => {
       expect(assess(made, serve(made, elsewhere, [hold], [minutes]))).toEqual({ status: 'REFUSED', reason: 'READING_DISAGREES', unit: minutes });
       // It answers the first request from the place that the reading found for that one. The second stays open, and the statement stays.
       expect(assess(made, serve(made, careful(made), [hold], [hold]))).toEqual({ status: 'INCOMPLETE', missing: ['how long does it take'] });
+    });
+
+    it('takes out what the review calls out of place also where it names the statement by its words, and reads the statements of a part or a condition the same way', () => {
+      const made = twoRequests({ requireRequestScope: true });
+      const [hold, minutes, cover] = realUnits(made);
+      const text = (id: string) => made.units.find(unit => unit.id === id)!.text;
+      const reply = serve(made, careful(made), [hold], [minutes]);
+      expect(assess(made, { ...reply, stray: [text(cover)] })).toEqual({ status: 'REFUSED', reason: 'STRAY', unit: cover });
+      expect(assess(made, { ...reply, stray: ['Something that no statement says.'] })).toEqual({ status: 'SUPPORTED' });
+      expect(assess(made, { ...reply, parts: reply.parts.map(row => ({ ...row, units: row.units.map(text) })) })).toEqual({ status: 'SUPPORTED' });
     });
 
     it('holds a strict answer to the lines that the reading found, and takes what has no place in any other out by the word of the review', () => {

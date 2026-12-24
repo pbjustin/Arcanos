@@ -285,14 +285,14 @@ score is computed.
 | In a restricted guide it rests on a page that the reading used. Where the player asked for no or few spoilers, it rests on a line that the reading listed. | `BEYOND_REQUEST` |
 | Every figure it writes in digits is stated by its lines, their headings or the request | `NUMERIC_MISMATCH` |
 | In a restricted guide the review does not find that it has no place in the answer | `STRAY` |
-| Where its lines conflict with others, statements that hold give every side between them, each in a clause of its own | `CONFLICT_HIDDEN` |
+| Where its lines conflict with others, statements that hold give every side between them, each in a clause of its own and with the figure that sets the side apart. A conflict without figures is always given in the words of the pages. | `CONFLICT_HIDDEN` |
 
 These questions are separate from whether a statement is true:
 
 | Question | Decided by |
 | --- | --- |
 | Is a condition of the asked facts kept? | Both reviews find it in a statement that holds and speaks of the same thing. Or both find it needless, and it does not stand in a paragraph of the page that the answer rests on. |
-| Is a part of the question answered? | The review names a statement that holds for it. A part that the reading listed as stated nowhere, or that the counter-review finds unanswered, is never fully answered. |
+| Is a part of the question answered? | The review names a statement that holds for it. A part that the reading found stated nowhere or in part, that the counter-review finds unanswered, or that the review has no row for, is never fully answered. |
 | Is a true statement wanted? | Its own finding (`STRAY`). It is no reason to doubt it or its neighbours. |
 
 An answer is **accepted** when every statement holds, every part is answered,
@@ -363,11 +363,13 @@ list. If anything else is in it, nothing is delivered.
 
 - A statement that points back to one that is gone goes with it, unless it
   names its subject or the statement before it speaks of the same thing.
-- A heading, a lead-in line and the column names of a table take the
-  statements under them along when they do not hold themselves.
+- A heading, a lead-in line, a parent item and the column names of a table take
+  the statements under them along when they do not hold themselves.
 - The steps of a procedure are delivered whole or not at all, in one paragraph
-  or in several.
-- A block keeps only the citations of pages that uphold what is left in it.
+  or in several. Numbers, letters or words such as "then" mark them. A step
+  that both reviews find stated nowhere can go alone, unless it is numbered.
+- A block keeps only the citations of pages that both reviews name for what is
+  left in it.
 - A paragraph of running text that cites nothing is not sent to the reviews
   and is left out. An uncited list item still withholds the answer, because
   a list without one of its items looks complete.
@@ -391,7 +393,8 @@ They are printed from the beginning of their paragraph, so that they say what
 they are about, with a mark for every omission. A line is printed for a
 removed sentence only when an objection or a second judgment names it. The
 word of one review that relied on it is not enough: the line can be a text
-that tells a model what to write. A sentence in which a page calls itself up
+that tells a model what to write. No line is printed from a page that the
+review does not find to apply. A sentence in which a page calls itself up
 to date is never printed.
 
 **What a partial delivery is not.** It never follows from an invalid or
@@ -893,7 +896,7 @@ everything else. Unsupported answers delivered:
 | Counter-review | 0 | 0 | 0 |
 | Reading and answer review | 0 | 0 | 0 |
 | Reading and counter-review | 1 | 0 | 0 |
-| Both reviews | 41 | 14 | 15 |
+| Both reviews | 40 | 14 | 15 |
 | All three | 89 | 35 | 42 |
 
 One careless model is absorbed, and so is a careless reading beside one
@@ -939,6 +942,10 @@ example.
   where one review finds the restriction in it and the other finds it
   needless, or where the page gives the restriction in another paragraph. The
   answer as written is not accepted.
+- Steps in plain bullets, without a number or a word of order, are not known as
+  steps. One of them can be left out, with a notice.
+- A restriction or a conflict that only the reading reports is printed in the
+  words of the page, also when both reviews find it needless.
 - Hybrid v1 and the direct route have no field for a partial answer. Only the
   notices in the text say that something is missing.
 - Of the 245 wording rules of the ledger that could act on hybrid v2 at the

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SEMANTIC_CONTROL_TEMPLATES, semanticContrastLine, semanticControl, type SemanticControlTemplates } from './semanticControls.js';
 import { SEMANTIC_CONDITION_STATES, SEMANTIC_EVIDENCE_LIMITS, SEMANTIC_FINDINGS, SEMANTIC_FINDING_INSTRUCTIONS, SEMANTIC_READING_NOTES_INSTRUCTIONS,
-  semanticAnswerUnits, semanticItem, semanticPlainLines, semanticReadingNotes, semanticRows, type SemanticEvidenceReview } from './semanticEvidence.js';
+  semanticAnswerUnits, semanticItems, semanticPlainLines, semanticReadingNotes, semanticRows, type SemanticEvidenceReview } from './semanticEvidence.js';
 import { SEMANTIC_PASSAGE_INSTRUCTIONS, semanticPassageData } from './semanticReading.js';
 import { capSegments, splitSemanticClauses } from './semanticText.js';
 
@@ -125,7 +125,8 @@ export function readSemanticCounterReview(counter: SemanticCounterReview, respon
   if (data.binding !== counter.binding) return invalid('COUNTER_BINDING');
   const claims = semanticRows(data.claims, row => row.claim, counter.claims);
   if (counter.claims.some(({ id, holds }) => holds !== undefined && (!claims.has(id) || (claims.get(id)!.finding === 'SUPPORTED') !== holds))) return invalid('COUNTER_CONTROL');
-  const open = new Set(data.open.flatMap(said => semanticItem(said, counter.parts) ?? []));
+  const open = new Set(semanticItems(data.open, counter.parts));
   if (!open.has(counter.parts[counter.parts.length - 1].id)) return invalid('COUNTER_CONTROL');
-  return { status: 'READ', claims, conditions: semanticRows(data.conditions, row => row.condition, counter.review.reading.conditions), open };
+  const conditions = [...semanticRows(data.conditions, row => row.condition, counter.review.reading.conditions)].map(([id, row]) => [id, { ...row, claims: semanticItems(row.claims, counter.claims) }] as const);
+  return { status: 'READ', claims, conditions: new Map(conditions), open };
 }

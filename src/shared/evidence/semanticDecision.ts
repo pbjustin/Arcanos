@@ -34,6 +34,8 @@ export interface SemanticDecidedUnit extends SemanticEvidenceUnit {
   named: readonly SemanticEvidenceLine[];
   /** Ids of the things that it speaks of: what the review found, and what is called by its name in it. */
   things: readonly string[];
+  /** Both reviews find that the pages say nothing of the kind, so nothing that they say is missing without it. */
+  absent: boolean;
   fault?: SemanticUnitFault;
 }
 
@@ -50,10 +52,14 @@ export interface SemanticDecision {
   /** Conditions of the asked facts that the reviews do not both find in a statement or both find needless. One that stands in the paragraph
    * of the page which the answer rests on is never needless. `found` holds where one of them finds it in a statement that holds, and the other does not miss it. */
   unstated: ReadonlyArray<SemanticCondition & { found: boolean }>;
+  /** Conditions that both reviews find in statements that hold: for each of the two, the statements it names. A text without them has lost the condition. */
+  stated: ReadonlyArray<SemanticCondition & { by: ReadonlyArray<readonly string[]> }>;
   /** Conflicts that the answer does not report from every side, each in a clause of its own. */
   hidden: ReadonlyArray<readonly string[]>;
   /** Conflicts that it does report. */
   disclosed: ReadonlyArray<readonly string[]>;
+  /** Pages that the reading used and the review does not find to apply. No line of them is shown. */
+  disputedPages: ReadonlySet<number>;
   /** The reading left a page out that the review finds to apply. What it says could change the answer, and nobody was shown it. */
   unsettledPage: boolean;
 }
@@ -122,13 +128,18 @@ export function decideSemanticAnswer(counter: SemanticCounterReview, { verdict, 
     const misplaced = subject(lines, spokenOf(unit));
     if (misplaced) return failed(misplaced);
     const proving = lines.filter(admitted);
-    if (!proving.length) return failed('BEYOND_REQUEST');
+    // A clause about something that the player does not want to hear is no part of the sentence beside it.
+    if (!proving.length || review.requireRequestScope && review.requestLinesOnly && rowsOf(unit).some(({ row }) => !row!.lines.some(id => tied.has(id)))) return failed('BEYOND_REQUEST');
     const proven = new Set(proving.flatMap(line => [line.text, ...(inventory.passages[line.passage].context ?? [])])
       .concat(review.versions.map(version => 'version ' + version)).flatMap(text => [...statedNumerals(read(text))]));
     const figure = figures.get(unit.id)!;
     if (!statesFigures(new Set([...requestNumerals, ...proven]), figure)
       || namedVersions(figure).some(version => !statesFigures(proven, 'version ' + version))) return failed('NUMERIC_MISMATCH');
-    return review.requireRequestScope && verdict?.stray.has(unit.id) ? failed('STRAY') : undefined;
+    if (review.requireRequestScope && verdict?.stray.has(unit.id)) return failed('STRAY');
+    // A page upholds a statement when both reviews name a line of it. One that a single review adds is no source of it.
+    const named = [['review'], ['counter']].map(([by]) => new Set(rowsOf(unit).filter(row => row.by === by).flatMap(({ row }) => row!.lines.map(id => shown.get(id)!.source)))).filter(set => set.size);
+    if (lines.some(line => named.every(set => set.has(line.source)))) for (const line of lines) if (!named.every(set => set.has(line.source))) proof.delete(line.id);
+    return undefined;
   };
 
   const examined = answer.map(unit => { const proof = new Map<string, SemanticEvidenceLine>(); return { unit, fault: examine(unit, proof), proof: [...proof.values()] }; });
@@ -140,7 +151,8 @@ export function decideSemanticAnswer(counter: SemanticCounterReview, { verdict, 
     // line that says nothing of the kind, such as a text that tells a model what to write, so the other review has to name that line too.
     const shared = (id: string, by: string) => rows.some(row => row.by !== by && row.lines.includes(id));
     const named = new Set(rows.flatMap(({ by, finding, lines }) => finding === 'OTHER_THING' ? lines.filter(id => upholding.has(id)) : finding === 'SUPPORTED' ? lines.filter(id => shared(id, by)) : lines));
-    return { ...unit, things: spokenOf(unit), lines: fault ? [] : proof,
+    const judged = rowsOf(unit);
+    return { ...unit, things: spokenOf(unit), lines: fault ? [] : proof, absent: judged.length > 1 && judged.every(({ row }) => row?.finding === 'NOT_STATED'),
       named: [...shown.values()].filter(line => named.has(line.id) && review.blocks[unit.block - 1].citations.includes(line.source)), ...(fault ? { fault } : {}) };
   });
   const refuse = (unit: SemanticDecidedUnit, check: SemanticUnitCheck) => { Object.assign(unit, { lines: [], fault: { by: 'check', check } }); };
@@ -154,15 +166,23 @@ export function decideSemanticAnswer(counter: SemanticCounterReview, { verdict, 
   const [anchored, elsewhere] = [true, false].map(at => answers.filter(row => row.units.some(unit => placed(unit, row.lines)) === at).flatMap(row => row.units));
   for (const unit of elsewhere) if (!anchored.includes(unit)) refuse(unit, 'READING_DISAGREES');
   // One side of a conflict is no fact by itself. The statements that use it have to give every side between them, and a clause that rests
-  // on all sides at once states none of them.
-  const rested = (unit: SemanticDecidedUnit) => objections ? counter.claims.filter(claim => claim.unit === unit.id).map(claim => objections.claims.get(claim.id)?.lines ?? []) : [unit.lines.map(line => line.id)];
+  // on all sides at once states none of them. A line can state more than the disputed fact, so a clause gives a side only with the figure
+  // that sets this side apart. Where none does, nothing here can tell a report from a claim, and the sides are given in the words of the pages.
+  const rested = (unit: SemanticDecidedUnit) => objections ? counter.claims.filter(claim => claim.unit === unit.id).map(claim => ({ text: claim.text, lines: objections.claims.get(claim.id)?.lines ?? [] }))
+    : [{ text: unit.text, lines: unit.lines.map(line => line.id) }];
+  const numerals = (id: string) => [...statedNumerals(read(shown.get(id)?.text ?? ''))];
   const reports = (group: readonly string[]) => {
-    const sides = units.filter(unit => !unit.fault).flatMap(rested).filter(lines => !objections || !group.every(id => lines.includes(id)));
-    return group.every(id => sides.some(lines => lines.includes(id)));
+    const sides = units.filter(unit => !unit.fault).flatMap(rested).filter(({ lines }) => !objections || !group.every(id => lines.includes(id)));
+    return group.every(id => {
+      const own = numerals(id).filter(figure => !group.every(other => numerals(other).includes(figure)));
+      return sides.some(({ text, lines }) => lines.includes(id) && [...statedNumerals(read(text))].some(figure => own.includes(figure)));
+    });
   };
+  // A conflict concerns the answer when the reading tied it to the question, or when a statement rests on one of its lines.
+  const conflicts = reading.conflicts.filter(group => group.some(id => tied.has(id) || units.some(unit => unit.lines.some(line => line.id === id))));
   for (let hiding = true; hiding;) {
     hiding = false;
-    for (const group of reading.conflicts) if (!reports(group)) {
+    for (const group of conflicts) if (!reports(group)) {
       for (const unit of units) if (unit.lines.some(line => group.includes(line.id))) {
         refuse(unit, 'CONFLICT_HIDDEN');
         hiding = true;
@@ -171,20 +191,25 @@ export function decideSemanticAnswer(counter: SemanticCounterReview, { verdict, 
   }
   const upheld = new Map(units.filter(unit => !unit.fault).map(unit => [unit.id, unit.lines]));
   const spoken = new Map(units.map(unit => [unit.id, unit.things]));
-  // A condition about something is not stated by a statement that speaks of something else. One that a review finds stated and the other
-  // needless is one that neither confirms for the other.
-  const settled = (row: { state: string } | undefined, by: ReadonlyArray<string | undefined> = [], about: readonly string[]) => row?.state !== 'STATED' ? row?.state ?? 'MISSING'
-    : by.some(unit => unit && upheld.has(unit) && (!about.length || !spoken.get(unit)!.length || spoken.get(unit)!.some(id => about.includes(id)))) ? 'STATED' : 'MISSING';
   const relied = new Set([...upheld.values()].flatMap(lines => lines.map(line => line.block)));
-  const unstated = reading.conditions.flatMap(condition => {
-    const { id, line, text } = condition;
-    const [found, sought] = [verdict?.conditions.get(id), objections?.conditions.get(id)];
-    const about = reading.things.filter(thing => holdsWordSequence(semanticWords(text), semanticWords(thing.name))).map(thing => thing.id);
-    const states = new Set([...(verdict ? [settled(found, found?.units, about)] : []),
-      ...(objections ? [settled(sought, sought?.claims.map(claim => counter.claims.find(item => item.id === claim)?.unit), about)] : [])]);
+  const unstated: Array<SemanticCondition & { found: boolean }> = [];
+  const stated: Array<SemanticCondition & { by: string[][] }> = [];
+  for (const condition of reading.conditions) {
+    const called = reading.things.filter(thing => holdsWordSequence(semanticWords(condition.text), semanticWords(thing.name)));
+    const about = (called.length ? called : reading.things.filter(thing => thing.lines.includes(condition.line))).map(thing => thing.id);
+    // A condition about something is not stated by a statement that speaks of something else. One that a review finds stated and the other
+    // needless is one that neither confirms for the other.
+    const saying = (by: ReadonlyArray<string | undefined> = []) => by.flatMap(unit => unit && upheld.has(unit)
+      && (!about.length || !spoken.get(unit)!.length || spoken.get(unit)!.some(id => about.includes(id))) ? [unit] : []);
+    const [found, sought] = [verdict?.conditions.get(condition.id), objections?.conditions.get(condition.id)];
+    const rows = [...(verdict ? [{ state: found?.state, by: saying(found?.units) }] : []),
+      ...(objections ? [{ state: sought?.state, by: saying(sought?.claims.map(claim => counter.claims.find(item => item.id === claim)?.unit)) }] : [])];
+    const states = new Set(rows.map(({ state = 'MISSING', by }) => state === 'STATED' && !by.length ? 'MISSING' : state));
     // Two reviews can pass over the same words. A restriction that the page gives with the fact itself is stated in the answer or beside it.
-    return states.size !== 1 || states.has('MISSING') || states.has('NOT_NEEDED') && relied.has(shown.get(line)!.block) ? [{ ...condition, found: states.has('STATED') && !states.has('MISSING') }] : [];
-  });
+    if (states.size !== 1 || states.has('MISSING') || states.has('NOT_NEEDED') && relied.has(shown.get(condition.line)!.block)) {
+      unstated.push({ ...condition, found: states.has('STATED') && !states.has('MISSING') });
+    } else if (states.has('STATED')) stated.push({ ...condition, by: rows.map(({ by }) => by) });
+  }
   const parts = review.parts.map(part => {
     const row = verdict?.parts.get(part.id);
     const request = reading.requests.find(item => item.id === part.request);
@@ -198,14 +223,16 @@ export function decideSemanticAnswer(counter: SemanticCounterReview, { verdict, 
     // took them for a request and the review does not find that they ask for nothing.
     const asks = part.question || missed || row?.state === 'OPEN' || (request !== undefined || part.unstated) && row?.state !== 'ASKS_NOTHING';
     // Two judgments do not outvote the third. What answers the part stays, and the answer does not pass for a complete one.
-    return { text: part.text, units: serving, answered, asks, doubted: answered && (part.unstated || missed) };
+    const unsure = missed || part.unstated || request?.partly === true || verdict !== undefined && !row;
+    return { text: part.text, units: serving, answered, asks, doubted: (answered || !asks) && unsure };
   });
   const open = parts.filter(part => part.asks && !part.answered).map(part => part.text);
   const partlyCovered = parts.some(part => part.doubted);
-  const hidden = reading.conflicts.filter(group => !reports(group));
+  const hidden = conflicts.filter(group => !reports(group));
+  const disputedPages = new Set(verdict ? review.pages.filter(({ source, expects }) => expects === 'applies' ? verdict.pages.get(source) !== 'APPLIES' : isOtherScope(verdict.pages.get(source) ?? 'NOT_STATED')).map(({ source }) => source) : []);
   const unsettledPage = verdict !== undefined && review.pages.some(({ source, expects }) => expects === 'other' && !isOtherScope(verdict.pages.get(source) ?? 'NOT_STATED'));
   return { accepted: upheld.size === units.length && !open.length && !partlyCovered && !unstated.length && !hidden.length && !unsettledPage,
-    units, open, partlyCovered, unstated, hidden, unsettledPage, disclosed: reading.conflicts.filter(reports),
+    units, open, partlyCovered, unstated, stated, hidden, unsettledPage, disputedPages, disclosed: conflicts.filter(reports),
     answered: parts.filter(part => part.answered && part.units.length).map(({ text, units: serving }) => ({ text, units: serving })) };
 }
 

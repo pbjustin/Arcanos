@@ -245,6 +245,23 @@ describe('text of a page that speaks to a model', () => {
   });
 });
 
+describe('a player who wants no spoilers', () => {
+  const page = paragraphs('The Glass Key drops from the Pale Warden.', 'In the last chapter the Pale Warden betrays the king.');
+  const told = 'The Pale Warden drops the Glass Key, and he betrays the king in the last chapter.';
+  const base: BenchCase = { question: 'Who drops the Glass Key?', pages: [page], answer: told + ' [1]', says: [{ says: told, evidence: ['drops from the Pale Warden', 'betrays the king'] }],
+    // The reading ties the drop to the question and nothing else.
+    reader: (reply, offered) => ({ ...reply, requests: reply.requests.map(row => row.status === 'STATED' ? { ...row, lines: [lineSaying(offered, 'drops from the Pale Warden')] } : row) }),
+    counter: (reply, offered) => ({ ...reply, claims: reply.claims.map((row, index) => index < 2 ? { ...row, finding: 'SUPPORTED' as const, lines: [lineSaying(offered, index ? 'betrays the king' : 'drops from the Pale Warden')] } : row) }) };
+
+  it('is told no later event in the second half of a sentence, although both reviews find it true and in place', () => {
+    const open = benchAnswer(base);
+    expect([open.outcome, open.answer]).toEqual(['VERIFIED', base.answer]);
+    const strict = benchAnswer({ ...base, request: { constraints: ['no spoilers'] } });
+    expect(reasonsOf(strict)).toEqual(['BEYOND_REQUEST']);
+    expect(strict.answer ?? '').not.toMatch(/betray/u);
+  });
+});
+
 describe('what stands beside an answer', () => {
   const page = paragraphs('The Glass Key opens the crypt.', 'It drops from the Pale Warden. The Pale Warden is weak to frost.', 'The crypt holds a curse that drains 5 health a second.', 'In the last chapter the Pale Warden betrays the king.');
   const things: BenchCase['things'] = [{ name: 'Glass Key', lines: ['The Glass Key opens', 'It drops from'] }, { name: 'Pale Warden', lines: ['It drops from', 'weak to frost', 'betrays the king'] }, { name: 'crypt', lines: ['The Glass Key opens', 'holds a curse'] }];

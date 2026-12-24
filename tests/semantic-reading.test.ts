@@ -305,7 +305,8 @@ describe('semantic reading assessment', () => {
     const unresolved = request({ sources: [SOURCES[0], { ...SOURCES[1], mustName: [['Mark IV']] }] });
     expect(conflicting(['e2', 'e4'], careful(unresolved), unresolved)).toMatchObject({ status: 'STATED', conflicts: [] });
     const aside = withRow(withRow(careful(made), 1, { limits: [] }), 2, { lines: ['e1'] });
-    expect(conflicting(['e3', 'e2'], aside)).toMatchObject({ status: 'STATED', conflicts: [] });
+    // One that the question does not touch is kept as well: a statement of the answer can still rest on one side of it.
+    expect(conflicting(['e3', 'e2'], aside)).toMatchObject({ status: 'STATED', conflicts: [['e3', 'e2']] });
     // Fewer than two lines are no conflict. A line that was never offered is no evidence of one.
     for (const lines of [['e1'], [], ['e1', 'e1'], ['a1', 'e1']]) expect(conflicting(lines)).toMatchObject({ status: 'STATED', conflicts: [] });
     expect(conflicting(['e1', 'e99'])).toEqual(invalid('READING_REFERENCE'));

@@ -46,8 +46,28 @@ const MAX_SHORTENED_CHARS = 700;
 const MAX_ANSWER_CHARS = 12_000;
 /** Faults that say nothing against the truth of a statement. The player did not ask for it. */
 const UNASKED: ReadonlySet<string> = new Set(['STRAY', 'BEYOND_REQUEST']);
-const NUMBERED_ITEM = /^[ \t>*_]*(?:\(?(\d{1,3})[.)]|step\s+#?(\d{1,3})\b)/imu;
+const NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const NUMBERED_ITEM = new RegExp('^[ \\t>*_]*(?:\\(?(\\d{1,3})[.)]|step\\s+#?(\\d{1,3}|' + NUMBER_WORDS.join('|') + ')\\b|\\(?([a-j])\\)\\s)', 'imu');
+/** Which step a line says it is. */
+function stepNumber(text: string): number | undefined {
+  const [, item, step, letter] = NUMBERED_ITEM.exec(text) ?? [];
+  if (letter) return letter.toLowerCase().charCodeAt(0) - 96;
+  const said = item ?? step?.toLowerCase();
+  return said === undefined ? undefined : NUMBER_WORDS.indexOf(said) + 1 || Number(said);
+}
+const HEADING = /^[ \t>]*(?:#{1,6}\s|\*\*[^*\n]+\*\*:?[ \t]*(?:\n|$))/u;
 const LIST_ITEM = /^[ \t>]*(?:[-*+\u2022]\s|\|)/u;
+// These are read only once something is taken out of an answer. A word that is not recognized leaves the other rules, and one that is
+// recognized without need takes a little more out.
+const FIRST_STEP = /^[\s>*_+\-\u2022]*first(?:ly)?\b/iu;
+/** Words that put a statement behind another one, as the next step of the same thing. */
+const GOES_ON = /^[\s>*_+\-\u2022]*(?:and\s+|but\s+)?(?:then|next|after(?:wards?|\s+(?:that|this|which))|second(?:ly)?|third(?:ly)?|finally|last(?:ly)?|once\s+(?:that|this)|when\s+(?:that|this))\b/iu;
+/** A statement that ends in a heading or a colon and leads to what follows. */
+const LEADS_ON = /(?:^|\n)[ \t]*(?:#{1,6}\s[^\n]*|\*\*[^*\n]+\*\*:?|[^\n]*:)\s*$/u;
+/** Words that say what follows when the statement before them is not heeded. */
+const DEPENDS = /^[\s>*_+\-\u2022]*(?:and\s+|but\s+)?(?:otherwise|instead)\b/iu;
+/** Words that open a statement about something that another one names. */
+const POINTS_BACK = /^[\s>*_+\-\u2022]*(?:and\s+|but\s+|so\s+)?(?:it|its|they|their|he|his|she|her|this|that|these|those|both|either|neither|such|otherwise|instead)\b/iu;
 
 type Block = NonNullable<ReturnType<typeof gamingCitedAnswerBlocks>>[number];
 interface Statement { text: string; citations: number[] }
@@ -82,65 +102,158 @@ interface Thread { readonly broken: boolean; readonly last: readonly string[] }
  * Whether a statement can be read without the ones that were left out before
  * it. The review says what it speaks of. What it does not call by its name has
  * to be what the last statement in the text speaks of, and that statement must
- * not speak of anything else that "it" could then point to.
+ * not speak of anything else that "it" could then point to. Where nothing is
+ * known about it, only one that opens a paragraph or is an item of a list is
+ * taken to stand by itself, unless its first word points back.
  */
-function readsAlone({ text, things }: SemanticDecidedUnit, first: boolean, thread: Thread, names: ReadonlyMap<string, string>): boolean {
+function readsAlone({ text, things }: SemanticDecidedUnit, opens: boolean, thread: Thread, names: ReadonlyMap<string, string>): boolean {
   if (!thread.broken) return true;
+  if (DEPENDS.test(text)) return false;
   const spoken = things.filter(id => names.has(id));
-  // Nothing is known about it. A paragraph of its own is taken to stand by itself.
-  if (!spoken.length) return first;
+  if (!spoken.length) return opens && !POINTS_BACK.test(text);
   const words = semanticWords(text);
   const unnamed = spoken.filter(id => !holdsWordSequence(words, semanticWords(names.get(id)!)));
-  return !unnamed.length || unnamed.every(id => thread.last.includes(id)) && thread.last.every(id => spoken.includes(id));
+  // What it does name can be something else than what its first word points to.
+  return !unnamed.length ? !POINTS_BACK.test(text) : unnamed.every(id => thread.last.includes(id)) && thread.last.every(id => spoken.includes(id));
+}
+
+/** Where a statement stands in the text of its block. A long answer has neighbours joined to one statement, which are found one by one. */
+function placeIn(text: string, statement: string, from: number): [start: number, end: number] | undefined {
+  const at = text.indexOf(statement, from);
+  if (at >= 0) return [at, at + statement.length];
+  let [start, end] = [-1, from];
+  for (const part of statement.split('\n').map(row => row.trim()).filter(Boolean)) {
+    const next = text.indexOf(part, end);
+    if (next < 0) return undefined;
+    if (start < 0) start = next;
+    end = next + part.length;
+  }
+  return start < 0 ? undefined : [start, end];
+}
+
+/** How far each statement is set in on its line, for the items of a list that belong to another item. */
+function indents(answer: string, blocks: readonly Block[], units: readonly SemanticDecidedUnit[]): Map<string, number> {
+  const found = new Map<string, number>();
+  let from = 0;
+  for (const block of blocks) {
+    const at = answer.indexOf(block.text, from);
+    if (at >= 0) from = at;
+    let end = 0;
+    for (const unit of units.filter(item => item.block === block.block)) {
+      const place = placeIn(block.text, unit.text, end);
+      if (!place) continue;
+      const [start] = place;
+      end = place[1];
+      const before = (at >= 0 ? answer.slice(0, at) : '') + block.text.slice(0, start);
+      found.set(unit.id, /[ \t]*$/u.exec(before.slice(before.lastIndexOf('\n') + 1))![0].replace(/\t/gu, '    ').length);
+    }
+  }
+  return found;
 }
 
 /**
- * The text of a block without the statements that do not hold. There is none
- * where leaving one out changes what the others say:
- * - a statement below its heading or the column names of its table takes them along;
- * - in running text, a statement that refers to one that is gone goes with it.
+ * The statements of `out` and those that cannot stay without them:
+ * - an item goes with the line that introduces its list, or with the item it is set under, and a line that only points to its items goes
+ *   with the last of them. A heading, a lead-in with a colon and the column names of a table are one statement with the first item below;
+ * - everything under a heading goes with it, because "Do not do this" says what the rest means;
+ * - a statement goes with the one that it points back to, and one that ends in a heading or a colon with the one that this leads to;
+ * - the steps of a procedure go together. One that the pages know nothing of was no step of it, unless its number would be missed.
  */
-function withoutFaults(block: Block, units: readonly SemanticDecidedUnit[], quoted: ReadonlySet<string>, names: ReadonlyMap<string, string>, before: Thread): { text: string; units: string[]; thread: Thread } | undefined {
-  let thread = before;
+function withDependents(units: readonly SemanticDecidedUnit[], out: Iterable<string>, names: ReadonlyMap<string, string>, asked: readonly string[], procedures: Procedures,
+  setIn: ReadonlyMap<string, number>): Set<string> {
+  const gone = new Set(out);
+  for (let before = -1; before !== gone.size;) {
+    before = gone.size;
+    let thread: Thread = { broken: false, last: asked };
+    let lead: SemanticDecidedUnit | undefined;
+    let items: SemanticDecidedUnit[] = [];
+    let untitled = false;
+    const close = () => { if (lead && items.length && POINTS_BACK.test(lead.text) && items.every(item => gone.has(item.id))) gone.add(lead.id); };
+    for (const [index, unit] of units.entries()) {
+      const item = LIST_ITEM.test(unit.text);
+      if (HEADING.test(unit.text)) untitled = gone.has(unit.id);
+      else if (untitled) gone.add(unit.id);
+      if (!item || unit.text.includes('\n')) {
+        close();
+        lead = unit;
+        items = [];
+      } else {
+        const depth = setIn.get(unit.id) ?? 0;
+        const above = items.filter(other => (setIn.get(other.id) ?? 0) < depth).at(-1) ?? lead;
+        if (above && gone.has(above.id)) gone.add(unit.id);
+        items.push(unit);
+      }
+      const leads = LEADS_ON.test(unit.text) && index + 1 < units.length && gone.has(units[index + 1].id);
+      if (leads || !gone.has(unit.id) && !readsAlone(unit, item || unit.block !== units[index - 1]?.block, thread, names)) gone.add(unit.id);
+      thread = gone.has(unit.id) ? { broken: true, last: thread.last } : { broken: false, last: unit.things };
+    }
+    close();
+    const broken = new Set(units.filter(unit => gone.has(unit.id) && procedures.needs(unit)).flatMap(unit => procedures.of(unit) ?? []));
+    for (const unit of units) if (broken.has(procedures.of(unit)!)) gone.add(unit.id);
+  }
+  return gone;
+}
+
+/** The text of a block without the statements that are gone. */
+function textWithout(block: Block, units: readonly SemanticDecidedUnit[], gone: ReadonlySet<string>): { text: string; units: string[] } | undefined {
   let text = '';
   let end = 0;
   let held = false;
-  const kept: SemanticDecidedUnit[] = [];
+  const kept: string[] = [];
   for (const unit of units) {
-    const start = block.text.indexOf(unit.text, end);
-    if (start < 0) return undefined;
-    const gap = block.text.slice(end, start);
-    end = start + unit.text.length;
-    const first = unit === units[0];
-    const item = !first && LIST_ITEM.test(unit.text) && gap.includes('\n');
-    if (unit.fault || quoted.has(unit.id) || !item && !readsAlone(unit, first, thread, names)) {
-      thread = { broken: true, last: thread.last };
-      held = false;
-      if (first && unit.text.includes('\n')) return undefined;
-      continue;
-    }
-    thread = { broken: false, last: unit.things };
-    text += held ? gap + unit.text : (text && (gap.includes('\n') ? '\n' : ' ')) + unit.text;
+    const place = placeIn(block.text, unit.text, end);
+    if (!place) continue;
+    const gap = block.text.slice(end, place[0]);
+    end = place[1];
+    if (gone.has(unit.id)) { held = false; continue; }
+    const own = block.text.slice(...place);
+    text += held ? gap + own : (text && (gap.includes('\n') ? gap.slice(gap.lastIndexOf('\n')) : ' ')) + own;
     held = true;
-    kept.push(unit);
+    kept.push(unit.id);
   }
-  return kept.length ? { text: kept.length === units.length ? block.text : text, units: kept.map(unit => unit.id), thread } : undefined;
+  return kept.length ? { text: kept.length === units.length ? block.text : text, units: kept } : undefined;
 }
 
-/** The blocks that number the steps of one procedure, for each block with a step. A number that does not go on from the last one starts another. */
-function proceduresOf(blocks: readonly Block[]): Map<number, number> {
+interface Procedures {
+  /** The procedure that a statement is a step of. */
+  of(unit: SemanticDecidedUnit): number | undefined;
+  /** Whether the procedure is broken without it. */
+  needs(unit: SemanticDecidedUnit): boolean;
+}
+
+/**
+ * The steps of each procedure, paragraph by paragraph. Steps are numbered, and
+ * a number that does not go on from the last one starts another procedure, or a
+ * word such as "then" or "finally" puts one behind the other. One that opens a
+ * paragraph goes on with the paragraph before it.
+ */
+function proceduresOf(blocks: readonly Block[], units: readonly SemanticDecidedUnit[]): Procedures {
   const found = new Map<number, number>();
+  const counted = new Set<number>();
   let last = 0;
-  let procedure = 0;
-  for (const { block, text } of blocks) {
-    const [, item, step] = NUMBERED_ITEM.exec(text) ?? [];
-    if (!item && !step) continue;
-    const number = Number(item ?? step);
-    if (number <= last) procedure++;
-    found.set(block, procedure);
-    last = number;
+  let count = 0;
+  let numbered = 0;
+  for (const [index, { block, text }] of blocks.entries()) {
+    const number = stepNumber(text);
+    if (number !== undefined) {
+      if (number <= last || !numbered) counted.add(numbered = ++count);
+      found.set(block, numbered);
+      last = number;
+      continue;
+    }
+    const own = units.filter(unit => unit.block === block);
+    const previous = blocks[index - 1]?.block;
+    if (previous !== undefined && own.length && GOES_ON.test(own[0].text)) {
+      if (!found.has(previous)) found.set(previous, ++count);
+      found.set(block, found.get(previous)!);
+    } else if (own.length > 1 && own.some((unit, at) => at > 0 && GOES_ON.test(unit.text)) || own.some(unit => FIRST_STEP.test(unit.text))) found.set(block, ++count);
   }
-  return found;
+  // What stands between two numbered steps belongs to them.
+  for (const id of counted) {
+    const own = [...found].filter(([, procedure]) => procedure === id).map(([block]) => block);
+    for (const { block } of blocks) if (block > Math.min(...own) && block < Math.max(...own)) found.set(block, id);
+  }
+  return { of: unit => found.get(unit.block), needs: unit => !unit.absent || counted.has(found.get(unit.block)!) };
 }
 
 /** Decide what is delivered of an answer whose two reviews could be used. Nothing means that it is withheld. */
@@ -150,26 +263,45 @@ export function composeGamingDelivery(input: DeliveryInput): GamingDelivery | un
   const { inventory, reading } = review;
   const names = new Map(reading.things.map(thing => [thing.id, thing.name]));
   // The steps of a procedure are a whole, in one paragraph or in several.
-  const procedures = proceduresOf(blocks);
-  const damaged = new Set(decision.units.filter(unit => unit.fault).map(unit => procedures.get(unit.block)));
+  const procedures = proceduresOf(blocks, decision.units);
+  const damaged = new Set(decision.units.filter(unit => unit.fault && procedures.needs(unit)).map(unit => procedures.of(unit)));
   const lineOf = new Map(inventory.lines.map(line => [line.id, line]));
   const restricted = (condition: string) => reading.requests.filter(request => request.conditions.includes(condition));
-  const unstated = decision.unstated.filter(condition => restricted(condition.id).some(request => decision.answered.some(part => part.text === request.asks)));
+  /** Whether something that these statements say is what the condition restricts: they answer its request or rest on its place of the page. */
+  const bearsOn = (condition: { id: string; line: string }, parts: readonly string[], statements: readonly SemanticDecidedUnit[]) => restricted(condition.id).some(request => parts.includes(request.asks)
+    || statements.some(unit => unit.lines.some(line => request.lines.includes(line.id)))) || statements.some(unit => unit.lines.some(line => line.block === lineOf.get(condition.line)!.block));
+  const unstated = decision.unstated.filter(condition => bearsOn(condition, decision.answered.map(part => part.text), decision.units));
   // One paragraph of the page gives these facts together with a condition that nobody found in the answer. A statement of one can be true as
   // far as it goes or deny the condition, and the reviews passed over that once already. The page says it whole, so its words take the place
   // of the statement.
   const besideLimit = (line: SemanticEvidenceLine) => unstated.filter(condition => !condition.found && lineOf.get(condition.line)!.block === line.block);
   const limited = decision.units.filter(unit => !unit.fault && unit.lines.some(line => besideLimit(line)
     .some(condition => condition.line === line.id || restricted(condition.id).some(request => request.lines.includes(line.id)))));
-  const quotable = new Set(limited.map(unit => procedures.get(unit.block)).filter(procedure => procedure !== undefined && !damaged.has(procedure)));
-  const quoted = new Set([...limited, ...decision.units.filter(unit => !unit.fault && quotable.has(procedures.get(unit.block)))]
-    .filter(unit => !procedures.has(unit.block) || quotable.has(procedures.get(unit.block))).map(unit => unit.id));
+  const quotable = new Set(limited.map(unit => procedures.of(unit)).filter(procedure => procedure !== undefined && !damaged.has(procedure)));
+  const quoted = new Set([...limited, ...decision.units.filter(unit => !unit.fault && quotable.has(procedures.of(unit)))]
+    .filter(unit => procedures.of(unit) === undefined || quotable.has(procedures.of(unit))).map(unit => unit.id));
   const asked = semanticWords(input.question);
-  let thread: Thread = { broken: false, last: [...names].filter(([, name]) => holdsWordSequence(asked, semanticWords(name))).map(([id]) => id) };
+  const setIn = indents(input.answer, blocks, decision.units);
+  const tied = new Set([...reading.requests.flatMap(request => request.lines), ...reading.conditions.map(condition => condition.line)]);
+  // No page can say that it is still up to date, so no such sentence is printed. Where the player wants no spoilers, only what the reading
+  // tied to the question is.
+  const showable = (line: SemanticEvidenceLine) => !decision.disputedPages.has(line.source) && (!review.requestLinesOnly || tied.has(line.id)) && !gamingAnswerClaimsVerifiedCurrentness(line.text);
+  const sidesOf = (group: readonly string[]) => inventory.lines.filter(line => group.includes(line.id));
+  // A side is given like any other words of a page: from the start of its paragraph, and with what that paragraph restricts it to.
+  const sideText = (side: SemanticEvidenceLine) => showable(side) ? printLines(inventory.lines, [side.id, ...reading.conditions.map(condition => condition.line).filter(id => lineOf.get(id)!.block === side.block)], showable)?.[0].text : undefined;
+  const reportable = (group: readonly string[]) => sidesOf(group).every(line => sideText(line) !== undefined);
+  const without = (out: Iterable<string>) => withDependents(decision.units, out, names, [...names].filter(([, name]) => holdsWordSequence(asked, semanticWords(name))).map(([id]) => id), procedures, setIn);
+  const told = (id: string) => decision.units.some(unit => !gone.has(unit.id) && unit.lines.some(line => line.id === id));
+  let gone = without(decision.units.filter(unit => unit.fault || quoted.has(unit.id) || !setIn.has(unit.id)).map(unit => unit.id));
+  // An answer that reported a conflict can have lost one side of it. Where the server cannot report both, the other side goes too.
+  for (;;) {
+    const halved = decision.disclosed.filter(group => !group.every(told) && !reportable(group)).flat();
+    const more = decision.units.filter(unit => !gone.has(unit.id) && unit.lines.some(line => halved.includes(line.id)));
+    if (!more.length) break;
+    gone = without([...gone, ...more.map(unit => unit.id)]);
+  }
   const written = blocks.flatMap(block => {
-    const units = decision.units.filter(unit => unit.block === block.block);
-    const left = procedures.has(block.block) && damaged.has(procedures.get(block.block)) ? undefined : withoutFaults(block, units, quoted, names, thread);
-    thread = left?.thread ?? { broken: true, last: thread.last };
+    const left = textWithout(block, decision.units.filter(unit => unit.block === block.block), gone);
     if (!left) return [];
     const used = new Set(decision.units.filter(unit => left.units.includes(unit.id)).flatMap(unit => unit.lines.map(line => line.source)));
     // A citation says which page upholds the text. One that upholds nothing in it says something else.
@@ -180,11 +312,10 @@ export function composeGamingDelivery(input: DeliveryInput): GamingDelivery | un
   /** What the delivered text says, in the words of the answer or of the page. */
   const given = decision.units.filter(unit => kept.has(unit.id) || quoted.has(unit.id));
   const places = new Set(given.flatMap(unit => unit.lines.map(line => line.block)));
-  const tied = new Set([...reading.requests.flatMap(request => request.lines), ...reading.conditions.map(condition => condition.line)]);
 
   const answered = decision.answered.filter(part => part.units.some(id => given.some(unit => unit.id === id))).map(part => part.text);
-  const conflicts = [...decision.hidden, ...decision.disclosed.filter(group => !group.every(id => upheld.some(unit => unit.lines.some(line => line.id === id))))]
-    .map(group => inventory.lines.filter(line => group.includes(line.id)).sort((left, right) => input.sourceLabels[left.source - 1].weight - input.sourceLabels[right.source - 1].weight));
+  const conflicts = [...decision.hidden, ...decision.disclosed.filter(group => !group.every(told))].filter(reportable)
+    .map(group => sidesOf(group).sort((left, right) => input.sourceLabels[left.source - 1].weight - input.sourceLabels[right.source - 1].weight));
   // A conflict that the server reports is what the pages have to say about the part of the question that it concerns.
   const reported = reading.requests.filter(request => conflicts.some(lines => lines.some(line => request.lines.includes(line.id)))).map(request => request.asks);
   if (!answered.length && !reported.length) return undefined;
@@ -196,14 +327,14 @@ export function composeGamingDelivery(input: DeliveryInput): GamingDelivery | un
   // A condition that nobody stated, and what the page says where a removed sentence stood beside one that stays: it may have limited it.
   // What restricts a statement can also stand in text beside the lines. Its line alone would then say again what was removed.
   const elsewhere = (unit: SemanticDecidedUnit) => input.comparedFurther && unit.fault !== undefined && unit.fault.by !== 'check' && unit.fault.finding === 'CONDITION_MISSING';
-  // No page can say that it is still up to date, so no such sentence is repeated after it. Where the player wants no spoilers, only what the
-  // reading tied to the question is.
-  const showable = (line: SemanticEvidenceLine) => (!review.requestLinesOnly || tied.has(line.id)) && !gamingAnswerClaimsVerifiedCurrentness(line.text);
   const standing = (unit: SemanticDecidedUnit) => !quoted.has(unit.id) ? unit.named.filter(line => places.has(line.block))
-    : procedures.has(unit.block) ? unit.lines : unit.lines.filter(line => besideLimit(line).length);
+    : procedures.of(unit) !== undefined ? unit.lines : unit.lines.filter(line => besideLimit(line).length);
   const restoring = removed.filter(unit => !UNASKED.has(checkOf(unit) ?? '') && !elsewhere(unit)).flatMap(unit => standing(unit).filter(showable).map(line => ({ line, at: unit.block })));
-  const wanted = new Set([...unstated.filter(condition => restricted(condition.id).some(request => answered.includes(request.asks))).map(condition => condition.line),
-    ...restoring.map(({ line }) => line.id)]);
+  // A condition can also go with the statement that stated it.
+  const lost = decision.stated.filter(condition => condition.by.some(units => !units.some(id => kept.has(id))));
+  const missing = [...unstated, ...lost].filter(condition => bearsOn(condition, answered, given)).map(condition => lineOf.get(condition.line)!);
+  if (!missing.every(showable)) return undefined;
+  const wanted = new Set([...missing, ...restoring.map(({ line }) => line)].map(line => line.id));
   const texts = written.map(row => semanticWords(row.text));
   /** These lines as they are printed, or nothing where they are too long or too many. What the text already repeats word for word needs no second time. */
   const print = (ids: Iterable<string>) => {
@@ -212,13 +343,16 @@ export function composeGamingDelivery(input: DeliveryInput): GamingDelivery | un
   };
   let statements = print(wanted);
   if (!statements) return undefined;
-  // A statement that went without a fault of its own is upheld like any other. The page says the same by itself, as far as there is room.
-  // The steps that are left of a procedure would pass for all of it.
+  // A statement that went without a fault of its own is upheld like any other. The page says the same by itself, as far as there is room:
+  // all the steps of a procedure or none of them, and none where one has a fault.
   for (const unit of removed) {
-    const more = unit.fault || damaged.has(procedures.get(unit.block) ?? NaN) || !unit.lines.every(showable) ? undefined : print([...wanted, ...unit.lines.map(line => line.id)]);
+    const procedure = procedures.of(unit);
+    const together = procedure === undefined ? [unit] : decision.units.filter(other => procedures.of(other) === procedure);
+    const lines = unit.fault || damaged.has(procedure) && procedure !== undefined ? [] : together.flatMap(other => other.lines.map(line => ({ line, at: other.block })));
+    const more = lines.length && lines.every(({ line }) => showable(line)) ? print([...wanted, ...lines.map(({ line }) => line.id)]) : undefined;
     if (!more) continue;
     statements = more;
-    for (const line of unit.lines) { wanted.add(line.id); restoring.push({ line, at: unit.block }); }
+    for (const row of lines) { wanted.add(row.line.id); restoring.push(row); }
   }
   /** The last paragraph with one of these statements. */
   const paragraphOf = (units: readonly string[]) => Math.max(0, ...written.filter(row => row.units.some(id => units.includes(id))).map(row => row.block.block));
@@ -230,7 +364,7 @@ export function composeGamingDelivery(input: DeliveryInput): GamingDelivery | un
   const printed: Array<{ at: number; rows: Statement[] }> = [
     ...statements.map(({ text, source, block }) => ({ at: restoring.find(({ line }) => line.block === block)?.at || besideOf(inventory.lines.filter(line => line.block === block)) || Infinity,
       rows: [{ text: 'The source states: ' + text, citations: [source] }] })),
-    ...conflicts.map(lines => ({ at: replaced.find(unit => rests(unit, lines))?.block ?? (besideOf(lines) || Infinity), rows: printConflict(lines, input.sourceLabels) }))];
+    ...conflicts.map(lines => ({ at: replaced.find(unit => rests(unit, lines))?.block ?? (besideOf(lines) || Infinity), rows: printConflict(lines.map(line => ({ source: line.source, text: sideText(line)! })), input.sourceLabels) }))];
 
   const open = decision.open.filter(part => !reported.includes(part))
     .concat(decision.answered.filter(part => !answered.includes(part.text) && !reported.includes(part.text)).map(part => part.text));
@@ -259,12 +393,12 @@ export function composeGamingDelivery(input: DeliveryInput): GamingDelivery | un
 }
 
 /** The sides of a conflict, each in the words of its page and with what is known about that page. The server does not say which side is right. */
-function printConflict(lines: readonly SemanticEvidenceLine[], labels: DeliveryInput['sourceLabels']): Statement[] {
+function printConflict(lines: ReadonlyArray<{ source: number; text: string }>, labels: DeliveryInput['sourceLabels']): Statement[] {
   const onePage = lines.every(line => line.source === lines[0].source);
   return lines.map(({ source, text }, index) => {
     const { name, official } = labels[source - 1];
     const page = onePage ? index ? 'It also' : 'It' : (official ? 'The ' : index ? 'Another ' : 'A ') + name;
-    return { citations: [source], text: (index ? '' : (onePage ? PAGE_DISAGREES : SOURCES_DISAGREE) + ' ') + page + ' states: ' + quoted(text) };
+    return { citations: [source], text: (index ? '' : (onePage ? PAGE_DISAGREES : SOURCES_DISAGREE) + ' ') + page + ' states: ' + text };
   });
 }
 
