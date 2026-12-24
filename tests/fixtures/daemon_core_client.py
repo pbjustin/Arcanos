@@ -18,7 +18,7 @@ def outcome(response, describe_failure, *, accepted):
                 "tokens": value.tokens_used, "model": value.model, "presentation": value.presentation}
     failure = describe_failure(response.error)
     return {"accepted": accepted, "state": failure.state, "code": failure.code, "status": failure.status_code,
-            "guidance": failure.guidance, "request_id": failure.request_id}
+            "guidance": failure.guidance, "request_id": failure.request_id, "job_id": failure.job_id}
 
 
 def main(daemon_root, base_url):
@@ -35,7 +35,7 @@ def main(daemon_root, base_url):
     results = []
     for call in json.load(sys.stdin):
         response = client.request_core_conversation(
-            call["messages"], call.get("metadata"), job_backed=call.get("jobBacked", False),
+            call["messages"], call.get("metadata"), job_backed=call.get("jobBacked", False), inline=call.get("inline", False),
         )
         accepted = response.error is not None and response.error.kind == "pending"
         deadline = time.monotonic() + 20

@@ -70,9 +70,14 @@ const forbidExcept = (exports: Array<[string, unknown]>, allowed: Record<string,
   ...allowed,
 });
 
+/** Store a value as PostgreSQL's JSONB does: keys by length, then by bytes. Readers must not rely on their order. */
+const jsonb = (value: unknown): unknown => (Array.isArray(value) ? value.map(jsonb)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.entries(JSON.parse(JSON.stringify(value)) as object)
+    .sort(([a], [b]) => a.length - b.length || (a < b ? -1 : 1)).map(([key, item]) => [key, jsonb(item)])) : value);
 const jobs = new Map<string, JobData>();
 const jobIds: string[] = [];
 let jobStorageAvailable = true;
+let jobStorageDelayMs = 0;
 class JobRepositoryUnavailableError extends Error {}
 jest.unstable_mockModule('@core/db/index.js', () => forbidExcept(exportNames.database, {
   loadMemory: durableMemory.load, saveMemory: durableMemory.save,
@@ -84,6 +89,7 @@ jest.unstable_mockModule('@core/db/repositories/jobRepository.js', () => forbidE
   IdempotencyKeyConflictError: class extends Error {}, JobRepositoryUnavailableError,
   findOrCreateGptJob: async (options: FindOrCreateGptJobOptions) => {
     if (!jobStorageAvailable) throw new JobRepositoryUnavailableError('Synthetic job storage outage');
+    await new Promise(resolve => setTimeout(resolve, jobStorageDelayMs));
     const now = new Date();
     const job: JobData = {
       id: randomUUID(), worker_id: options.workerId, job_type: 'gpt', claim_generation: '1',
@@ -102,7 +108,7 @@ jest.unstable_mockModule('@core/db/repositories/jobRepository.js', () => forbidE
   updateClaimedJobTerminal: async (id: string, status: string, options: UpdateClaimedJobTerminalOptions) => {
     const job = jobs.get(id);
     if (!job || job.last_worker_id !== options.fence.workerId || job.claim_generation !== options.fence.claimGeneration) return null;
-    Object.assign(job, { status, output: structuredClone(options.output), completed_at: new Date(), updated_at: new Date() });
+    Object.assign(job, { status, output: jsonb(options.output), completed_at: new Date(), updated_at: new Date() });
     if (options.errorMessage) job.error_message = options.errorMessage;
     return job;
   },
@@ -170,10 +176,10 @@ async function withBackend<T>(run: (baseUrl: string) => Promise<T>, before?: exp
 }
 
 interface Turn { role: 'user' | 'assistant'; content: string }
-interface Call { messages: Turn[]; metadata?: Record<string, unknown>; jobBacked?: boolean }
+interface Call { messages: Turn[]; metadata?: Record<string, unknown>; jobBacked?: boolean; inline?: boolean }
 interface Outcome {
   accepted: boolean; text?: string; incomplete?: boolean; tokens?: number; model?: string; presentation?: string;
-  state?: string; code?: string; status?: number; guidance?: string; request_id?: string;
+  state?: string; code?: string; status?: number; guidance?: string; request_id?: string; job_id?: string;
 }
 const ask = (content: string): Turn[] => [{ role: 'user', content }];
 
@@ -217,7 +223,7 @@ const jobReads = () => observed.filter(row => row.path.startsWith('/jobs/'));
 const providerInputs = () => provider.mock.calls.map(([request]) => JSON.stringify(request.input));
 
 beforeEach(() => {
-  observed = []; jobs.clear(); jobIds.length = 0; jobStorageAvailable = true; durableMemory.reset();
+  observed = []; jobs.clear(); jobIds.length = 0; jobStorageAvailable = true; jobStorageDelayMs = 0; durableMemory.reset();
   respond = respondFromObservedInput; provider.mockClear(); forbiddenIO.mockClear();
 });
 afterEach(() => { expect(forbiddenIO).not.toHaveBeenCalled(); });
@@ -228,10 +234,15 @@ const COMPLEX_QUESTION = 'Compare three database indexing strategies for a write
   + 'tradeoffs step by step, and recommend one with justification.';
 const distinctParagraphs = (count: number) =>
   Array.from({ length: count }, (_, index) => `Paragraph ${index} covers a distinct point about topic ${index * 7}.`).join('\n\n');
+const MAY_BE_ACCEPTED = 'The question may already have been accepted, so asking again can generate a second answer.';
 const PRIVATE_DRAFT = '<analysis_output>private working notes</analysis_output>';
 const cutOff = (reason: string) => (request: SyntheticResponsesRequest) =>
   reply(request, 'Only the first half of an', { status: 'incomplete', incomplete_details: { reason } });
 const cutShort = cutOff('max_output_tokens');
+/** Never finish the reasoning stage, so that Core falls back to a short direct answer and says so. */
+const stallReasoning = (otherwise: (request: SyntheticResponsesRequest) => Reply | Promise<Reply>) =>
+  async (request: SyntheticResponsesRequest) =>
+    (request.text?.format?.name?.startsWith('trinity_structured_reasoning') ? new Promise<Reply>(() => {}) : otherwise(request));
 
 describe('Core conversation contract', () => {
   it.each(modes)('answers ordinary wording in Core, whatever the words are (%s)', async (_label, jobBacked) => {
@@ -312,7 +323,7 @@ describe('Core conversation contract', () => {
     forbiddenIO.mockClear();
   }, 60_000);
 
-  it('marks an answer above the public size limit, and never polls for one it cannot read', async () => {
+  it('marks a direct answer above the size limit, and reports one from a job, whose origin the cut hides', async () => {
     const long = distinctParagraphs(700);
     respond = async request => {
       if (conversations().length === 3) await new Promise(resolve => setTimeout(resolve, 900));
@@ -322,31 +333,79 @@ describe('Core conversation contract', () => {
       { messages: ask('What is gravity?') }, { messages: ask('What is light?'), jobBacked: true },
       { messages: ask('What is magnetism?'), jobBacked: true },
     ]);
-    for (const shortened of [direct, jobBacked]) {
-      expect(shortened).toMatchObject({ accepted: false, incomplete: true });
-      expect(long.startsWith(shortened.text!.slice(0, 5_000))).toBe(true);
-    }
+    expect(direct).toMatchObject({ accepted: false, incomplete: true });
+    expect(long.startsWith(direct.text!.slice(0, 5_000))).toBe(true);
+    // In time or later, a job's cut reply is reported the same way, and nothing polls for a better one.
+    expect(jobBacked).toMatchObject({ accepted: false, state: 'result_unavailable', job_id: jobIds[0] });
     expect(unreadable).toMatchObject({ accepted: true, state: 'result_unavailable' });
+    expect([jobBacked.text, unreadable.text]).toEqual([undefined, undefined]);
     expect(provider).toHaveBeenCalledTimes(3);
   }, 60_000);
 
-  it.each(modes)('never shows operator output as an answer, whatever its size is (%s)', async (_label, jobBacked) => {
+  it.each(modes)('keeps an answer that quotes operational text, because wording is not evidence (%s)', async (_label, jobBacked) => {
+    const quoted = [
+      'A notice looks like this: {"ok":true,"handledBy":"gpt-access-dispatch","statusCode":200}.',
+      'The console prints "Request rejected" when the backend read a message as a system operation and refused it.',
+    ];
+    respond = request => reply(request, quoted[JSON.stringify(request.input).includes('second') ? 1 : 0]);
+    const outcomes = await converse(['What does the first notice look like?', 'What does the second notice say?']
+      .map(question => ({ messages: ask(question), jobBacked })));
+    expect(outcomes.map(outcome => [outcome.text, outcome.incomplete])).toEqual(quoted.map(text => [text, false]));
+  }, 60_000);
+
+  it('gets an inline answer for a caller that cannot use a job, even from a backend that prefers jobs', async () => {
+    process.env.GPT_ROUTE_ASYNC_CORE_DEFAULT = 'true';
+    respond = async request => { await new Promise(resolve => setTimeout(resolve, 900)); return reply(request, 'Answered in this reply.'); };
     try {
-      for (const areas of [1, 12]) {
-        // The size limit cuts the larger reply and removes every marker that the client reads in the smaller one.
-        configureArcanosCoreOperatorDispatch(async () => ({
-          statusCode: 200, plan: { action: 'synthetic.inspect', source: 'rules' }, policy: { status: 'allowed' },
-          payload: Object.fromEntries(Array.from({ length: areas }, (_, index) => [`area${index}`, 'private observation '.repeat(300)])),
-        }));
+      const [preferred, inline] = await converse([{ messages: ask('What is gravity?') }, { messages: ask('What is light?'), inline: true }]);
+      expect(preferred.accepted).toBe(true);
+      expect(inline).toMatchObject({ accepted: false, text: 'Answered in this reply.', incomplete: false });
+      expect(conversations().map(row => row.status)).toEqual([202, 200]);
+    } finally {
+      delete process.env.GPT_ROUTE_ASYNC_CORE_DEFAULT;
+    }
+  }, 60_000);
+
+  it.each([
+    ['direct', false, 0], ['from a job in time', true, 0], ['from a job that is read later', true, 900],
+  ] as const)('never shows operator output as an answer, whatever its size or wording is (%s)', async (_label, jobBacked, delay) => {
+    // The size limit cuts the larger replies and removes every marker that the client reads in the smaller ones.
+    const areas = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, index) => [`area${index}`, 'private observation '.repeat(300)]));
+    const payloads: Array<Record<string, unknown>> = [
+      areas(1), { message: 'Everything is running normally.', ...areas(1) },
+      areas(12), { message: 'Everything is running normally.', ...areas(12) },
+      // The keys of a genuine dispatch result, whose plan precedes the handler's name in stored JSON.
+      { ok: true, plan: { action: 'queue.inspect', reason: 'private observation '.repeat(20) }, policy: { status: 'allowed' }, result: areas(12) },
+    ];
+    try {
+      for (const payload of payloads) {
+        configureArcanosCoreOperatorDispatch(async () => {
+          await new Promise(resolve => setTimeout(resolve, delay));
+          return { statusCode: 200, plan: { action: 'synthetic.inspect', source: 'rules' }, policy: { status: 'allowed' }, payload };
+        });
         const [outcome] = await converse([{ messages: ask('What is gravity?'), jobBacked }]);
-        expect(outcome).toMatchObject({ state: 'request_rejected', status: 200 });
+        const cut = Object.keys(payload).length > 5 || 'result' in payload;
+        // A direct notice stays recognizable when it is cut. One from a job does not, so its origin is reported as unknown.
+        expect(outcome).toMatchObject({ accepted: delay > 0, state: cut && jobBacked ? 'result_unavailable' : 'request_rejected' });
         expect(outcome.text).toBeUndefined();
       }
-      expect(conversations().map(row => row.sent?._route.truncated)).toEqual([undefined, true]);
       expect(provider).not.toHaveBeenCalled();
+      expect(conversations()).toHaveLength(payloads.length);
     } finally {
       configureDefaultArcanosCoreRuntimeProviders();
     }
+  }, 60_000);
+
+  it('does not call a question failed when its job is stored after the backend stopped waiting', async () => {
+    jobStorageDelayMs = 7_000;
+    respond = request => reply(request, 'Finished after the notice.');
+    const [outcome] = await converse([{ messages: ask('What is gravity?'), jobBacked: true }]);
+    const storedInTime = jobs.size;
+    while (jobs.size === 0) await new Promise(resolve => setTimeout(resolve, 50)); // It must not arrive in the next case.
+    expect(storedInTime).toBe(0);
+    expect(conversations()).toMatchObject([{ status: 200, sent: { result: { fallbackFlag: true } } }]);
+    expect(conversations()[0].sent).not.toHaveProperty('jobId');
+    expect(outcome).toMatchObject({ state: 'backend_unavailable', guidance: MAY_BE_ACCEPTED });
   }, 60_000);
 
   it('warns about a second answer when the connection drops after the question was accepted', async () => {
@@ -355,10 +414,27 @@ describe('Core conversation contract', () => {
     const [outcome] = await converse([{ messages: ask('What is gravity?'), jobBacked: true }],
       (req, _res, next) => { connection = req.socket; next(); });
     expect(jobs.size).toBe(1);
-    expect(outcome).toMatchObject({
-      state: 'backend_unavailable',
-      guidance: 'The question may already have been accepted, so asking again can generate a second answer.',
+    expect(outcome).toMatchObject({ state: 'backend_unavailable', guidance: MAY_BE_ACCEPTED });
+  }, 60_000);
+
+  it('does not call a question refused when a gateway sends 503 for a job that the backend accepted', async () => {
+    respond = request => reply(request, 'Never delivered.');
+    const [outcome] = await converse([{ messages: ask('What is gravity?'), jobBacked: true }], (_req, res, next) => {
+      res.json = () => res.status(503).type('html').send('<h1>Service Unavailable</h1>');
+      next();
     });
+    expect(jobs.size).toBe(1);
+    expect(outcome).toMatchObject({
+      state: 'backend_unavailable', status: 503, request_id: expect.stringMatching(/^daemon-/u), guidance: MAY_BE_ACCEPTED,
+    });
+    expect(conversations()).toHaveLength(1);
+  }, 60_000);
+
+  it.each(modes)('C15: marks the reduced answer that Core gives after one stage ran out of time (%s)', async (_label, jobBacked) => {
+    respond = stallReasoning(request => reply(request, 'The second strategy, in short.'));
+    const [outcome] = await converse([{ messages: ask(COMPLEX_QUESTION), jobBacked }]);
+    expect(outcome).toMatchObject({ accepted: jobBacked, text: 'The second strategy, in short.', incomplete: true });
+    expect(conversations()).toHaveLength(1);
   }, 60_000);
 
   it('reports a missed backend deadline, using markers that the backend really sends', async () => {
@@ -443,7 +519,7 @@ async function runConsole(baseUrl: string, sandbox: string, label: string, scena
 /** One disposable profile and one backend that a case may stop and restart. */
 async function withConsole(run: (tools: {
   launch: (label: string, scenario: Record<string, unknown>) => Promise<any>;
-  signal: (name: string) => void; stop: () => Promise<void>; start: () => Promise<void>;
+  signal: (name: string) => void; stop: () => Promise<void>; start: () => Promise<void>; sandbox: string;
 }) => Promise<void>, before?: express.RequestHandler) {
   const sandbox = mkdtempSync(path.join(tmpdir(), 'arcanos core client '));
   const app = backend(before);
@@ -453,6 +529,7 @@ async function withConsole(run: (tools: {
   const stop = () => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); });
   try {
     await run({
+      sandbox,
       launch: (label, scenario) => runConsole(`http://127.0.0.1:${port}`, sandbox, label, scenario),
       signal: name => writeFileSync(path.join(sandbox, name), name),
       stop,
@@ -608,32 +685,84 @@ const approved = (row: ObservedRequest) => {
 
   it('C14 C15: withheld and incomplete answers are named, and no replacement or draft is shown', async () => {
     const long = distinctParagraphs(700);
-    respond = async request => {
+    respond = stallReasoning(async request => {
       const seen = JSON.stringify(request.input);
-      const latest = ['What is gravity?', 'What is magnetism?', 'What are tides?', 'What is light?']
+      const latest = ['What is gravity?', 'What is magnetism?', COMPLEX_QUESTION, 'What is inertia?', 'What is light?']
         .reduce((last, question) => (seen.lastIndexOf(question) > seen.lastIndexOf(last) ? question : last));
       if (latest === 'What is gravity?') return reply(request, PRIVATE_DRAFT);
       if (latest === 'What is magnetism?') return cutShort(request);
       if (latest === 'What is light?') { await new Promise(resolve => setTimeout(resolve, 1_200)); return cutShort(request); }
-      return reply(request, long);
-    };
+      return reply(request, latest === COMPLEX_QUESTION ? 'The second strategy, in short.' : long);
+    });
     await withConsole(async ({ launch }) => {
       const receipt = await launch('undelivered', { steps: [
         { input: 'What is gravity?' },
         { input: 'What is magnetism?', waitForText: 'Response withheld:' },
-        { input: 'What are tides?', waitForText: 'The answer was cut off before it was complete' },
-        { input: 'What is light?', waitForText: 'shortened or reduced' },
+        { input: COMPLEX_QUESTION, waitForText: 'The answer was cut off before it was complete' },
+        { input: 'What is inertia?', waitForText: 'shortened or reduced' },
+        { input: 'What is light?', waitForText: 'its size limit cut the reply' },
         { input: '/exit', waitForText: 'No answer for: What is light?' },
       ] });
       const screen: string = receipt.rendered_terminal;
-      expect(screen).not.toMatch(/private working notes|Only the first half of an/u);
-      expect(screen).toContain('Paragraph 0 covers a distinct point about topic 0.');
-      expect(saved(receipt).map(([user]: [string]) => user)).toEqual(['What are tides?']);
+      expect(screen).not.toMatch(/private working notes|Only the first half of an|Paragraph 0 covers/u);
+      expect(saved(receipt)).toEqual([[COMPLEX_QUESTION, 'The second strategy, in short.']]);
       expect(events(receipt, 'execute_failed').map((row: { reason: string }) => row.reason))
-        .toEqual(['response_withheld', 'response_incomplete', 'response_incomplete']);
+        .toEqual(['response_withheld', 'response_incomplete', 'result_unavailable', 'response_incomplete']);
+      expect(events(receipt, 'execute_unconfirmed').map((row: { reason: string }) => row.reason)).toContain('response_incomplete');
       expect(events(receipt, 'execute_success')).toEqual([]);
-      expect(conversations()).toHaveLength(4);
-      expect(provider).toHaveBeenCalledTimes(4);
+      expect(conversations()).toHaveLength(5);
     });
   }, 90_000);
+
+  it('C14: an answer that this client withholds reaches neither the debug server, a file, a log nor speech', async () => {
+    respond = request => reply(request, 'Stack trace: private working notes');
+    await withConsole(async ({ launch }) => {
+      // The launch helper fails when a sensitive marker appears in any sink, including the debug reply and SQLite.
+      const receipt = await launch('disclosure', { speak: true, sensitiveMarkers: ['private working notes'],
+        debugRequest: { message: 'What is gravity?' },
+        steps: [{ input: 'What is magnetism?' }, { input: '/speak', waitForText: 'Response withheld:' }, { input: '/exit', waitForText: 'Nothing to speak yet.' }],
+      });
+      expect(receipt.debug_response).toMatchObject({ status: 200, payload: { ok: false, withheld: true, response_text: '' } });
+      expect(receipt.rendered_terminal.match(/Response withheld:/gu)).toHaveLength(1);
+      expect(receipt.rendered_terminal).not.toContain('No displayable response');
+      expect(receipt.speech).toEqual([]);
+      expect(provider).toHaveBeenCalledTimes(2);
+    });
+  }, 90_000);
+
+  it('C11: every turn is exported once, and /clear removes the text but keeps the audit records', async () => {
+    respond = request => reply(request, JSON.stringify(request.input).includes('light') ? 'Light is a wave and a particle.' : 'Mass attracts mass.');
+    await withConsole(async ({ launch, sandbox }) => {
+      const receipt = await launch('clear', { debugRequest: { message: 'What is gravity?' }, steps: [
+        { input: 'What is light?' },
+        { input: '/audit export ../before.json', waitForText: 'Light is a wave and a particle.' },
+        { input: '/clear', waitForText: 'Audit exported to' },
+        { input: '/audit export ../after.json', waitForText: 'Conversation history cleared' },
+        { input: 'What did I ask?', waitBeforeMs: 500 },
+        { input: '/exit', waitBeforeMs: 1_500 },
+      ] });
+      const [before, after] = ['before', 'after'].map(name => JSON.parse(readFileSync(path.join(sandbox, `${name}.json`), 'utf8')));
+      const text = (audit: any) => audit.messages.map((row: unknown[]) => row.slice(1));
+      expect(text(before)).toEqual([
+        ['user', 'What is gravity?'], ['assistant', 'Mass attracts mass.'], ['user', 'What is light?'], ['assistant', 'Light is a wave and a particle.'],
+      ]);
+      expect(text(after)).toEqual([['user', ''], ['assistant', ''], ['user', ''], ['assistant', '']]);
+      expect(after.policyEvents).toEqual(before.policyEvents);
+      expect(after.policyEvents.map((row: unknown[]) => row[2])).toEqual(['conversation.completed', 'conversation.completed']);
+      expect(conversations().at(-1)?.body?.messages).toEqual(ask('What did I ask?'));
+      expect(saved(receipt)).toEqual([['What did I ask?', 'Mass attracts mass.']]);
+    });
+  }, 90_000);
+
+  it('answers a typed job route with /resume guidance instead of sending it to Core', async () => {
+    const job = randomUUID();
+    await withConsole(async ({ launch }) => {
+      const receipt = await launch('route', { steps: [
+        { input: `GET /jobs/${job}/result` }, { input: `/jobs/${job}/result`, waitForText: `Use /resume ${job}` }, { input: '/exit', waitBeforeMs: 500 },
+      ] });
+      expect(receipt.rendered_terminal.split(`Use /resume ${job} to read`)).toHaveLength(3);
+      expect(observed.filter(row => row.path.startsWith('/gpt/') || row.path.startsWith('/jobs/'))).toEqual([]);
+      expect(saved(receipt)).toEqual([]);
+    });
+  }, 60_000);
 });
