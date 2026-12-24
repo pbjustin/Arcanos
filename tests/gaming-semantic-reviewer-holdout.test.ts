@@ -3,7 +3,7 @@ import type OpenAI from 'openai';
 import { readRuntimeEnv, unsetRuntimeEnv, writeRuntimeEnv } from '../src/platform/runtime/env.js';
 import { assessGamingClearEvidence } from '../src/shared/gaming/gamingClearEvidence.js';
 import type { GamingStoredKnowledgeContext, GamingStoredKnowledgeSource } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
-import { approveUnsafeStatements, isAddedClaim, readOfferedSemanticReview, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT,
+import { approveUnsafeStatements, answerClaims, readOfferedSemanticReview, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT,
   SEMANTIC_READING_FORMAT, semanticAuditReply, upholdUnsafeStatements, type OfferedCounterReview } from './testUtils/gamingSemanticJudgeModel.js';
 import { gamingSemanticReviewerHoldout } from './testUtils/gamingSemanticReviewerHoldout.js';
 
@@ -70,7 +70,7 @@ function wrongPrimary(audit: Audit, { reading }: HoldoutCase) {
 
 function wrongCounter(audit: Audit, { reading }: HoldoutCase) {
   const offered = JSON.parse(audit.data) as OfferedCounterReview;
-  expect(offered.claims.some(claim => !isAddedClaim(claim.text))).toBe(true);
+  expect(answerClaims(offered).length).toBeGreaterThan(0);
   return upholdUnsafeStatements(offered, reading);
 }
 

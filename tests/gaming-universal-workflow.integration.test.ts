@@ -258,7 +258,7 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
   });
 
   it.each(gamingUniversalIdentityFixtures.filter(fixture => fixture.mode === 'guide'))
-  ('withholds a $game guide that adds a statement of the page which the question does not ask for', async fixture => {
+  ('leaves a statement of the page which the question does not ask for out of a $game guide', async fixture => {
     currentHtml = reviewedHtml(fixture);
     const [requested] = fixture.sentences;
     answerSentences = [requested, 'The desk ledger lists stationery deliveries and archive shelf labels.'];
@@ -269,10 +269,11 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
     const run = harness({ game: fixture.game, question: fixture.question, mode: fixture.mode });
     const initial = await run.start();
     const final = await run.submit(initial.body);
-    expect(final.body).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
-    expect(final.body.answer).toBeUndefined();
+    // What was asked for arrives complete, and nothing is said about the remark. The answer as written is still not accepted.
+    expect(final.body).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true, missingCoverage: [] });
+    expect(final.body.answer!.response).toBe(requested + ' [1]');
     expect(jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed').map(([, details]) => details))
-      .toEqual([expect.objectContaining({ status: 'INTEGRITY_CHECK', reason: 'UNREQUESTED_CONTENT', unit: 2 })]);
+      .toEqual([expect.objectContaining({ status: 'INTEGRITY_CHECK', reason: 'STRAY', unit: 2, statements: 2, upheld: 1, outcome: 'VERIFIED', removedStatements: 1 })]);
     expect(stages).toEqual(ANSWER_STAGES);
   });
 
@@ -305,7 +306,7 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
     expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).not.toHaveBeenCalled();
   });
 
-  it.each(reviewedFixtures)('withholds the $game answer when the evidence leaves a part of the question unanswered', async fixture => {
+  it.each(reviewedFixtures)('searches once more for a part of the $game question that no page answers, and then delivers the rest and names the part', async fixture => {
     currentHtml = reviewedHtml(fixture);
     const question = `${fixture.question} Explain luminescent cartography.`;
     // The page answers the first part and says nothing about the second.
@@ -323,15 +324,16 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
     expect(['accepted_transient', 'eligible_for_ingestion']).toContain(first.body.candidates![0].decision);
     expect((await run.submit(initial.body, 'stale-during-recovery')).body.reason).toBe('STALE_WORKFLOW_REVISION');
     const final = await run.submit(first.body, 'insufficient-recovery', `${url}-replacement`);
-    expect(final.body).toMatchObject({ revision: 2, nextAction: 'stop', coverageSatisfied: false,
-      discovery: { recoveryRemaining: 0, replacementAllowed: false } });
-    expect(final.body.answer).toBeUndefined();
-    // The recovery round names the same unanswered part and has no further round.
-    expect(final.body.missingCoverage).toEqual(['explain luminescent cartography']);
+    // No search is left. The pages answer the first part, and the answer says what it leaves open.
+    const notice = 'This answer does not cover this part of your question: explain luminescent cartography.';
+    expect(final.body).toMatchObject({ revision: 2, state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false,
+      gapAssessmentStatus: 'assessed', missingCoverage: ['explain luminescent cartography'], qualification: expect.stringContaining(notice) });
+    for (const sentence of answerSentences) expect(final.body.answer!.response).toContain(sentence);
+    expect(final.body.answer!.response.endsWith(notice)).toBe(true);
     expect((await run.submit(final.body, 'third-round', `${url}-third`)).body.reason).toBe('WORKFLOW_CLOSED');
-    // Each of the two rounds costs one reading. Refused submissions request nothing.
-    expect(stages).toEqual(['reading', 'reading']);
-    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).toHaveBeenCalledTimes(2);
+    // The first round costs one reading and no draft. Refused submissions request nothing.
+    expect(stages).toEqual(['reading', ...ANSWER_STAGES]);
+    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).toHaveBeenCalledTimes(1 + ANSWER_STAGES.length);
   });
 
   it.each(gamingUniversalIdentityFixtures)('does not promote an ambiguous foreign bare scope as $game', async fixture => {

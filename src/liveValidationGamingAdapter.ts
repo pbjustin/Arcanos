@@ -308,6 +308,8 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
             && clarification.completedCount === clarification.submittedCount
             && (!clarification.submittedCount || clarification.sameWorkflow && clarification.revisionsAdvanced)
             && (!clarification.postAcquisitionCount || clarification.retainedEvidence && clarification.budgetsPreserved)
+            // What was delivered in the place of an answer that was not accepted is useful to a player. It is no accepted answer.
+            && grounded?.answerAccepted !== false
             && evidenceAssessment?.decision === 'accept' && hasBoundGamingPresentedAnswer(result.data)
             && grounded?.contextFingerprint === evidenceAssessment.contextFingerprint
             && grounded?.evidenceSubjectHash === evidenceAssessment.subjectHash) binding = grounded;

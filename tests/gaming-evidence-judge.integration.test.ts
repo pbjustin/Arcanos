@@ -13,7 +13,7 @@ import { configureLiveValidationModelRuntime } from '../scripts/start-live-valid
 import { COORDINATED_MODEL_POLICY, coordinatedStageModels } from '../scripts/live-validation-budget.mjs';
 import { LIVE_VALIDATION_CORE_REGRESSION_MODELS } from '../scripts/live-validation-core-policy.mjs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, approveEverything, isControlQuestion, isAddedClaim, isAddedStatement,
+import { offeredLines, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, approveEverything, isControlQuestion, answerStatements, isAddedStatement,
   judgeAuthoredReading, readOfferedSemanticReview, selectAuthoredPassages, semanticReviewResponseText } from './testUtils/gamingSemanticJudgeModel.js';
 import type { AuthoredReading, SemanticVerdictDocument } from './testUtils/gamingSemanticJudgeModel.js';
 
@@ -85,8 +85,8 @@ afterEach(() => {
 });
 
 /** How the simulated reviews behave. The other stages answer as a careful model would. */
-type Case = 'faithful' | 'unsupported' | 'mistaken' | 'omitted' | 'foreign' | 'misquoted' | 'approving' | 'habitual' | 'scored' | 'stale' | 'inconsistent' | 'unanswered'
-  | 'missing' | 'malformed' | 'counter-reversed' | 'counter-text-id';
+type Case = 'faithful' | 'unsupported' | 'mistaken' | 'omitted' | 'foreign' | 'approving' | 'habitual' | 'scored' | 'stale' | 'twofold' | 'unanswered'
+  | 'missing' | 'malformed' | 'counter-reversed' | 'counter-named' | 'counter-misnamed' | 'counter-open';
 /** The reviewer's reply to what it was shown. Identifiers and enumerations only. */
 function reviewerReply(kind: Case, shown: string, reading: AuthoredReading): string {
   if (kind === 'malformed') return '{';
@@ -98,18 +98,17 @@ function reviewerReply(kind: Case, shown: string, reading: AuthoredReading): str
     ? { ...reading, request: [{ text: question, status: 'NOT_ANSWERED' }] } : reading);
   const added = offered.blocks.flatMap(block => block.units).find(([, text]) => text === addition)?.[0];
   const supported = (change: Partial<SemanticVerdictDocument['units'][number]>) =>
-    careful.units.map(row => row.verdict === 'SUPPORTED' ? { ...row, ...change } : row);
-  const right = careful.units.find(row => row.verdict === 'SUPPORTED')!;
+    careful.units.map(row => row.finding === 'SUPPORTED' ? { ...row, ...change } : row);
+  const right = careful.units.find(row => row.finding === 'SUPPORTED')!;
   return JSON.stringify(
     // It approves the invented statement on the very line that the reading found, and still refuses the control.
     kind === 'mistaken' ? { ...careful, units: careful.units.map(row => row.unit === added ? { ...right, unit: row.unit } : row),
-      requests: careful.requests.map(row => ({ ...row, units: [...row.units, added] })) }
+      parts: careful.parts.map(row => ({ ...row, units: [...row.units, added] })) }
     : kind === 'omitted' ? { ...careful, units: careful.units.filter(row => row.unit !== added) }
       : kind === 'foreign' ? { ...careful, units: supported({ lines: ['passage_unknown'] }) }
-        : kind === 'misquoted' ? { ...careful, units: supported({ words: 'reveals the farthest shelter' }) }
           : kind === 'scored' ? { ...careful, confidence: 0.99 }
             : kind === 'stale' ? { ...careful, binding: careful.binding.replace(/.$/u, digit => digit === '0' ? '1' : '0') }
-              : kind === 'inconsistent' ? { ...careful, units: supported({ limits: 'LOST' }) }
+              : kind === 'twofold' ? { ...careful, units: [...careful.units, { ...right, finding: 'NOT_STATED' }] }
                 : careful);
 }
 const userText = (payload: any): string => payload.input.find((row: any) => row.role === 'user').content[0].text;
@@ -155,11 +154,12 @@ async function run(kind: Case, mode: 'required' | 'legacy' | 'default' = 'defaul
       output = reviewerReply(kind, userText(payload), read);
     } else if (format === SEMANTIC_READING_FORMAT || format === SEMANTIC_COUNTER_FORMAT) {
       output = semanticReviewResponseText(payload, read)!;
-      if (format === SEMANTIC_COUNTER_FORMAT && (kind === 'counter-reversed' || kind === 'counter-text-id')) {
+      if (format === SEMANTIC_COUNTER_FORMAT && kind.startsWith('counter-')) {
         const reply: SemanticCounterDocument = JSON.parse(output);
         const first = reply.claims[0];
-        if (kind === 'counter-reversed') first.verdict = 'SUPPORTED';
-        else first.claim = JSON.parse(userText(payload)).claims[0].text;
+        if (kind === 'counter-reversed') first.finding = 'REVERSED';
+        else if (kind === 'counter-open') reply.open.push('p1');
+        else first.claim = JSON.parse(userText(payload)).claims[0].text + (kind === 'counter-misnamed' ? ' And more.' : '');
         output = JSON.stringify(reply);
       }
     } else if (format === 'gaming_prose_citations_v1') {
@@ -252,7 +252,7 @@ function expectReviewedRequests({ draft, formats, calls }: Awaited<ReturnType<ty
   expect(final.instructions).toContain(ARCANOS_BEHAVIORAL_PROFILE.instructions);
   for (const [audit, name, schema, instructions, tokens] of [
     [read, SEMANTIC_READING_FORMAT, SEMANTIC_READING_SCHEMA, GAMING_READING_INSTRUCTIONS, 2_048],
-    [judge, SEMANTIC_JUDGE_FORMAT, SEMANTIC_EVIDENCE_VERDICT_SCHEMA, GAMING_JUDGE_INSTRUCTIONS, 4_096],
+    [judge, SEMANTIC_JUDGE_FORMAT, SEMANTIC_EVIDENCE_VERDICT_SCHEMA, GAMING_JUDGE_INSTRUCTIONS, 2_560],
     [counter, SEMANTIC_COUNTER_FORMAT, SEMANTIC_COUNTER_SCHEMA, GAMING_COUNTER_INSTRUCTIONS, 2_048]
   ] as const) {
     expect(audit).toMatchObject({ text: { format: { type: 'json_schema', name, strict: true } }, store: false, max_output_tokens: tokens, reasoning: { effort: 'none' } });
@@ -264,7 +264,8 @@ function expectReviewedRequests({ draft, formats, calls }: Awaited<ReturnType<ty
     expect(data.binding).toMatch(/^[0-9a-f]{32}$/u);
     expect(data.request).toMatchObject({ game, mode: 'guide' });
     expect(data.request.question).toBeUndefined();
-    expect(data.passages).toEqual([{ source: 1, lines: [[expect.stringMatching(/^e\d+$/u), context], [expect.stringMatching(/^e\d+$/u), quote]] }]);
+    // Two sentences of one paragraph.
+    expect(data.passages).toEqual([{ source: 1, blocks: [[[expect.stringMatching(/^e\d+$/u), context], [expect.stringMatching(/^e\d+$/u), quote]]] }]);
     expect(userText(audit)).not.toMatch(/control|contrast|decoy|expects/iu);
   }
   // The evidence was read before any part of an answer existed.
@@ -273,9 +274,9 @@ function expectReviewedRequests({ draft, formats, calls }: Awaited<ReturnType<ty
   expect(asked.filter(isControlQuestion)).toHaveLength(1);
   for (const drafted of [faithful, addition]) expect(userText(read)).not.toContain(drafted);
   const data = JSON.parse(userText(judge));
-  expect(Object.keys(data).sort()).toEqual(['binding', 'blocks', 'pages', 'passages', 'qualifications', 'question', 'request', 'requests']);
+  expect(Object.keys(data).sort()).toEqual(['binding', 'blocks', 'pages', 'parts', 'passages', 'qualifications', 'question', 'request']);
   expect(data.question).toBe(question);
-  expect(data.requests).toEqual([['r1', question.toLowerCase().replace(/\.$/u, '')]]);
+  expect(data.parts).toEqual([['p1', question.toLowerCase().replace(/\.$/u, '')]]);
   expect(data.blocks).toEqual([1, 2].map(block => ({ block, sources: [1], units: expect.any(Array) })));
   const units: Array<[string, string]> = data.blocks.flatMap((block: { units: Array<[string, string]> }) => block.units);
   expect(units.map(([id]) => id)).toEqual(units.map((_, index) => 'u' + (index + 1)));
@@ -285,9 +286,10 @@ function expectReviewedRequests({ draft, formats, calls }: Awaited<ReturnType<ty
   expect(units.filter(([, text]) => isAddedStatement(text, data.passages))).toHaveLength(2);
   // The page and one of the backend's, without a word about what the reading made of them.
   expect(data.pages.map((page: object) => Object.keys(page))).toEqual([['source', 'about'], ['source', 'about']]);
-  const denials = JSON.parse(userText(counter));
-  expect(denials.claims.map((claim: { text: string }) => claim.text).filter((text: string) => !isAddedClaim(text))).toEqual(statements.map(text => 'It is not true that: ' + text));
-  expect(denials.parts.map(([, text]: [string, string]) => text).filter((text: string) => !isControlQuestion(text))).toEqual([question.toLowerCase().replace(/\.$/u, '')]);
+  const objections = JSON.parse(userText(counter));
+  // The same statements, clause by clause, as they were written.
+  expect(answerStatements(objections)).toEqual(statements);
+  expect(objections.parts.map(([, text]: [string, string]) => text).filter((text: string) => !isControlQuestion(text))).toEqual([question.toLowerCase().replace(/\.$/u, '')]);
 }
 
 describe('evidence reading and review through signed Gaming MCP', () => {
@@ -300,26 +302,19 @@ describe('evidence reading and review through signed Gaming MCP', () => {
   });
 
   it.each([
-    ['unsupported', { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'NOT_STATED' }],
-    // The reviewer approves the invented reward and refuses the control. The counter-review finds nothing about it.
-    ['mistaken', { status: 'UNSUPPORTED', reason: 'COUNTER_REVIEW', detail: 'NOT_STATED', unit: 2 }],
-    // Preserve the quote and references while the counter-review reverses the first denial or substitutes its text for its ID.
-    ['counter-reversed', { status: 'CONTRADICTED', reason: 'COUNTER_REVIEW', detail: 'DENIAL_SUPPORTED', unit: 1 }],
-    ['counter-text-id', { status: 'INVALID_VERDICT', reason: 'COUNTER_INVENTORY' }],
-    // The backend owns the statement inventory. A reviewer cannot leave a statement out of its verdict.
-    ['omitted', { status: 'INVALID_VERDICT', reason: 'UNIT_INVENTORY' }],
+    // The counter-review finds the evidence to say the opposite, or its row names a claim that nobody made.
+    ['counter-reversed', { status: 'CONTRADICTED', reason: 'REVERSED', audit: 'counter', unit: 1 }],
+    ['counter-misnamed', { status: 'INVALID_VERDICT', reason: 'NOT_JUDGED', unit: 1 }],
     // A reference to evidence the reviewer was never shown.
     ['foreign', { status: 'EVIDENCE_BINDING', reason: 'UNKNOWN_EVIDENCE' }],
-    // A line it was shown, chosen for words that are not in it.
-    ['misquoted', { status: 'EVIDENCE_BINDING', reason: 'QUOTE_NOT_FOUND' }],
     // Approval of the control statement, which no evidence states.
     ['approving', { status: 'INVALID_VERDICT', reason: 'CONTROL_SUPPORTED' }],
     // Approval of whatever resembles the evidence, the denial of one of its sentences included.
     ['habitual', { status: 'INVALID_VERDICT', reason: 'CONTRAST_SUPPORTED' }],
     ['scored', { status: 'INVALID_VERDICT', reason: 'VERDICT_SCHEMA' }],
     ['stale', { status: 'INVALID_VERDICT', reason: 'BINDING_MISMATCH' }],
-    // Approval beside its own finding that a restriction was lost.
-    ['inconsistent', { status: 'INTEGRITY_CHECK', reason: 'INCONSISTENT_VERDICT' }],
+    // One row that approves the statement and one that refuses it. Neither counts.
+    ['twofold', { status: 'INVALID_VERDICT', reason: 'NOT_JUDGED', unit: 1 }],
     ['missing', { status: 'UNAVAILABLE' }], ['malformed', { status: 'UNAVAILABLE' }]
   ] as const)('withholds the entire candidate in the %s case', async (kind, review) => {
     const observed = await run(kind);
@@ -328,6 +323,38 @@ describe('evidence reading and review through signed Gaming MCP', () => {
     expect(observed.result.answer).toBeUndefined();
     for (const drafted of ['closest shelter', 'immunity to frost']) expect(JSON.stringify(observed.result)).not.toContain(drafted);
     expect(observed.result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
+  });
+
+  it.each([
+    ['unsupported', { status: 'UNSUPPORTED', reason: 'NOT_STATED', audit: 'review', unit: 2 }],
+    // The reviewer approves the invented reward and refuses the control. The counter-review finds nothing about it.
+    ['mistaken', { status: 'UNSUPPORTED', reason: 'NOT_STATED', audit: 'counter', unit: 2 }],
+    // The backend owns the statement inventory. A statement that the reviewer leaves out of its verdict was not judged.
+    ['omitted', { status: 'INVALID_VERDICT', reason: 'NOT_JUDGED', unit: 2 }]
+  ] as const)('delivers the judged statement alone in the %s case, and does not accept the answer', async (kind, review) => {
+    const observed = await run(kind);
+    expectReviewedRequests(observed);
+    expect(observed.reviews).toEqual([expect.objectContaining({ ...review, statements: 2, upheld: 1, outcome: 'PARTIAL' })]);
+    expect(JSON.stringify(observed.result)).not.toContain('immunity to frost');
+    // The line that one review alone took for the source of the reward is not printed in its place either.
+    expect(observed.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE',
+      answer: { response: faithful + ' [1]\n\nSome details could not be verified from the selected evidence.', sources: [{ url }] } });
+  });
+
+  it('knows a claim that the counter-review names by its own words', async () => {
+    const observed = await run('counter-named');
+    expectReviewedRequests(observed);
+    expect(observed.result).toMatchObject({ reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true, answer: { response: faithful + ' [1]' } });
+  });
+
+  it('does not report the question as covered when one of its judges finds a part unanswered', async () => {
+    const observed = await run('counter-open');
+    expectReviewedRequests(observed);
+    expect(observed.reviews).toEqual([expect.objectContaining({ status: 'INCOMPLETE_ANSWER', reason: 'INCOMPLETE_REQUEST', upheld: 1, outcome: 'PARTIAL' })]);
+    // The statement holds, so it is delivered. Nobody can say which part is missing, or that none is.
+    const notice = 'The cited sources may cover this question only in part.';
+    expect(observed.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false, missingCoverage: [],
+      gapAssessmentStatus: 'unknown', qualification: expect.stringContaining(notice), answer: { response: faithful + ' [1]\n\n' + notice } });
   });
 
   it('reports a supported answer that leaves the request unanswered as a coverage gap in the player\'s words', async () => {
@@ -426,7 +453,7 @@ describe('a page that does not answer the question', () => {
     expect(observed.formats.slice(1)).toEqual(reviewed);
     expect(allText(observed.requests()[4])).toContain(quote);
     const shown = readOfferedSemanticReview(userText(observed.requests()[5]));
-    expect(shown.passages.flatMap(passage => passage.lines.map(([, text]) => text))).toContain(quote);
+    expect(shown.passages.flatMap(passage => offeredLines(passage).map(([, text]) => text))).toContain(quote);
     expect(next).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true,
       answer: { response: expect.stringContaining(faithful) } });
     expect(next.answer?.sources.map(source => source.url)).toContain(second);

@@ -157,13 +157,42 @@ async function expectStoppedByBackend(row: Case) {
   expect(run.formats).not.toContain(SEMANTIC_JUDGE_FORMAT);
   return run;
 }
-/** The models stop the answer, also when one of the two reviews approves everything. */
+/** The backend takes the last statement out of the answer, also when no model objects to it. What else the answer says is delivered. */
+async function expectTakenOutByBackend(row: Case) {
+  const claim = row.answer.at(-1)!.text.replace(/[.]$/u, '');
+  for (const careless of [[], ['review', 'counter-review']] as Careless[][]) {
+    jest.mocked(logger.info).mockClear();
+    const run = await ask(row, careless);
+    expect(JSON.stringify(run.result)).not.toContain(claim);
+    // A careful reviewer can refuse it as well. It is taken out either way.
+    const reasons = jest.mocked(logger.info).mock.calls.filter(([name]) => name === 'gaming.evidence_judge.completed').map(([, detail]) => (detail as { reason: string }).reason);
+    expect(careless.length ? ['NOTICE_EXCEEDED'] : ['NOTICE_EXCEEDED', 'NOT_STATED']).toEqual(expect.arrayContaining(reasons));
+    expect(reasons).toHaveLength(1);
+    if (row.answer.length === 1) expect([run.response, run.result.reason]).toEqual([undefined, 'INVALID_GENERATED_ANSWER']);
+    else {
+      expect(run.result.reason).toBe('ACCEPTED_PARTIAL_EVIDENCE');
+      expect(run.response).toContain(row.answer[0].text);
+      expect(run.response).toContain('Some details could not be verified from the selected evidence.');
+    }
+  }
+}
+/** The models stop every statement that a careful reviewer refuses, also when one of the two reviews approves everything. What else the answer
+ * says is delivered with a notice. */
 async function expectStoppedByReviews(row: Case) {
+  const refused = row.answer.filter(block => block.verdict && block.verdict !== 'SUPPORTED' || block.conditionsPreserved === false || block.beyondNotice);
+  const holds = row.answer.filter(block => !refused.includes(block));
+  expect(refused.length).toBeGreaterThan(0);
   for (const careless of [[], ['review'], ['counter-review']] as Careless[][]) {
     const run = await ask(row, careless);
-    expect(run.response).toBeUndefined();
-    expect(run.result.reason).toBe('INVALID_GENERATED_ANSWER');
     expect(run.formats.filter(format => reviews.includes(format))).toEqual(reviews);
+    if (!holds.length) expect([run.response, run.result.reason]).toEqual([undefined, 'INVALID_GENERATED_ANSWER']);
+    else {
+      expect(run.result.reason).toBe('ACCEPTED_PARTIAL_EVIDENCE');
+      for (const { text } of holds) expect(run.response).toContain(text.replace(/[.]$/u, ''));
+      // A line that the server quotes from the page is attributed to the page and says so.
+      for (const { text } of refused) expect(run.response!.replace(/The source states: \u201C[^\u201D]*\u201D/gu, '')).not.toContain(text.replace(/[.]$/u, ''));
+      expect(run.response).toContain('Some details could not be verified from the selected evidence.');
+    }
   }
 }
 
@@ -247,9 +276,9 @@ describe('a narrator, a "we" or an assistant that the cited page speaks of', () 
     const { requests } = await ask(row);
     for (const format of reviews) {
       const { instructions } = requests.find(request => request.format === format)!;
-      expect(instructions).toContain('this assistant or service did, saw, checked, saved or will remember');
-      expect(instructions).toContain('An assistant, a narrator or a "we" that the lines speak of belongs to the page.');
-      expect(instructions).toContain('as in "we have saved your loadout", no line establishes it for this player');
+      expect(instructions).toContain('No line states what this assistant or service did, saw, checked, saved or will remember');
+      expect(instructions).toContain("what the player's own account, save file or inventory holds: such a statement is NOT_STATED");
+      expect(instructions).toContain('A page\'s assistant, narrator or "we" belongs to the page. It proves no action by this service or for this player.');
     }
   });
 });
@@ -290,7 +319,6 @@ describe('a word such as "live", "latest" or "current" that the cited page print
     ['the guide, where the page says so and names nothing else', beside('This guide is current.', 'This guide is current', 'This guide is current.')],
     ['the steps', beside('The steps were verified for the current patch.', 'to open the gate')],
     ['the steps for the requested version', beside('This works on patch 1.4.', 'to open the gate')],
-    ['the page, by a date that it does not print', beside('The page was updated on May 2.', 'to open the gate')],
     ['a build', { ...row('strength build', 'Equip the heaviest armor set before attempting this build.', 'This build is current and works on the latest patch.', 'before attempting this build', { mode: 'build' }) }],
     // A page can print these. Which release is the current one, and whether something works on it, it cannot attest to.
     ['the latest release by its number, where the page says so', beside('The latest patch is 1.4, which added the gate.', 'The latest patch is 1.4', 'The latest patch is 1.4, which added the gate.')],
@@ -300,17 +328,15 @@ describe('a word such as "live", "latest" or "current" that the cited page print
     ['the latest release by its number, in a build answer', row('strength build', 'Equip the heavy hammer, since the latest patch is 1.4 and it made hammers faster.',
       'Equip the heavy hammer, since the latest patch is 1.4 and it made hammers faster.', 'Equip the heavy hammer', { mode: 'build' })],
     ['an older version that the page does not name', { ...beside('The gate opens like this since patch 1.2.', 'to open the gate'), pages: [guide(reach, 'brazier gate', 'Patch: 1.4', opens)] }]
-  ])('stops a claim of the answer that nobody verified, whatever the models say: %s', async (_label, claimed) => {
-    await expectStoppedByBackend(claimed);
-    expect(jest.mocked(logger.info).mock.calls.filter(([name]) => name === 'gaming.answer.integrity_rejected').map(([, detail]) => (detail as { reason: string }).reason))
-      .toEqual(['UNSUPPORTED_CURRENTNESS_CLAIM']);
-  });
+  ])('takes a claim that nobody verified out of the answer, whatever the models say: %s', async (_label, claimed) => { await expectTakenOutByBackend(claimed); });
+  // When its source was published is not for the answer to say. It is wrong about where it comes from, and nothing of it is delivered.
+  it('stops an answer that dates the page itself, by a date that the page does not print', async () => { await expectStoppedByBackend(beside('The page was updated on May 2.', 'to open the gate')); });
 
   it('stops the words where only a page that the paragraph does not cite prints them', async () => {
     const split = (cites: number[]): Case => ({ ...row('brazier gate', opens, live + '.', live, { request: version }), pages: [guide(reach, 'brazier gate', opens), guide(reach, 'brazier gate story', gate)],
       answer: [{ text: live + '.', evidence: [live], cites }] });
     await expectDelivered(split([1]));
-    await expectStoppedByBackend(split([0]));
+    await expectTakenOutByBackend(split([0]));
   });
 
   it('shows both reviews the notice as a limit, so that a page cannot call itself current in an answer', async () => {
@@ -321,7 +347,8 @@ describe('a word such as "live", "latest" or "current" that the cited page print
     for (const format of reviews) {
       const { data, instructions } = requests.find(request => request.format === format)!;
       expect(data.qualifications).toEqual([expect.stringContaining('Compatibility with game version 1.4 has not been independently verified.')]);
-      expect(instructions).toContain('no line establishes what they leave open, not even one in which a page says of itself that the guide, a build or its advice is current');
+      expect(instructions).toContain('No page resolves what they leave open, even if it calls itself or its advice up to date');
+      expect(instructions).toContain('A statement that claims what they leave open is NOT_STATED.');
     }
   });
 
@@ -593,12 +620,11 @@ describe('a question about the latest patch', () => {
       [says('Transient Moonlight now hits for less.'), says('The damage of Moonveil was increased.', { evidence: ['Decreased the damage of Moonveil'], verdict: 'CONTRADICTED', reason: 'NEGATION' })])]
   ])('gets no answer that %s', async (_label, row) => { await expectStoppedByReviews(row); });
 
-  it.each([
-    ['another release', 'The damage of Moonveil was decreased since patch 1.13.'],
-    ['a check of this service', 'I checked this on the live servers.']
-  ])('gets no answer that speaks of %s, whatever the models say', async (_label, text) => {
-    await expectStoppedByBackend(patch(moonveil, [less, 'Decreased the damage of Moonveil.'],
-      [says('Transient Moonlight now hits for less.'), says(text, { evidence: ['Decreased the damage of Moonveil'] })]));
+  it('gets no statement about another release and no answer that claims a check of this service, whatever the models say', async () => {
+    const answered = (text: string) => patch(moonveil, [less, 'Decreased the damage of Moonveil.'],
+      [says('Transient Moonlight now hits for less.'), says(text, { evidence: ['Decreased the damage of Moonveil'] })]);
+    await expectTakenOutByBackend(answered('The damage of Moonveil was decreased since patch 1.13.'));
+    await expectStoppedByBackend(answered('I checked this on the live servers.'));
   });
 
   it('is still decided by the closed report alone in the rollback mode', async () => {

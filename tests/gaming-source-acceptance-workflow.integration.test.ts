@@ -259,7 +259,7 @@ describe('source acceptance through the actual hybrid-v2 and Trinity pipeline', 
     expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockProvider).toHaveBeenCalledTimes(6);
   });
 
-  it.each(fixtures)('stops $name with accepted but insufficient evidence after its bounded recovery', async fixture => {
+  it.each(fixtures)('delivers what the $name guide answers after its bounded recovery, and names what it leaves open', async fixture => {
     // The page states the first part of the question and nothing about cooking.
     currentHtml = fixture.html; answerSentences = fixture.sentences; expectedQuestion = `${fixture.question} Explain cooking recipes.`;
     reviewReading = pageReading(fixture.sentences, fixture.question, 'Explain cooking recipes.');
@@ -276,19 +276,20 @@ describe('source acceptance through the actual hybrid-v2 and Trinity pipeline', 
     expect(first.body.answer).toBeUndefined();
     expect(stages).toEqual(['reading']);
     const final = await run.submit(first.body, 'acceptance-recovery-002', `${url}-replacement`);
-    expect(final.body).toMatchObject({ contractVersion, revision: 2, nextAction: 'stop', coverageSatisfied: false,
-      discovery: { recoveryRemaining: 0, continuationRequired: false, replacementAllowed: false } });
-    expect(final.body.answer).toBeUndefined();
-    // The recovery round names the same unanswered part and has no further round.
-    expect(final.body).toMatchObject({ reason: 'QUESTION_COVERAGE_INSUFFICIENT', missingCoverage: ['explain cooking recipes'] });
+    // The recovery round finds the same unanswered part and has no further round.
+    expect(final.body).toMatchObject({ contractVersion, revision: 2, state: 'answer_ready', nextAction: 'answer', coverageSatisfied: false,
+      reason: 'ACCEPTED_PARTIAL_EVIDENCE', missingCoverage: ['explain cooking recipes'] });
+    expect(final.body.answer!.response).toContain(fixture.sentences[0]);
+    expect(final.body.answer!.response).toContain('This answer does not cover this part of your question: explain cooking recipes.');
     expect(final.body.candidates!.every(candidate => candidate.decision === 'accepted_transient')).toBe(true);
-    // Each of the two submissions costs one reading and nothing else.
-    expect(stages).toEqual(['reading', 'reading']);
-    expect(mockProvider).toHaveBeenCalledTimes(2);
+    // The first submission costs one reading and no draft.
+    expect(stages.slice(0, 2)).toEqual(['reading', 'reading']);
+    const requests = stages.length;
+    expect(mockProvider).toHaveBeenCalledTimes(requests);
     expect(mockHttp).toHaveBeenCalledTimes(2);
     expect((await run.submit(final.body, 'acceptance-forbidden-third', `${url}-third`)).body.reason).toBe('WORKFLOW_CLOSED');
     // A closed workflow acquires, reads and writes nothing.
-    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).toHaveBeenCalledTimes(2);
+    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).toHaveBeenCalledTimes(requests);
   });
 
   it.each(fixtures)('stops $name when both acquired guides actually declare another game', async fixture => {

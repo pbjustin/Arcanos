@@ -137,7 +137,7 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
       expect(result.data.response).not.toContain('west valve');
       expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
       expect(completionFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
-      expect(info).toHaveBeenCalledWith('gaming.evidence_judge.completed', expect.objectContaining({ status: 'UNSUPPORTED', detail: 'CONDITION_DROPPED' }));
+      expect(info).toHaveBeenCalledWith('gaming.evidence_judge.completed', expect.objectContaining({ status: 'UNSUPPORTED', reason: 'CONDITION_MISSING' }));
     } finally {
       info.mockRestore();
     }
@@ -256,7 +256,7 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
   });
 
-  it.each(['build', 'meta'] as const)('rejects an unsupported addition beside valid legacy %s advice', async mode => {
+  it.each(['build', 'meta'] as const)('leaves an unsupported addition out of valid legacy %s advice', async mode => {
     candidateAnswer = answer + '\n\nThe valve also awards 500 bonus tokens. [Source 1]';
     // The guide states the valve instruction and says nothing about tokens.
     createSingleChatCompletion.mockImplementation(reviewWith({ statements: [
@@ -266,11 +266,14 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
     const result = await runGameplayPipeline({ ...input, mode, prompt: 'Which return route strategy should I use?' },
       { knowledge: knowledge(), current: false, advisoryFreshnessAllowed: true, qualification: GAMING_UNVERIFIED_GUIDE_WARNING });
     expect(runTrinityWritingPipeline).toHaveBeenCalledTimes(1);
-    // One unsupported statement in the single review withholds the complete answer.
+    // The answer as written is refused. What is delivered of it has a binding of its own.
     expect(completionFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
-    expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    expect(result.data.fallbackReason).toBeUndefined();
+    expect(result.data.response.startsWith(GAMING_UNVERIFIED_GUIDE_WARNING)).toBe(true);
+    expect(result.data.response).toContain('turn the west valve to open the return route');
     expect(result.data.response).not.toContain('500');
-    expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
+    expect(result.data.response.endsWith('Some details could not be verified from the selected evidence.')).toBe(true);
+    expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
   });
 
   it('generates once from internally authorized advisory gameplay and binds the visible warning to the presented answer', async () => {
@@ -285,16 +288,17 @@ describe('Gaming CLEAR presentation and independent pipeline delivery checks', (
     expect(hasBoundGamingPresentedAnswer(Object.assign(result.data, { response: answer }))).toBe(false);
   });
 
-  it('rejects fabricated current compatibility even when the gameplay recommendation has adequate coverage', async () => {
+  it('never delivers fabricated current compatibility beside a gameplay recommendation that has adequate coverage', async () => {
     candidateAnswer = `${answer}\n\nThis strategy is compatible with the latest patch.`;
     const result = await runGameplayPipeline({ ...input, prompt: 'Which return route strategy should I use?', mode: 'build' },
       { knowledge: knowledge(), current: false, advisoryFreshnessAllowed: true, qualification: GAMING_UNVERIFIED_GUIDE_WARNING });
-    expect(result.data.fallbackReason).toBeDefined();
-    expect(hasBoundGamingPresentedAnswer(result.data)).toBe(false);
+    // The claim is taken out by the server. What was reviewed is what is left, and the proof belongs to that text.
+    expect(result.data.fallbackReason).toBeUndefined();
+    expect(result.data.response).toBe(`${GAMING_UNVERIFIED_GUIDE_WARNING}\n\n${answer}\n\nSome details could not be verified from the selected evidence.`);
+    expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
     expect(result.data.response).not.toContain('compatible with the latest patch');
     expect(runTrinityWritingPipeline).toHaveBeenCalledTimes(1);
-    // The claim about the current patch is refused before a review is paid for.
-    expect(completionFormats()).toEqual([SEMANTIC_READING_FORMAT]);
+    expect(completionFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
   });
 
   it('blocks contradictory gameplay before generation despite the advisory grant', async () => {

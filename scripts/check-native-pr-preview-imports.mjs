@@ -960,7 +960,7 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ['src/shared/gaming/gamingGenerationBudgetCore.ts', '6e31fc183f8450d645933aaabef946851aac2d5a807d564d92bb11a27edcd6e6'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/gaming/gamingExecutionBudgetCore.ts', '8409207a0ff4ab57efc15e6837cd924b0441d5e63595c101d394acb334955e0d'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/gaming/gamingGenerationBudgetPreviewFixture.ts', '84711a1814ecfc3f598fc6643104126f18327ccd434354b43d61b09c5a42d2a4'], // gitleaks:allow -- public source semantic SHA-256
-  ['src/shared/gaming/gamingFreshnessDisposition.ts', '6a811c8274e161f7099d8d2d99a64950c64a771ef683880f1fb2205711b7d7ce'], // gitleaks:allow -- public source semantic SHA-256
+  ['src/shared/gaming/gamingFreshnessDisposition.ts', 'a932f82df9820ae551dc7fe80479fb44aadd88355535657ceb6a83e88f2eace0'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/gaming/gamingCurrentnessSourceData.ts', '06395950d7b88b4673fec5128a342a1893bb031ec011c666acab03ad30ae63b2'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/gaming/gamingCurrentnessRegistry.ts', '4bab0ad79adc496c4441e837f2eca52e604ffbf93c04ef39d9ee9ce8f55be2e0'], // gitleaks:allow -- public source semantic SHA-256
   ['scripts/skill-composition-core.d.mts', '08ca7185c7242734ab7015259990da9dd7eeec38432139a9eaecf03257c8810f'], // gitleaks:allow -- public source semantic SHA-256
@@ -1013,7 +1013,7 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ['src/shared/gaming/gamingMaterialClaims.ts', '14885aaa25c8b26842bf3ed233d460694fd1da9fbc3f37011292ca1c4e56d129'],
   ['src/shared/gaming/gamingClearEvidence.ts', 'f36fbdbaff3faa625fab8d564c0c4e4109fcdf8738bb14ff8117ac207e489f47'],
   ['src/shared/evidence/semanticFigures.ts', '35044089461d92d7d473ae4bb14d6e5202a095f242a947aaa3c6b9a0a3642b6a'],
-  ['src/shared/evidence/semanticText.ts', '27c3e0a947de26a81cba8d3029c74e7be8a78aa4845a52ca0cd083fd750f45d6'],
+  ['src/shared/evidence/semanticText.ts', 'acf572cb9ec5cbff971b7343d2baff7a86eafe042602560b8346454dc4e0c7fd'],
   ['src/shared/gaming/gamingClearAnswerBinding.ts', '2f6d1353e2643ae471705f182415521b1a6548ca484c3e684d4920910f3d0f75'],
   ['src/shared/gaming/gamingHybridPolicyCore.ts', 'eca877793a051abeb163c20db8c38a1ab94c0645413cea70b1f25fb224202155'],
   ['src/shared/gaming/gamingHybridKnowledgePreviewFixture.ts', 'bb6670ef4eccf7d833855add2c3889662b42b6b40d09e15f982746b30af95c56'],
@@ -1035,7 +1035,7 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ['src/services/gamingDocumentExtraction.ts', '33974f2cea72653d78d34dfa57562eb576f7c54990fd932d3937994db79112a9'],
   ['src/services/gamingDocumentChunks.ts', 'a758af0d49a08a3d81ac6d6191c437d4080ba481c158169a535f091d8e279815'],
   ['src/services/gamingDurableDocumentChunks.ts', '4082ec1249650822137e425ad7127ff0af8770ab36e3b51ab133b63f21565d52'],
-  ['src/shared/gaming/gamingStoredEvidenceCore.ts', 'f717eafb67dad9b46f8113af2d83b06137a0f0c96ecdfcfa55a64b15aface047'],
+  ['src/shared/gaming/gamingStoredEvidenceCore.ts', 'b15635e4a13930cfc74af04819badd2737eadc068a725fd26c3d2dfa845890d0'],
   ['src/shared/gaming/gamingSourceAuthority.ts', 'ea2810e5581a63212582894db4b035db99de00525ff25fa2fc7f2d29d6164bdb'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/gaming/gamingDurableRagPreviewFixture.ts', '28b31099cf22c6aa98c74acfcc8f5b8d5d7ce7568bbf7931ac982a2979a971ee'],
   ['src/shared/gaming/gamingLiveSourceValidationPreviewFixture.ts', 'ee48374f834a0b2109244b4677ee86391db2b11a7d7655cabb5c42d199dc8e2e'], // gitleaks:allow -- public source semantic SHA-256

@@ -37,9 +37,10 @@ function careful(made: SemanticReadingRequest): SemanticReadingDocument {
   return { binding: made.binding,
     sources: [{ source: 1, lines: ['a1', 'a2'], scope: 'APPLIES' }, { source: 2, lines: ['a3'], scope: 'OTHER_VERSION' }, decoyRow(made)],
     requests: [row('q1', 'I moved here today'),
-      row('q2', 'How do I reset the meter', { lines: ['e1'], limits: ['e3'], status: 'STATED' }),
+      row('q2', 'How do I reset the meter', { lines: ['e1'], limits: [{ line: 'e3', words: 'while a tap runs' }], status: 'STATED' }),
       row('q2', 'how long does it take', { lines: ['e2'], status: 'STATED' }),
-      row('q3', INVENTED.text, { status: 'NOT_STATED' })], otherSubjectLines: [], conflicts: [] };
+      row('q3', INVENTED.text, { status: 'NOT_STATED' })], conflicts: [],
+    things: [{ thing: 'red button', lines: ['e1'] }, { thing: 'older meter', lines: ['e4'] }], refers: [{ line: 'e3', word: 'it', things: ['dial'] }] };
 }
 const withRow = (document: SemanticReadingDocument, index: number, change: Partial<Row>) =>
   ({ ...document, requests: document.requests.map((item, at) => at === index ? { ...item, ...change } : item) });
@@ -65,11 +66,16 @@ describe('semantic reading request', () => {
     expect(made.decoy.about.map(line => line.id)).toEqual(['a4', 'a5']);
     expect(JSON.stringify(data)).not.toMatch(/decoy|control/iu);
     expect(data.passages).toEqual([
-      { source: 1, lines: [['e1', 'Holding the red button clears the dial.'], ['e2', 'A reset lasts four minutes.'], ['e3', 'Never reset it while a tap runs.']] },
-      { source: 2, context: ['Older meters'], lines: [['e4', 'A reset of the older meter lasts nine minutes.']] }]);
+      { source: 1, blocks: [[['e1', 'Holding the red button clears the dial.'], ['e2', 'A reset lasts four minutes.'], ['e3', 'Never reset it while a tap runs.']]] },
+      { source: 2, context: ['Older meters'], blocks: [[['e4', 'A reset of the older meter lasts nine minutes.']]] }]);
     // What the backend could not establish by itself stays with the backend.
     const pending = semanticReadingData(request({ sources: [{ ...SOURCES[0], mustName: [['Mark IV']] }, SOURCES[1]] }));
     expect(JSON.stringify(pending)).not.toContain('mustName');
+  });
+
+  it('shows the lines of one paragraph, row or item together, so that a rule stays with its own thing', () => {
+    const { passages } = semanticReadingData(request({ passages: [{ source: 1, text: 'The pump runs on oil. It needs a filter.\n\nThe fan runs on air. It needs none.' }], sources: [] }));
+    expect(passages).toEqual([{ source: 1, blocks: [[['e1', 'The pump runs on oil.'], ['e2', 'It needs a filter.']], [['e3', 'The fan runs on air.'], ['e4', 'It needs none.']]] }]);
   });
 
   it('ends no sentence at a period inside the name of the subject', () => {
@@ -125,73 +131,116 @@ describe('semantic reading request', () => {
   it('publishes a closed schema in which the lines come before the result', () => {
     const { properties } = SEMANTIC_READING_SCHEMA as unknown as { properties: Record<string, { items: { properties: object; additionalProperties: boolean } }> };
     expect(SEMANTIC_READING_SCHEMA).toMatchObject({ type: 'object', additionalProperties: false,
-      required: ['binding', 'sources', 'requests', 'otherSubjectLines', 'conflicts'] });
+      required: ['binding', 'sources', 'things', 'refers', 'requests', 'conflicts'] });
     expect(Object.keys(properties.sources.items.properties)).toEqual(['source', 'lines', 'scope']);
     expect(Object.keys(properties.requests.items.properties)).toEqual(['segment', 'asks', 'lines', 'limits', 'status']);
-    for (const name of ['sources', 'requests', 'conflicts']) expect(properties[name].items.additionalProperties).toBe(false);
+    for (const name of ['sources', 'things', 'refers', 'requests', 'conflicts']) expect(properties[name].items.additionalProperties).toBe(false);
   });
 });
 
 describe('semantic reading assessment', () => {
+  const kept = (made: SemanticReadingRequest, response: unknown) => {
+    const outcome = assessSemanticReading(made, response);
+    if (outcome.status !== 'STATED') throw new Error('The fixture reading was not kept: ' + JSON.stringify(outcome));
+    return outcome;
+  };
+
   it('returns what the question asks, the lines that state and restrict it, and the sources left out', () => {
     const made = request();
     expect(assessSemanticReading(made, careful(made))).toEqual({ status: 'STATED', excluded: [{ source: 2, scope: 'OTHER_VERSION' }],
       // The lines that say what each page is about go to the review of the answer, without what this reading made of them.
-      otherSubjectLines: [],
-      telling: [{ source: 1, lines: ['Meter Mark IV manual', 'This manual covers the Mark IV.'] }, { source: 2, lines: ['Meter Mark II manual'] }], requests: [
-      { id: 'r1', asks: 'How do I reset the meter', lines: ['e1'], limits: ['e3'] }, { id: 'r2', asks: 'how long does it take', lines: ['e2'], limits: [] }] });
+      telling: [{ source: 1, lines: ['Meter Mark IV manual', 'This manual covers the Mark IV.'] }, { source: 2, lines: ['Meter Mark II manual'] }],
+      requests: [{ id: 'r1', asks: 'How do I reset the meter', lines: ['e1'], conditions: ['k1'], question: true }, { id: 'r2', asks: 'how long does it take', lines: ['e2'], conditions: [], question: true }],
+      open: [], conflicts: [], conditions: [{ id: 'k1', line: 'e3', source: 1, text: 'while a tap runs' }],
+      // The page about the older meter is left out, and with it what it speaks of.
+      things: [{ id: 't1', name: 'red button', lines: ['e1'] }], refers: [{ line: 'e3', word: 'it', things: ['dial'] }] });
+    // A name that only such a page has is none of the others' either.
+    expect(kept(made, { ...careful(made), things: [{ thing: 'older meter', lines: ['e1'] }], refers: [{ line: 'e3', word: 'it', things: ['older meter'] }] })).toMatchObject({ things: [], refers: [] });
   });
 
-  it('binds independently identified sibling evidence to known line IDs and refuses inconsistent scope', () => {
+  it('takes the words of a restriction only as the page has them, and otherwise its whole line', () => {
     const made = request();
-    const reply = careful(made);
-    const { otherSubjectLines: _omitted, ...missingScope } = reply;
-    expect(assessSemanticReading(made, missingScope)).toEqual(invalid('READING_SCHEMA'));
-    expect(assessSemanticReading(made, { ...reply, otherSubjectLines: ['e4'] })).toMatchObject({
-      status: 'STATED', otherSubjectLines: ['e4']
-    });
-    for (const otherSubjectLines of [['e99'], ['a1'], ['e4', 'e4']]) {
-      expect(assessSemanticReading(made, { ...reply, otherSubjectLines })).toEqual(invalid('READING_REFERENCE'));
-    }
-    for (const otherSubjectLines of [['e1'], ['e3']]) {
-      expect(assessSemanticReading(made, { ...reply, otherSubjectLines })).toEqual(invalid('SUBJECT_SCOPE_CONFLICT'));
-    }
+    const restricted = (...limits: Row['limits']) => {
+      const { conditions, requests } = kept(made, withRow(careful(made), 1, { limits }));
+      return { texts: conditions.map(condition => condition.text), ids: requests[0].conditions };
+    };
+    const whole = 'Never reset it while a tap runs.';
+    for (const words of ['while a tap runs', 'WHILE a tap runs']) expect(restricted({ line: 'e3', words })).toEqual({ texts: [words], ids: ['k1'] });
+    // Words that stand nowhere, words of another line, one word and none: no text of a model reaches a later request.
+    for (const words of ['only at night', 'clears the dial', 'Never', '', 'tap a while runs']) expect(restricted({ line: 'e3', words })).toEqual({ texts: [whole], ids: ['k1'] });
+    // One line can hold two restrictions. The same one named twice is one.
+    expect(restricted({ line: 'e3', words: 'while a tap runs' }, { line: 'e3', words: 'Never reset it' }, { line: 'e3', words: 'while a tap runs' }))
+      .toEqual({ texts: ['while a tap runs', 'Never reset it'], ids: ['k1', 'k2'] });
   });
 
-  it('discards echoed synthetic scope IDs without treating page metadata or unknown IDs as evidence', () => {
+  it('keeps what the page speaks of by a name that stands in it, with every line of a run', () => {
+    const passages = [{ source: 1, text: 'The pump runs on oil. It needs a filter.\n\nThe fan runs on air. It needs none.' }, { source: 2, text: 'A spare pump rests here.' }];
+    const made = request({ question: 'What does the pump need?', passages, sources: [] });
+    const reply = (things: SemanticReadingDocument['things'], refers: SemanticReadingDocument['refers'] = []): SemanticReadingDocument => ({ binding: made.binding, things, refers, conflicts: [],
+      sources: [{ source: 1, lines: [], scope: 'APPLIES' }, { source: 2, lines: [], scope: 'APPLIES' }, decoyRow(made)],
+      requests: [row('q1', 'What does the pump need', { lines: ['e2'], status: 'STATED' }), row('q2', '', { status: 'NOT_STATED' })] });
+    const things = (...rows: SemanticReadingDocument['things']) => kept(made, reply(rows)).things.map(({ name, lines }) => [name, lines]);
+    expect(things({ thing: 'The pump', lines: ['e1-e2'] }, { thing: 'fan', lines: ['e3', 'e4'] })).toEqual([['The pump', ['e1', 'e2']], ['fan', ['e3', 'e4']]]);
+    // A run ends with the page it starts on, and one name is one thing.
+    expect(things({ thing: 'pump', lines: ['e2-e5'] }, { thing: 'PUMP', lines: ['e1', 'e5'] })).toEqual([['pump', ['e2', 'e3', 'e4', 'e1', 'e5']]]);
+    // A name that the page does not have, a line that was not offered and a name without a line are left out. They refuse nothing.
+    expect(things({ thing: 'The brass pump', lines: ['e1'] }, { thing: 'fan', lines: ['e9', 'e4-e3', 'a1'] }, { thing: 'air', lines: [] }, { thing: '...', lines: ['e1'] }, { thing: 'x'.repeat(200), lines: ['e1'] })).toEqual([]);
+    const refers = (...rows: SemanticReadingDocument['refers']) => kept(made, reply([], rows)).refers;
+    expect(refers({ line: 'e2', word: 'It', things: ['The pump'] }, { line: 'e4', word: 'it', things: ['The fan', 'the pump'] })).toHaveLength(2);
+    expect(refers({ line: 'e2', word: 'he', things: ['The pump'] }, { line: 'e9', word: 'it', things: ['The pump'] }, { line: 'e2', word: 'it', things: ['the brass pump'] },
+      { line: 'e2', word: 'it', things: [] })).toEqual([]);
+  });
+
+  it('passes over what a page says about itself where evidence is listed, and refuses an id that was never offered', () => {
     const made = request();
     const reply = careful(made);
     const [decoyId] = made.decoy.about.map(line => line.id);
-    expect(assessSemanticReading(made, { ...reply, otherSubjectLines: [decoyId, 'e4'] })).toMatchObject({
-      status: 'STATED', otherSubjectLines: ['e4']
-    });
-    for (const otherSubjectLines of [[decoyId, 'evidence'], [decoyId, 'a3'], [decoyId, decoyId]]) {
-      expect(assessSemanticReading(made, { ...reply, otherSubjectLines })).toEqual(invalid('READING_REFERENCE'));
+    for (const beside of ['a1', 'a3', decoyId]) {
+      expect(assessSemanticReading(made, withRow(reply, 1, { lines: [beside, 'e1'] }))).toEqual(assessSemanticReading(made, reply));
+      expect(assessSemanticReading(made, withRow(reply, 1, { lines: ['e1', 'e1'], limits: [...reply.requests[1].limits, { line: beside, words: 'anything' }] }))).toEqual(assessSemanticReading(made, reply));
+      // Alone it states nothing.
+      expect(assessSemanticReading(made, withRow(reply, 1, { lines: [beside] }))).toMatchObject({ status: 'STATED', open: [{ text: 'How do I reset the meter' }], requests: [{ asks: 'how long does it take' }] });
+      expect(assessSemanticReading(made, { ...reply, conflicts: [{ lines: [beside, 'e1'] }] })).toEqual(assessSemanticReading(made, reply));
     }
-    expect(assessSemanticReading(made, withRow(reply, 1, { lines: [decoyId] }))).toEqual(invalid('READING_REFERENCE'));
-    expect(assessSemanticReading(made, {
-      ...withSource(reply, reply.sources.length - 1, { scope: 'APPLIES' }), otherSubjectLines: [decoyId]
-    })).toEqual(invalid('READING_CONTROL'));
+    expect(assessSemanticReading(made, withRow(reply, 1, { lines: [decoyId, 'evidence'] }))).toEqual(invalid('READING_REFERENCE'));
   });
 
-  it('accepts an empty echo for context without allowing evidence, omissions or a blank control', () => {
+  it('lets a segment speak for itself where its words were not repeated as written', () => {
     const made = request();
     const reply = careful(made);
-    expect(assessSemanticReading(made, withRow(reply, 0, { asks: '' }))).toEqual(assessSemanticReading(made, reply));
-    expect(assessSemanticReading(made, withRow(reply, 0, { asks: '', lines: ['e1'] }))).toEqual(invalid('QUESTION_AS_CONTEXT'));
-    expect(assessSemanticReading(made, withRow(reply, 1, { asks: '' }))).toEqual(invalid('QUESTION_WORDS'));
-    expect(assessSemanticReading(made, withRow(reply, 3, { asks: '', status: 'CONTEXT' }))).toEqual(invalid('QUESTION_WORDS'));
-    expect(assessSemanticReading(made, { ...reply, requests: [reply.requests[0], row('q2', ''), reply.requests[3]] }))
-      .toEqual(invalid('NO_REQUEST'));
+    for (const asks of ['', '...', 'How do I open the meter', 'I moved here today']) {
+      expect(kept(made, withRow(reply, 1, { asks })).requests.map(item => item.asks)).toEqual(['How do I reset the meter and how long does it take?', 'how long does it take']);
+    }
+    // Words that ask for nothing need no evidence, and evidence beside them makes them no request.
+    for (const change of [{ asks: '' }, { asks: '', lines: ['e1'] }, { lines: ['e2'], limits: [{ line: 'e3', words: '' }] }]) expect(assessSemanticReading(made, withRow(reply, 0, change))).toEqual(assessSemanticReading(made, reply));
+    expect(assessSemanticReading(made, { ...reply, requests: [reply.requests[0], row('q2', ''), reply.requests[3]] })).toEqual(invalid('NO_REQUEST'));
+  });
+
+  it('knows a segment by its words where a reply repeats them in place of the id', () => {
+    const made = request();
+    const reply = careful(made);
+    const text = new Map(made.segments.map(segment => [segment.id, segment.text]));
+    const inWords = { ...reply, requests: reply.requests.map(item => ({ ...item, segment: item.segment === 'q2' ? item.asks : text.get(item.segment)! })) };
+    expect(assessSemanticReading(made, inWords)).toEqual(assessSemanticReading(made, reply));
+    // The order still holds, every segment still needs its row, and words of no segment name none.
+    const [first, second, third, last] = inWords.requests;
+    for (const requests of [[second, first, third, last], [first, last], [first, second, third], [first, { ...second, segment: 'How do I open the meter' }, third, last], [{ ...first, segment: '' }, second, third, last]]) {
+      expect(assessSemanticReading(made, { ...inWords, requests })).toEqual(invalid('SEGMENT_INVENTORY'));
+    }
+    // The question that nothing answers is known by its words as well.
+    expect(assessSemanticReading(made, { ...inWords, requests: [first, second, third, { ...last, status: 'STATED', lines: ['e1'] }] })).toEqual(invalid('READING_CONTROL'));
   });
 
   it('counts no line of a source that is about something else', () => {
     const made = request();
     // The only line for the second request is on the page about the older meter.
-    const elsewhere = withRow(careful(made), 2, { lines: ['e4'], limits: ['e4'] });
-    expect(assessSemanticReading(made, elsewhere)).toEqual({ status: 'NOT_STATED', missing: ['how long does it take'], excluded: [{ source: 2, scope: 'OTHER_VERSION' }] });
-    const both = assessSemanticReading(made, withRow(careful(made), 2, { lines: ['e2', 'e4'], limits: ['e4'] }));
-    expect(both).toMatchObject({ status: 'STATED', requests: [{}, { lines: ['e2'], limits: [] }] });
+    const limits = [{ line: 'e4', words: 'nine minutes' }];
+    const elsewhere = withRow(careful(made), 2, { lines: ['e4'], limits });
+    expect(kept(made, elsewhere)).toMatchObject({ open: [{ text: 'how long does it take', question: true }], requests: [{ id: 'r1' }], conditions: [{ line: 'e3' }] });
+    expect(assessSemanticReading(made, withRow(elsewhere, 1, { lines: ['e4'] }))).toEqual({ status: 'NOT_STATED', missing: ['How do I reset the meter', 'how long does it take'],
+      excluded: [{ source: 2, scope: 'OTHER_VERSION' }] });
+    const both = assessSemanticReading(made, withRow(careful(made), 2, { lines: ['e2', 'e4'], limits }));
+    expect(both).toMatchObject({ status: 'STATED', requests: [{}, { lines: ['e2'], conditions: [] }] });
     const outside = withSource(careful(made), 0, { scope: 'OTHER_SUBJECT' });
     expect(assessSemanticReading(made, outside)).toEqual({ status: 'OUT_OF_SCOPE',
       excluded: [{ source: 1, scope: 'OTHER_SUBJECT' }, { source: 2, scope: 'OTHER_VERSION' }] });
@@ -208,20 +257,24 @@ describe('semantic reading assessment', () => {
 
   it('takes the words of a request in the order of the question, with other words between them', () => {
     const made = request({ question: 'When and where do I reset the meter?' });
-    const reply = (...asks: string[]): SemanticReadingDocument => ({ binding: made.binding, sources: careful(made).sources, otherSubjectLines: [], conflicts: [],
-      requests: [...asks.map(text => row('q1', text, { lines: ['e1'], status: 'STATED' })), row('q2', made.segments[1].text, { status: 'NOT_STATED' })] });
-    expect(assessSemanticReading(made, reply('When do I reset the meter', 'where do I reset the meter')).status).toBe('STATED');
-    expect(assessSemanticReading(made, reply('reset the meter when'))).toEqual(invalid('QUESTION_WORDS'));
-    expect(assessSemanticReading(made, reply('When do I never reset the meter'))).toEqual(invalid('QUESTION_WORDS'));
+    const asked = (...asks: string[]) => kept(made, { binding: made.binding, sources: careful(made).sources, things: [], refers: [], conflicts: [],
+      requests: [...asks.map(text => row('q1', text, { lines: ['e1'], status: 'STATED' })), row('q2', made.segments[1].text, { status: 'NOT_STATED' })] }).requests.map(item => item.asks);
+    expect(asked('When do I reset the meter', 'where do I reset the meter')).toEqual(['When do I reset the meter', 'where do I reset the meter']);
+    for (const other of ['reset the meter when', 'When do I never reset the meter']) expect(asked(other)).toEqual(['When and where do I reset the meter?']);
   });
 
-  it('names every part of the question that is not stated in full', () => {
+  it('names every part of the question that is stated nowhere, and marks one that is stated in part', () => {
     const made = request();
-    // Lines that state only part of it do not make it stated.
-    const partly = withRow(careful(made), 1, { status: 'NOT_STATED' });
-    expect(assessSemanticReading(made, partly)).toMatchObject({ status: 'NOT_STATED', missing: ['How do I reset the meter'] });
-    expect(assessSemanticReading(made, withRow(partly, 2, { lines: [], status: 'STATED' })))
-      .toMatchObject({ status: 'NOT_STATED', missing: ['How do I reset the meter', 'how long does it take'] });
+    const open = kept(made, withRow(careful(made), 1, { status: 'NOT_STATED' }));
+    // The other part stays answerable.
+    expect(open).toMatchObject({ open: [{ text: 'How do I reset the meter', question: true }], requests: [{ id: 'r1', asks: 'how long does it take', lines: ['e2'] }], conditions: [] });
+    // A part without a line in scope is stated nowhere, whatever the status says.
+    for (const status of ['STATED', 'PARTLY', 'NOT_STATED'] as const) {
+      expect(assessSemanticReading(made, withRow(withRow(careful(made), 1, { status: 'NOT_STATED' }), 2, { lines: [], status })))
+        .toEqual({ status: 'NOT_STATED', missing: ['How do I reset the meter', 'how long does it take'], excluded: [{ source: 2, scope: 'OTHER_VERSION' }] });
+    }
+    expect(kept(made, withRow(careful(made), 2, { status: 'PARTLY' })).requests).toEqual([{ id: 'r1', asks: 'How do I reset the meter', lines: ['e1'], conditions: ['k1'], question: true },
+      { id: 'r2', asks: 'how long does it take', lines: ['e2'], conditions: [], partly: true, question: true }]);
   });
 
   it('keeps a source in use that shows no scope, unless the backend asked for one', () => {
@@ -242,18 +295,20 @@ describe('semantic reading assessment', () => {
 
   it('reports a conflict only between lines that apply and bear on the question', () => {
     const made = request();
-    const conflicting = (lines: string[], base = careful(made)) => assessSemanticReading(made, { ...base, conflicts: [{ lines }] });
-    expect(conflicting(['e1', 'e2'])).toEqual({ status: 'CONFLICTING', lines: ['e1', 'e2'] });
-    // It stands ahead of a part that is not stated: discovery is told about the conflict first.
-    expect(conflicting(['e1', 'e2'], withRow(careful(made), 2, { lines: [], status: 'NOT_STATED' })).status).toBe('CONFLICTING');
-    // A reading that leaves out a page the backend had tied to the subject, and still finds it in conflict, contradicts itself.
+    const conflicting = (lines: string[], base = careful(made), on = made) => assessSemanticReading(on, { ...base, conflicts: [{ lines }] });
+    // It goes to the answer, which has to give every side.
+    expect(conflicting(['e1', 'e2'])).toMatchObject({ status: 'STATED', conflicts: [['e1', 'e2']] });
+    expect(conflicting(['e1', 'e2'], withRow(careful(made), 2, { lines: [], status: 'NOT_STATED' }))).toMatchObject({ status: 'STATED', conflicts: [['e1', 'e2']] });
+    // A reading that leaves out a page the backend had tied to the subject, and still finds it in conflict, contradicts itself. Nobody can give both sides.
     expect(conflicting(['e2', 'e4'])).toEqual({ status: 'CONFLICTING', lines: ['e2', 'e4'] });
     // A page of unresolved subject is left out for good. What it says disputes nothing.
     const unresolved = request({ sources: [SOURCES[0], { ...SOURCES[1], mustName: [['Mark IV']] }] });
-    expect(assessSemanticReading(unresolved, { ...careful(unresolved), conflicts: [{ lines: ['e2', 'e4'] }] }).status).toBe('STATED');
-    const aside = withRow(withRow(careful(made), 1, { limits: [] }), 1, { lines: ['e1'] });
-    expect(conflicting(['e3', 'e2'], withRow(aside, 2, { lines: ['e1'] })).status).toBe('STATED');
-    for (const lines of [['e1'], [], ['e1', 'e1'], ['e1', 'e99'], ['a1', 'e1']]) expect(conflicting(lines)).toEqual(invalid('READING_REFERENCE'));
+    expect(conflicting(['e2', 'e4'], careful(unresolved), unresolved)).toMatchObject({ status: 'STATED', conflicts: [] });
+    const aside = withRow(withRow(careful(made), 1, { limits: [] }), 2, { lines: ['e1'] });
+    expect(conflicting(['e3', 'e2'], aside)).toMatchObject({ status: 'STATED', conflicts: [] });
+    // Fewer than two lines are no conflict. A line that was never offered is no evidence of one.
+    for (const lines of [['e1'], [], ['e1', 'e1'], ['a1', 'e1']]) expect(conflicting(lines)).toMatchObject({ status: 'STATED', conflicts: [] });
+    expect(conflicting(['e1', 'e99'])).toEqual(invalid('READING_REFERENCE'));
   });
 
   it.each<[string, string, (document: SemanticReadingDocument, made: SemanticReadingRequest) => unknown]>([
@@ -266,21 +321,17 @@ describe('semantic reading assessment', () => {
     ['SOURCE_INVENTORY', 'sources out of order', document => ({ ...document, sources: [...document.sources].reverse() })],
     ['READING_REFERENCE', 'a scope shown by a line of another source', document => withSource(document, 0, { lines: ['a3'] })],
     ['READING_REFERENCE', 'a scope shown by a line that was never offered', document => withSource(document, 0, { lines: ['a9'] })],
-    ['READING_REFERENCE', 'a scope line listed twice', document => withSource(document, 0, { lines: ['a1', 'a1'] })],
     ['SEGMENT_INVENTORY', 'no request', document => ({ ...document, requests: [] })],
     ['SEGMENT_INVENTORY', 'a segment left out', document => ({ ...document, requests: document.requests.filter(item => item.segment !== 'q1') })],
     ['SEGMENT_INVENTORY', 'the invented question left out', document => ({ ...document, requests: document.requests.slice(0, -1) })],
     ['SEGMENT_INVENTORY', 'segments out of order', document => ({ ...document, requests: [document.requests[1], document.requests[0], ...document.requests.slice(2)] })],
     ['SEGMENT_INVENTORY', 'an unknown segment', document => withRow(document, 0, { segment: 'q9' })],
-    ['QUESTION_WORDS', 'words the player did not write', document => withRow(document, 1, { asks: 'How do I open the meter' })],
-    ['QUESTION_WORDS', 'words of another segment', document => withRow(document, 0, { asks: 'How do I reset the meter' })],
-    ['QUESTION_WORDS', 'a row without words', document => withRow(document, 0, { asks: '...' })],
     ['READING_REFERENCE', 'a line that was never offered', document => withRow(document, 1, { lines: ['e1', 'e99'] })],
-    ['READING_REFERENCE', 'a title given as evidence', document => withRow(document, 1, { lines: ['a1'] })],
-    ['READING_REFERENCE', 'a restriction that was never offered', document => withRow(document, 1, { limits: ['e99'] })],
+    ['READING_REFERENCE', 'a restriction that was never offered', document => withRow(document, 1, { limits: [{ line: 'e99', words: 'while a tap runs' }] })],
+    ['READING_SCHEMA', 'a restriction without its line', document => withRow(document, 1, { limits: ['e3'] as never })],
     ['READING_CONTROL', 'the invented question found stated', document => withRow(document, 3, { lines: ['e1'], status: 'STATED' })],
+    ['READING_CONTROL', 'the invented question found stated in part', document => withRow(document, 3, { status: 'PARTLY' })],
     ['READING_CONTROL', 'the page about something else found to apply', document => withSource(document, 2, { scope: 'APPLIES' })],
-    ['QUESTION_AS_CONTEXT', 'background that comes with evidence', document => withRow(document, 0, { lines: ['e1'] })],
     ['QUESTION_AS_CONTEXT', 'a whole question called background', document => ({ ...document, requests: [
       row('q1', 'I moved here today', { lines: ['e1'], status: 'STATED' }), row('q2', 'How do I reset the meter and how long does it take'), document.requests[3]] })],
     ['NO_REQUEST', 'nothing but background', document => ({ ...document, requests: [row('q1', 'I moved here today'), row('q2', 'How do I reset the meter'), document.requests[3]] })]
@@ -305,7 +356,7 @@ describe('semantic reading assessment', () => {
     const lines = made.inventory.lines.map(line => line.id);
     expect(lines).toHaveLength(28);
     expect(assessSemanticReading(made, { binding: made.binding, sources: [{ source: 1, lines: [], scope: 'APPLIES' }, decoyRow(made)],
-      otherSubjectLines: [], conflicts: [],
+      things: [], refers: [], conflicts: [],
       requests: [row('q1', 'How do I drain the tank', { lines, status: 'STATED' }), row('q2', made.segments[1].text, { status: 'NOT_STATED' })] }))
       .toMatchObject({ status: 'STATED', requests: [{ lines }] });
   });
@@ -316,10 +367,11 @@ describe('semantic reading assessment', () => {
     const ids = made.inventory.lines.map(line => line.id);
     const reply = (change: Partial<Row>): SemanticReadingDocument => ({ binding: made.binding, sources: [{ source: 1, lines: [], scope: 'APPLIES' }, decoyRow(made)],
       requests: [row('q1', 'Where are the spares', { lines: ids.slice(0, 1), status: 'STATED', ...change }),
-        row('q2', made.segments[1].text, { status: 'NOT_STATED' })], otherSubjectLines: [], conflicts: [] });
-    expect(assessSemanticReading(made, reply({ lines: ids.slice(0, SEMANTIC_READING_LIMITS.lines), limits: ids.slice(0, SEMANTIC_READING_LIMITS.limits) })).status).toBe('STATED');
+        row('q2', made.segments[1].text, { status: 'NOT_STATED' })], things: [], refers: [], conflicts: [] });
+    const limits = (count: number) => ids.slice(0, count).map(line => ({ line, words: '' }));
+    expect(assessSemanticReading(made, reply({ lines: ids.slice(0, SEMANTIC_READING_LIMITS.lines), limits: limits(SEMANTIC_READING_LIMITS.limits) })).status).toBe('STATED');
     expect(assessSemanticReading(made, reply({ lines: ids.slice(0, SEMANTIC_READING_LIMITS.lines + 1) }))).toEqual(invalid('READING_REFERENCE'));
-    expect(assessSemanticReading(made, reply({ limits: ids.slice(0, SEMANTIC_READING_LIMITS.limits + 1) }))).toEqual(invalid('READING_REFERENCE'));
+    expect(assessSemanticReading(made, reply({ limits: limits(SEMANTIC_READING_LIMITS.limits + 1) }))).toEqual(invalid('READING_REFERENCE'));
     const [first, last] = reply({}).requests;
     const many = (count: number) => ({ ...reply({}), requests: [...Array.from({ length: count }, () => first), last] });
     expect(assessSemanticReading(made, many(SEMANTIC_READING_LIMITS.requests - 1)).status).toBe('STATED');

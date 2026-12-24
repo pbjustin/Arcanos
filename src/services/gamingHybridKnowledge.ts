@@ -32,7 +32,7 @@ import { GAMING_PRESENTED_ANSWER, GAMING_UNSTATED_PARTS, hasBoundGamingPresented
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
 import { namedVersions } from '@shared/evidence/semanticFigures.js';
 import { gamingEvidenceValidationMode, hasCurrentGamingJudgment, hasCurrentGamingReading } from './gamingEvidenceJudge.js';
-import { gamingJudgeSpanChoices } from '@shared/gaming/gamingJudgeEvidence.js';
+import { gamingComparedReleaseNotes, gamingJudgeSpanChoices } from '@shared/gaming/gamingJudgeEvidence.js';
 import { gamingClaimSupportPending, gamingGameplayEvidenceMissing, gamingRequestNamesNothing, gamingSemanticLaneEligible, gamingSemanticLaneServes, gamingUnansweredPartLabels } from '@shared/gaming/gamingSemanticLane.js';
 import { gamingSourceAuthorityGameKeys } from '@shared/gaming/gamingSourceAuthority.js';
 import { DEFAULT_GAMING_STAGE_TIMEOUT_MS, DEFAULT_GAMING_GUIDE_STAGE_TIMEOUT_MS,
@@ -40,7 +40,7 @@ import { DEFAULT_GAMING_STAGE_TIMEOUT_MS, DEFAULT_GAMING_GUIDE_STAGE_TIMEOUT_MS,
   GAMING_GENERATION_TERMINAL_HEADROOM_MS, GAMING_RUNTIME_BUDGET_SAFETY_BUFFER_MS } from '@shared/gaming/gamingGenerationBudgetCore.js';
 import { readGamingSourceAuthoritySnapshot } from '@core/db/repositories/gamingSourceRepository.js';
 import { resolveGamingFreshnessDisposition, selectGamingAdvisoryGameplayEvidence, isGamingAdvisoryCurrentnessOperation,
-  gamingAnswerClaimsVerifiedCurrentness, gamingGuideScopeNotice, gamingSourceScopedEvidenceEligible, gamingSourceScopedGuideNotice } from '@shared/gaming/gamingFreshnessDisposition.js';
+  gamingAnswerClaimsVerifiedCurrentness, gamingComparedNotesNotice, gamingGuideScopeNotice, gamingHistoricalGuideNotice, gamingReleaseName, gamingSourceScopedEvidenceEligible, gamingSourceScopedGuideNotice } from '@shared/gaming/gamingFreshnessDisposition.js';
 import { buildStoredGamingKnowledgeContext, type GamingSourceGatewayContext } from './gamingSourceIngestion.js';
 import { formatStoredGamingEvidence, type GamingStoredKnowledgeContext } from './gamingStoredKnowledge.js';
 import type { runGameplayPipeline, GamingPipelineInput } from './gamingPipeline.js';
@@ -512,8 +512,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     }
     return gameplayQueries;
   }
-  function discovery(context: GamingHybridCallContext, workflow: Workflow, body: GamingHybridResponse,
-    hasGameplayEvidence = false): GamingHybridResult {
+  /** What a workflow with this result would look for next, and whether it still may. Asking changes nothing. */
+  function planDiscovery(workflow: Workflow, body: GamingHybridResponse, hasGameplayEvidence = false) {
     const classification = classifyGamingQuestionFreshness(workflow.pipeline);
     const v2 = workflow.input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION;
     // A reviewed release index can lead directly to the exact notes. No
@@ -537,6 +537,12 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         'STRUCTURAL_CONFLICT_ASSESSMENT_UNVERIFIED'].includes(body.reason));
     const queries = searchQueries(workflow, type, body.missingCoverage, body.gapAssessmentStatus);
     const permitted = queries.length > 0 && !blocked && (type === 'currentness_verification' || acquisitionRemaining > 0 && urlsRemaining > 0) && round < maxRounds && (type === 'currentness_verification' ? currentness : v2 || workflow.currentnessRound === 0);
+    return { classification, v2, currentness, type, round, limits, maxRounds, acquisitionRemaining, urlsRemaining, blocked, queries, permitted };
+  }
+  function discovery(context: GamingHybridCallContext, workflow: Workflow, body: GamingHybridResponse,
+    hasGameplayEvidence = false): GamingHybridResult {
+    const { classification, v2, currentness, type, round, limits, maxRounds, acquisitionRemaining, urlsRemaining, blocked, queries,
+      permitted } = planDiscovery(workflow, body, hasGameplayEvidence);
     workflow.pendingDiscovery = permitted ? type : undefined;
     if (permitted && currentness) logger.info('gaming.freshness.verification_requested', {
       requestId: context.requestId, workflowId: workflow.id, gameIdentityHash: hash(workflow.input.game),
@@ -1073,6 +1079,18 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       scopedNotice = sourceNotice;
     }
     const gameplaySelected = usable.evidence?.some(chunk => !chunk.recordId.endsWith(':verification')) === true;
+    if (semanticLane && advisoryAllowed) {
+      // Notes that this workflow acquired from the publisher can show that the advice of an older guide no longer holds. They were no part
+      // of what the answer is written from, so the reviews compare it with them. The notice names only what they were shown whole.
+      usable.releaseNotes = acceptedCandidates.flatMap(({ candidateId, document }) => {
+        const notes = evidence.find(item => item.id === candidateId && item.authority === 'official' && item.category === 'official_updates'
+          && item.currentness === 'article' && !item.sourcePreview && !item.metadataConflict);
+        const release = notes && !usable.sources.some(source => source.sourceId === candidateId) ? gamingReleaseName(notes, now) : undefined;
+        return release ? [{ release, text: document.text }] : [];
+      });
+      qualification = qualification.replace(advisory!.qualification, [advisory!.qualification,
+        gamingComparedNotesNotice(gamingComparedReleaseNotes(usable).map(item => item.release))].filter(Boolean).join(' ')).slice(0, 1_000);
+    }
     const guideStatuses = (freshness.guideApplicability ?? []).filter(item => gameplayIds.has(item.evidenceId));
     for (const guide of guideStatuses.slice(0, 8)) logger.info('gaming.guide.applicability_evaluated', {
       requestId: context.requestId, workflowId: workflow.id, gameIdentityHash: hash(input.game),
@@ -1107,8 +1125,12 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       freshnessStatus: freshness.status, hasGameplayEvidence, reasons: freshness.reasons });
     if (advisory?.conflict) return discovery(context, workflow, { ...body,
       evidenceSelected: false, applicabilityStatus: 'conflicting', reason: 'CONFLICTING_CURRENTNESS' }, hasGameplayEvidence);
+    // Only the current release will do for this request. An older guide is no answer to it, and the reader is told that there is one.
+    const onlyHistorical = v2 && !freshness.usable && !sourceScopedDelivery && hasGameplayEvidence && freshness.status !== 'conflicting'
+      && freshness.classification !== 'live_status' && requiresGamingLiveCurrentness(workflow.pipeline);
     if ((!freshness.usable && !advisory && !sourceScopedDelivery) || !gameplaySelected) return discovery(context, workflow,
-      { ...body, reason: !knowledge.evidence?.length ? 'COVERAGE_INSUFFICIENT'
+      { ...body, ...(onlyHistorical ? { qualification: [gamingHistoricalGuideNotice(evidence.filter(item => gameplayIds.has(item.id)), now), body.qualification]
+        .filter(Boolean).join(' ').slice(0, 1_000) } : {}), reason: !knowledge.evidence?.length ? 'COVERAGE_INSUFFICIENT'
         : currentnessReason ?? freshness.reasons[0] ?? 'CURRENT_APPLICABILITY_UNVERIFIED' }, hasGameplayEvidence);
     // Quality of individual documents is insufficient: judge the actual retained
     // set after freshness exclusions and the existing context/chunk budgets.
@@ -1218,6 +1240,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       current: freshness.usable && !scopedNotice, allowSourceScopedDelivery: sourceScopedDelivery, qualification, scopedNotice, actorScopeHash: workflow.actor, advisoryFreshnessAllowed: advisoryAllowed,
       ...(ordinaryCoverage && { verifyTypedCoverageAtDelivery: true }),
       ...(semanticLane ? { semanticLane: true } : {}),
+      // A part that these pages leave open may stand on another one. An answer without it waits until no search is left.
+      ...(v2 ? { searchRemaining: planDiscovery(workflow, { ...body, coverageSatisfied: false, missingCoverage: [], gapAssessmentStatus: 'assessed',
+        reason: 'QUESTION_COVERAGE_INSUFFICIENT' }).permitted } : {}),
       ...(v2 ? { requireRequestCoverage: true, suppliedGuides: projectGamingHybridSuppliedGuides({ requiredUrls: workflow.pipeline.guideUrls ?? [],
         accepted: acceptedCandidates, knowledge: usable, actorScopeHash: createHash('sha256').update(context.actorKey, 'utf8').digest('hex'),
         workflowId: workflow.id, now: deps.now() }) } : {}) };
@@ -1320,16 +1345,15 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       url: source.url, title: source.title, sourceId: source.sourceId, patchVersion: source.patchVersion, fetchedAt: source.fetchedAt })),
       provenance: 'arcanos-trinity', requestId: body.requestId };
     if (!expired && Number.isFinite(periodEnd)) historicalNoticeDeadlines.set(presentation, periodEnd);
-    const reason = v2 && binding?.factualIntegrity === 'evidence_claims_v1' && binding.claimDelivery === 'PARTIAL'
-      ? 'ACCEPTED_PARTIAL_EVIDENCE' : 'ACCEPTED_EVIDENCE';
-    // A part the selection reported as not stated is named beside the answer.
+    const reason = v2 && binding?.claimDelivery === 'PARTIAL' ? 'ACCEPTED_PARTIAL_EVIDENCE' : 'ACCEPTED_EVIDENCE';
+    // A part that the evidence leaves open is named in the answer and beside it. Without a name nobody knows which part that is, or whether there is one.
     const reported = reason === 'ACCEPTED_PARTIAL_EVIDENCE' && unstated?.notice && response.includes(unstated.notice) ? unstated : undefined;
-    // The verdict found every part of the request answered by the selected evidence.
+    // The reviews found every other part of the request answered by the selected evidence.
     const answered = semanticLane ? { coverageSatisfied: true, missingCoverage: [], gapAssessmentStatus: 'assessed' as const,
       requirementSupport: [{ requirement: 'requested answer', candidateIds: body.selectedCandidateIds ?? [],
         evidenceIds: body.selectedEvidenceIds ?? [] }] } : {};
     return { status: 200, body: { ...body, ...answered, ...(reported ? { coverageSatisfied: false, missingCoverage: reported.parts.slice(0, 12),
-      gapAssessmentStatus: 'assessed' as const, qualification: [reported.notice, body.qualification].filter(Boolean).join(' ').slice(0, 1_000) } : {}),
+      gapAssessmentStatus: reported.parts.length ? 'assessed' as const : 'unknown' as const, qualification: [reported.notice, body.qualification].filter(Boolean).join(' ').slice(0, 1_000) } : {}),
       state: 'answer_ready', nextAction: 'answer', reason, answer: presentation } };
   }
   function conversationDecision(input: GamingPipelineInput, prompt = gamingUnquotedText(input.prompt)): string | undefined {

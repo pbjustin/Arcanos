@@ -7,7 +7,8 @@ export const GAMING_FILTERED_ANSWER_REASON = 'No substantive Gaming candidate su
 
 /** Server-only proof of output integrity and evidence binding after presentation generation. */
 export const GAMING_PRESENTED_ANSWER = Symbol('gaming.presented-answer/v1');
-export type GamingClaimDelivery = 'VERIFIED' | 'PARTIAL';
+/** How much of what was asked a delivered answer gives. QUALIFIED gives all of it with a limit that the server states. */
+export type GamingClaimDelivery = 'VERIFIED' | 'QUALIFIED' | 'PARTIAL';
 export interface GamingPresentedAnswer {
   policyVersion: typeof GAMING_CLEAR_PRESENTATION_POLICY_VERSION;
   subjectHash: string;
@@ -19,6 +20,9 @@ export interface GamingPresentedAnswer {
   /** Opaque, request-local reading of the same evidence, made before the answer existed. */
   evidenceReading?: { readonly excludedSources: ReadonlySet<number>; readonly statingSources: ReadonlySet<number> };
   claimDelivery?: GamingClaimDelivery;
+  /** Whether both reviews and every check accepted the answer as the writer wrote it. False where a part of it, or the server's own report of
+   * the pages, is delivered in its place. A measurement of answers must not count such a delivery as an accepted answer. */
+  answerAccepted?: boolean;
   typedCoverageDeferred?: true;
 }
 export type GamingPresentedAnswerCarrier = { [GAMING_PRESENTED_ANSWER]?: GamingPresentedAnswer };

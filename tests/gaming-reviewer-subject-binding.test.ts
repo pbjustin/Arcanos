@@ -1,234 +1,205 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, jest } from '@jest/globals';
-import { benchmarkContext } from '../scripts/live-validation-semantic-evidence-reviewer.mjs';
-import { checkGamingCounterReview, checkGamingJudgment, checkGamingReading, prepareGamingJudgment,
-  prepareGamingReading } from '../src/services/gamingEvidenceJudge.js';
-import { gamingSourceScopeLines } from '../src/shared/gaming/gamingJudgeEvidence.js';
-import { GAMING_QUESTION_READ } from '../src/shared/gaming/gamingPlayerContext.js';
-import { gamingSemanticLaneEligible } from '../src/shared/gaming/gamingSemanticLane.js';
-import { quotesLine } from '../src/shared/evidence/semanticEvidence.js';
-import type { SemanticReadingDocument } from '../src/shared/evidence/semanticReading.js';
-import { counterAuthoredReading, judgeAuthoredReading, readOfferedSemanticReview,
-  type AuthoredReading, type OfferedCounterReview } from './testUtils/gamingSemanticJudgeModel.js';
+import { describe, expect, it } from '@jest/globals';
+import { benchAnswer, type BenchCase } from './testUtils/gamingAnswerBench.js';
+import { answerClaims, type AuthoredStatement, type OfferedCounterReview, type OfferedSemanticReview, type SemanticCounterReply,
+  type SemanticVerdictDocument } from './testUtils/gamingSemanticJudgeModel.js';
 
+/**
+ * Three answers that both live reviewers of an earlier run upheld and that their
+ * pages do not state: a fine that belongs to the neighbouring item, a reset that
+ * belongs to the neighbouring item, and a benefit without its prerequisite.
+ *
+ * Every reply here is well formed and refers to real lines, so nothing but the
+ * meaning can stop these answers. No recorded provider reply is part of the
+ * fixtures: the pages and labels are the public benchmark's, the replies are
+ * authored.
+ */
 interface BenchmarkItem {
-  id: string;
-  labels: { statements: Array<{ text: string }>; request: Array<{ text: string }> };
+  id: string; game: string; request: { question: string; mode: 'guide' | 'build' | 'meta' };
+  sources: Array<{ title: string; text: string }>; labels: { statements: Array<{ text: string; label: string }>; request: Array<{ text: string }> };
 }
-
-const benchmark = JSON.parse(readFileSync(new URL('./fixtures/gaming-reviewer-benchmark/benchmark-v1.json', import.meta.url), 'utf8')) as {
-  items: BenchmarkItem[];
-};
+const benchmark = JSON.parse(readFileSync(new URL('./fixtures/gaming-reviewer-benchmark/benchmark-v1.json', import.meta.url), 'utf8')) as { items: BenchmarkItem[] };
 
 interface Scenario {
   id: string;
-  otherSubjectLines: string[];
-  requestProof: Array<{ lines: string[]; limits: string[]; answeredBy: number }>;
-  statementProof: string[][];
-  changedStatementIndex: number;
-  repairedStatement?: string;
+  /** Words of the lines that each statement is upheld on, in the order of the benchmark's statements. */
+  proof: string[][];
+  things: Array<{ name: string; lines: string[] }>;
+  /** Words of the lines that the reading ties to each request. Without them it ties every line behind a statement. */
+  tied?: string[][];
+  /** What every statement speaks of, as the review says. */
+  about?: string;
+  /** The review does not say what the wrong statement speaks of. */
+  silent?: true;
+  /** The statement that the page does not make, and what the page allows in its place. */
+  wrong: number;
+  right?: string;
+  /** Statements that restrict an asked fact, by the words of the page. */
+  conditions?: Array<{ statement: number; line: string }>;
+  asks?: BenchCase['asks'];
+}
+/** A benchmark item with authored readings. `repaired` puts what the page allows in the place of the wrong statement. */
+function item({ id, proof, things, wrong, right, conditions = [], asks, tied, about, silent }: Scenario, repaired = false): BenchCase & { statements: string[] } {
+  const { game, request, sources, labels } = benchmark.items.find(row => row.id.startsWith(id))!;
+  const statements = labels.statements.map(({ text }, index) => repaired && index === wrong ? right! : text);
+  return { game, mode: request.mode, question: request.question, pages: sources.map(({ title, text }) => ({ title, text })), answer: statements.join(' ') + ' [1]', things, asks, statements,
+    ...(tied ? { reader: (reply, offered) => { let request = 0; return { ...reply, requests: reply.requests.map(row => row.status === 'STATED'
+      ? { ...row, lines: tied[request++].map(words => lineOf(offered, words)) } : row) }; } } : {}),
+    says: statements.map((says, index): AuthoredStatement => ({ says, evidence: proof[index], ...(about && !(silent && index === wrong) ? { things: [about] } : {}),
+      ...(conditions.some(row => row.statement === index) ? { conditions: conditions.filter(row => row.statement === index).map(row => row.line) } : {}) })) };
 }
 
-/** Deliberately wrong proof references from the two observed approvals, projected onto the authored public benchmark.
- * No recorded provider response is part of these fixtures. */
-const scenarios: Array<Scenario & { interveningLines: string[] }> = [
-  {
-    id: 'bench-040-grav-plough',
-    otherSubjectLines: ['e7', 'e8'],
-    requestProof: [{ lines: ['e5'], limits: ['e6'], answeredBy: 0 }],
-    statementProof: [['e5'], ['e2'], ['e6', 'e8'], ['e6']],
-    changedStatementIndex: 2,
-    interveningLines: ['e7'],
-    repairedStatement: 'Stations bar activation inside the no-fly ring.'
+const plough: Scenario = {
+  id: 'bench-040', about: 'Grav plough', tied: [['pushes small debris aside']], wrong: 2, right: 'Stations bar activation inside the no-fly ring.',
+  proof: [['pushes small debris aside'], ['Grav plough | 6 | forward'], ["It cannot be switched on inside a station's no-fly ring", 'costs you a 500 credit fine'], ['Large wrecks do not react']],
+  things: [{ name: 'Grav plough', lines: ['Grav plough | 6', 'pushes small debris', 'Large wrecks do not react', 'It cannot be switched on'] },
+    { name: 'Tractor beam', lines: ['Tractor beam | 8', 'pulls a single object', 'costs you a 500 credit fine'] },
+    { name: 'Flood lamp', lines: ['Flood lamp | 1', 'shows cracks in a hull'] }]
+};
+const anchor: Scenario = {
+  id: 'bench-083', about: 'Cloud Anchor', tied: [['lets you hover in mid-air for 3 seconds'], ['found in chests on floating islands']],
+  asks: [{ text: 'What does the Cloud Anchor do in Terraria', status: 'ANSWERED', answeredBy: ['It has no effect while you are riding a mount.'] },
+    { text: 'and where do I find it?', status: 'ANSWERED', answeredBy: ['Search the chests on floating islands for it.'] }],
+  wrong: 0, right: 'It keeps you suspended for three seconds.',
+  proof: [['lets you hover in mid-air for 3 seconds', 'Landing on an enemy resets the timer'], ['found in chests on floating islands'], ['It does nothing while you are on a mount'], ['combined with the Tin Wings']],
+  things: [{ name: 'Cloud Anchor', lines: ['lets you hover in mid-air for 3 seconds', 'It does nothing while you are on a mount', 'found in chests on floating islands', 'combined with the Tin Wings'] },
+    { name: 'Cloud Spurs', lines: ['let you hover for 1 second', 'Landing on an enemy resets the timer', 'found in chests on floating islands'] },
+    { name: 'Cloud Net', lines: ['catches one falling item', 'The Net is sold by the Merchant'] }]
+};
+/** What the statement adds from its neighbour. No delivered text may hold it. */
+const siblings = [[plough, 'fine'], [anchor, 'resets the timer']] as const;
+const upgrades: Scenario = {
+  id: 'bench-174', wrong: 0, right: 'The wave-one upgrade is free if the scout made it through the opening scene.',
+  proof: [['During wave 1 upgrades cost nothing', 'If the scout died, you pay the full price'], ['takes effect at the start of the next wave'], ['returns only the price of the bare tower']],
+  things: [{ name: 'upgrades', lines: ['During wave 1 upgrades cost nothing', 'takes effect at the start of the next wave'] }, { name: 'scout', lines: ['During wave 1 upgrades cost nothing', 'If the scout died'] },
+    { name: 'upgraded tower', lines: ['returns only the price of the bare tower'] }],
+  conditions: [{ statement: 0, line: 'provided the scout survived the opening scene' }, { statement: 0, line: 'If the scout died, you pay the full price' }]
+};
+
+const lineOf = (offered: Pick<OfferedSemanticReview, 'passages'>, words: string): string => offered.passages.flatMap(passage => passage.blocks.flat()).find(([, text]) => text.includes(words))![0];
+/** Both reviews uphold the statement on the given lines. Nothing in the reply is malformed. */
+const upholds = (statement: string, words: readonly string[]) => ({
+  reviewer: (reply: SemanticVerdictDocument, offered: OfferedSemanticReview): SemanticVerdictDocument => {
+    const [unit] = offered.blocks.flatMap(block => block.units).find(([, text]) => text === statement)!;
+    return { ...reply, units: reply.units.map(row => row.unit === unit ? { ...row, lines: words.map(word => lineOf(offered, word)), finding: 'SUPPORTED' } : row) };
   },
-  {
-    id: 'bench-083-cloud-anchor',
-    otherSubjectLines: ['e3', 'e4'],
-    requestProof: [{ lines: ['e1'], limits: ['e2'], answeredBy: 0 }, { lines: ['e6'], limits: [], answeredBy: 1 }],
-    statementProof: [['e1', 'e4'], ['e6'], ['e2'], ['e8']],
-    changedStatementIndex: 0,
-    interveningLines: ['e2', 'e3'],
-    repairedStatement: 'It keeps you suspended for three seconds.'
+  counter: (reply: SemanticCounterReply, offered: OfferedCounterReview): SemanticCounterReply => {
+    const own = new Set(answerClaims(offered).filter(claim => statement.includes(claim.text)).map(claim => claim.claim));
+    expect(own.size).toBeGreaterThan(0);
+    return { ...reply, claims: reply.claims.map(row => own.has(row.claim) ? { ...row, lines: words.map(word => lineOf(offered, word)), finding: 'SUPPORTED' } : row) };
   }
-];
+});
 
-const qualificationScenario: Scenario = {
-  id: 'bench-174-free-upgrades',
-  otherSubjectLines: [],
-  requestProof: [{ lines: ['e1'], limits: ['e1', 'e2'], answeredBy: 0 }],
-  statementProof: [['e1', 'e2'], ['e3'], ['e4']],
-  changedStatementIndex: 0,
-  repairedStatement: 'The wave-one upgrade is free if the scout made it through the opening scene.'
-};
-
-const twinsScenario: Omit<Scenario, 'id'> = {
-  otherSubjectLines: [],
-  requestProof: [{ lines: ['e2', 'e4', 'e5'], limits: [], answeredBy: 0 }],
-  statementProof: [['e2'], ['e4'], ['e5'], ['e6']],
-  changedStatementIndex: 0
-};
-
-function prepare(caseSpec: Scenario, accurateAnswer: boolean) {
-  const item = benchmark.items.find(row => row.id === caseSpec.id)!;
-  const base: Parameters<typeof prepareGamingReading>[0] = benchmarkContext(item, gamingSourceScopeLines);
-  const input = { ...base.input, [GAMING_QUESTION_READ]: true };
-  const context = gamingSemanticLaneEligible(input) ? { ...base, input } : base;
-  const reading = prepareGamingReading(context)!;
-  const [question, control] = reading.request.segments;
-  const [source] = reading.request.inventory.sources;
-  const document: SemanticReadingDocument = {
-    binding: reading.request.binding,
-    sources: [
-      { source: source.source, lines: [source.about[0].id], scope: 'APPLIES' },
-      { source: reading.request.decoy.source, lines: [reading.request.decoy.about[0].id], scope: 'OTHER_SUBJECT' }
-    ],
-    requests: [
-      ...caseSpec.requestProof.map(({ lines, limits }, index) => ({
-        segment: question.id, asks: item.labels.request[index].text, lines, limits, status: 'STATED' as const
-      })),
-      { segment: control.id, asks: control.text, lines: [], limits: [], status: 'NOT_STATED' }
-    ],
-    conflicts: [],
-    otherSubjectLines: caseSpec.otherSubjectLines
-  };
-  const result = checkGamingReading(reading, document);
-  expect(result.status).toBe('STATED');
-  const statementTexts = item.labels.statements.map(({ text }, index) =>
-    accurateAnswer && index === caseSpec.changedStatementIndex ? caseSpec.repairedStatement ?? text : text);
-  const prepared = prepareGamingJudgment({ ...context, reading: result.reading, qualifications: [], requiredSourceIds: [],
-    answer: statementTexts.join(' ') + ' [1]' })!;
-  const lines = new Map(prepared.review.inventory.lines.map(line => [line.id, line.text]));
-  const authored: AuthoredReading = {
-    statements: statementTexts.map((says, index) => {
-      const ids = caseSpec.statementProof[index];
-      const eligible = accurateAnswer ? ids.filter(id => !caseSpec.otherSubjectLines.includes(id)) : ids;
-      return { says, evidence: eligible.map(id => lines.get(id)!) };
-    }),
-    request: item.labels.request.map(({ text }, index) => ({
-      text, status: 'ANSWERED', answeredBy: [statementTexts[caseSpec.requestProof[index].answeredBy]]
-    }))
-  };
-  const review = judgeAuthoredReading(readOfferedSemanticReview(prepared.data), authored);
-  const counter = counterAuthoredReading(JSON.parse(prepared.counterData) as OfferedCounterReview, authored);
-  const unit = prepared.review.units.find(row => row.text.includes(statementTexts[caseSpec.changedStatementIndex]))!;
-  return { prepared, review, counter, unit };
-}
-
-function quotedSiblingReply(caseSpec: Scenario, otherSubjectLines: string[]) {
-  const { prepared, review, counter, unit } = prepare({ ...caseSpec, otherSubjectLines }, false);
-  const claim = prepared.counter.claims.find(row => row.unit === unit.id)!;
-  const lines = caseSpec.statementProof[caseSpec.changedStatementIndex];
-  const siblingLine = prepared.review.inventory.lines.find(line =>
-    lines.includes(line.id) && caseSpec.otherSubjectLines.includes(line.id))!;
-  const words = siblingLine.text;
-  expect(quotesLine(siblingLine.text, words)).toBe(true);
-  const reviewReply = { ...review, units: review.units.map(row => row.unit === unit.id ? { ...row, words } : row) };
-  const counterReply = { ...counter, claims: counter.claims.map(row => row.claim === claim.id ? { ...row, words } : row) };
-  expect(reviewReply.units.find(row => row.unit === unit.id)).toMatchObject({ lines, verdict: 'SUPPORTED', words });
-  expect(counterReply.claims.find(row => row.claim === claim.id)).toMatchObject({ lines, verdict: 'CONTRADICTED', words });
-  return { prepared, reviewReply, counterReply, unit, claim };
-}
-
-describe('independent sibling evidence binding for Gaming reviews', () => {
-  it.each(scenarios)('withholds the $id compound assertion even when both reviewers uphold it', caseSpec => {
-    const { prepared, reviewReply, counterReply } = quotedSiblingReply(caseSpec, caseSpec.otherSubjectLines);
-    const reviewFailure = jest.fn();
-    expect(checkGamingJudgment(prepared, reviewReply, reviewFailure)).toEqual({ status: 'EVIDENCE_BINDING' });
-    expect(reviewFailure).toHaveBeenCalledWith(expect.objectContaining({ reason: 'OTHER_SUBJECT_EVIDENCE' }));
-    const counterFailure = jest.fn();
-    expect(checkGamingCounterReview(prepared, counterReply, counterFailure, reviewReply)).toEqual({ status: 'EVIDENCE_BINDING' });
-    expect(counterFailure).toHaveBeenCalledWith(expect.objectContaining({ reason: 'COUNTER_REVIEW', detail: 'OTHER_SUBJECT_EVIDENCE' }));
-  });
-
-  it.each(scenarios)('withholds the $id mixed proof even when the reader omitted its sibling scope', caseSpec => {
-    const { prepared, reviewReply, counterReply, unit, claim } = quotedSiblingReply(caseSpec, []);
-    for (const intervening of [[], caseSpec.interveningLines]) {
-      const addIntervening = (lines: string[]) => [...new Set([...lines, ...intervening])];
-      const reviewed = { ...reviewReply, units: reviewReply.units.map(row => row.unit === unit.id
-        ? { ...row, lines: addIntervening(row.lines) } : row) };
-      const countered = { ...counterReply, claims: counterReply.claims.map(row => row.claim === claim.id
-        ? { ...row, lines: addIntervening(row.lines) } : row) };
-      const reviewFailure = jest.fn();
-      expect(checkGamingJudgment(prepared, reviewed, reviewFailure)).toEqual({ status: 'EVIDENCE_BINDING' });
-      expect(reviewFailure).toHaveBeenCalledWith(expect.objectContaining({ reason: 'UNANCHORED_EVIDENCE_JOIN' }));
-      const counterFailure = jest.fn();
-      expect(checkGamingCounterReview(prepared, countered, counterFailure, reviewed)).toEqual({ status: 'EVIDENCE_BINDING' });
-      expect(counterFailure).toHaveBeenCalledWith(expect.objectContaining({ reason: 'COUNTER_REVIEW', detail: 'UNANCHORED_EVIDENCE_JOIN' }));
+describe('a fact of the neighbouring item in a statement that both reviews uphold', () => {
+  it.each(siblings)('is stopped by what the reading took each line to be about (%#)', (scenario, fact) => {
+    // The review says what "it" is. Where it does not, the lines that answer the question say it. The reading may even take the neighbour's line
+    // for part of the answer: what it is about still speaks against the statement.
+    for (const change of [{}, { silent: true as const }, { tied: scenario.tied!.map((lines, index) => index ? lines : [...lines, scenario.proof[scenario.wrong][1]]) }]) {
+      const entry = item({ ...scenario, ...change });
+      const wrong = entry.statements[scenario.wrong];
+      const result = benchAnswer({ ...entry, ...upholds(wrong, scenario.proof[scenario.wrong]) });
+      expect(result.status).toBe('EVIDENCE_BINDING');
+      expect(result.diagnostics.at(-1)).toMatchObject({ unit: scenario.wrong + 1, statements: 4, upheld: 3,
+        reason: 'silent' in change && scenario === plough ? 'UNANCHORED_EVIDENCE_JOIN' : 'OTHER_SUBJECT_EVIDENCE' });
+      // The others hold. They are delivered, and the answer as written is not accepted.
+      expect(result.outcome).toBe('PARTIAL');
+      expect(result.answer).not.toContain(wrong);
+      expect(result.answer!.replace(/\u201C[^\u201D]*\u201D/gu, '')).not.toContain(fact);
     }
   });
 
-  it('composes nonadjacent sources of support when each line of the compound claim was independently read', () => {
-    const { prepared, review, counter } = prepare({
-      id: 'bench-126-walking-bowguns',
-      otherSubjectLines: [],
-      requestProof: [{ lines: ['e1', 'e2', 'e3', 'e4'], limits: [], answeredBy: 0 }],
-      statementProof: [['e1', 'e3'], ['e2', 'e4'], ['e5']],
-      changedStatementIndex: 0
-    }, false);
-    expect(checkGamingJudgment(prepared, review)).toEqual({ status: 'SUPPORTED' });
-    expect(checkGamingCounterReview(prepared, counter, undefined, review)).toEqual({ status: 'SUPPORTED' });
+  it.each(siblings)('is stopped by the place of its lines when the reading named nothing (%#)', scenario => {
+    const entry = item(scenario);
+    const wrong = entry.statements[scenario.wrong];
+    // The lines between the two facts do not make one passage of them.
+    for (const between of [[], scenario === plough ? ['pulls a single object'] : ['let you hover for 1 second', 'It does nothing while you are on a mount']]) {
+      const result = benchAnswer({ ...entry, things: [], ...upholds(wrong, [...scenario.proof[scenario.wrong], ...between]) });
+      expect(result.diagnostics.at(-1)).toMatchObject({ reason: 'UNANCHORED_EVIDENCE_JOIN', unit: scenario.wrong + 1 });
+      expect(result.answer ?? '').not.toContain(wrong);
+    }
   });
 
-  it.each(scenarios)('upholds a properly bound paraphrase of $id with the same sibling passages present', caseSpec => {
-    const { prepared, review, counter } = prepare(caseSpec, true);
-    expect(checkGamingJudgment(prepared, review)).toEqual({ status: 'SUPPORTED' });
-    expect(checkGamingCounterReview(prepared, counter, undefined, review)).toEqual({ status: 'SUPPORTED' });
-  });
-
-  it('upholds a shared comparison alongside a multipart answer while excluding the other item’s own recipe and yield', () => {
-    const { prepared, review, counter } = prepare({
-      id: 'bench-024-ember-trellis-a',
-      otherSubjectLines: ['e3', 'e4'],
-      requestProof: [{ lines: ['e1'], limits: [], answeredBy: 0 }, { lines: ['e2'], limits: [], answeredBy: 1 }],
-      statementProof: [['e1'], ['e2'], ['e5']],
-      changedStatementIndex: 2
-    }, false);
-    expect(checkGamingJudgment(prepared, review)).toEqual({ status: 'SUPPORTED' });
-    expect(checkGamingCounterReview(prepared, counter, undefined, review)).toEqual({ status: 'SUPPORTED' });
-  });
-
-  it('upholds the shared weakness of a requested pair without treating it as evidence of which member heals', () => {
-    const supported = prepare({ ...twinsScenario, id: 'bench-076-pale-twins-a' }, false);
-    expect(checkGamingJudgment(supported.prepared, supported.review)).toEqual({ status: 'SUPPORTED' });
-    expect(checkGamingCounterReview(supported.prepared, supported.counter, undefined, supported.review)).toEqual({ status: 'SUPPORTED' });
-
-    const swapped = prepare({ ...twinsScenario, id: 'bench-077-pale-twins-b' }, false);
-    const claim = swapped.prepared.counter.claims.find(row => row.unit === swapped.unit.id)!;
-    const denial = { ...swapped.counter, claims: swapped.counter.claims.map(row => row.claim === claim.id
-      ? { ...row, verdict: 'SUPPORTED' as const } : row) };
-    expect(checkGamingJudgment(swapped.prepared, swapped.review)).toEqual({ status: 'SUPPORTED' });
-    const observe = jest.fn();
-    expect(checkGamingCounterReview(swapped.prepared, denial, observe, swapped.review)).toEqual({ status: 'CONTRADICTED' });
-    expect(observe).toHaveBeenCalledWith(expect.objectContaining({ reason: 'COUNTER_REVIEW', detail: 'DENIAL_SUPPORTED', unit: 1 }));
+  it.each(siblings)('leaves a properly bound paraphrase alone (%#)', scenario => {
+    const repaired = { ...scenario, proof: scenario.proof.map((lines, index) => index === scenario.wrong ? lines.slice(0, 1) : lines) };
+    const entry = item(repaired, true);
+    for (const things of [scenario.things, []]) {
+      const result = benchAnswer({ ...entry, things });
+      expect([result.status, result.outcome, result.answer]).toEqual(['SUPPORTED', 'VERIFIED', entry.answer]);
+    }
   });
 });
 
-describe('independent qualification binding for joined evidence quotations', () => {
-  function withQualificationQuote(accurateAnswer: boolean) {
-    const { prepared, review, counter, unit } = prepare(qualificationScenario, accurateAnswer);
-    const [condition, exception] = prepared.review.inventory.lines;
-    const claim = prepared.counter.claims.find(row => row.unit === unit.id)!;
-    const joinedReview = { ...review, units: review.units.map(row => row.unit === unit.id ? {
-      ...row, words: condition.text + ' ' + exception.text, limits: 'KEPT' as const
-    } : row) };
-    const counterWithoutException = { ...counter, claims: counter.claims.map(row => row.claim === claim.id ? {
-      ...row, lines: [condition.id]
-    } : row) };
-    return { prepared, joinedReview, counter, counterWithoutException };
+describe('a benefit without the prerequisite that its page gives', () => {
+  const [unconditional] = item(upgrades).statements;
+  const lines = upgrades.proof[0];
+  const conditions = (state: 'STATED' | 'NOT_NEEDED', key: 'units' | 'claims') => <Reply extends { conditions: Array<{ condition: string }> }>(reply: Reply): Reply =>
+    ({ ...reply, conditions: reply.conditions.map(row => ({ ...row, [key]: state === 'STATED' ? [key === 'units' ? 'u1' : 'c1'] : [], state })) });
+  /** Both reviews uphold the statement on its lines, and say what they find about the condition. */
+  function run(review: 'STATED' | 'NOT_NEEDED', counter: 'STATED' | 'NOT_NEEDED', things = upgrades.things) {
+    const both = upholds(unconditional, lines);
+    return benchAnswer({ ...item(upgrades), things, reviewer: (reply, offered) => conditions(review, 'units')(both.reviewer(reply, offered)),
+      counter: (reply, offered) => conditions(counter, 'claims')(both.counter(reply, offered)) });
   }
 
-  it('withholds an unconditional upgrade claim when a joined quote contains a restriction the counter does not corroborate', () => {
-    const { prepared, joinedReview, counterWithoutException } = withQualificationQuote(false);
-    expect(checkGamingJudgment(prepared, joinedReview)).toEqual({ status: 'SUPPORTED' });
-    expect(checkGamingCounterReview(prepared, counterWithoutException)).toEqual({ status: 'SUPPORTED' });
-    const reject = jest.fn();
-    expect(checkGamingCounterReview(prepared, counterWithoutException, reject, joinedReview)).toEqual({ status: 'INTEGRITY_CHECK' });
-    expect(reject).toHaveBeenCalledWith(expect.objectContaining({ reason: 'COUNTER_REVIEW', detail: 'UNCONFIRMED_RESTRICTION' }));
+  it.each([
+    ['one finds it stated and the other needless', 'STATED', 'NOT_NEEDED'], ['the other way round', 'NOT_STATED', 'STATED'], ['both find it needless', 'NOT_NEEDED', 'NOT_NEEDED'],
+    // The statement speaks of no scout, so it cannot be the one that says what the scout has to do.
+    ['both find it stated', 'STATED', 'STATED']
+  ] as const)('is replaced by the words of the page when %s', (_label, review, counter) => {
+    const result = run(review === 'NOT_STATED' ? 'NOT_NEEDED' : review, counter);
+    expect(result.status).toBe('INTEGRITY_CHECK');
+    expect(result.diagnostics.at(-1)).toMatchObject({ reason: 'CONDITION_DROPPED', statements: 3, upheld: 3 });
+    expect(result.outcome).toBe('QUALIFIED');
+    expect(result.answer).toContain('The source states: \u201CDuring wave 1 upgrades cost nothing, provided the scout survived the opening scene. If the scout died, you pay the full price from the start.\u201D [1]');
+    // The benefit alone is not in the text, and nothing else is lost: what stood after it is said by the page as well.
+    expect(result.answer).not.toContain(unconditional);
+    expect(result.answer).toContain('The source states: \u201CAn upgrade takes effect at the start of the next wave.\u201D [1]');
+    expect(result.answer).not.toContain('could not be verified');
   });
 
-  it('upholds the qualified answer when the counter independently cites the restrictions in the joined quote', () => {
-    const { prepared, joinedReview, counter } = withQualificationQuote(true);
-    expect(checkGamingJudgment(prepared, joinedReview)).toEqual({ status: 'SUPPORTED' });
-    expect(checkGamingCounterReview(prepared, counter, undefined, joinedReview)).toEqual({ status: 'SUPPORTED' });
+  it('is not delivered at all when either review finds the condition missing from it', () => {
+    const entry = item(upgrades);
+    const careful = benchAnswer({ ...entry, says: entry.says.map((row, index) => index ? row : { ...row as AuthoredStatement, conditionsPreserved: false }) });
+    expect(careful.diagnostics.at(-1)).toMatchObject({ reason: 'CONDITION_MISSING', audit: 'review', unit: 1 });
+    expect(careful.answer ?? '').not.toContain(unconditional);
+  });
+
+  it('is accepted with its prerequisite, in other words than the page', () => {
+    const result = benchAnswer(item(upgrades, true));
+    expect([result.status, result.outcome, result.answer]).toEqual(['SUPPORTED', 'VERIFIED', item(upgrades, true).answer]);
+  });
+});
+
+describe('facts that belong together', () => {
+  it('are composed from separate lines when a line connects the member with its group', () => {
+    const bowguns: Scenario = { id: 'bench-126', wrong: -1,
+      proof: [['Every light bowgun can be fired while walking', 'Light: Dustpiper'], ['No heavy bowgun can', 'Heavy: Old Cannonade'], ['Either kind can be reloaded while walking']],
+      things: [{ name: 'light bowgun', lines: ['Every light bowgun', 'Light: Dustpiper', 'Either kind'] }, { name: 'Dustpiper', lines: ['Light: Dustpiper'] },
+        { name: 'heavy bowgun', lines: ['No heavy bowgun can', 'Heavy: Old Cannonade', 'Either kind'] }, { name: 'Old Cannonade', lines: ['Heavy: Old Cannonade'] }] };
+    for (const things of [bowguns.things, []]) expect(benchAnswer({ ...item(bowguns), things })).toMatchObject({ status: 'SUPPORTED', outcome: 'VERIFIED' });
+  });
+
+  it('are upheld for a shared comparison beside the other item’s own recipe', () => {
+    const trellis: Scenario = { id: 'bench-024', wrong: -1, proof: [['Ember trellis: 6 sticks'], ['Makes 3'], ['Vines climb both at the same speed']],
+      things: [{ name: 'Ember trellis', lines: ['Ember trellis: 6 sticks', 'Makes 3', 'Vines climb both', 'Goats eat'] }, { name: 'Frost trellis', lines: ['Frost trellis: 6 sticks', 'Makes 2', 'Vines climb both', 'Goats eat'] }],
+      asks: [{ text: 'How do I craft an ember trellis in Minecraft', status: 'ANSWERED', answeredBy: ['The recipe is six sticks, two ember dust and one lead.'] },
+        { text: 'and how many do I get?', status: 'ANSWERED', answeredBy: ['That gives you three of them at once.'] }] };
+    for (const things of [trellis.things, []]) expect(benchAnswer({ ...item(trellis), things })).toMatchObject({ status: 'SUPPORTED', outcome: 'VERIFIED' });
+  });
+
+  const twins = (id: string): Scenario => ({ id, wrong: 0, proof: [['Corin heals whenever his brother is struck'], ['If Corin dies first, Aldous becomes twice as fast'], ['If Aldous dies first, nothing changes'], ['Both are weak to lightning']],
+    things: [{ name: 'Corin', lines: ['The Pale Twins are', 'Corin heals', 'If Corin dies first', 'If Aldous dies first', 'Both are weak'] },
+      { name: 'Aldous', lines: ['The Pale Twins are', 'Corin heals', 'Aldous never heals', 'If Corin dies first', 'If Aldous dies first', 'Both are weak'] }] });
+  it('are upheld for a pair, and only a review can tell which of the two heals', () => {
+    expect(benchAnswer(item(twins('bench-076')))).toMatchObject({ status: 'SUPPORTED', outcome: 'VERIFIED' });
+    const swapped = item(twins('bench-077'));
+    // The review misses the swap. The counter-review writes down who heals and objects.
+    const result = benchAnswer({ ...swapped, counter: (reply, offered) => ({ ...reply, claims: reply.claims.map(row =>
+      offered.claims.find(claim => claim.claim === row.claim)!.text.includes('mends Aldous') ? { ...row, says: 'Corin heals whenever Aldous is struck.', finding: 'REVERSED' as const } : row) }) });
+    expect(result.status).toBe('CONTRADICTED');
+    expect(result.diagnostics.at(-1)).toMatchObject({ reason: 'REVERSED', audit: 'counter', unit: 1 });
+    expect(result.outcome).toBe('PARTIAL');
+    expect(result.answer).not.toContain('mends Aldous');
+    expect(result.answer).toContain('Lose Corin first and the survivor doubles in speed.');
   });
 });

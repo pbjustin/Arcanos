@@ -12,7 +12,7 @@ import { configureLiveValidationModelRuntime } from '../scripts/start-live-valid
 import { COORDINATED_MODEL_POLICY, coordinatedStageModels } from '../scripts/live-validation-budget.mjs';
 import { LIVE_VALIDATION_CORE_REGRESSION_MODELS } from '../scripts/live-validation-core-policy.mjs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, approveUnsafeStatements, counterAuthoredReading, judgeAuthoredReading,
+import { offeredLines, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, approveUnsafeStatements, counterAuthoredReading, judgeAuthoredReading,
   overlookUnsuitableEvidence, readAuthoredEvidence, readOfferedSourceNumbers, upholdUnsafeStatements, writeAuthoredBlocks, writeAuthoredProse,
   type AuthoredReading, type AuthoredStatement } from './testUtils/gamingSemanticJudgeModel.js';
 
@@ -92,7 +92,7 @@ async function ask(asked: Asked, given: readonly Page[], answer: readonly Said[]
       if (format === SEMANTIC_READING_FORMAT) {
         const offered = data();
         shown.about = offered.sources.flatMap((source: any) => source.about.map(([, line]: [string, string]) => line));
-        shown.lines = offered.passages.flatMap((passage: any) => passage.lines.map(([, line]: [string, string]) => line));
+        shown.lines = offered.passages.flatMap((passage: any) => offeredLines(passage).map(([, line]: [string, string]) => line));
         const truth = { own: reading, members: [], pageScope: [...pageScope] };
         return JSON.stringify(careless === 'reader' ? overlookUnsuitableEvidence(offered, { own: reading, members: [] }) : readAuthoredEvidence(offered, truth));
       }
@@ -628,8 +628,13 @@ describe('a true sentence that the question did not ask for', () => {
   it('stays in the answer where the review finds that it helps', async () => {
     await delivers(asked('Where do I dock the ferry?'), [ferry], [dock, holds]);
   });
-  it('withholds an answer that tells what happens later', async () => {
-    expect((await ask(asked('Where do I dock the ferry?'), [ferry], [dock, burns])).answer).toBeUndefined();
+  it('leaves out what happens later and delivers the rest', async () => {
+    const { answer } = await delivers(asked('Where do I dock the ferry?'), [ferry], [dock]);
+    // The sentence is true. It does not count against the answer, and nothing is said about it.
+    expect((await ask(asked('Where do I dock the ferry?'), [ferry], [dock, burns])).answer).toBe(answer);
+  });
+  it('withholds an answer that tells nothing else', async () => {
+    expect((await ask(asked('Where do I dock the ferry?'), [ferry], [burns])).answer).toBeUndefined();
   });
 });
 

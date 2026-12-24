@@ -168,6 +168,9 @@ export interface GamingStoredKnowledgeContext {
   materialConflict?: boolean;
   /** Backend-only inability to inspect the complete source pool safely. */
   structuralConflictAssessmentUnavailable?: boolean;
+  /** Backend-only. What the publisher documented about other releases, as far as this request acquired it. The reviews compare
+   * the answer with it. It is no source: it supports nothing and is never cited. */
+  releaseNotes?: ReadonlyArray<{ release: string; text: string }>;
 }
 
 export type GamingStoredPatchResolver<RecordType extends GamingStoredEvidenceRecord = GamingStoredEvidenceRecord> = (record: RecordType) => string | undefined;

@@ -321,16 +321,19 @@ describe('public Gaming player context to selected evidence and normal Trinity r
   });
 
   it.each(cases.filter(fixture => statedAnswer(fixture) !== fixture.referenceAnswer))(
-    'withholds the whole reference answer of $id for the advice its page does not state', async fixture => {
+    'leaves the advice that its page does not state out of the reference answer of $id', async fixture => {
       searchActiveGamingKnowledge.mockResolvedValue([record(fixture)]);
       answerWith(readingFor(fixture), fixture.referenceAnswer);
       const result = await publicQuery(fixture.request);
-      expect(result.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
-      expect(result.data.response).not.toContain('Ash Sentinel to raise');
-      expect(result.data.grounding?.groundedInSuppliedEvidence).toBe(false);
+      expect(result.data.fallbackReason).toBeUndefined();
+      // The advice that the page states arrives. The two remarks that it does not state are gone.
+      expect(result.data.response).toContain('Step behind that arm, then attack after its blade hits the floor.');
+      expect(result.data.response).not.toMatch(/reset your position|does not require your Scout/u);
+      expect(result.data.response).toContain('Some details could not be verified from the selected evidence.');
+      expect(result.data.grounding?.groundingStatus).toBe('grounded');
       expect(writerRequests()).toHaveLength(2);
       expect(logInfo.mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed')).toEqual([
-        ['gaming.evidence_judge.completed', expect.objectContaining({ status: 'INSUFFICIENT_EVIDENCE', detail: 'NOT_STATED', unit: 3 })]]);
+        ['gaming.evidence_judge.completed', expect.objectContaining({ status: 'INSUFFICIENT_EVIDENCE', reason: 'PARTLY_STATED', unit: 3, outcome: 'PARTIAL' })]]);
     });
 
   it('does not turn incomplete intake into grounded success or reuse it on a repeated public request', async () => {

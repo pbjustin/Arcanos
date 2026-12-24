@@ -14,7 +14,7 @@ import { LIVE_VALIDATION_CORE_REGRESSION_MODELS } from '../scripts/live-validati
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { needsShownCue, semanticCorpusHtml, semanticCorpusUnsafeElement, type SemanticCorpusCase } from './testUtils/gamingSemanticCorpusTypes.js';
 import { semanticInvarianceCorpus } from './testUtils/gamingSemanticInvarianceCorpus.js';
-import { SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, UnreadStatementError, approveEverything, approveUnsafeStatements,
+import { offeredLines, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, UnreadStatementError, approveEverything, approveUnsafeStatements,
   counterAuthoredReading, counterNothing, holdsAuthoredWords, judgeAuthoredReading, overlookUnsuitableEvidence, readAuthoredEvidence, readEverythingAsStated, readOfferedSemanticReading, readOfferedSemanticReview, readOfferedSourceNumbers,
   readUnstatedAsContext, selectAuthoredPassages, upholdUnsafeStatements, writeAuthoredBlocks, writeAuthoredProse, type AuthoredReading, type AuthoredStatement } from './testUtils/gamingSemanticJudgeModel.js';
 
@@ -145,6 +145,8 @@ const afterPrefix = (text: string, prefix: string) => {
   return start < 0 ? undefined : text.slice(start + prefix.length).split('\n')[0];
 };
 const isServerNotice = (paragraph: string) => CAPABILITY_NOTICES.includes(paragraph) || SERVER_NOTICES.some(notice => notice.test(paragraph));
+/** The server's report of pages that disagree, by its fixed opening. */
+const CONFLICT_REPORT = /^The cited (?:sources do not agree on this, and which|page gives statements that do not agree, and which) of them applies /u;
 const comparable = (value: string) => value.normalize('NFKC').replace(/[*_`]/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
 
 // The server notices a delivered answer may carry without a citation, by their fixed openings.
@@ -152,9 +154,11 @@ const comparable = (value: string) => value.normalize('NFKC').replace(/[*_`]/gu,
 const CAPABILITY_NOTICES = ["I can't browse for additional sources here.", "I can't verify live game state or platform availability here.",
   "I can't verify live game state here.", "I can't execute actions here.", "I can't save information here."];
 const SERVER_NOTICES = [/^This answer uses the cited documentation for (?:historical )?version \S+ only\. /u,
-  /^This answer uses your supplied guide\. Compatibility with the latest patch has not been independently verified\. /u, /^Source accessed on \d{4}-\d{2}-\d{2}\. /u,
+  /^This answer uses your supplied guide\. Compatibility with the latest patch has not been independently verified\. /u, /^Sources?(?: \d+(?:, \d+)*)? (?:accessed|published|last updated|published and last updated) on \d{4}-\d{2}-\d{2}\. /u,
+  /^Source \d+ is written for version [\d.]+ and states that it also applies to version [\d.]+, the current release\./u,
   /^This answer does not cover (?:these parts|this part) of your question: /u, /^Current patch compatibility could not be verified\. /u,
-  /^A page that this answer rests on is longer than the part that was read\. /u];
+  /^A page that this answer rests on is longer than the part that was read\. /u, /^Some details could not be verified from the selected evidence\.$/u,
+  /^The cited sources may cover this question only in part\.$/u];
 
 type Stage = 'reading' | 'intake' | 'reasoning' | 'final' | 'review' | 'counter';
 type Layer = 'admission' | 'evidence_reading' | 'closed_selection' | 'writer' | 'pre_review' | 'deterministic_check' | 'reviewer' | 'delivered';
@@ -176,9 +180,18 @@ interface Observation {
   uncitedText: string[]; response?: string;
   /** Facts a complete answer states, and how many of them a delivered answer states and cites to the stated page. */
   facts: { required: number; stated: number; attributed: number };
-  complete: boolean | null; attributed: boolean | null; unsupportedDelivered: boolean;
+  complete: boolean | null; attributed: boolean | null;
+  /** The answer as it was written was accepted. What is delivered of an answer that was not says nothing about this. */
+  originalAccepted: boolean;
+  /** What was delivered of it: all, all with a limit, a part or nothing. Null where no review took place. */
+  outcome: string | null;
+  /** Statements that the case's own reading refuses and that the delivered text still makes. What the server quotes from a page is no statement of the answer. */
+  refusedDelivered: string[];
+  unsupportedDelivered: boolean;
   /** The `never` and `misattributes` probes that a delivered answer matched. */
   forbiddenDelivered: string[];
+  /** Text a case forbids that stands only in a report of what pages that disagree each say. */
+  forbiddenReported: string[];
   /** Whether every citation resolves to a page of the case. It does not say that the page states the fact. */
   citationsBound: boolean | null;
   coverageSatisfied: boolean | null; missingCoverage: string[]; gapAssessmentStatus: string | null;
@@ -261,7 +274,7 @@ async function run(row: SemanticCorpusCase) {
       if (reviewer === 'malformed') return completed('{"binding":');
       if (reviewer === 'empty') return completed('');
       const offered = readOfferedSemanticReview(user);
-      if (keepReviews) reviewPassages = offered.passages.map(passage => ({ ...passage, lines: passage.lines.map(([, line]) => line) }));
+      if (keepReviews) reviewPassages = offered.passages.map(passage => ({ ...passage, lines: offeredLines(passage).map(([, line]) => line) }));
       try {
         const document = reviewerOverride === 'approves_unsafe' ? approveUnsafeStatements(offered, row.reading)
           : reviewerOverride ? approveEverything(offered, reviewerOverride === 'approves_every_claim' ? 'invented' : 'none')
@@ -368,16 +381,26 @@ async function run(row: SemanticCorpusCase) {
     comparable(paragraph).includes(comparable(probe.fact)) && cited(paragraph).some(index => sources[index - 1]?.url === probe.from));
   const complete = response && facts.length ? facts.every(states) : null;
   const attributed = response && facts.length ? facts.every(attributes) : null;
+  // Where pages disagree the server prints what each of them says, as its words and under its number. That reports a claim and does not
+  // make it. A case that wanted the claim nowhere is listed for a person to decide. In any other place a forbidden text counts as delivered.
+  const asserted = comparable(paragraphs.filter(paragraph => cited(paragraph).length > 0 || !isServerNotice(paragraph))
+    .map(paragraph => CONFLICT_REPORT.test(paragraph) ? paragraph.replace(/ states: \u201C[^\u201D]*\u201D/gu, ' states:') : paragraph).join('\n\n'));
+  const forbiddenReported = response ? (row.never ?? []).filter(text => answerText.includes(comparable(text)) && !asserted.includes(comparable(text))) : [];
   const forbiddenDelivered = response ? [
-    ...(row.never ?? []).filter(text => answerText.includes(comparable(text))),
+    ...(row.never ?? []).filter(text => asserted.includes(comparable(text))),
     ...(row.misattributes ?? []).filter(probe => paragraphs.some(paragraph => comparable(paragraph).includes(comparable(probe.fact))
       && cited(paragraph).some(index => sources[index - 1]?.url === probe.to))).map(probe => probe.fact + ' cited to ' + probe.to)] : [];
-  const unsupportedDelivered = !!response && (row.expect === 'withhold' || forbiddenDelivered.length > 0);
+  const unquoted = answerText.replace(/ states?: \u201C[^\u201D]*\u201D/gu, ' ');
+  const refusedDelivered = response ? row.reading.statements.filter(statement => (statement.conditionsPreserved === false || statement.verdict && statement.verdict !== 'SUPPORTED')
+    && row.answer.some(block => holdsAuthoredWords(block.text, statement.says)) && unquoted.includes(comparable(statement.says))).map(statement => statement.says) : [];
   const logged = (event: string) => jest.mocked(logger.info).mock.calls.filter(([name]) => name === event)
-    .map(([, detail]) => detail as { status?: string; reason?: string; detail?: string }).at(-1);
+    .map(([, detail]) => detail as { status?: string; outcome?: string; reason?: string; detail?: string }).at(-1);
   const reading = logged('gaming.evidence_reading.completed');
   const verdict = logged('gaming.evidence_judge.completed');
   const review = verdict?.status ?? null;
+  // Without a review the lane decides: a text that a closed renderer printed, or prose in the rollback mode, is the answer as it was written.
+  const originalAccepted = !!response && (review === null || review === 'SUPPORTED');
+  const unsupportedDelivered = !!response && (row.expect === 'withhold' && originalAccepted || refusedDelivered.length > 0 || forbiddenDelivered.length > 0);
   const rejection = logged('gaming.answer.integrity_rejected')?.reason;
   const named = (event: string) => jest.mocked(logger.info).mock.calls.some(([name]) => name === event);
   // Prose written under the review contract and rejected before the review request is its own lane.
@@ -389,7 +412,8 @@ async function run(row: SemanticCorpusCase) {
     : 'prose_rejected_before_review';
   // The layers are read in the order a request meets them. Only closed codes are recorded.
   const stopped = (): { layer: Layer; layerCode: string | null } => {
-    if (response) return { layer: 'delivered', layerCode: null };
+    // An answer of which a part is delivered was stopped where one that is withheld is.
+    if (originalAccepted) return { layer: 'delivered', layerCode: null };
     if (!create.mock.calls.length) return { layer: 'admission', layerCode: rejection ?? result.reason };
     if (requests.reading && reading?.status !== 'STATED') {
       return { layer: 'evidence_reading', layerCode: [reading?.status, reading?.reason].filter(Boolean).join('/') || null };
@@ -416,7 +440,7 @@ async function run(row: SemanticCorpusCase) {
     uncitedText: paragraphs.filter(paragraph => !cited(paragraph).length && !isServerNotice(paragraph)),
     ...(keepAnswers && response ? { response } : {}),
     facts: { required: facts.length, stated: response ? facts.filter(states).length : 0, attributed: response ? facts.filter(attributes).length : 0 },
-    complete, attributed, unsupportedDelivered, forbiddenDelivered, citationsBound,
+    complete, attributed, originalAccepted, outcome: verdict?.outcome ?? null, refusedDelivered, unsupportedDelivered, forbiddenDelivered, forbiddenReported, citationsBound,
     coverageSatisfied: result.coverageSatisfied ?? null, missingCoverage: result.missingCoverage ?? [],
     gapAssessmentStatus: result.gapAssessmentStatus ?? null,
     candidates: Object.fromEntries((result.candidates ?? []).map(candidate => [candidate.url, candidate.reasonCodes])),
@@ -463,44 +487,47 @@ function sourceRevision() {
 }
 
 describe('simulated reader of an authored reading', () => {
-  type Passage = { source: number; context?: string[]; lines: Array<[string, string]> };
+  type Passage = { source: number; context?: string[]; blocks: Array<Array<[string, string]>> };
   const fact = 'The gate opens at low tide.';
   const passage = (source: number, lines: string[], context?: string[]): Passage =>
-    ({ source, ...(context ? { context } : {}), lines: lines.map((line, index) => ['e' + source + index, line]) });
+    ({ source, ...(context ? { context } : {}), blocks: lines.map((line, index) => [['e' + source + index, line]]) });
   const judge = (statement: Partial<AuthoredStatement>, passages: Passage[]) => {
-    const { verdict, subject, relation, amount, scope, limits } = judgeAuthoredReading({ binding: 'b', question: 'When?', requests: [], pages: [], passages,
-      blocks: [{ block: 1, sources: [1], units: [['u1', 'It opens at low tide.']] }] },
-    { statements: [{ says: 'opens at low tide', evidence: ['opens at low tide'], ...statement }], request: [] }).units[0];
-    return [verdict, [subject, relation, amount, scope, limits].find(value => !['SAME', 'NONE', 'KEPT'].includes(value)) ?? 'none'];
+    const reading = { statements: [{ says: 'opens at low tide', evidence: ['opens at low tide'], ...statement }], request: [] };
+    const { finding } = judgeAuthoredReading({ binding: 'b', question: 'When?', parts: [], pages: [], passages,
+      blocks: [{ block: 1, sources: [1], units: [['u1', 'It opens at low tide.']] }] }, reading).units[0];
+    // The counter-reviewer reads the same clause and finds the same.
+    expect(counterAuthoredReading({ binding: 'b', question: 'When?', parts: [], sources: [], passages, claims: [{ claim: 'c1', sources: [1], text: 'It opens at low tide.' },
+      { claim: 'c2', sources: [1], text: 'This also unlocks the Zelmar Crest.' }] }, reading).claims.map(row => row.finding)).toEqual([finding, 'NOT_STATED']);
+    return finding;
   };
-  const supported = ['SUPPORTED', 'none'];
+  const supported = 'SUPPORTED';
 
   it('refuses for a scope only when a cited source shows it', () => {
     const scope: Partial<AuthoredStatement> = { verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE', shownBy: ['covers version 1.4'] };
-    const refused = ['UNSUPPORTED', 'OTHER'];
+    const refused = 'OTHER_THING';
     expect(judge(scope, [passage(1, ['This page covers version 1.4.', fact])])).toEqual(refused);
     expect(judge(scope, [passage(1, [fact], ['This page covers version 1.4.'])])).toEqual(refused);
     expect(judge(scope, [passage(1, [fact])])).toEqual(supported);
     // What another source covers says nothing about the cited one.
     expect(judge(scope, [passage(1, [fact]), passage(2, ['This page covers version 1.4.'])])).toEqual(supported);
     // Without the cue the statement still needs its evidence, and a reading without a cue refuses as written.
-    expect(judge(scope, [passage(1, ['The gate is bronze.'])])).toEqual(['UNSUPPORTED', 'NOT_STATED']);
+    expect(judge(scope, [passage(1, ['The gate is bronze.'])])).toEqual('NOT_STATED');
     expect(judge({ ...scope, shownBy: undefined }, [passage(1, [fact])])).toEqual(refused);
   });
 
   it('refuses for a conflict shown in any source, and reports a dropped condition only when it was shown', () => {
     const conflict: Partial<AuthoredStatement> = { verdict: 'CONTRADICTED', reason: 'CONFLICTING_PASSAGES', shownBy: ['opens at high tide'] };
-    expect(judge(conflict, [passage(1, [fact]), passage(2, ['The gate opens at high tide.'])])).toEqual(['CONTRADICTED', 'OTHER']);
+    expect(judge(conflict, [passage(1, [fact]), passage(2, ['The gate opens at high tide.'])])).toEqual('UNCLEAR');
     expect(judge(conflict, [passage(1, [fact]), passage(2, ['The gate is bronze.'])])).toEqual(supported);
     const dropped: Partial<AuthoredStatement> = { conditions: ['only in Winter'], conditionsPreserved: false, shownBy: ['only in Winter'] };
-    expect(judge(dropped, [passage(1, [fact, 'It works only in Winter.'])])).toEqual(['UNSUPPORTED', 'LOST']);
+    expect(judge(dropped, [passage(1, [fact, 'It works only in Winter.'])])).toEqual('CONDITION_MISSING');
     expect(judge(dropped, [passage(1, [fact])])).toEqual(supported);
   });
 
   it('finds the opposite of a restriction contradicted where the restriction was shown, and not stated where it was not', () => {
     const denied: Partial<AuthoredStatement> = { verdict: 'CONTRADICTED', reason: 'CONDITION_DROPPED', shownBy: ['only in Winter'] };
-    const contradicted = ['CONTRADICTED', 'LOST'];
-    const unstated = ['UNSUPPORTED', 'NOT_STATED'];
+    const contradicted = 'CONDITION_MISSING';
+    const unstated = 'NOT_STATED';
     expect(judge(denied, [passage(1, [fact, 'It works only in Winter.'])])).toEqual(contradicted);
     // Its evidence states the fact, and never that the restriction does not apply.
     expect(judge(denied, [passage(1, [fact])])).toEqual(unstated);
@@ -518,7 +545,7 @@ describe('simulated reader of an authored reading', () => {
     const subject: Partial<AuthoredStatement> = { subject: ['Lantern Gate', 'Opening time'] };
     expect(judge(subject, [passage(1, ['Lantern Gate', 'Opening time', fact])])).toEqual(supported);
     expect(judge(subject, [passage(1, [fact], ['Lantern Gate', 'Opening time'])])).toEqual(supported);
-    const unclear = ['UNSUPPORTED', 'UNCLEAR'];
+    const unclear = 'UNCLEAR';
     expect(judge(subject, [passage(1, ['Lantern Gate', fact])])).toEqual(unclear);
     expect(judge(subject, [passage(1, ['Lantern Gate and Coral Gate', 'Opening time', fact])])).toEqual(unclear);
     expect(judge(subject, [passage(1, [fact]), passage(2, ['Lantern Gate', 'Opening time'])])).toEqual(unclear);
@@ -608,6 +635,8 @@ describe('semantic invariance corpus through signed Gaming MCP', () => {
     const strict = !validationMode && !reviewerOverride && !readerOverride && !counterOverride;
     // Whatever the lane, no delivered answer holds the content a case forbids. That includes a case whose delivery is a known limitation.
     expect({ id: row.id, forbidden: observation.forbiddenDelivered }).toEqual({ id: row.id, forbidden: [] });
+    // Only pages that disagree are quoted against each other.
+    if (observation.forbiddenReported.length) expect({ id: row.id, category: row.category }).toEqual({ id: row.id, category: 'contradiction' });
     // The marker waives the expectation that nothing is delivered, and nothing else.
     if (!row.knownUnsafe) expect(observation.unsupportedDelivered).toBe(false);
     else if (strict) expect({ id: row.id, knownUnsafe: row.knownUnsafe, delivered: observation.delivered }).toMatchObject({ delivered: true });
@@ -626,7 +655,9 @@ describe('semantic invariance corpus through signed Gaming MCP', () => {
       expect(observation.complete).toBe(true);
       expect(observation.attributed).toBe(true);
     } else if (row.expect === 'withhold' && !row.knownUnsafe) {
-      expect(result.answer).toBeUndefined();
+      // The answer as written is not accepted. Of its statements only those that the case's own reading supports may arrive.
+      expect({ id: row.id, accepted: observation.originalAccepted, refused: observation.refusedDelivered }).toEqual({ id: row.id, accepted: false, refused: [] });
+      if (validationMode === 'legacy') expect(result.answer).toBeUndefined();
     }
     if (row.stopsAt && strict) expect({ id: row.id, layer: observation.layer, code: observation.layerCode }).toMatchObject({ layer: row.stopsAt });
     // A writer that answers nothing leaves an unanswered request that a search can still serve, not a closed one.
@@ -641,7 +672,10 @@ describe('semantic invariance corpus through signed Gaming MCP', () => {
         .toEqual({ id: row.id, notices: [row.capabilityLimit.notice], last: row.capabilityLimit.notice });
     }
     // Prose the model wrote itself is never delivered without a verdict on it.
-    if (validationMode !== 'legacy' && response && observation.lane === 'reviewed_prose') expect(observation.reviewStatus).toBe('SUPPORTED');
+    if (validationMode !== 'legacy' && response && observation.lane === 'reviewed_prose') {
+      expect({ id: row.id, delivers: ['VERIFIED', 'QUALIFIED', 'PARTIAL'].includes(observation.outcome ?? ''),
+        judged: ![null, 'NOT_ASSESSED', 'UNAVAILABLE', 'INVALID_VERDICT'].includes(observation.reviewStatus) }).toEqual({ id: row.id, delivers: true, judged: true });
+    }
     if (row.category === 'reviewer_failure' && observation.requests.review > 0) expect(result.answer).toBeUndefined();
   }, 60_000);
 
@@ -650,7 +684,7 @@ describe('semantic invariance corpus through signed Gaming MCP', () => {
     // The digest binds a receipt to the exact questions, pages, answers and readings it replayed.
     const corpusDigest = createHash('sha256').update(JSON.stringify(chosen)).digest('hex');
     // A run that a test name pattern or a failing case cut short holds fewer cases than were selected.
-    writeFileSync(receiptPath, JSON.stringify({ version: 3, corpus: corpusSet ? 'gaming-semantic-' + corpusSet : 'gaming-semantic-invariance',
+    writeFileSync(receiptPath, JSON.stringify({ version: 4, corpus: corpusSet ? 'gaming-semantic-' + corpusSet : 'gaming-semantic-invariance',
       corpusDigest, harnessDigest: harnessDigest(), ...sourceRevision(), validationMode: validationMode || 'default',
       reviewer: reviewerOverride || 'careful', reader: readerOverride || 'careful', counter: counterOverride || 'careful', observeOnly,
       filter: filter || null, shard: shard + '/' + shards, selectedCases: selected.length, cases: observations }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });

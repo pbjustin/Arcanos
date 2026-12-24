@@ -47,11 +47,51 @@ export function gamingSourceScopedEvidenceEligible(item: GamingFreshnessEvidence
     && !(item.metadataUnverified && (input.edition || input.platform || input.region));
 }
 
-function gamingSourceDate(value: string | undefined, now: Date): string | undefined {
+/** A day that a page or the service recorded, or nothing for one that is no day or still to come. */
+export function gamingSourceDate(value: string | undefined, now: Date): string | undefined {
   if (!value || !/^\d{4}-\d{2}-\d{2}(?:T|$)/u.test(value)) return;
   const parsed = Date.parse(value);
   if (Number.isFinite(parsed) && parsed <= now.getTime()
     && new Date(parsed).toISOString().slice(0, 10) === value.slice(0, 10)) return value.slice(0, 10);
+}
+
+/** A version as a notice prints it. A notice never repeats other text of a page. */
+const printedVersion = (value: unknown): string | undefined => typeof value === 'string' && /^\d{1,4}(?:\.\d{1,4}){0,3}$/u.test(value.trim())
+  ? 'version ' + value.trim() : undefined;
+
+/**
+ * An older guide that says itself that it also holds for the current release
+ * is delivered as current. The reader is told which version it was written for.
+ */
+export function gamingContinuityNotice(sources: ReadonlyArray<{ freshnessMetadata?: Record<string, unknown> }>): string {
+  const labels = sources.map(source => (source.freshnessMetadata ?? {}) as Partial<GamingFreshnessEvidence>);
+  const current = labels.find(item => item.currentness === 'current_index' && printedVersion(item.currentPatch))?.currentPatch;
+  return labels.flatMap(({ patch, baselineForPatches }, index) => current && patch !== current && printedVersion(patch) && baselineForPatches?.includes(current)
+    ? ['Source ' + (index + 1) + ' is written for ' + printedVersion(patch) + ' and states that it also applies to ' + printedVersion(current) + ', the current release.'] : []).join(' ');
+}
+
+/** What was compared, and that this is no more than that. `releases` are those whose notes the reviews were shown whole. */
+export function gamingComparedNotesNotice(releases: readonly string[]): string {
+  const named = [...new Set(releases)].slice(0, 3);
+  return named.length ? 'This answer was compared with the official notes for ' + named.join(' and ') + ', and no change to it was found in them. '
+    + 'Other updates were not checked.' : '';
+}
+
+/** The release that official notes are about, as a notice names it: a version, or else the day of publication. */
+export function gamingReleaseName(item: Pick<GamingFreshnessEvidence, 'patch' | 'publishedAt' | 'sourceDates'>, now: Date): string | undefined {
+  const date = gamingSourceDate(item.sourceDates?.publishedAt ?? item.publishedAt, now);
+  return printedVersion(item.patch) ?? (date ? 'the update of ' + date : undefined);
+}
+
+/** Where only the current release will do, an older guide answers nothing. The reader learns that there is one, and why it was not used. */
+export function gamingHistoricalGuideNotice(guides: readonly GamingFreshnessEvidence[], now: Date): string {
+  const known = [...new Set(guides.map(item => {
+    const date = gamingSourceDate(item.sourceDates?.sourceUpdatedAt ?? item.sourceDates?.publishedAt ?? item.publishedAt, now);
+    return [printedVersion(item.patch) ? 'for ' + printedVersion(item.patch) : '', date ? 'dated ' + date : ''].filter(Boolean).join(', ');
+  }).filter(Boolean))].slice(0, 3);
+  return 'The request asks for the current release, and no guide that was checked is verified for it. '
+    + (known.length ? 'Older guidance was found (' + known.join('; ') + ') and was not used. ' : 'Guidance without a verified version was found and was not used. ')
+    + 'It can be used as historical information if the request allows that.';
 }
 
 /** Render one server-owned notice per selected source set, with explicit date provenance. `versions` holds the
@@ -100,8 +140,8 @@ export function gamingAnswerClaimsVerifiedCurrentness(answer: string): boolean {
   return /\b(?:is|are|remains?)\s+(?:(?:now|currently|already|still)\s+)?(?:live|available|enabled|active|released|deployed)\s+(?:on|across|for)\s+(?:(?:the|all|every|most|live|public|production|official|game)\s+){0,3}(?:servers?|realms?|regions?|platforms?)\b/iu.test(text)
     || /\b(?:is|are|has|have)\s+(?:now|currently|already)\s+(?:live|gone live|launched|rolled out|been released)\b/iu.test(text)
     || /\b(?:verified|confirmed|proven|guaranteed)(?:\s+(?:to\s+be|as))?\s+(?:current|up[- ]to[- ]date|compatible\s+with\s+(?:the\s+)?(?:latest|current)\s+patch)\b/iu.test(text)
-    || /\b(?:this|the|these|my|our)\s+(?:[\p{L}\p{N}'’-]+\s+){0,6}(?:build|guide|recommendations?|advice|loadout|strategy)\s+(?:is|are|remains?)\s+(?:verified\s+)?(?:current|up[- ]to[- ]date|(?:latest|current)[- ]patch\s+compatible)\b/iu.test(text)
-    || /\b(?:this|the|these|my|our)\s+(?:build|guide|recommendations?|advice|loadout|strategy)\s+(?:(?:is|are|remains?)\s+)?(?:verified\s+)?(?:current|up[- ]to[- ]date)\b/iu.test(text)
+    || /\b(?:this|the|these|my|our)\s+(?:[\p{L}\p{N}'’-]+\s+){0,6}(?:build|guide|recommendations?|advice|loadout|strategy)\s+(?:is|are|remains?)\s+(?:(?:verified|still|now|currently)\s+){0,2}(?:current|up[- ]to[- ]date|(?:latest|current)[- ]patch\s+compatible)\b/iu.test(text)
+    || /\b(?:this|the|these|my|our)\s+(?:build|guide|recommendations?|advice|loadout|strategy)\s+(?:(?:is|are|remains?)\s+)?(?:(?:verified|still|now|currently)\s+){0,2}(?:current|up[- ]to[- ]date)\b/iu.test(text)
     || /\b(?:here\s+is|this\s+is|these\s+are|use|choose|equip|try|this|these|our|my)\s+(?:an?\s+|the\s+)?(?:current|latest|newest|up[- ]to[- ]date)\s+(?:[\p{L}\p{N}'’-]+\s+){0,6}(?:build|guide|recommendations?|loadout|strategy|meta)\b/iu.test(text)
     || /\b(?:compatible\s+with|works?\s+on|applies\s+to|valid\s+(?:for|on)|tested\s+(?:on|for)|updated\s+for|optimized\s+for|verified\s+for)\s+(?:the\s+)?(?:latest|current|newest|live)\s+(?:patch|build|release|version|update|servers?)\b/iu.test(text)
     || /\b(?:latest|current|newest)\s+patch\s+(?:compatible|compatibility\s+(?:is\s+)?(?:verified|confirmed|established|proven))\b/iu.test(text)
@@ -109,7 +149,7 @@ export function gamingAnswerClaimsVerifiedCurrentness(answer: string): boolean {
     || [...text.matchAll(NUMBERED_CURRENTNESS)].some(match =>
       !UNCERTAIN_VERSION.test(text.slice(Math.max(0, match.index - 160), match.index)))
     || /\b(?:on|for|in)\s+(?:the\s+)?(?:current|latest|newest)\s+patch\s+(?:v(?:ersion)?\.?\s*)?\d/iu.test(text)
-    || /\b(?:is|are|remains?)\s+(?:the\s+)?(?:current|latest)\s+(?:best|meta|optimal|strongest|build|guide|recommendation)\b/iu.test(text);
+    || /\b(?:is|are|remains?)\s+(?:still\s+)?(?:the\s+)?(?:current|latest)\s+(?:best|meta|optimal|strongest|build|guide|recommendation)\b/iu.test(text);
 }
 
 /** Only these non-security source availability outcomes permit a qualified recommendation. */

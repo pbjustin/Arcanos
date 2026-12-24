@@ -453,25 +453,28 @@ describe('ordinary gameplay through the supported legacy Gaming MCP query', () =
   it.each([
     'Explain how to avoid heavy rolling and where to improve my weapon in early Elden Ring.',
     'Explain the mechanics of equipment load and weapon upgrades.'
-  ])('E: legacy generation waits for complete multi-part grounding: %s', async multipart => {
+  ])('E: legacy generation answers the part that a page grounds, names the other, and answers both with both pages: %s', async multipart => {
     process.env.ARCANOS_GAMING_RAG_ENABLED = 'true';
     const load = publish('equipment-load');
     const run = harness();
     const unsupported = await run.invoke('arcanos_gaming_query', { game: 'Elden Ring', mode: 'guide',
       prompt: multipart, guideUrl: load.url, spoilerTolerance: 'none' });
-    const insufficient = unsupported.result as unknown as { ok: boolean; data?: { response: string } };
-    expect(insufficient.data?.response).not.toContain(load.answer);
-    // The page answers one topic. The reading finds the other unanswered, so no answer is written.
-    expect(insufficient.data).toMatchObject({ fallbackReason: 'GAMING_ANSWER_REJECTED' });
-    expect(mockTrinity).not.toHaveBeenCalled();
-    expect(auditFormats()).toEqual([SEMANTIC_READING_FORMAT]);
+    const partial = (unsupported.result as unknown as { ok: boolean; data: { response: string; fallbackReason?: string } }).data;
+    // The page answers one topic. This route has no further search, so the answer gives that one and says which it leaves open.
+    expect(partial.fallbackReason).toBeUndefined();
+    expect(partial.response.startsWith(load.answer + ' [1]')).toBe(true);
+    expect(partial.response).toMatch(/\n\nThis answer does not cover this part of your question: [^\n]*weapon[^\n]*\.$/u);
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
+    mockTrinity.mockClear();
+    mockAuditCompletion.mockClear();
     const upgrade = publish('weapon-upgrade');
     const final = await run.invoke('arcanos_gaming_query', { game: 'Elden Ring', mode: 'guide',
       prompt: multipart, guideUrls: [load.url, upgrade.url], spoilerTolerance: 'none' });
     const result = final.result as unknown as { ok: boolean; data: {
       response: string; sources: Array<{ url: string; sourceId?: string }> } };
     expect(result.ok).toBe(true);
-    assertGroundedHandoff(result.data, [load, upgrade], multipart, undefined, undefined, 1);
+    assertGroundedHandoff(result.data, [load, upgrade], multipart);
     // Both topics are answered, each with the citation of its own source.
     expect(result.data.response).toContain('[2]');
   });

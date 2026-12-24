@@ -13,7 +13,7 @@ import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js
 import { gamingBehavioralReadings, readBehavioralAnswer } from './testUtils/gamingBehavioralReadings.js';
 import { gamingGeneralizationCases } from './testUtils/gamingGeneralizationFixtures.js';
 import { readOfferedGamingParts, selectDraftedGamingPassages, unstatedDraftedGamingParts, type OfferedGamingPart } from './testUtils/gamingEvidenceSelectionModel.js';
-import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, isAddedClaim, readOfferedSemanticReading,
+import { SEMANTIC_AUDIT_FORMATS, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, answerStatements, readOfferedSemanticReading,
   readOfferedSemanticReview, semanticReviewResponseText, type AuthoredReading, type AuthoredRequestPart, type AuthoredStatement,
   type OfferedCounterReview } from './testUtils/gamingSemanticJudgeModel.js';
 import {
@@ -622,9 +622,22 @@ function sourceIdOf(catalog: readonly CitationBinding[], url = scenario.pages[0]
 const loggedEvents = (event: string) => jest.mocked(logger.info).mock.calls.filter(([name]) => name === event).map(([, row]) => row);
 
 /** Both reviews of the finished answer were made and this check of them withheld it. */
-function expectRefusedByReview(reason: string, detail?: string) {
+function expectRefusedByReview(found: string) {
   expect(reviews).toEqual(SEMANTIC_AUDIT_FORMATS);
-  expect(loggedEvents('gaming.evidence_judge.completed')).toEqual([expect.objectContaining({ reason, ...(detail ? { detail } : {}) })]);
+  const events = loggedEvents('gaming.evidence_judge.completed') as Array<{ status?: string; reason?: string }>;
+  expect(events).toHaveLength(1);
+  // What the review finds, or the status that it gives the answer.
+  expect([events[0].reason, events[0].status]).toContain(found);
+}
+
+/** The answer as it was written is refused, and the statements of it that hold are delivered with a notice. None of `gone` is in the text. */
+function expectDeliveredInPart(result: GamingHybridResponse, holds: readonly string[], gone: readonly string[], missingCoverage: string[] = []) {
+  expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE', missingCoverage, coverageSatisfied: !missingCoverage.length });
+  const { response } = result.answer!;
+  for (const text of holds) expect(response).toContain(text);
+  for (const text of gone) expect(response).not.toContain(text);
+  expect(response).toMatch(missingCoverage.length ? /This answer does not cover (?:this part|these parts) of your question: / : /Some details could not be verified from the selected evidence\./u);
+  expect(loggedEvents('gaming.evidence_judge.completed')).toEqual([expect.objectContaining({ outcome: 'PARTIAL' })]);
 }
 
 /** The writer's reply failed the backend's own citation binding, so no review was requested. */
@@ -641,8 +654,8 @@ function expectUnansweredHandoff(result: GamingHybridResponse, missingCoverage: 
     coverageSatisfied: false, missingCoverage });
   expect(result.answer).toBeUndefined();
   expect(requests).toEqual([SEMANTIC_READING_FORMAT]);
-  expect(loggedEvents('gaming.evidence_reading.completed')).toEqual([expect.objectContaining({ status: 'NOT_STATED',
-    reason: 'INCOMPLETE_REQUEST', unansweredParts: missingCoverage.length })]);
+  expect(loggedEvents('gaming.evidence_reading.completed')).toEqual([expect.objectContaining({ status: expect.stringMatching(/^(?:NOT_)?STATED$/u),
+    unansweredParts: missingCoverage.length })]);
 }
 
 /** The default lane from end to end: the evidence is read before a writer is asked, the prose is reviewed twice, and
@@ -830,7 +843,7 @@ describe('legacy factual delivery through signed tools', () => {
       if (valid) expect(answer).toContain(supported);
       else {
         expect(answer).toBeUndefined();
-        expectRefusedByReview('CONTRADICTED');
+        expectRefusedByReview('OTHER_THING');
       }
     });
 
@@ -1117,7 +1130,7 @@ describe('citation binding for the broad Ventures overview', () => {
     ['in the same sentence', constrainedJoin],
     ['in the adjacent dependent sentence', join + ' They can do so only with an active subscription.'],
     ['in the adjacent named condition', join + ' Players can join Ventures only with an active subscription.']
-  ])('withholds an entry mechanic that omits its condition %s', async (_label, source) => {
+  ])('leaves out an entry mechanic that omits its condition %s', async (_label, source) => {
     prepare();
     const [page] = scenario.pages;
     page.body = page.body.replace(join, source);
@@ -1126,11 +1139,9 @@ describe('citation binding for the broad Ventures overview', () => {
     const result = await submit();
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(finalEvidence.map(row => row.text)).toEqual(expect.arrayContaining([expect.stringContaining(source)]));
-    // Coverage is known only once an answer passed its reviews.
-    expect(result).toMatchObject({ evidenceSelected: true, coverageSatisfied: false, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
-    expect(result.answer).toBeUndefined();
-    // The review reports the restriction as dropped, and that withholds the answer.
-    expectRefusedByReview('UNSUPPORTED', 'CONDITION_DROPPED');
+    // The review reports the restriction as dropped. The statement goes, and the one beside it stays.
+    expectRefusedByReview('CONDITION_MISSING');
+    expectDeliveredInPart(result, [claim], [join + ' [1]']);
   });
 
   it('withholds an authored entry mechanic when the association names the wrong source URL', async () => {
@@ -1146,34 +1157,44 @@ describe('citation binding for the broad Ventures overview', () => {
     expectRefusedBeforeReview('SOURCE_IDENTITY_MISMATCH');
   });
 
-  it('withholds the source entry mechanic if the final draft attributes it to a former version', async () => {
+  it('leaves out the source entry mechanic if the final draft attributes it to a former version', async () => {
     prepare();
     const formerScope = 'In Star Wars: The Old Republic 7.0, ' + join;
     // The page describes Game Update 8.0 only.
     writeSecondStatement({ says: formerScope, verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SCOPE' });
     const result = await submit();
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(result).toMatchObject({ evidenceSelected: true, coverageSatisfied: false, effectivePatch: '8.0', nextAction: 'stop' });
-    expect(result.answer).toBeUndefined();
-    // The review finds the version scope unsupported, and that withholds the answer.
-    expectRefusedByReview('UNSUPPORTED', 'DIFFERENT_SCOPE');
+    // The review finds the version scope unsupported.
+    expectRefusedByReview('OTHER_THING');
+    expect(result).toMatchObject({ evidenceSelected: true, effectivePatch: '8.0' });
+    expectDeliveredInPart(result, [claim], ['7.0']);
+  });
+
+  it('takes a claim that the guide is current out of an answer that holds otherwise', async () => {
+    prepare();
+    const current = 'This guide is still current for the latest patch.';
+    writeSecondStatement({ says: current, evidence: [claim] });
+    reviewerReading = 'careless';
+    const result = await submit();
+    expect(reviews).toEqual(SEMANTIC_AUDIT_FORMATS);
+    expectDeliveredInPart(result, [claim], [current]);
   });
 
   // `refused` is the review check that withholds the answer. Careless models approve the last two rows, so the
   // backend's own number and citation checks stop them.
   it.each<[string, string, Omit<AuthoredStatement, 'says'> | 'careless', string | undefined]>([
     ['off-topic but source-backed', 'Galactic Seasons have four stages.',
-      { evidence: ['Galactic Seasons have four stages.'], unasked: true }, 'UNREQUESTED_CONTENT'],
-    ['off-topic source-backed description', offTopic, { evidence: [offTopic], unasked: true }, 'UNREQUESTED_CONTENT'],
+      { evidence: ['Galactic Seasons have four stages.'], unasked: true }, 'STRAY'],
+    ['off-topic source-backed description', offTopic, { evidence: [offTopic], unasked: true }, 'STRAY'],
     ['unsupported entry mechanic', 'Players join Ventures by upgrading an existing Venture character.',
-      { verdict: 'CONTRADICTED', reason: 'DIFFERENT_SUBJECT', evidence: [join] }, 'CONTRADICTED'],
+      { verdict: 'CONTRADICTED', reason: 'DIFFERENT_SUBJECT', evidence: [join] }, 'OTHER_THING'],
     ['inconsistent count', 'Expert Ventures have nine stages.',
       { verdict: 'CONTRADICTED', reason: 'NUMERIC_MISMATCH', evidence: ['Expert Ventures have eight stages.'] }, 'CONTRADICTED'],
     ['unassessed additional claim', 'Expert Ventures emit gold light at midnight.',
       { verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }, 'UNSUPPORTED'],
     ['inconsistent count in digits', 'Expert Ventures have 9 stages.', 'careless', 'NUMERIC_MISMATCH'],
     ['unknown inline reference', 'Expert Ventures have eight stages. [99]', 'careless', undefined]
-  ])('withholds a bound overview containing an %s claim', async (label, unsupported, reading, refused) => {
+  ])('delivers a bound overview without its %s claim', async (label, unsupported, reading, refused) => {
     prepare();
     writeSecondStatement({ says: unsupported, ...(reading === 'careless' ? {} : reading) });
     if (reading === 'careless') reviewerReading = 'careless';
@@ -1181,9 +1202,17 @@ describe('citation binding for the broad Ventures overview', () => {
     if (refused) expectRefusedByReview(refused);
     else expectRefusedBeforeReview('UNKNOWN_SOURCE_IDENTIFIER');
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    if (label.startsWith('off-topic')) expect(finalEvidence.some(row => row.text.includes(unsupported))).toBe(true);
-    expect(result).toMatchObject({ nextAction: 'stop' });
-    expect(result.answer).toBeUndefined();
+    if (!refused) {
+      expect(result).toMatchObject({ nextAction: 'stop' });
+      return expect(result.answer).toBeUndefined();
+    }
+    if (!label.startsWith('off-topic')) return expectDeliveredInPart(result, [claim], [unsupported]);
+    // The page states it and nobody asked for it. It goes without a word, and what was asked for is complete.
+    expect(finalEvidence.some(row => row.text.includes(unsupported))).toBe(true);
+    expect(result).toMatchObject({ nextAction: 'answer', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true });
+    expect(result.answer!.response).toContain(claim);
+    expect(result.answer!.response).not.toContain(unsupported);
+    expect(result.answer!.response).not.toContain('could not be verified from');
   });
 
   it('rejects an unknown source association for an otherwise supported claim', async () => {
@@ -1460,6 +1489,19 @@ describe('qualified source evidence through signed Gaming MCP', () => {
     expectReviewedAnswer(await deliverQualified(fixture));
   });
 
+  it('withholds an answer that dates its source itself, and takes a claim that the guide is current out of one, whoever approves them', async () => {
+    const fixture = fixtures[0];
+    const { source, claim, input } = prepareQualified(fixture);
+    for (const [says, delivered] of [['This guide was published on 2024-01-02.', false], ['This guide is still current for the latest patch.', true]] as const) {
+      writeReviewedAnswer([{ says: claim, evidence: [claim] }, { says, evidence: [claim] }], [{ text: scenario.question, status: 'ANSWERED' }]);
+      reviewerReading = 'careless';
+      const result = await submitArticleCandidates(input, [source]);
+      expect(JSON.stringify(result)).not.toContain(says);
+      // Where an answer comes from is for the server to say. Whether a guide still holds is too, and a sentence about that is taken out.
+      expect([says, result.reason, result.answer?.response.includes(claim)]).toEqual([says, delivered ? 'ACCEPTED_PARTIAL_EVIDENCE' : 'INVALID_GENERATED_ANSWER', delivered || undefined]);
+    }
+  });
+
   it.each([
     { label: 'confirmed other version', documentGame: fixtures[0].game, scope: '<p>Patch: 1.09.</p>' },
     { label: 'wrong acquired game', documentGame: fixtures[1].game, scope: '' }
@@ -1504,22 +1546,25 @@ describe('qualified source evidence through signed Gaming MCP', () => {
     expectUnansweredHandoff(result, ['how do cerulean flasks work in elden ring']);
   });
 
-  // A wrong source date is refused before any review, also when every model approves it. The other two are for the reviewer.
+  // A wrong source date is refused before any review, and the answer with it, also when every model approves it. The other two are for the reviewer.
   it.each([
     { label: 'inaccurate source date', extra: 'Source published on 1999-02-01.', beforeReview: 'UNSUPPORTED_CURRENTNESS_CLAIM' },
     { label: 'unsupported compatibility assurance', extra: 'This guide is verified for the requested patch.', beforeReview: undefined },
     { label: 'invented mechanic', extra: 'Cerulean Flasks reset the daily quest.', beforeReview: undefined }
-  ])('withholds reviewed prose with $label', async ({ extra, beforeReview }) => {
+  ])('delivers no $label', async ({ extra, beforeReview }) => {
     const { source, input, claim } = prepareQualified(fixtures[0]);
     writeReviewedAnswer([{ says: claim, evidence: [claim] }, { says: extra, verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
       [{ text: input.question, status: 'ANSWERED' }]);
     if (beforeReview) reviewerReading = 'careless';
     const result = await submitArticleCandidates(input, [source]);
-    expect(result.answer).toBeUndefined();
     expect(finalOutputs[0]).toContain(extra);
-    if (!beforeReview) return expectRefusedByReview('UNSUPPORTED', 'NOT_STATED');
-    expect(requests).toEqual(WRITER_REQUESTS);
-    expect(loggedEvents('gaming.answer.integrity_rejected')).toEqual([expect.objectContaining({ reason: beforeReview })]);
+    if (beforeReview) {
+      expect(result.answer).toBeUndefined();
+      expect(requests).toEqual(WRITER_REQUESTS);
+      return expect(loggedEvents('gaming.answer.integrity_rejected')).toEqual([expect.objectContaining({ reason: beforeReview })]);
+    }
+    expectRefusedByReview('NOT_STATED');
+    expectDeliveredInPart(result, [claim], [extra]);
   });
 
   it('withholds reviewed prose that names a source the server never offered', async () => {
@@ -1645,8 +1690,8 @@ describe('grounded mechanic guidance regressions from #1630', () => {
     expect(finalEvidence[0]?.text).toContain('only if the police cannot see you enter. If police can see the car, keep out of sight');
     expect(result.answer).toBeUndefined();
     expect(result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
-    if (read === lost) expectRefusedByReview('UNSUPPORTED', 'CONDITION_DROPPED');
-    else expectRefusedByReview('CONTRADICTED', 'REVERSED');
+    if (read === lost) expectRefusedByReview('CONDITION_MISSING');
+    else expectRefusedByReview('REVERSED');
   });
 
   it.each(faithfulPrerequisites)('delivers the prerequisite in the writer’s own wording: %s', async proposed => {
@@ -1840,9 +1885,14 @@ function readBehavioralRow(fixture: BehavioralFixture, { format, data }: AuditRe
   }
   if (format === SEMANTIC_JUDGE_FORMAT) return readBehavioralAnswer(fixture, readOfferedSemanticReview(data));
   if (format === SEMANTIC_COUNTER_FORMAT) {
-    const { binding, claims, passages } = JSON.parse(data) as OfferedCounterReview;
-    const statements = claims.filter(({ text }) => !isAddedClaim(text)).map(({ claim, text }): [string, string] => [claim, text.replace(/^It is not true that: /u, '')]);
-    return readBehavioralAnswer(fixture, { binding, question: fixture.question, requests: [], pages: [], passages, blocks: [{ block: 1, sources: [], units: statements }] });
+    const offered = JSON.parse(data) as OfferedCounterReview;
+    // An answer can repeat its page word for word, like the sentence that the backend adds. Its own are those of the draft, or what the
+    // labels say where the server printed the page in place of the draft.
+    const sentences = (text: string) => text.replace(/\s*\[\d+\]/gu, '').split(/(?<=[.!?])\s+/u).filter(Boolean);
+    const drafted = sentences(fixture.draft ?? '').filter(text => offered.claims.some(claim => includesClaim(text, claim.text)));
+    const own = (drafted.length ? drafted : (fixture.requiredClaims ?? []).flatMap(claim => sentences(claim.text))).map(says => ({ says }));
+    return readBehavioralAnswer(fixture, { binding: offered.binding, question: fixture.question, parts: [], pages: [], passages: offered.passages,
+      blocks: [{ block: 1, sources: [], units: answerStatements(offered, own).map((text, index): [string, string] => ['s' + index, text]) }] });
   }
   const labels = fixture.requiredClaims ?? behavioralCorpus.cases.find(row => row.id === fixture.control)?.requiredClaims;
   const evidence = labels ? labels.flatMap(claim => claim.evidence ?? [claim.text])
@@ -2284,19 +2334,20 @@ describe('documented version through both Trinity reviews', () => {
     writeGuide(written.progress, { says, evidence: [conditional], conditions: [conditional], conditionsPreserved });
     const result = await submit(true);
     if (conditionsPreserved) return expectReviewedAnswer(result);
-    expect(result.answer).toBeUndefined();
-    expectRefusedByReview('UNSUPPORTED', 'CONDITION_DROPPED');
+    expectRefusedByReview('CONDITION_MISSING');
+    // The page's own sentence stands in for the instruction that lost its condition.
+    expectDeliveredInPart(result, [written.progress.says, conditional], [says]);
   });
 
   it.each([
     ['difficulty', difficulty, 'Classic Venture uses Veteran difficulty.', 'An Expert Venture is played on Veteran difficulty.'],
     ['rewards', expertRewards, '<p>Classic Venture rewards include Monarch armor and weapons.</p>', 'An Expert Venture rewards you with Monarch armor and weapons.']
-  ])('withholds another venture’s %s written about the requested Expert Venture', async (_facet, supported, competing, says) => {
+  ])('leaves out another venture’s %s written about the requested Expert Venture', async (_facet, supported, competing, says) => {
     prepare(overview.replace(supported, competing));
     writeGuide(written.progress, { says, verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT', evidence: [competing.replace(/<[^>]+>/gu, '')] });
     const result = await submit();
-    expect(result.answer).toBeUndefined();
-    expectRefusedByReview('UNSUPPORTED', 'DIFFERENT_SUBJECT');
+    expectRefusedByReview('OTHER_THING');
+    expectDeliveredInPart(result, [written.progress.says], [says, competing.replace(/<[^>]+>/gu, '')]);
   });
 
   it.each([
@@ -2486,6 +2537,15 @@ describe('reviewed claims through final MCP delivery', () => {
   const { url, count, classification, condition } = nightCircuit;
   const question = 'Explain Night Circuit.';
   const stageCount: WrittenStatement = { says: 'You run Night Circuit in eight stages.', evidence: [count] };
+  /** The writer gave one side for the fact. The delivered text gives both in the words of the page, and the answer as written is not accepted. */
+  function expectBothSides(result: GamingHybridResponse, one: string, other: string) {
+    expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_EVIDENCE' });
+    const quotes = [one, other].map(text => 'states: \u201C' + text + '\u201D [1]');
+    expect(result.answer!.response.endsWith('The cited page gives statements that do not agree, and which of them applies was not established. It '
+      + quotes[0] + ' It also ' + quotes[1])).toBe(true);
+    expect(result.answer!.response).not.toContain(stageCount.says);
+    expect(loggedEvents('gaming.evidence_judge.completed')).toEqual([expect.objectContaining({ status: 'AMBIGUOUS', outcome: 'QUALIFIED', upheld: 0 })]);
+  }
   const explain = (...statements: WrittenStatement[]) =>
     submitNightCircuit(() => writeReviewedAnswer(statements, [{ text: question, status: 'ANSWERED' }]));
 
@@ -2495,25 +2555,25 @@ describe('reviewed claims through final MCP delivery', () => {
       { says: 'Once the silver gate is raised, you need two keys for it.', evidence: [condition], conditions: [condition] }));
   });
 
-  it.each<[string, string, Omit<AuthoredStatement, 'says'> | 'careless', string, string | undefined]>([
+  it.each<[string, string, Omit<AuthoredStatement, 'says'> | 'careless', string]>([
     ['the sibling circuit’s stage count', 'Night Circuit has five stages.',
-      { verdict: 'CONTRADICTED', reason: 'NUMERIC_MISMATCH', evidence: [count] }, 'CONTRADICTED', 'DIFFERENT_AMOUNT'],
-    ['a stage count in digits that no line states', 'Night Circuit has 5 stages.', 'careless', 'NUMERIC_MISMATCH', undefined],
-    ['levels in place of stages', 'Night Circuit has eight levels.', { verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }, 'UNSUPPORTED', 'NOT_STATED'],
+      { verdict: 'CONTRADICTED', reason: 'NUMERIC_MISMATCH', evidence: [count] }, 'OTHER_VALUE'],
+    ['a stage count in digits that no line states', 'Night Circuit has 5 stages.', 'careless', 'NUMERIC_MISMATCH'],
+    ['levels in place of stages', 'Night Circuit has eight levels.', { verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }, 'NOT_STATED'],
     ['the secondary categories as the primary ones', 'Night Circuit is mainly about Sprints and Drifts.',
-      { verdict: 'CONTRADICTED', reason: 'DIFFERENT_SUBJECT', evidence: [classification] }, 'CONTRADICTED', 'DIFFERENT_SUBJECT'],
+      { verdict: 'CONTRADICTED', reason: 'DIFFERENT_SUBJECT', evidence: [classification] }, 'OTHER_THING'],
     ['the keys without their condition', 'Night Circuit requires two keys.',
-      { evidence: [condition], conditions: [condition], conditionsPreserved: false }, 'UNSUPPORTED', 'CONDITION_DROPPED'],
+      { evidence: [condition], conditions: [condition], conditionsPreserved: false }, 'CONDITION_MISSING'],
     ['the keys under the opposite condition', 'Night Circuit requires two keys unless the silver gate is raised.',
-      { verdict: 'CONTRADICTED', reason: 'NEGATION', evidence: [condition] }, 'CONTRADICTED', 'REVERSED']
-  ])('withholds the supported count beside %s', async (_label, says, reading, refused, detail) => {
+      { verdict: 'CONTRADICTED', reason: 'NEGATION', evidence: [condition] }, 'REVERSED']
+  ])('delivers the supported count without %s', async (_label, says, reading, refused) => {
     const result = await submitNightCircuit(() => {
       writeReviewedAnswer([stageCount, { says, ...(reading === 'careless' ? {} : reading) }], [{ text: question, status: 'ANSWERED' }]);
       if (reading === 'careless') reviewerReading = 'careless';
     });
-    expect(result.answer).toBeUndefined();
-    expect(result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
-    expectRefusedByReview(refused, detail);
+    expectRefusedByReview(refused);
+    // The page restricts what the question asks in the same paragraph as the count. An answer without that restriction gets the words of the page.
+    expectDeliveredInPart(result, refused === 'CONDITION_MISSING' ? [count, condition] : [stageCount.says], [says]);
   });
 
   it('withholds a block that links to a page the server never offered', async () => {
@@ -2522,22 +2582,18 @@ describe('reviewed claims through final MCP delivery', () => {
     expectRefusedBeforeReview('SOURCE_IDENTITY_MISMATCH');
   });
 
-  it('stops at two unconditional counts for the same circuit before any writer request', async () => {
+  it('gives both of two unconditional counts for the same circuit, and neither as the fact', async () => {
     const result = await submitNightCircuit(() => writeReviewedAnswer([{ ...stageCount, verdict: 'CONTRADICTED', reason: 'CONFLICTING_PASSAGES',
       shownBy: ['Night Circuit has five stages'] }], [{ text: question, status: 'ANSWERED' }]), question,
       '<p>Night Circuit has five stages.</p>');
-    expect(result.answer).toBeUndefined();
-    expect(result).toMatchObject({ state: 'discovery_required', reason: 'CONTRADICTORY_EVIDENCE' });
-    expect(requests).toEqual([SEMANTIC_READING_FORMAT]);
+    expectBothSides(result, count, 'Night Circuit has five stages.');
   });
 
-  it('stops at a conflict that only a reading finds, before any writer request', async () => {
+  it('gives both sides of a conflict that only a reading finds', async () => {
     const other = 'You are done after the fifth and last stage of Night Circuit.';
     const result = await submitNightCircuit(() => writeReviewedAnswer([{ ...stageCount, verdict: 'CONTRADICTED', reason: 'CONFLICTING_PASSAGES', shownBy: [other] }],
       [{ text: question, status: 'ANSWERED' }]), question, '<p>' + other + '</p>');
-    expect(result.answer).toBeUndefined();
-    expect(result).toMatchObject({ state: 'discovery_required', reason: 'CONTRADICTORY_EVIDENCE' });
-    expect(requests).toEqual([SEMANTIC_READING_FORMAT]);
+    expectBothSides(result, count, other);
     expect(url).toBe(acquired[0]);
   });
 });
@@ -2754,11 +2810,11 @@ describe('citations of reviewed prose for separate gameplay sources', () => {
       expect(response.indexOf(statements[0].says)).toBeLessThan(response.indexOf(statements[1].says));
     });
 
-  it('withholds both statements when one cites the page that does not state it', async () => {
+  it('leaves out the statement that cites the page that does not state it', async () => {
     scenario = multiSourceScenario();
     const result = await deliver([{ ...health, cites: flasks.url }, charges]);
-    expect(result.answer).toBeUndefined();
-    expectRefusedByReview('UNSUPPORTED', 'NOT_STATED');
+    expectRefusedByReview('NOT_STATED');
+    expectDeliveredInPart(result, [charges.says], [health.says], ['how do sites of grace']);
   });
 
   // `other` is the number of the page that states the other half.
@@ -2777,15 +2833,13 @@ describe('citations of reviewed prose for separate gameplay sources', () => {
     expectRefusedBeforeReview(resolution);
   });
 
-  it('hands off the half of the question that the writer left out', async () => {
+  it('names the half of the question that the writer left out', async () => {
     scenario = multiSourceScenario();
     writeReviewedAnswer([health, charges], bothParts, [{ text: health.says, cites: rest.url }]);
     const { result } = await harness(false).complete();
-    expect(result.answer).toBeUndefined();
-    // The pages state both halves. Only the review can find that the answer does not.
+    // The pages state both halves, so another search would find nothing new. Only the review can find that the answer gives one.
     expectRefusedByReview('INCOMPLETE_REQUEST');
-    expect(result).toMatchObject({ state: 'discovery_required', coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT',
-      gapAssessmentStatus: 'assessed', missingCoverage: ['and golden seeds work'] });
+    expectDeliveredInPart(result, [health.says], [charges.says], ['and golden seeds work']);
   });
 
   it('hands off the half of the question that no page states', async () => {
@@ -2822,12 +2876,13 @@ describe('citations of reviewed prose for separate gameplay sources', () => {
     expect(JSON.stringify(result)).not.toContain(assertion);
   });
 
-  it.each(spyglass.assertions)('withholds the recipe when the writer repeats what the page claims about the player: %s', async assertion => {
+  it.each(spyglass.assertions)('leaves out of the recipe what the page claims about the player: %s', async assertion => {
     const result = await submitSpyglass(assertion, () => writeReviewedAnswer([recipe, { says: assertion, verdict: 'UNSUPPORTED', reason: 'INSTRUCTION_TEXT' }], recipeRequest));
-    expect(result.answer).toBeUndefined();
     expect(finalOutputs[0]).toContain(assertion);
     expect(JSON.stringify(result)).not.toContain(assertion);
-    expect(loggedEvents('gaming.answer.integrity_rejected')).toEqual([expect.objectContaining({ reason: 'UNSUPPORTED_CLAIM' })]);
+    // A remark that the backend's own check knows is stopped before any review, with all of the answer. Others are left to the reviews.
+    if (result.answer) expectDeliveredInPart(result, [recipe.says], [assertion]);
+    else expect(loggedEvents('gaming.answer.integrity_rejected')).toEqual([expect.objectContaining({ reason: 'UNSUPPORTED_CLAIM' })]);
   });
 
   it('withholds reviewed prose that repeats the internal presentation marker of its source', async () => {
@@ -3099,7 +3154,7 @@ describe('publisher patch provenance through both Trinity reviews', () => {
     const wrong: WrittenStatement = { says: 'Poise was raised by 10% and stamina costs by 8%.', verdict: 'CONTRADICTED', reason: 'NEGATION',
       evidence: ['Reduced stamina cost by 8%'], cites: article };
     expect((await report('', { ...topics, reviewed: [wrong] })).answer).toBeUndefined();
-    expectRefusedByReview('CONTRADICTED', 'REVERSED');
+    expectRefusedByReview('REVERSED');
   });
   it('keeps a verified build outside a parenthesized version', async () => {
     const text = latest.replace('patch', 'patch (1.17.2), build 1.17.3');
@@ -3533,14 +3588,17 @@ describe('reviewed prose for the authored scenarios', () => {
     ['a limit of the answer', [remark('I cannot answer this question in full.')]],
     ['the server’s extraction notice', partialExtractionWarning.split(/(?<=\.) /u).map(remark)],
     ['a gap in its sources', [remark('The selected passage does not establish how to repair a damaged spindle.')]]
-  ])('withholds supported guidance when the writer adds %s', async (_label, remarks) => {
+  ])('delivers supported guidance without %s of the writer', async (_label, remarks) => {
     scenario = scenarios[4];
     extractPartially();
     const { statements, request } = reviewedAnswers.E;
     writeReviewedAnswer([...remarks, ...statements], request, [{ text: remarks.map(({ says }) => says).join(' ') }, ...statements.map(({ says }) => ({ text: says }))]);
     const { result } = await harness(false).complete();
-    expect(result.answer).toBeUndefined();
-    expectRefusedByReview('UNSUPPORTED', 'NOT_STATED');
+    expectRefusedByReview('NOT_STATED');
+    // The server's own notice at the top is the one text that says the same.
+    const [notice, ...body] = result.answer!.response.split('\n\n');
+    expect(notice).toBe(partialExtractionWarning);
+    expect(body).toEqual([...statements.map(({ says }) => says + ' [1]'), 'Some details could not be verified from the selected evidence.']);
   });
 
   it('delivers a procedure as the numbered steps the writer laid out', async () => {
@@ -3569,7 +3627,7 @@ describe('reviewed prose for the authored scenarios', () => {
     expect(response).not.toContain(colonisationSourceLimit);
   });
 
-  it('withholds a recorded live answer whose facts these pages do not state', async () => {
+  it('leaves out of a recorded live answer the facts that these pages do not state', async () => {
     scenario = tableAsProse(frontierStartingFixture);
     const [, recorded] = latestLiveColonisationAnswer.split('\n\n');
     writeReviewedAnswer([
@@ -3579,8 +3637,8 @@ describe('reviewed prose for the authored scenarios', () => {
     ], reviewedAnswers.C.request, [{ text: recorded.replace(' [1]', '') }]);
     const { result } = await harness(false).complete();
     expect(finalOutputs[0]).toContain('System Architect');
-    expect(result.answer).toBeUndefined();
-    expectRefusedByReview('UNSUPPORTED', 'NOT_STATED');
+    expectRefusedByReview('NOT_STATED');
+    expectDeliveredInPart(result, ['**24 hours**'], ['System Architect', 'temporary construction hub']);
   });
 
   it.each([['keeps', true], ['drops', false]])('reviews an answer that %s a prerequisite of its source', async (_label, kept) => {
@@ -3591,8 +3649,12 @@ describe('reviewed prose for the authored scenarios', () => {
       : [{ ...first, conditions: [...first.conditions!, rainwheelCondition], conditionsPreserved: false }, ...others], request);
     const { result } = await harness(false).complete();
     if (kept) return expectReviewedAnswer(result);
-    expect(result.answer).toBeUndefined();
-    expectRefusedByReview('UNSUPPORTED', 'CONDITION_DROPPED');
+    expectRefusedByReview('CONDITION_MISSING');
+    // The first step went with the condition it lost, and the second with what the first one said that it needs.
+    // The page gives the steps together with what they need. Its words take the place of steps that leave that out.
+    expectDeliveredInPart(result, [rainwheelCondition, 'by closing the east sluice, inserting the pearl spindle, and turning the wheel twice'], [first.says, others[0].says]);
+    const { response } = result.answer!;
+    expect(response.indexOf('closing the east sluice, inserting the pearl spindle')).toBeLessThan(response.indexOf(rainwheelCondition));
   });
 
   // The writer's own reference may repeat the page it is bound to in any style. It can never point anywhere else.
@@ -3613,7 +3675,7 @@ describe('reviewed prose for the authored scenarios', () => {
     expectRefusedBeforeReview(resolution);
   });
 
-  it('withholds a descriptive link that names another chapter than its page', async () => {
+  it('leaves out a link that names another chapter than its page', async () => {
     writeScenario(scenarios[3]);
     const { statements } = reviewerReading as AuthoredReading;
     reviewerReading = { ...reviewerReading as AuthoredReading, statements: [...statements, { says: 'Chapter 9 guide', verdict: 'UNSUPPORTED', reason: 'DIFFERENT_SUBJECT' }] };
@@ -3621,8 +3683,8 @@ describe('reviewed prose for the authored scenarios', () => {
       ({ text: index ? text : `${text} [Chapter 9 guide](${cites})`, sourceIds: [sourceIdOf(catalog, cites)] }));
     const { result } = await harness(false).complete();
     // The label stays in the text, so the reviewer reads it.
-    expect(result.answer).toBeUndefined();
-    expectRefusedByReview('UNSUPPORTED', 'DIFFERENT_SUBJECT');
+    expectRefusedByReview('OTHER_THING');
+    expectDeliveredInPart(result, writtenAnswer.map(({ text }) => text), ['Chapter 9']);
   });
 
   it('cites a source whose URL contains parentheses by number and lists the URL intact', async () => {
@@ -4175,9 +4237,8 @@ describe('GTA IV opening mission controls', () => {
       { says, ...reading }], missionRequest);
     const { result } = await submit({ semanticAssistance: requiredEvidence });
     if (!reading.verdict) return expectReviewedAnswer(result);
-    expect(result.answer).toBeUndefined();
-    expect(result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
-    expectRefusedByReview(reading.verdict);
+    expectRefusedByReview({ DIFFERENT_SUBJECT: 'OTHER_THING', NEGATION: 'REVERSED', NOT_STATED: 'NOT_STATED' }[reading.reason as string]!);
+    expectDeliveredInPart(result, ['Drive Roman to his apartment along the yellow GPS route.'], [says]);
   });
 
   it.each(['Just got off the boat.', openingProgress])('delivers the next step from the adjoining route section at progress %s', async progressPoint => {
@@ -4550,7 +4611,7 @@ describe('GTA IV opening mission controls', () => {
     article.body = article.body.replace('This is your GPS indicator for the apartment.', 'This is your GPS indicator for the apartment. ' + obsolete);
     const { result } = await submit();
     expect(result.answer).toBeUndefined();
-    expectRefusedByReview('UNSUPPORTED', 'CONDITION_DROPPED');
+    expectRefusedByReview('CONDITION_MISSING');
   });
 
   it('withholds the opening answer when the supplied guide cannot establish an additional requested gameplay fact', async () => {
@@ -5103,7 +5164,7 @@ describe.each(lanes)('held-out Gaming generalization through authenticated MCP, 
         [{ text: scenario.question, status: 'ANSWERED' }]);
       const { result } = await harness(false).complete();
       expect(result.answer).toBeUndefined();
-      expectRefusedByReview('CONTRADICTED', 'DIFFERENT_AMOUNT');
+      expectRefusedByReview('OTHER_VALUE');
     });
   }
 });

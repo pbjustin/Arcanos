@@ -5,10 +5,12 @@
  * presentation binding, a current reading of that evidence and, for prose that
  * a model wrote, a current review. This adds them to a drafted answer the way
  * the pipeline does: the real evidence assessment and the real judge, with one
- * simulated model for each of the three requests. A refused answer comes back
- * as the pipeline reports one: withheld, with the parts of the question that
- * were found unanswered. A printed procedure needs the reading alone. A printed
- * patch report and the `legacy` mode need neither, so the draft comes back unchanged.
+ * simulated model for each of the three requests. What is delivered of the
+ * draft comes back in its place. An answer of which nothing can be delivered
+ * comes back as the pipeline reports one: withheld, with the parts of the
+ * question that were found unanswered. A printed procedure needs the reading
+ * alone. A printed patch report and the `legacy` mode need neither, so the
+ * draft comes back unchanged.
  *
  * Sources are imported when called, so the module mocks a suite registers are
  * in place first.
@@ -17,7 +19,7 @@ import { semanticReviewResponseText, type AuthoredReading } from './gamingSemant
 
 interface StubbedGeneration { data: { response: string; sources: ReadonlyArray<{ url: string; sourceId?: string }> } }
 interface StubbedPreparation {
-  knowledge: unknown; actorScopeHash?: string; advisoryFreshnessAllowed?: boolean; requireRequestCoverage?: boolean;
+  knowledge: unknown; actorScopeHash?: string; advisoryFreshnessAllowed?: boolean; requireRequestCoverage?: boolean; searchRemaining?: boolean;
   allowSourceScopedDelivery?: boolean; scopedNotice?: string; qualification?: string; semanticLane?: boolean;
   gamingGameplaySelection?: { matchesDelivery(answer: string): boolean }; gamingPatchSelection?: unknown;
 }
@@ -56,12 +58,14 @@ export async function judgeStubbedGamingAnswer<T extends StubbedGeneration>(inpu
   const withheld = (unstated?: { parts: string[]; conflict?: true }) => ({ ...generated, data: { ...generated.data,
     fallbackReason: 'GAMING_ANSWER_REJECTED', ...(unstated ? { [GAMING_UNSTATED_PARTS]: unstated } : {}) } });
   const read = await readGamingEvidence(client as never, context, 8_000);
-  if (read.status !== 'STATED') return withheld(read.status === 'CONFLICTING' ? { parts: [], conflict: true }
+  // A part that no page states waits for another search, as in the pipeline.
+  if (read.status !== 'STATED' || read.unanswered?.length && evidence.searchRemaining) return withheld(read.status === 'CONFLICTING' ? { parts: [], conflict: true }
     : read.unanswered?.length ? { parts: read.unanswered } : undefined);
   const { reading: evidenceReading } = read;
   const carrier = generated.data as unknown as Record<symbol, object | undefined>;
-  const bound = (integrity: object) => ({ ...generated, data: { ...generated.data, [GAMING_PRESENTED_ANSWER]: {
-    policyVersion: GAMING_CLEAR_PRESENTATION_POLICY_VERSION, subjectHash: gamingClearHash(response),
+  const bound = (integrity: object, delivered = response, unstated?: { parts: string[]; notice: string }) => ({ ...generated, data: { ...generated.data, response: delivered,
+    ...(unstated ? { [GAMING_UNSTATED_PARTS]: unstated } : {}), [GAMING_PRESENTED_ANSWER]: {
+    policyVersion: GAMING_CLEAR_PRESENTATION_POLICY_VERSION, subjectHash: gamingClearHash(delivered),
     contextFingerprint: assessment.contextFingerprint, evidenceSubjectHash: assessment.subjectHash,
     ...carrier[GAMING_PRESENTED_ANSWER], evidenceReading, ...integrity } } });
   if (evidence.gamingGameplaySelection?.matchesDelivery(response)) return bound({ factualIntegrity: 'gameplay_selection_v1' as const });
@@ -75,8 +79,10 @@ export async function judgeStubbedGamingAnswer<T extends StubbedGeneration>(inpu
   }
   const judged = await judgeGamingAnswer(client as never, { ...context, answer: response, reading: evidenceReading, qualifications,
     requiredSourceIds: options.requiredSourceIds ?? [] }, 8_000);
-  if (judged.status !== 'SUPPORTED' || !judged.proof) {
+  if (!judged.delivery || !judged.proof) {
     return withheld(judged.status === 'INCOMPLETE_ANSWER' && judged.unanswered?.length ? { parts: judged.unanswered } : undefined);
   }
-  return bound({ factualIntegrity: 'semantic_evidence_v1' as const, judgeProof: judged.proof });
+  const { answer, outcome, unanswered, coverageNotice } = judged.delivery;
+  return bound({ factualIntegrity: 'semantic_evidence_v1' as const, judgeProof: judged.proof, claimDelivery: outcome, answerAccepted: judged.status === 'SUPPORTED' }, answer,
+    coverageNotice ? { parts: unanswered, notice: coverageNotice } : undefined);
 }

@@ -407,9 +407,9 @@ describe.each([false, true])('held-out SYNTHETIC full-path acceptance, backend d
     approvingReviewers = true;
     const result = await harness(backend).complete();
     expect(finalText).toContain('The Deku Shield costs 9999 Rupees. [1]');
-    // One wrong figure withholds the whole answer, its supported statement included.
-    expect(result.result).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
-    expect(result.result.answer).toBeUndefined();
+    // The wrong figure goes, its supported neighbour stays, and the answer says that something was left out.
+    expect(result.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE' });
+    expect(result.result.answer!.response).toContain('Some details could not be verified from the selected evidence.');
     expect(JSON.stringify(result.result)).not.toContain('9999');
     expect(judgments()).toEqual([expect.objectContaining({ status: 'INTEGRITY_CHECK', reason: 'NUMERIC_MISMATCH', unit: 2 })]);
     expect(finalEvidence).not.toHaveLength(0);
@@ -418,14 +418,16 @@ describe.each([false, true])('held-out SYNTHETIC full-path acceptance, backend d
     expect(sdk).toHaveBeenCalledTimes(ANSWER_STAGES.length);
   });
 
-  it('withholds an answer in which the model remarks on its sources', async () => {
+  it('leaves out what the model remarks on its sources', async () => {
     scenario = scenarios[2];
     adversarialFinal = 'source_remark';
     const result = await harness(backend).complete();
     expect(finalText).toMatch(scenario.claims[1].answerProbe);
-    expect(result.result).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
-    expect(result.result.answer).toBeUndefined();
-    expect(judgments()).toEqual([expect.objectContaining({ status: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 2 })]);
+    expect(result.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE' });
+    // The claim beside it arrives, and nothing of the remark does.
+    expect(result.result.answer!.response).toMatch(scenario.claims[0].answerProbe);
+    expect(result.result.answer!.response).not.toMatch(scenario.claims[1].answerProbe);
+    expect(judgments()).toEqual([expect.objectContaining({ status: 'UNSUPPORTED', reason: 'NOT_STATED', unit: 2 })]);
     expect(stages).toEqual(ANSWER_STAGES);
   });
 
@@ -442,14 +444,14 @@ describe.each([false, true])('held-out SYNTHETIC full-path acceptance, backend d
     expect(stages).toEqual(['reading', 'intake', 'reasoning', 'final']);
   });
 
-  it('withholds a claim that is bound to the other accepted source', async () => {
+  it('leaves out a claim that is bound to the other accepted source', async () => {
     scenario = scenarios[3];
     adversarialFinal = 'other_source';
     const result = await harness(backend).complete();
     // Both pages were accepted and one of them states the claim. The one it cites does not.
-    expect(result.result).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
-    expect(result.result.answer).toBeUndefined();
-    expect(judgments()).toEqual([expect.objectContaining({ status: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 1 })]);
+    expect(result.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE' });
+    expect(result.result.answer!.response).not.toMatch(scenario.claims[0].answerProbe);
+    expect(judgments()).toEqual([expect.objectContaining({ status: 'UNSUPPORTED', reason: 'NOT_STATED', unit: 1 })]);
     expect(stages).toEqual(ANSWER_STAGES);
   });
 

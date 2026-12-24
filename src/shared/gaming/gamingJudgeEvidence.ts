@@ -396,6 +396,13 @@ export function gamingFurtherText(knowledge: GamingStoredKnowledgeContext, cited
     text: kept.filter(record => record.source === source).sort((left, right) => left.ordinal - right.ordinal).map(({ text }) => text) }));
 }
 
+/** The publisher's notes that the reviews are shown, each whole or not at all, in the room that the pages of the answer leave. A notice may
+ * say that these, and no others, were compared with the answer. */
+export function gamingComparedReleaseNotes({ sources, releaseNotes = [] }: Pick<GamingStoredKnowledgeContext, 'sources' | 'releaseNotes'>) {
+  let room = GAMING_FURTHER_TEXT_CHARS - sources.reduce((sum, { unshown = [] }) => unshown.reduce((size, { text }) => size + text.length, sum), 0);
+  return releaseNotes.filter(({ text }) => text.length <= room && (room -= text.length) >= 0);
+}
+
 /** Project only server-selected evidence. The caller must separately require
  * a current CLEAR acceptance and bind the ordered projection to its verdict. */
 export function buildGamingJudgeEvidence(knowledge: GamingStoredKnowledgeContext): readonly GamingJudgePassage[] | undefined {

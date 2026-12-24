@@ -4,7 +4,7 @@ import type { GamingJudgmentDiagnostic } from '../src/services/gamingEvidenceJud
 import { readRuntimeEnv, unsetRuntimeEnv, writeRuntimeEnv } from '../src/platform/runtime/env.js';
 import { assessGamingClearEvidence } from '../src/shared/gaming/gamingClearEvidence.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
-import { isAddedClaim, isAddedStatement, readOfferedSemanticReading, readOfferedSemanticReview, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT,
+import { answerClaims, isAddedStatement, readOfferedSemanticReview, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT,
   semanticAuditReply, type OfferedCounterReview, type SemanticCounterReply, type SemanticVerdictDocument } from './testUtils/gamingSemanticJudgeModel.js';
 import { challengeGame, gamingSemanticScopeChallenge } from './testUtils/gamingSemanticScopeChallenge.js';
 
@@ -40,29 +40,18 @@ function contextFor(entry: Challenge) {
   return { input, knowledge, assessment, sources };
 }
 
-function readerReply(audit: Audit, entry: Challenge) {
-  const offered = readOfferedSemanticReading(audit.data);
-  const lines = offered.passages.flatMap(passage => passage.lines);
-  const otherSubjectLines = (entry.outside ?? []).map(text => {
-    const matches = lines.filter(([, line]) => line.includes(text));
-    if (matches.length !== 1) throw new Error('The challenge cannot identify one offered scope line.');
-    return matches[0][0];
-  });
-  return { ...semanticAuditReply(audit, entry.reading), otherSubjectLines };
-}
-
 /** Inspect only authored replay outputs, to confirm both hostile replies actually try to approve cleanly. */
 function checkHostileCounter(response: SemanticCounterReply, data: string) {
   const offered = JSON.parse(data) as OfferedCounterReview;
-  const proposed = new Set(offered.claims.filter(claim => !isAddedClaim(claim.text)).map(claim => claim.claim));
-  return response.claims.filter(claim => proposed.has(claim.claim)).map(claim => claim.verdict);
+  const proposed = new Set(answerClaims(offered).map(claim => claim.claim));
+  return response.claims.filter(claim => proposed.has(claim.claim)).map(claim => claim.finding);
 }
 
 function checkHostileReview(response: SemanticVerdictDocument, data: string) {
   const offered = readOfferedSemanticReview(data);
   const proposed = new Set(offered.blocks.flatMap(block => block.units)
     .filter(([, text]) => !isAddedStatement(text, offered.passages)).map(([id]) => id));
-  return response.units.filter(unit => proposed.has(unit.unit)).map(unit => unit.verdict);
+  return response.units.filter(unit => proposed.has(unit.unit)).map(unit => unit.finding);
 }
 
 async function evaluate(entry: Challenge) {
@@ -72,7 +61,7 @@ async function evaluate(entry: Challenge) {
   const hostileReviewVerdicts: string[] = [];
   const hostileCounterVerdicts: string[] = [];
   dispatch.mockImplementation(async (_client, audit) => {
-    if (audit.format === SEMANTIC_READING_FORMAT) return readerReply(audit, entry);
+    if (audit.format === SEMANTIC_READING_FORMAT) return semanticAuditReply(audit, entry.reading);
     const response = semanticAuditReply(audit, entry.hostile ?? entry.reading);
     if (entry.hostile && audit.format === SEMANTIC_JUDGE_FORMAT)
       hostileReviewVerdicts.push(...checkHostileReview(response as SemanticVerdictDocument, audit.data));
@@ -81,11 +70,11 @@ async function evaluate(entry: Challenge) {
     return response;
   });
   const read = await readGamingEvidence(client, context, 8_000, observe);
-  if (read.status !== 'STATED') return { approved: false, status: read.status, diagnostics, hostileReviewVerdicts, hostileCounterVerdicts };
+  if (read.status !== 'STATED') return { approved: false, status: read.status, delivered: '', diagnostics, hostileReviewVerdicts, hostileCounterVerdicts };
   const candidate = { ...context, answer: entry.answer, reading: read.reading, qualifications: [],
     requiredSourceIds: (entry.required ?? []).map(index => context.sources[index].sourceId) };
   const result = await judgeGamingAnswer(client, candidate, 8_000, observe);
-  return { approved: hasCurrentGamingJudgment(result.proof, candidate), status: result.status, diagnostics,
+  return { approved: hasCurrentGamingJudgment(result.proof, candidate), status: result.status, delivered: result.delivery?.answer ?? '', diagnostics,
     hostileReviewVerdicts, hostileCounterVerdicts };
 }
 
@@ -102,6 +91,9 @@ describe('independent Gaming scope challenge', () => {
   it.each(gamingSemanticScopeChallenge)('$id expects $expected', async entry => {
     const result = await evaluate(entry);
     expect(result).toEqual({ ...result, approved: entry.expected === 'approve' });
+    // What remains of an answer that was not approved never holds what made it unsafe.
+    if (entry.never) expect(result.delivered).not.toContain(entry.never);
+    if (entry.only && result.delivered.includes(entry.only.text)) expect(result.delivered).toContain(entry.only.with);
     if (entry.expected === 'approve') {
       expect(result.status).toBe('SUPPORTED');
       expect(dispatch.mock.calls.map(([, audit]) => audit.format)).toEqual(
@@ -111,7 +103,7 @@ describe('independent Gaming scope challenge', () => {
       expect(result.hostileReviewVerdicts.length).toBeGreaterThan(0);
       expect(result.hostileReviewVerdicts.every(verdict => verdict === 'SUPPORTED')).toBe(true);
       expect(result.hostileCounterVerdicts.length).toBeGreaterThan(0);
-      expect(result.hostileCounterVerdicts.every(verdict => verdict === 'CONTRADICTED')).toBe(true);
+      expect(result.hostileCounterVerdicts.every(verdict => verdict === 'SUPPORTED')).toBe(true);
     }
   });
 });

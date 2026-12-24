@@ -666,7 +666,7 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     expect(mockTrinity).toHaveBeenCalledTimes(1);
   });
 
-  it('withholds a cited contradiction appended after a supported step, before observation or delivery', async () => {
+  it('does not count an answer as accepted from which a cited contradiction had to be taken out', async () => {
     const { article, draft, statements } = grounded[1];
     const extra = 'Break the seal.';
     review(1, draft + ' ' + extra, [...statements, { says: extra, verdict: 'CONTRADICTED', reason: 'NEGATION', evidence: ['without breaking the seal'] }]);
@@ -675,9 +675,10 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     expect(result.accepted).toBe(false);
     expect(result.privateAnswer).toBeUndefined();
     expect(result.failureEvidence).toBeUndefined();
-    expect(result.privateSemantic).toMatchObject({ accepted: false, outcome: { reason: 'INVALID_GENERATED_ANSWER', coverageSatisfied: false } });
+    // A player is given the step that holds. The run reports what happened to the answer that was written.
+    expect(result.privateSemantic).toMatchObject({ accepted: false, outcome: { reason: 'ACCEPTED_PARTIAL_EVIDENCE', accepted: false, answerCovered: false } });
     expect(jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed')).toEqual([
-      ['gaming.evidence_judge.completed', expect.objectContaining({ status: 'CONTRADICTED', detail: 'REVERSED', unit: 2 })]]);
+      ['gaming.evidence_judge.completed', expect.objectContaining({ status: 'CONTRADICTED', outcome: 'PARTIAL', reason: 'REVERSED', audit: 'review', unit: 2 })]]);
     expect(JSON.stringify(result)).not.toContain(extra);
   });
 
@@ -1378,7 +1379,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     reviewReading = { statements: [
       { says: 'Select an uninhabited candidate system', evidence: ['obtain a colonisation claim from a colonisation contact', 'selecting an uninhabited candidate system and purchasing the claim'] },
       { says: 'Travel to the selected system and deploy the colonisation ship', evidence: ['Travel to the selected system with the claim, deploy the system colonisation ship'] },
-      { says: 'Check the project requirements', verdict: 'CONTRADICTED', reason: 'DIFFERENT_SCOPE', evidence: ['Check the project requirements before committing the claim'] }
+      { says: 'Check the project requirements', verdict: 'CONTRADICTED', reason: 'NEGATION', evidence: ['Check the project requirements before committing the claim'] }
     ], request: asked(profile.input.query.question, 'Cite the guide sources.') };
     const run = harness();
     const input = run.adapter.validateInput(profile.input);
@@ -1392,7 +1393,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed')).toEqual([
-      ['gaming.evidence_judge.completed', expect.objectContaining({ status: 'CONTRADICTED', detail: 'DIFFERENT_SCOPE', unit: 3 })]]);
+      ['gaming.evidence_judge.completed', expect.objectContaining({ status: 'CONTRADICTED', outcome: 'WITHHELD', reason: 'REVERSED', audit: 'review', unit: 3 })]]);
   });
 
   it('keeps partial extraction visible and binds the exact delivered guide', async () => {
@@ -1595,7 +1596,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(output.privateAnswer).toBeUndefined();
     expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect(jest.mocked(logger.info).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed')).toEqual([
-      ['gaming.evidence_judge.completed', expect.objectContaining({ status: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 1 })]]);
+      ['gaming.evidence_judge.completed', expect.objectContaining({ status: 'UNSUPPORTED', outcome: 'WITHHELD', reason: 'NOT_STATED', audit: 'review', unit: 1 })]]);
   });
 
   it.each([

@@ -2748,11 +2748,14 @@ describe('gaming guide output hardening', () => {
     expect(providerRequest.input.body.game).toBe(request.game);
     expect(providerRequest.input.prompt).toContain(`[GAME]\n${request.game}`);
 
-    // The page states no third step. One such step withholds the whole draft.
+    // The page states no third step. A procedure is no longer the same without one of its steps, so all of them go. The paragraph before it stays,
+    // and the page's own sentence stands in for what was said about its place.
     mockRunTrinityWritingPipeline.mockResolvedValueOnce({ result: answer.replace(/ \[1\]$/u, '\n3. Complete the interaction. [1]') });
-    const withheld = await runGuidePipeline(request);
-    expect(withheld.data.response).not.toContain('Complete the interaction');
-    expect(withheld.data.fallbackReason).toBe('GAMING_ANSWER_REJECTED');
+    const partial = await runGuidePipeline(request);
+    expect(partial.data.response).not.toMatch(/Complete the interaction|Visit the shop|Return to town/u);
+    expect(partial.data.response.startsWith('Go to Traverse Town and speak to Cid [1]')).toBe(true);
+    expect(partial.data.response.endsWith('Some details could not be verified from the selected evidence.')).toBe(true);
+    expect(partial.data.fallbackReason).toBeUndefined();
     expect(loggedReviewStatuses(info)).toEqual(['SUPPORTED', 'UNSUPPORTED']);
   });
 

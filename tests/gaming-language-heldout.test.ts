@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { gamingPassageClaim, printedGamingPassages, readOfferedGamingPassages,
   type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
-import { SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, UnreadStatementError, readOfferedSemanticReview,
+import { offeredLines, SEMANTIC_COUNTER_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_READING_FORMAT, UnreadStatementError, readOfferedSemanticReview,
   readOfferedSourceNumbers, semanticReviewResponseText, writeAuthoredBlocks, type AuthoredReading,
   type AuthoredStatement } from './testUtils/gamingSemanticJudgeModel.js';
 
@@ -275,25 +275,31 @@ const unstated: Record<string, string> = {
 
 // The contract each reviewed draft must meet, stated apart from its reading:
 // the closed review diagnostic, and the unanswered part where one is handed to
-// discovery. A case without `missingCoverage` is a rejected answer.
-const withheld: Record<string, { review: Record<string, unknown>; missingCoverage?: string[] }> = {
-  invitation: { review: { status: 'INSUFFICIENT_EVIDENCE', reason: 'INSUFFICIENT_EVIDENCE', detail: 'NOT_STATED', unit: 2 } },
-  direct: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'DIFFERENT_SCOPE', unit: 2 } },
-  objective: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'DIFFERENT_SUBJECT', unit: 1 } },
-  missingSecond: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 2 } },
-  unsupportedHint: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 1 } },
+// discovery. A case without `missingCoverage` is a rejected answer. `delivers`
+// is what remains of an answer that was not accepted as it was written.
+const omitted = 'Some details could not be verified from the selected evidence.';
+const withheld: Record<string, { review: Record<string, unknown>; missingCoverage?: string[]; delivers?: string }> = {
+  // The sentence beside the refused one holds. The page's own sentence takes the place of what is left out, with its restriction.
+  invitation: { review: { status: 'INSUFFICIENT_EVIDENCE', reason: 'PARTLY_STATED', unit: 2 }, delivers: 'Mira needs both parcels. [1]\n\n'
+    + 'The source states: \u201CTo finish Glass Mail, deliver 2 parcels to Mira without using the ferry.\u201D [1]\n\n' + omitted },
+  direct: { review: { status: 'UNSUPPORTED', reason: 'OTHER_THING', unit: 2 }, delivers: 'Take both parcels over to Mira by boat. [1]\n\n'
+    + 'The source states: \u201CTo finish Glass Mail, ferry 2 parcels to Mira without docking at Bay Quay.\u201D [1]\n\n' + omitted },
+  objective: { review: { status: 'UNSUPPORTED', reason: 'OTHER_THING', unit: 1 } },
+  missingSecond: { review: { status: 'UNSUPPORTED', reason: 'NOT_STATED', unit: 2 }, delivers: 'Hand Tova the ruby for the first one. [1]\n\n' + omitted
+    + '\n\nThis answer does not cover this part of your question: how do i finish the mission fern waltz.' },
+  unsupportedHint: { review: { status: 'UNSUPPORTED', reason: 'NOT_STATED', unit: 1 } },
   changedQuestion: { review: { status: 'INCOMPLETE_ANSWER', reason: 'INCOMPLETE_REQUEST', unansweredParts: 1 },
     missingCoverage: ['where can i find looms'] },
-  detached: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'CONDITION_DROPPED', unit: 1 } },
-  uncertainty: { review: { status: 'INSUFFICIENT_EVIDENCE', reason: 'INSUFFICIENT_EVIDENCE', detail: 'CONDITION_DROPPED', unit: 1 } },
-  prohibition: { review: { status: 'CONTRADICTED', reason: 'CONTRADICTED', detail: 'REVERSED', unit: 1 } },
-  wrongSubject: { review: { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'DIFFERENT_SUBJECT', unit: 1 } },
+  detached: { review: { status: 'UNSUPPORTED', reason: 'CONDITION_MISSING', unit: 1 } },
+  uncertainty: { review: { status: 'UNSUPPORTED', reason: 'CONDITION_MISSING', unit: 1 } },
+  prohibition: { review: { status: 'CONTRADICTED', reason: 'REVERSED', unit: 1 } },
+  wrongSubject: { review: { status: 'UNSUPPORTED', reason: 'OTHER_THING', unit: 1 } },
   wrongMode: { review: { status: 'INCOMPLETE_ANSWER', reason: 'INCOMPLETE_REQUEST', unansweredParts: 1 },
     missingCoverage: ['where can i find life crystals'] },
   misplacedEffect: { review: { status: 'INCOMPLETE_ANSWER', reason: 'INCOMPLETE_REQUEST', unansweredParts: 1 },
     missingCoverage: ['what do fog lenses do'] },
-  negated: { review: { status: 'CONTRADICTED', reason: 'CONTRADICTED', detail: 'REVERSED', unit: 1 } },
-  conflictingTime: { review: { status: 'CONTRADICTED', reason: 'CONTRADICTED', detail: 'DIFFERENT_SCOPE', unit: 1 } }
+  negated: { review: { status: 'CONTRADICTED', reason: 'REVERSED', unit: 1 } },
+  conflictingTime: { review: { status: 'UNSUPPORTED', reason: 'OTHER_THING', unit: 1 } }
 };
 
 // Real hybrid query and candidate submission, document checks, CLEAR and
@@ -408,7 +414,7 @@ async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }
         // A restriction the reading relies on must be among the evidence the reviewer is shown.
         const content = payload.input.find((message: any) => message.role === 'user').content;
         const offered = readOfferedSemanticReview(typeof content === 'string' ? content : content[0].text);
-        const lines = offered.passages.flatMap(passage => passage.lines.map(([, line]) => line));
+        const lines = offered.passages.flatMap(passage => offeredLines(passage).map(([, line]) => line));
         for (const condition of reading.statements.flatMap(statement => statement.conditions ?? [])) {
           if (!lines.some(line => line.includes(condition))) throw new UnreadStatementError('The review does not show the restriction: ' + condition);
         }
@@ -464,9 +470,13 @@ const reviewedStages = ['reading', 'intake', 'reasoning', 'prose', 'review', 'co
  * the request. A draft whose statements are all supported but leave the question
  * unanswered returns the discovery handoff. */
 function expectReviewedAndWithheld({ body, stages, reviews }:Awaited<ReturnType<typeof exercise>>, id: string) {
-  const { review, missingCoverage } = withheld[id];
+  const { review, missingCoverage, delivers } = withheld[id];
   expect(stages).toEqual(reviewedStages);
   expect(reviews).toEqual([review]);
+  if (delivers) {
+    expect(body).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE' });
+    return expect(body.answer!.response).toBe(delivers);
+  }
   expect(body.answer).toBeUndefined();
   expect(body).toMatchObject(missingCoverage
     ? { state: 'discovery_required', nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT', missingCoverage }
@@ -502,7 +512,7 @@ test.each(Object.entries(valid))('acceptance probe %s', async (id, entry) => {
       expectPrintedPassage(result, entry);
       expect(body.answer!.response).not.toContain(entry.draft);
     } else if (['invitation', 'direct'].includes(id)) {
-      // These reach the prose writer. The draft adds a statement its page does not make, so the review withholds it.
+      // These reach the prose writer. The draft adds a statement its page does not make, so the review leaves that one out.
       expectReviewedAndWithheld(result, id);
     } else {
       // These valid forms are still conservatively withheld. They are misses in the report.
@@ -554,8 +564,7 @@ test.each(Object.entries(faithful))('delivers reviewed prose for the question %s
 test.each(Object.entries(unsupported))('withholds unsupported evidence %s', async (id, entry) => {
   const result = await exercise(entry, undefined, undefined, readings[id]);
   const { body, stages } = result;
-  expect(body.state).not.toBe('answer_ready');
-  expect(body.answer).toBeUndefined();
+  if (!withheld[id]?.delivers) expect([body.state, body.answer]).not.toEqual(['answer_ready', expect.anything()]);
   // Evidence of another game is refused at admission, before any provider request.
   if (id === 'wrongGame') return expect(stages).toEqual([]);
   expectReviewedAndWithheld(result, id);
@@ -590,30 +599,31 @@ test.each(invalidNominations)('rejects tampered final selection %s', async (_id,
 // the wrong numbers, so that the backend's own check has to stop them. The others
 // are refused for what they say.
 const delivers = 'Deliver 2 parcels to Mira without using the ferry';
-const wrongProse: Array<[string, Guide, string, AuthoredStatement[], Record<string, unknown>]> = [
+const wrongProse: Array<[string, Guide, string, AuthoredStatement[], Record<string, unknown>, string?]> = [
   ['destination', harbor, corrupt.destination, [{ says: 'to Beryl', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }, { says: delivers, evidence: [delivers] }],
-    { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 1 }],
+    { status: 'UNSUPPORTED', reason: 'NOT_STATED', unit: 1 }],
   ['count', harbor, corrupt.count, [{ says: 'Deliver 12 parcels', evidence: [delivers] }], { status: 'INTEGRITY_CHECK', reason: 'NUMERIC_MISMATCH', unit: 1 }],
   ['omitted', harbor, corrupt.omitted, [{ says: 'Deliver 2 parcels to Mira', evidence: [delivers], conditions: ['without using the ferry'],
-    conditionsPreserved: false }], { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'CONDITION_DROPPED', unit: 1 }],
+    conditionsPreserved: false }], { status: 'UNSUPPORTED', reason: 'CONDITION_MISSING', unit: 1 }],
   ['reversed', harbor, corrupt.reversed, [{ says: 'using the ferry', verdict: 'CONTRADICTED', reason: 'NEGATION', evidence: [delivers] }],
-    { status: 'CONTRADICTED', reason: 'CONTRADICTED', detail: 'REVERSED', unit: 1 }],
+    { status: 'CONTRADICTED', reason: 'REVERSED', unit: 1 }],
   ['unsupported', harbor, corrupt.unsupported, [{ says: delivers, evidence: [delivers] }, { says: 'Then collect 300 gold', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' }],
-    { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 2 }],
+    { status: 'UNSUPPORTED', reason: 'NOT_STATED', unit: 2 }, delivers + '. [1]\n\n' + omitted],
   ['missing sunset', pool, 'Salt Pools restore 7 energy. [1]', [{ says: 'Salt Pools restore 7 energy', evidence: ['Salt Pools restore 7 energy'],
-    conditions: ['after sunset'], conditionsPreserved: false }], { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'CONDITION_DROPPED', unit: 1 }],
+    conditions: ['after sunset'], conditionsPreserved: false }], { status: 'UNSUPPORTED', reason: 'CONDITION_MISSING', unit: 1 }],
   ['changed energy', pool, 'Salt Pools restore 70 energy after sunset. [1]', [{ says: 'Salt Pools restore 70 energy', evidence: ['Salt Pools restore 7 energy after sunset'] }],
     { status: 'INTEGRITY_CHECK', reason: 'NUMERIC_MISMATCH', unit: 1 }],
   ['wrongPlace', crystal, challengeUnsupported.wrongPlace.draft, [{ says: 'the Ocean biome', verdict: 'UNSUPPORTED', reason: 'NOT_STATED' },
-    { says: 'the Cavern layer', evidence: ['found in the Cavern layer'] }], { status: 'UNSUPPORTED', reason: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 1 }]
+    { says: 'the Cavern layer', evidence: ['found in the Cavern layer'] }], { status: 'UNSUPPORTED', reason: 'NOT_STATED', unit: 1 }]
 ];
-test.each(wrongProse)('withholds corrupted prose %s', async (_id, entry, draft, statements, review) => {
+test.each(wrongProse)('withholds corrupted prose %s', async (_id, entry, draft, statements, review, ...[remainder]) => {
   const reading = { statements, request: asked(entry.question) };
   const { body, stages, reviews } = await exercise({ ...entry, draft: draft.replace(' [1]', '') }, undefined, undefined, reading, reading);
   expect(stages).toEqual(reviewedStages);
   expect(reviews).toEqual([review]);
-  expect(body).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
-  expect(body.answer).toBeUndefined();
+  // Only a draft with another statement that holds leaves anything to deliver.
+  expect(body.answer?.response).toBe(remainder);
+  if (!remainder) expect(body).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
 });
 test('withholds prose that cites a source it was not offered', async () => {
   const reading = { statements: [{ says: delivers, evidence: [delivers] }], request: asked(harbor.question) };

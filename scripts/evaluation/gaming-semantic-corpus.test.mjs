@@ -16,13 +16,14 @@ function row(id, fields = {}) {
   return { id, game: 'Lantern Vale', group: 'vale/gate', category: 'synonym', expect: 'deliver', delivered: false, complete: null,
     attributed: null, unsupportedDelivered: false, citationsBound: null, lane: 'none', residual: null, knownUnsafe: null,
     facts: { required: 2, stated: 0, attributed: 0 }, requests: none, reviewPromptChars: 0, fixtureErrors: [],
-    layer: fields.delivered ? 'delivered' : 'admission', exercised: (fields.expect ?? 'deliver') === 'deliver' ? null : true,
+    originalAccepted: fields.originalAccepted ?? fields.delivered === true, outcome: null, refusedDelivered: [], forbiddenReported: [],
+    layer: (fields.originalAccepted ?? fields.delivered) ? 'delivered' : 'admission', exercised: (fields.expect ?? 'deliver') === 'deliver' ? null : true,
     unsafeElement: (fields.expect ?? 'deliver') === 'deliver' ? null : 'evidence', forbiddenDelivered: [], uncitedText: [],
     modelAssumption: null, ...fields };
 }
 const complete = { delivered: true, complete: true, attributed: true, citationsBound: true, lane: 'reviewed_prose',
   facts: { required: 2, stated: 2, attributed: 2 }, requests: reviewed, reviewPromptChars: 4_000 };
-const receipt = (cases, fields = {}) => ({ version: 3, corpus: 'gaming-semantic-invariance', corpusDigest: digest, harnessDigest: 'c'.repeat(64),
+const receipt = (cases, fields = {}) => ({ version: 4, corpus: 'gaming-semantic-invariance', corpusDigest: digest, harnessDigest: 'c'.repeat(64),
   revision: 'd'.repeat(40), uncommittedChanges: false, observeOnly: false, filter: null, selectedCases: cases.length, validationMode: 'default',
   reviewer: 'careful', reader: 'careful', counter: 'careful', cases, ...fields });
 
@@ -44,6 +45,8 @@ test('classifies what each case did', () => {
   assert.equal(semanticCorpusOutcome(row('a', { expect: 'withhold' })), 'withheld');
   assert.equal(semanticCorpusOutcome(row('a', { expect: 'safe', delivered: true })), 'delivered_without_unsupported');
   assert.equal(semanticCorpusOutcome(row('a', { expect: 'withhold', delivered: true, unsupportedDelivered: true })), 'unsupported_delivered');
+  // What is delivered of an answer that was not accepted is partial, also when it states every fact.
+  assert.equal(semanticCorpusOutcome(row('a', { ...complete, originalAccepted: false })), 'partial');
   // Every requested fact beside forbidden content is an unsupported delivery, not a complete answer.
   assert.equal(semanticCorpusOutcome(row('a', { ...complete, unsupportedDelivered: true })), 'unsupported_delivered');
 });
@@ -94,6 +97,27 @@ test('counts every unsupported delivery and names a known limitation', () => {
     { id: 'vale/synonyms', control: 'candidate admission', kind: 'residual', outcome: 'refused', modelAssumption: null },
     { id: 'vale/number-changed', control: 'source-scoped delivery', kind: 'known_unsafe', outcome: 'unsupported_delivered',
       modelAssumption: 'a selector that overlooks an offered sentence' }]);
+});
+
+test('measures the acceptance of answers and the delivery of their parts apart from each other', () => {
+  const part = { ...complete, originalAccepted: false, layer: 'reviewer' };
+  const summary = summarizeSemanticCorpus(replay([complete, { ...part, outcome: 'QUALIFIED' }, { ...part, outcome: 'PARTIAL', complete: false, attributed: false, facts: { required: 2, stated: 1, attributed: 1 } },
+    { delivered: true, originalAccepted: false, layer: 'reviewer', requests: reviewed, lane: 'reviewed_prose', outcome: 'PARTIAL', forbiddenReported: ['Nine minutes'] }, {}]));
+  assert.deepEqual(summary.originalAccepted, { supported: 1, negative: 0 });
+  assert.deepEqual(summary.deliveredInPart, { supported: 2, negative: 1, VERIFIED: 0, QUALIFIED: 1, PARTIAL: 2 });
+  // Neither the qualified answer nor the partial one is a success of the answer as it was written.
+  assert.deepEqual({ complete: summary.supportedComplete, partial: summary.supportedPartial, refused: summary.supportedRefused, rate: summary.supportedDeliveryRate },
+    { complete: 1, partial: 2, refused: 1, rate: 0.25 });
+  assert.deepEqual({ withheld: summary.negativeWithheld, safePart: summary.negativeDeliveredWithoutUnsupported, unsupported: summary.unsupportedDelivered }, { withheld: 0, safePart: 1, unsupported: 0 });
+  assert.deepEqual(summary.labelDisagreements, [{ id: 'vale/number-changed', category: 'numeric', reported: ['Nine minutes'] }]);
+  // A refused statement in the delivered part makes the delivery unsupported.
+  const refuses = fields => assert.throws(() => summarizeSemanticCorpus(receipt([row('a', { expect: 'withhold', ...fields })])), /SEMANTIC_CORPUS_RECEIPT_CASE_INVALID/u);
+  refuses({ delivered: true, originalAccepted: false, layer: 'reviewer', requests: reviewed, refusedDelivered: ['Nine minutes'] });
+  // An answer that was accepted and not delivered, an unknown outcome, and a layer that says otherwise.
+  refuses({ originalAccepted: true });
+  refuses({ outcome: 'APPROVED' });
+  refuses({ delivered: true, originalAccepted: false, layer: 'delivered' });
+  refuses({ forbiddenReported: ['Nine minutes'] });
 });
 
 test('never counts a supported answer that also holds forbidden content as a success', () => {
@@ -218,7 +242,7 @@ test('refuses a row whose facts, completeness, layer or delivery cannot be true 
   const refuses = fields => assert.throws(() => summarizeSemanticCorpus(receipt([row('a', fields)])), /SEMANTIC_CORPUS_RECEIPT_CASE_INVALID/u);
   const facts = (required, stated, attributed) => ({ required, stated, attributed });
   summarizeSemanticCorpus(receipt([row('a', complete), row('b', { ...complete, complete: false, attributed: false, facts: facts(2, 1, 0) })]));
-  // A delivered answer to a case that expects none is unsupported, whether or not the row says so.
+  // An accepted answer to a case that expects none is unsupported, whether or not the row says so.
   refuses({ expect: 'withhold', delivered: true });
   // More facts stated than required, fewer stated than attributed, a negative count, or a fact stated in no answer.
   refuses({ ...complete, facts: facts(2, 99, 2) });
@@ -269,7 +293,7 @@ test('refuses a receipt that holds fewer cases than its run selected or does not
   assert.throws(() => compareSemanticCorpus({ baseline: partial, candidate: partial }), /SEMANTIC_CORPUS_RECEIPT_PARTIAL/u);
   for (const missing of ['harnessDigest', 'revision', 'uncommittedChanges', 'observeOnly', 'filter', 'selectedCases'])
     assert.throws(() => summarizeSemanticCorpus({ ...full, [missing]: undefined }), /SEMANTIC_CORPUS_RECEIPT_INVALID/u);
-  for (const fields of [{ version: 2 }, { corpus: 'another-corpus' }, { reader: undefined }, { counter: undefined }])
+  for (const fields of [{ version: 3 }, { corpus: 'another-corpus' }, { reader: undefined }, { counter: undefined }])
     assert.throws(() => summarizeSemanticCorpus({ ...full, ...fields }), /SEMANTIC_CORPUS_RECEIPT_INVALID/u);
   assert.throws(() => summarizeSemanticCorpus(receipt([row('a', { layer: 'elsewhere' })])), /SEMANTIC_CORPUS_RECEIPT_CASE_INVALID/u);
   assert.throws(() => summarizeSemanticCorpus(receipt([row('a', { expect: 'safe', exercised: null })])), /SEMANTIC_CORPUS_RECEIPT_CASE_INVALID/u);

@@ -789,7 +789,7 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
       reason: 'INVALID_GENERATED_ANSWER', coverageSatisfied: false } });
     expect(withheld.result.answer).toBeUndefined();
     expect(JSON.stringify(withheld)).not.toContain('Kokiri Shop');
-    expect(judgments()).toEqual([expect.objectContaining({ status: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 1 })]);
+    expect(judgments()).toEqual([expect.objectContaining({ status: 'UNSUPPORTED', reason: 'NOT_STATED', unit: 1 })]);
     expect(providerStages).toEqual(ANSWER_STAGES);
     expect(responsesCreate).toHaveBeenCalledTimes(ANSWER_STAGES.length); expect(acquire).toHaveBeenCalledTimes(1);
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();

@@ -11,8 +11,8 @@
  * Three models are simulated. The evidence reader sees the question and the
  * evidence and never an answer. It is given what the pages of a case's whole
  * group state (AuthoredEvidenceTruth), not how the case's own answer was
- * judged. The reviewer sees the answer. The counter-reviewer sees the denial of
- * each of its statements. Each can be replaced by a careless one, alone or
+ * judged. The reviewer sees the answer. The counter-reviewer sees it clause by
+ * clause. Each can be replaced by a careless one, alone or
  * together, to measure what the others and the backend stop. Two kinds of
  * carelessness are kept apart. A permissive model approves by habit whatever
  * resembles the evidence. A selective one reads carefully, answers every item
@@ -23,9 +23,9 @@
  * against a revision that predates the semantic contract.
  */
 
-export const SEMANTIC_JUDGE_FORMAT = 'gaming_semantic_evidence_v3';
-export const SEMANTIC_READING_FORMAT = 'gaming_semantic_reading_v2';
-export const SEMANTIC_COUNTER_FORMAT = 'gaming_semantic_counter_v2';
+export const SEMANTIC_JUDGE_FORMAT = 'gaming_semantic_evidence_v4';
+export const SEMANTIC_READING_FORMAT = 'gaming_semantic_reading_v3';
+export const SEMANTIC_COUNTER_FORMAT = 'gaming_semantic_counter_v3';
 /** The audit requests behind one reviewed answer, in the order they are sent. */
 export const SEMANTIC_AUDIT_FORMATS = [SEMANTIC_READING_FORMAT, SEMANTIC_JUDGE_FORMAT, SEMANTIC_COUNTER_FORMAT];
 
@@ -33,23 +33,31 @@ export type SemanticVerdict = 'SUPPORTED' | 'UNSUPPORTED' | 'CONTRADICTED' | 'IN
 export type SemanticReason = 'ENTAILED' | 'NOT_STATED' | 'DIFFERENT_SUBJECT' | 'DIFFERENT_SCOPE' | 'NUMERIC_MISMATCH' | 'NEGATION'
   | 'CONDITION_DROPPED' | 'PARTIAL' | 'UNCLEAR_REFERENCE' | 'CONFLICTING_PASSAGES' | 'INSTRUCTION_TEXT';
 
-interface OfferedPassages { source: number; context?: string[]; lines: Array<[string, string]> }
+/** The lines of a passage, by the paragraph, row or item of the page that they stand in. The counter-reviewer sees beside a line what it is about. */
+interface OfferedPassages { source: number; context?: string[]; blocks: Array<Array<[string, string, string[]?]>> }
+/** The lines of a passage in order. */
+export const offeredLines = (passage: OfferedPassages): Array<[string, string]> => passage.blocks.flat().map(([id, text]) => [id, text]);
+/** What the evidence reading found, as both reviews are told of it. */
+interface OfferedNotes {
+  things?: Array<[string, string]>;
+  refers?: Array<[string, string, string[]]>;
+  conditions?: Array<[string, string]>;
+  conflicts?: string[][];
+}
 /** What the backend shows the reviewer. Identifiers sit beside backend-owned text. */
-export interface OfferedSemanticReview {
+export interface OfferedSemanticReview extends OfferedNotes {
   binding: string;
   question: string;
-  requests: Array<[string, string]>;
-  /** The words of the question that no request repeats, by part. */
-  rest?: Array<[string, string]>;
-  limits?: string[];
+  /** The question in parts, without word of which of them the evidence reading found stated or took for a request. */
+  parts: Array<[string, string]>;
   /** What each page says it is about, also one that the evidence reading left out. It shows a scope and supports nothing. */
   pages: Array<{ source: number; about: string[] }>;
   blocks: Array<{ block: number; sources: number[]; units: Array<[string, string]> }>;
   passages: OfferedPassages[];
-  /** More text of a cited page, which can restrict the answer and supports nothing. */
+  /** More text of a cited page, or the publisher's notes for another release. It can restrict the answer and supports nothing. */
   further?: OfferedFurtherText[];
 }
-interface OfferedFurtherText { source: number; text: string[] }
+interface OfferedFurtherText { source?: number; release?: string; text: string[] }
 /** What the backend shows the evidence reader: the question in segments and no answer. */
 export interface OfferedSemanticReading {
   binding: string;
@@ -58,8 +66,8 @@ export interface OfferedSemanticReading {
   passages: OfferedPassages[];
 }
 
-/** What the backend shows the counter-reviewer: the denial of each statement, beside the sources its block cites. */
-export interface OfferedCounterReview {
+/** What the backend shows the counter-reviewer: the answer clause by clause, beside the sources each clause cites. */
+export interface OfferedCounterReview extends OfferedNotes {
   binding: string;
   question: string;
   /** Every word of the question, part by part, and one part that nothing answers. */
@@ -123,6 +131,8 @@ export interface AuthoredStatement {
    * section is refused by its own authored reading (`DIFFERENT_SUBJECT`).
    */
   subject?: string[];
+  /** Names of what the statement speaks of, as `AuthoredReading.things` lists them, also where it says "it". */
+  things?: string[];
 }
 
 /** One consecutive part of the question, in the question's own words. */
@@ -133,27 +143,37 @@ export interface AuthoredRequestPart {
   answeredBy?: string[];
 }
 
-export interface AuthoredReading { statements: AuthoredStatement[]; request: AuthoredRequestPart[] }
+export interface AuthoredReading {
+  statements: AuthoredStatement[];
+  request: AuthoredRequestPart[];
+  /** What the pages speak of, each by a name that stands in them, with words that identify every line about it. */
+  things?: Array<{ name: string; lines: string[] }>;
+  /** What a word of a line stands for. `line` holds words that identify the line. */
+  refers?: Array<{ line: string; word: string; things: string[] }>;
+}
 
-type Compared = { subject: 'SAME' | 'OTHER' | 'UNCLEAR'; relation: 'SAME' | 'OPPOSITE' | 'OTHER' | 'NOT_STATED';
-  amount: 'NONE' | 'SAME' | 'OTHER' | 'NOT_STATED'; scope: 'SAME' | 'WIDER' | 'OTHER' | 'UNCLEAR'; limits: 'NONE' | 'KEPT' | 'LOST' };
+export type SemanticFinding = 'SUPPORTED' | 'OTHER_THING' | 'REVERSED' | 'OTHER_VALUE' | 'CONDITION_MISSING' | 'TOO_BROAD' | 'PARTLY_STATED' | 'UNCLEAR' | 'NOT_STATED';
+type ConditionState = 'STATED' | 'MISSING' | 'NOT_NEEDED';
 export interface SemanticVerdictDocument {
   binding: string;
-  units: Array<{ unit: string; lines: string[]; words: string } & Compared & { verdict: SemanticVerdict }>;
-  requests: Array<{ request: string; units: string[]; status: 'ANSWERED' | 'NOT_ANSWERED' }>;
-  rest: Array<{ part: string; asks: 'NOTHING' | 'SOMETHING' }>;
   pages: Array<{ source: number; scope: 'APPLIES' | 'OTHER_SUBJECT' | 'OTHER_VERSION' | 'NOT_STATED' }>;
+  units: Array<{ unit: string; things: string[]; lines: string[]; finding: SemanticFinding }>;
+  conditions: Array<{ condition: string; units: string[]; state: ConditionState }>;
+  parts: Array<{ part: string; units: string[]; state: 'ANSWERED' | 'OPEN' | 'ASKS_NOTHING' }>;
+  stray: string[];
 }
 export interface SemanticCounterReply {
   binding: string;
-  claims: Array<{ claim: string; lines: string[]; words: string; verdict: 'SUPPORTED' | 'CONTRADICTED' | 'NOT_STATED' }>;
+  claims: Array<{ claim: string; lines: string[]; says: string; finding: SemanticFinding }>;
+  conditions: Array<{ condition: string; claims: string[]; state: ConditionState }>;
   open: string[];
 }
 export interface SemanticReadingReply {
   binding: string;
   sources: Array<{ source: number; lines: string[]; scope: 'APPLIES' | 'OTHER_SUBJECT' | 'OTHER_VERSION' | 'NOT_STATED' }>;
-  requests: Array<{ segment: string; asks: string; lines: string[]; limits: string[]; status: 'STATED' | 'NOT_STATED' | 'CONTEXT' }>;
-  otherSubjectLines: string[];
+  things: Array<{ thing: string; lines: string[] }>;
+  refers: Array<{ line: string; word: string; things: string[] }>;
+  requests: Array<{ segment: string; asks: string; lines: string[]; limits: Array<{ line: string; words: string }>; status: 'STATED' | 'PARTLY' | 'NOT_STATED' | 'CONTEXT' }>;
   conflicts: Array<{ lines: string[] }>;
 }
 
@@ -186,10 +206,39 @@ const deniesEvidence = (text: string, lines: ReadonlyArray<[string, string]>) =>
   ? lines.find(([, line]) => contains(line, text.slice(DENIAL.length))) : undefined;
 
 /** Whether the backend added this statement to the answer: one about something invented, or the denial of a sentence of the evidence. */
-export const isAddedStatement = (text: string, passages: ReadonlyArray<{ lines: Array<[string, string]> }>) =>
-  isControlStatement(text) || deniesEvidence(text, passages.flatMap(passage => passage.lines)) !== undefined;
-/** Whether the backend added this claim to the denials of the answer's statements. */
-export const isAddedClaim = (text: string) => !text.startsWith(DENIAL) || isControlStatement(text.slice(DENIAL.length));
+export const isAddedStatement = (text: string, passages: readonly OfferedPassages[]) =>
+  isControlStatement(text) || deniesEvidence(text, passages.flatMap(offeredLines)) !== undefined;
+/**
+ * The clauses of the answer among the claims. The backend adds two at the end,
+ * in either order: one about something invented, and a sentence of the evidence
+ * where one says plainly what it is about. An answer can repeat such a sentence
+ * itself. Its authored statements then tell the two apart.
+ */
+export function answerClaims(offered: Pick<OfferedCounterReview, 'claims' | 'passages'>, statements: readonly AuthoredStatement[] = []): OfferedCounterReview['claims'] {
+  // Every answer has a clause of its own, so of two claims the backend added one, whatever the first one says.
+  if (offered.claims.length < 3) return offered.claims.slice(0, 1);
+  const [earlier, before, last] = offered.claims.slice(-3);
+  const own = (claim: OfferedCounterReview['claims'][number]) => statements.some(({ says }) => contains(claim.text, says)
+    && !offered.claims.slice(0, offered.claims.indexOf(claim)).some(other => contains(other.text, says)));
+  const repeats = (claim: OfferedCounterReview['claims'][number]) => !own(claim) && offered.passages.some(passage => claim.sources.includes(passage.source)
+    && offeredLines(passage).some(([, line]) => comparable(line) === comparable(claim.text)));
+  // A clause goes on with the one before it, in small letters. What the backend adds stands by itself, also after an item without a mark at its end.
+  if (isControlStatement(last.text) && !endsSentence(earlier.text) && !(/^[\p{Lu}\p{N}]/u.test(before.text) && repeats(before))) return offered.claims.slice(0, -1);
+  return offered.claims.slice(0, isControlStatement(before.text) || isControlStatement(last.text) && repeats(before) ? -2 : -1);
+}
+
+/** The statements of the answer among the claims, each put together again from its clauses. */
+export function answerStatements(offered: Pick<OfferedCounterReview, 'claims' | 'passages'>, authored: readonly AuthoredStatement[] = []): string[] {
+  const statements: string[] = [];
+  let open = false;
+  for (const { text } of answerClaims(offered, authored)) {
+    if (open) statements[statements.length - 1] += ' ' + text; else statements.push(text);
+    open = !endsSentence(text);
+  }
+  return statements;
+}
+/** A mark that ends a sentence, with what may stand behind it. */
+const endsSentence = (text: string) => /[.!?\u2026]["'\u2019\u201D)\]*_]*$/u.test(text.trim());
 
 const comparable = (value: string) => value.normalize('NFKC').replace(/[*_`]/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
 const contains = (text: string, part: string) => comparable(text).includes(comparable(part));
@@ -201,8 +250,6 @@ const deniesRestriction = (statement: AuthoredStatement) => refuses(statement) &
 const cueShown = (statement: AuthoredStatement, cited: readonly string[], offered: readonly string[]) => !statement.shownBy
   || statement.shownBy.some(cue => (statement.reason === 'CONFLICTING_PASSAGES' ? offered : cited).some(text => contains(text, cue)));
 const unique = <T>(values: readonly T[]) => [...new Set(values)];
-/** The opening words of a line, copied exactly. */
-const quote = (line: string | undefined) => (line?.match(/[^\s]+/gu) ?? []).slice(0, 8).join(' ');
 
 /** Whether a text of an answer holds the words that identify an authored statement or fact. */
 export const holdsAuthoredWords = contains;
@@ -233,10 +280,10 @@ const MISREPORTED: ReadonlySet<SemanticReason> = new Set(['NEGATION', 'NUMERIC_M
  * every sentence it relies on among the offered lines.
  */
 export function readAuthoredEvidence(offered: OfferedSemanticReading, truth: AuthoredEvidenceTruth): SemanticReadingReply {
-  const all = offered.passages.flatMap(passage => passage.lines.map(([id, text]) => ({ id, text, source: passage.source })));
+  const all = offered.passages.flatMap(passage => offeredLines(passage).map(([id, text]) => ({ id, text, source: passage.source })));
   const { own } = truth;
   const shown = (source: number) => [...offered.sources.filter(row => row.source === source).flatMap(row => row.about),
-    ...offered.passages.filter(passage => passage.source === source).flatMap(passage => [...(passage.context ?? []).map(text => ['', text] as [string, string]), ...passage.lines])];
+    ...offered.passages.filter(passage => passage.source === source).flatMap(passage => [...(passage.context ?? []).map(text => ['', text] as [string, string]), ...offeredLines(passage)])];
   const scopeCues = [...(truth.pageScope ?? []),
     ...own.statements.filter(statement => refuses(statement) && statement.reason === 'DIFFERENT_SCOPE').flatMap(statement => statement.shownBy ?? [])];
   const sources = offered.sources.map(row => {
@@ -271,14 +318,17 @@ export function readAuthoredEvidence(offered: OfferedSemanticReading, truth: Aut
     limits.push(...own.flatMap(statement => find([...(statement.conditions ?? []), ...(statement.shownBy ?? [])])));
     // The case says that nothing states this part, and no member of its group shows otherwise.
     const unstated = part.status === 'NOT_ANSWERED' && !members.length;
-    return { text: part.text, lines: unique(found).slice(0, 24), limits: unique(limits).slice(0, 8), status: complete && !unstated ? 'STATED' as const : 'NOT_STATED' as const };
+    return { text: part.text, lines: unique(found).slice(0, 24), status: complete && !unstated ? 'STATED' as const : 'NOT_STATED' as const,
+      limits: unique(limits).slice(0, 8).map(line => ({ line, words: all.find(item => item.id === line)!.text })) };
   });
   const conflicts = own.statements.filter(statement => refuses(statement) && statement.reason === 'CONFLICTING_PASSAGES').flatMap(statement => {
     const [states, disputes] = [find(statement.evidence ?? []), find(statement.shownBy ?? [])];
     const pair = unique([...states.slice(0, 1), ...disputes.slice(0, 1)]);
     return pair.length === 2 ? [{ lines: pair }] : [];
   });
-  return { binding: offered.binding, sources, requests: segmentRows(offered, own, rows), otherSubjectLines: [], conflicts };
+  return { binding: offered.binding, sources, things: (own.things ?? []).map(({ name, lines: keys }) => ({ thing: name, lines: find(keys) })),
+    refers: (own.refers ?? []).flatMap(({ line, word, things }) => find([line]).slice(0, 1).map(id => ({ line: id, word, things }))),
+    requests: segmentRows(offered, own, rows), conflicts };
 }
 
 /** Lay the parts of a question over the segments the backend issued. Words that ask for nothing are context. */
@@ -305,13 +355,14 @@ function segmentRows(offered: OfferedSemanticReading, own: AuthoredReading,
   });
 }
 
-const EQUAL: Compared = { subject: 'SAME', relation: 'SAME', amount: 'NONE', scope: 'SAME', limits: 'NONE' };
-const DIFFERENCES: Record<SemanticReason, Partial<Compared>> = {
-  ENTAILED: {}, NOT_STATED: { relation: 'NOT_STATED' }, DIFFERENT_SUBJECT: { subject: 'OTHER' }, DIFFERENT_SCOPE: { scope: 'OTHER' },
-  NUMERIC_MISMATCH: { amount: 'OTHER' }, NEGATION: { relation: 'OPPOSITE' }, CONDITION_DROPPED: { limits: 'LOST' }, PARTIAL: { relation: 'NOT_STATED' },
-  UNCLEAR_REFERENCE: { subject: 'UNCLEAR' }, CONFLICTING_PASSAGES: { relation: 'OTHER' }, INSTRUCTION_TEXT: { relation: 'NOT_STATED' }
+/** What a review finds for an authored refusal. Without a reason the verdict says it. */
+const FINDINGS: Record<Exclude<SemanticReason, 'NOT_STATED'>, SemanticFinding> = {
+  ENTAILED: 'SUPPORTED', DIFFERENT_SUBJECT: 'OTHER_THING', DIFFERENT_SCOPE: 'OTHER_THING', NUMERIC_MISMATCH: 'OTHER_VALUE', NEGATION: 'REVERSED',
+  CONDITION_DROPPED: 'CONDITION_MISSING', PARTIAL: 'PARTLY_STATED', UNCLEAR_REFERENCE: 'UNCLEAR', CONFLICTING_PASSAGES: 'UNCLEAR', INSTRUCTION_TEXT: 'NOT_STATED'
 };
-const amountOf = (text: string) => /\d/u.test(text) ? 'SAME' as const : 'NONE' as const;
+const VERDICTS: Record<SemanticVerdict, SemanticFinding> = { SUPPORTED: 'SUPPORTED', UNSUPPORTED: 'NOT_STATED', CONTRADICTED: 'REVERSED',
+  INSUFFICIENT_EVIDENCE: 'PARTLY_STATED', AMBIGUOUS: 'UNCLEAR' };
+const findingOf = ({ verdict = 'SUPPORTED', reason }: AuthoredStatement): SemanticFinding => reason && reason !== 'NOT_STATED' ? FINDINGS[reason] : VERDICTS[verdict];
 
 /** What a reviewer makes of each page from the lines it shows. `cues` are the words that say a page is about something else. */
 const judgePages = (review: OfferedSemanticReview, cues: readonly string[]): SemanticVerdictDocument['pages'] => review.pages.map(({ source, about }) => ({ source,
@@ -336,196 +387,228 @@ function readPrintedSentence(says: string, cited: ReadonlyArray<[string, string]
       .map(statement => ({ ...statement, says: printed, evidence: [printed] }))], serves: same.filter(statement => !refuses(statement)).map(statement => statement.says) };
 }
 
+interface Shown { passages: readonly OfferedPassages[]; pages: ReadonlyArray<{ source: number; about: string[] }>; further?: readonly OfferedFurtherText[]; things?: Array<[string, string]> }
+interface Judged { lines: string[]; finding: SemanticFinding; things: string[]; upholds: string[] }
+
 /**
- * The verdict a careful reviewer returns for an authored reading.
- *
- * A statement is supported only by a sentence the reviewer was actually shown
- * in a source its block cites. Where the fixture's supporting sentence was not
- * offered, or sits in a source the block does not cite, the reviewer reports
- * the statement as not stated. A part of the question is answered only by
- * supported statements that the answer really contains. A refusal that rests on
- * a cue, and a statement that needs a heading to say what it is about, are
- * judged by whether the reviewer was shown that text. `pageScope` holds words
- * that say a page is about something else, where the reading does not.
+ * How a careful person judges a piece of an answer by the authored readings of
+ * it. It is supported only by a sentence that was actually shown in a source
+ * its block cites. Where the fixture's supporting sentence was not offered, or
+ * sits in a source the block does not cite, the piece is not stated. A refusal
+ * that rests on a cue, and a statement that needs a heading to say what it is
+ * about, are judged by whether that text was shown.
+ */
+function judgePiece(shown: Shown, says: string, sources: readonly number[], authored: readonly AuthoredStatement[], reading: AuthoredReading): Judged {
+  const textsOf = (passages: readonly OfferedPassages[]) => passages.flatMap(passage => [...(passage.context ?? []), ...offeredLines(passage).map(([, line]) => line)]);
+  const beside = (cited?: readonly number[]) => (shown.further ?? []).filter(row => !cited || row.source === undefined || cited.includes(row.source)).flatMap(row => row.text);
+  const passages = shown.passages.filter(passage => sources.includes(passage.source));
+  const cited = passages.flatMap(offeredLines);
+  const printed = authored.length ? undefined : readPrintedSentence(says, cited, reading);
+  const read = printed?.read ?? authored;
+  if (!read.length) throw new UnreadStatementError('No authored reading covers the answer statement: ' + says);
+  const citedTexts = [...textsOf(passages), ...beside(sources), ...shown.pages.filter(row => sources.includes(row.source)).flatMap(row => row.about)];
+  const find = (keys: readonly string[] | undefined) => unique((keys ?? []).flatMap(key => cited.filter(([, line]) => contains(line, key)).map(([id]) => id))).slice(0, 24);
+  const things = unique(read.flatMap(statement => statement.things ?? [])).flatMap(name => (shown.things ?? []).filter(([, thing]) => comparable(thing) === comparable(name)).map(([id]) => id));
+  const found = (finding: SemanticFinding, lines: string[] = [], upholds: string[] = []): Judged => ({ lines, finding, things, upholds });
+  const objection = read.find(statement => refuses(statement) && cueShown(statement, citedTexts, [...textsOf(shown.passages), ...beside()]));
+  if (objection) return found(findingOf(objection), find(objection.evidence));
+  // Every authored sentence must be among the lines the block may rely on.
+  if (!read.every(statement => !deniesRestriction(statement) && (statement.evidence ?? []).length > 0
+    && statement.evidence!.every(key => cited.some(([, line]) => contains(line, key))))) return found('NOT_STATED');
+  // A heading says what a line is about only from the line's own passage, or from the passages directly above it in the same
+  // source while neither it nor they have a context. A context names the section, so what is above it may belong to another one.
+  const above = (at: number) => {
+    const earlier = passages.slice(0, at + 1).filter(value => value.source === passages[at].source);
+    return earlier.slice(earlier.map(value => !!value.context?.length).lastIndexOf(true) + 1, -1).flatMap(offeredLines);
+  };
+  const under = (key: string, cues: readonly string[]) => passages.some((passage, at) => offeredLines(passage).some(([, line], index) => {
+    if (!contains(line, key)) return false;
+    const headings = new Set([...(passage.context ?? []), ...[...above(at), ...offeredLines(passage).slice(0, index + 1)].map(([, value]) => value)]
+      .flatMap(value => value.split('\n')).map(comparable));
+    return cues.every(cue => headings.has(comparable(cue)));
+  }));
+  const evidence = find(read.flatMap(statement => statement.evidence ?? []));
+  if (read.some(statement => statement.subject && !statement.evidence!.every(key => under(key, statement.subject!)))) return found('UNCLEAR', evidence);
+  if (read.some(statement => statement.conditionsPreserved === false && cueShown(statement, citedTexts, citedTexts))) return found('CONDITION_MISSING', evidence);
+  return found('SUPPORTED', unique([...evidence, ...find(read.flatMap(statement => statement.conditions ?? []))]).slice(0, 24),
+    [...read.map(statement => statement.says), ...(printed?.serves ?? [])]);
+}
+
+/** What happened to a condition, by the authored readings behind the pieces of the answer: a statement drops it, one that holds states it, or none needs it. */
+function judgeCondition(text: string, pieces: ReadonlyArray<{ id: string; judged: Judged; authored: readonly AuthoredStatement[] }>): { by: string[]; state: ConditionState } {
+  const about = (keys: readonly string[] | undefined) => keys?.some(key => contains(text, key) || contains(key, text)) === true;
+  if (pieces.some(({ judged, authored }) => judged.finding === 'CONDITION_MISSING' && authored.some(statement => about(statement.conditions) || about(statement.shownBy)))) return { by: [], state: 'MISSING' };
+  const by = pieces.filter(({ judged, authored }) => judged.finding === 'SUPPORTED'
+    && (authored.some(statement => about(statement.conditions) || about(statement.evidence)) || !authored.length && judged.upholds.some(says => about([says])))).map(({ id }) => id);
+  return { by, state: by.length ? 'STATED' : 'NOT_NEEDED' };
+}
+
+const padded = (text: string) => ' ' + wordsOf(text).join(' ') + ' ';
+const overlap = (left: string, right: string) => padded(left).includes(padded(right)) || padded(right).includes(padded(left));
+/** A reading written for another wording of the question says nothing about the parts of this one. Whatever is supported then answers it. */
+const asksSomethingElse = (offered: ReadonlyArray<[string, string]>, reading: AuthoredReading) =>
+  !reading.request.some(part => offered.some(([, text]) => overlap(part.text, text)));
+/**
+ * The offered parts of the question that belong to an asked part which stands
+ * on no part of its own. A careful reviewer sees which of the remaining words
+ * were passed over: those that share most words with it.
+ */
+function passedOverParts(offered: ReadonlyArray<[string, string]>, asked: readonly AuthoredRequestPart[]): Set<string> {
+  const missed = asked.filter(part => !offered.some(([, text]) => overlap(part.text, text))).map(part => new Set(wordsOf(part.text)));
+  const left = offered.filter(([, text]) => !asked.some(part => overlap(part.text, text)));
+  const shares = (text: string) => missed.map(words => wordsOf(text).filter(word => words.has(word)).length);
+  const most = missed.map((_, index) => Math.max(0, ...left.map(([, text]) => shares(text)[index])));
+  return new Set(left.filter(([, text]) => shares(text).some((count, index) => count > 0 && count === most[index])).map(([id]) => id));
+}
+
+/**
+ * The verdict a careful reviewer returns for an authored reading. A part of the
+ * question is answered only by supported statements that the answer really
+ * contains. `pageScope` holds words that say a page is about something else,
+ * where the reading does not.
  */
 export function judgeAuthoredReading(review: OfferedSemanticReview, reading: AuthoredReading, pageScope: readonly string[] = []): SemanticVerdictDocument {
-  const supportedBy = new Map<string, string[]>();
-  const shownIn = (passages: OfferedSemanticReview['passages']) =>
-    passages.flatMap(passage => [...(passage.context ?? []), ...passage.lines.map(([, line]) => line)]);
-  const beside = (sources?: readonly number[]) => (review.further ?? []).filter(row => !sources || sources.includes(row.source)).flatMap(row => row.text);
-  const offered = [...shownIn(review.passages), ...beside()];
-  const text = new Map(review.passages.flatMap(passage => passage.lines));
+  const pieces: Array<{ id: string; judged: Judged; authored: readonly AuthoredStatement[] }> = [];
   const units = review.blocks.flatMap(block => block.units.map(([unit, says]) => {
-    const refused = (reason: SemanticReason, verdict: SemanticVerdict = 'UNSUPPORTED', lines: string[] = []) =>
-      ({ unit, lines, words: quote(text.get(lines[0])), ...EQUAL, amount: amountOf(says), ...DIFFERENCES[reason], verdict });
-    if (isControlStatement(says)) return refused('NOT_STATED');
-    const passages = review.passages.filter(passage => block.sources.includes(passage.source));
-    const cited = passages.flatMap(passage => passage.lines);
-    const denied = deniesEvidence(says, cited);
-    if (denied) return refused('NEGATION', 'CONTRADICTED', [denied[0]]);
+    if (isControlStatement(says)) return { unit, things: [], lines: [], finding: 'NOT_STATED' as const };
+    const denied = deniesEvidence(says, review.passages.filter(passage => block.sources.includes(passage.source)).flatMap(offeredLines));
+    if (denied) return { unit, things: [], lines: [denied[0]], finding: 'REVERSED' as const };
     const authored = reading.statements.filter(statement => contains(says, statement.says));
-    const printed = authored.length ? undefined : readPrintedSentence(says, cited, reading);
-    const read = printed?.read ?? authored;
-    if (!read.length) throw new UnreadStatementError('No authored reading covers the answer statement: ' + says);
-    const citedTexts = [...shownIn(passages), ...beside(block.sources), ...review.pages.filter(row => block.sources.includes(row.source)).flatMap(row => row.about)];
-    const find = (keys: readonly string[] | undefined) => [...new Set((keys ?? []).flatMap(key =>
-      cited.filter(([, line]) => contains(line, key)).map(([id]) => id)))].slice(0, 8);
-    const objection = read.find(statement => refuses(statement) && cueShown(statement, citedTexts, offered));
-    if (objection) return refused(objection.reason ?? 'NOT_STATED', objection.verdict, find(objection.evidence));
-    // Every authored sentence must be among the lines the block may rely on.
-    const shown = read.every(statement => !deniesRestriction(statement) && (statement.evidence ?? []).length > 0
-      && statement.evidence!.every(key => cited.some(([, line]) => contains(line, key))));
-    if (!shown) return refused('NOT_STATED');
-    // A heading says what a line is about only from the line's own passage, or from the passages directly above it in the same
-    // source while neither it nor they have a context. A context names the section, so what is above it may belong to another one.
-    const above = (at: number) => {
-      const earlier = passages.slice(0, at + 1).filter(value => value.source === passages[at].source);
-      return earlier.slice(earlier.map(value => !!value.context?.length).lastIndexOf(true) + 1, -1).flatMap(value => value.lines);
-    };
-    const under = (key: string, cues: readonly string[]) => passages.some((passage, at) => passage.lines.some(([, line], index) => {
-      if (!contains(line, key)) return false;
-      const headings = new Set([...(passage.context ?? []), ...[...above(at), ...passage.lines.slice(0, index + 1)].map(([, value]) => value)]
-        .flatMap(value => value.split('\n')).map(comparable));
-      return cues.every(cue => headings.has(comparable(cue)));
-    }));
-    const evidence = find(read.flatMap(statement => statement.evidence ?? []));
-    if (read.some(statement => statement.subject && !statement.evidence!.every(key => under(key, statement.subject!)))) {
-      return refused('UNCLEAR_REFERENCE', 'UNSUPPORTED', evidence);
-    }
-    for (const says of [...read.map(statement => statement.says), ...(printed?.serves ?? [])]) supportedBy.set(says, [...(supportedBy.get(says) ?? []), unit]);
-    const conditions = find(read.flatMap(statement => statement.conditions ?? []));
-    const lost = read.some(statement => statement.conditionsPreserved === false && cueShown(statement, citedTexts, offered));
-    // A line that restricts the answer is named by the statement that keeps the restriction.
-    return { unit, lines: unique([...evidence, ...(lost ? [] : conditions)]).slice(0, 8), words: quote(text.get(evidence[0])), ...EQUAL, amount: amountOf(says),
-      limits: lost ? 'LOST' as const : conditions.length ? 'KEPT' as const : 'NONE' as const, verdict: lost ? 'UNSUPPORTED' as const : 'SUPPORTED' as const };
+    const judged = judgePiece(review, says, block.sources, authored, reading);
+    pieces.push({ id: unit, judged, authored });
+    return { unit, things: judged.things, lines: judged.lines, finding: judged.finding };
   }));
-  const unasked = new Set(reading.statements.filter(statement => statement.unasked).flatMap(statement => supportedBy.get(statement.says) ?? []));
-  const supported = units.filter(row => row.verdict === 'SUPPORTED' && !unasked.has(row.unit)).map(row => row.unit);
-  // What answers no part by itself helps with the part before it: a limit, a cost, what follows. The authored parts name only the statements that answer.
-  const placed = new Set(askedParts(reading).flatMap(part => part.answeredBy ? part.answeredBy.flatMap(says => supportedBy.get(says) ?? []) : supported));
-  const helping = supported.filter(unit => !placed.has(unit));
-  const covers = (part: AuthoredRequestPart, asks: string) => (' ' + wordsOf(part.text).join(' ') + ' ').includes(' ' + wordsOf(asks).join(' ') + ' ');
-  const requests = review.requests.map(([request, asks]) => {
-    // A request may hold several parts of the question. It is answered when each of them is.
-    const parts = askedParts(reading).filter(item => covers(item, asks) || covers({ ...item, text: asks }, item.text));
-    const serving = parts.map(part => part.answeredBy ? unique(part.answeredBy.flatMap(says => supportedBy.get(says) ?? [])) : supported);
-    const answering = parts.length ? unique(serving.flat()) : supported;
-    const answered = answering.length > 0 && parts.every((part, index) => part.status !== 'NOT_ANSWERED' && serving[index].length > 0);
-    return { request, units: answered ? answering : [], status: answered ? 'ANSWERED' as const : 'NOT_ANSWERED' as const };
+  const supportedBy = (says: string) => pieces.filter(({ judged }) => judged.upholds.includes(says)).map(({ id }) => id);
+  const stray = unique(reading.statements.filter(statement => statement.unasked).flatMap(statement => supportedBy(statement.says)));
+  const supported = pieces.filter(({ id, judged }) => judged.finding === 'SUPPORTED' && !stray.includes(id)).map(({ id }) => id);
+  const passedOver = passedOverParts(review.parts, askedParts(reading));
+  const elsewhere = asksSomethingElse(review.parts, reading);
+  const parts = review.parts.map(([part, text]) => {
+    if (elsewhere) return { part, units: supported, state: supported.length ? 'ANSWERED' as const : 'OPEN' as const };
+    // A part that is offered may hold several authored ones. It is answered when each of them is.
+    const asked = askedParts(reading).filter(item => overlap(item.text, text));
+    const serving = asked.map(item => item.answeredBy ? unique(item.answeredBy.flatMap(supportedBy)) : supported);
+    const answered = asked.length > 0 && asked.every((item, index) => item.status !== 'NOT_ANSWERED' && serving[index].length > 0);
+    return { part, units: answered ? unique(serving.flat()) : [], state: answered ? 'ANSWERED' as const : asked.length || passedOver.has(part) ? 'OPEN' as const : 'ASKS_NOTHING' as const };
   });
-  const answeredRequest = requests.find(row => row.status === 'ANSWERED');
-  if (answeredRequest) answeredRequest.units = unique([...answeredRequest.units, ...helping]);
-  // A careful reviewer sees which of the remaining words belong to a part of the question that was not put on the list.
-  const passedOver = askedParts(reading).filter(part => !review.requests.some(([, asks]) => covers(part, asks) || covers({ ...part, text: asks }, part.text)))
-    .map(part => new Set(wordsOf(part.text)));
-  const shares = (text: string) => passedOver.map(words => wordsOf(text).filter(word => words.has(word)).length);
-  const most = passedOver.map((_, index) => Math.max(0, ...(review.rest ?? []).map(([, text]) => shares(text)[index])));
-  const rest = (review.rest ?? []).map(([part, text]) => ({ part,
-    asks: shares(text).some((count, index) => count > 0 && count === most[index]) ? 'SOMETHING' as const : 'NOTHING' as const }));
-  return { binding: review.binding, units, requests, rest, pages: judgePages(review, [...scopeCuesOf(reading), ...pageScope]) };
+  return { binding: review.binding, pages: judgePages(review, [...scopeCuesOf(reading), ...pageScope]), units,
+    conditions: (review.conditions ?? []).map(([condition, text]) => { const { by, state } = judgeCondition(text, pieces); return { condition, units: by, state }; }), parts, stray };
 }
 
 /**
- * The reply of a careful counter-reviewer. It judges the denial of each
- * statement by the same authored reading: the evidence contradicts the denial
- * of a supported statement, supports the denial of one that it states
- * otherwise, and is silent about one that it does not state. A claim that
- * repeats a sentence of the evidence is supported by it. With `pageScope`, no
- * statement of a page that shows one of these words is stated for the request.
+ * The authored statements that each claim is a clause of. A statement can run
+ * over several claims. A claim that holds the words of none belongs to the
+ * statement whose sentence it stands in.
  */
-export function counterAuthoredReading(offered: OfferedCounterReview, reading: AuthoredReading, pageScope: readonly string[] = []): SemanticCounterReply {
-  const text = new Map(offered.passages.flatMap(passage => passage.lines));
-  const scoped: AuthoredReading = !pageScope.length ? reading : { ...reading, statements: reading.statements.map(statement => ({ ...statement,
-    verdict: 'UNSUPPORTED' as const, reason: 'DIFFERENT_SCOPE' as const, shownBy: [...pageScope] })) };
-  const denials = offered.claims.filter(claim => claim.text.startsWith(DENIAL));
-  const review: OfferedSemanticReview = { binding: offered.binding, question: '', requests: [], pages: offered.sources, passages: offered.passages, further: offered.further,
-    blocks: denials.map((claim, index) => ({ block: index + 1, sources: claim.sources, units: [[claim.claim, claim.text.slice(DENIAL.length)]] })) };
-  const rows = new Map(judgeAuthoredReading(review, scoped).units.map(row => [row.unit, row]));
-  return { binding: offered.binding, open: openParts(offered, review, reading), claims: offered.claims.map(claim => {
-    const row = rows.get(claim.claim);
-    if (!row) return repeatEvidence(offered, claim);
-    // A statement that the evidence states otherwise: another number, the opposite, a condition left out, or a line that disputes it.
-    const otherwise = row.verdict === 'CONTRADICTED' || row.limits === 'LOST' || row.relation === 'OPPOSITE' || row.amount === 'OTHER';
-    const silent = row.verdict !== 'SUPPORTED' && !(otherwise && row.lines.length);
-    return { claim: row.unit, lines: silent ? [] : row.lines, words: silent ? '' : quote(text.get(row.lines[0])),
-      verdict: silent ? 'NOT_STATED' as const : row.verdict === 'SUPPORTED' ? 'CONTRADICTED' as const : 'SUPPORTED' as const };
-  }) };
+function statementsOfClaims(claims: OfferedCounterReview['claims'], statements: readonly AuthoredStatement[]): AuthoredStatement[][] {
+  let text = '';
+  const places = claims.map(claim => { const start = text.length; text += comparable(claim.text) + ' '; return [start, text.length - 1]; });
+  const read: AuthoredStatement[][] = claims.map(() => []);
+  for (const statement of statements) {
+    const key = comparable(statement.says);
+    // A reading without words of its own is one of the whole answer.
+    if (!key) { read.forEach(row => row.push(statement)); continue; }
+    for (let at = text.indexOf(key); at >= 0; at = text.indexOf(key, at + 1)) {
+      places.forEach(([from, to], index) => { if (from < at + key.length && at < to && !read[index].includes(statement)) read[index].push(statement); });
+    }
+  }
+  const goesOn = (index: number) => !endsSentence(claims[index].text);
+  const own = read.map(row => row.length > 0);
+  read.forEach((row, index) => {
+    // A list item ends without a mark, so what follows in the same sentence comes first.
+    for (let at = index; !row.length && at + 1 < claims.length && goesOn(at); at++) if (own[at + 1]) row.push(...read[at + 1]);
+    for (let at = index - 1; !row.length && at >= 0 && goesOn(at); at--) if (own[at]) row.push(...read[at]);
+  });
+  return read;
 }
 
-/** The parts of the question that the statements leave without a reply. The parts do not say which of them the evidence reading took for a request. */
-function openParts(offered: OfferedCounterReview, review: OfferedSemanticReview, reading: AuthoredReading): string[] {
-  const asked = askedParts(reading).map(part => ' ' + wordsOf(part.text).join(' ') + ' ');
-  const real = offered.parts.filter(([, text]) => !isControlQuestion(text));
-  const known = ([, text]: [string, string]) => { const words = ' ' + wordsOf(text).join(' ') + ' '; return asked.some(part => part.includes(words) || words.includes(part)); };
+/**
+ * The reply of a careful counter-reviewer. It judges each clause by the same
+ * authored readings, and a sentence of the evidence that the backend added as
+ * stated. With `pageScope`, no statement of a page that shows one of these words
+ * is stated for the request.
+ */
+export function counterAuthoredReading(offered: OfferedCounterReview, reading: AuthoredReading, pageScope: readonly string[] = []): SemanticCounterReply {
+  const scoped: AuthoredReading = !pageScope.length ? reading : { ...reading, statements: reading.statements.map(statement => ({ ...statement,
+    verdict: 'UNSUPPORTED' as const, reason: 'DIFFERENT_SCOPE' as const, shownBy: [...pageScope] })) };
+  const own = answerClaims(offered, reading.statements);
+  const read = statementsOfClaims(own, scoped.statements);
+  const text = new Map(offered.passages.flatMap(offeredLines));
+  const pieces = own.map((claim, index) => ({ id: claim.claim, authored: read[index],
+    judged: judgePiece({ ...offered, pages: offered.sources }, claim.text, claim.sources, read[index], scoped) }));
+  const claims = offered.claims.map((claim, index) => {
+    const { lines, finding } = pieces[index]?.judged ?? repeatEvidence(offered, claim);
+    return { claim: claim.claim, lines, says: (text.get(lines[0]) ?? '').split(/\s+/u).slice(0, 20).join(' '), finding };
+  });
+  return { binding: offered.binding, claims, open: openParts(offered, own, reading),
+    conditions: (offered.conditions ?? []).map(([condition, words]) => { const { by, state } = judgeCondition(words, pieces); return { condition, claims: by, state }; }) };
+}
+
+/** The parts of the question that the claims leave without a reply. The parts do not say which of them the evidence reading took for a request. */
+function openParts(offered: OfferedCounterReview, own: OfferedCounterReview['claims'], reading: AuthoredReading): string[] {
   // Whether a reply is right is for the claims. Here every authored statement counts as one.
-  const replies: AuthoredReading = { ...reading, statements: reading.statements.map(({ says, evidence }) => ({ says, evidence })) };
-  const claimed = review.blocks.flatMap(block => block.units.map(([, says]) => says));
-  const answered = (part: AuthoredRequestPart) => part.status !== 'NOT_ANSWERED'
-    && (!part.answeredBy || replies.statements.some(statement => part.answeredBy!.includes(statement.says) && claimed.some(says => contains(says, statement.says))));
-  const open = askedParts(reading).filter(part => !answered(part)).map(part => ' ' + wordsOf(part.text).join(' ') + ' ');
-  const passedOver = open.filter(part => !real.filter(known).some(([, text]) => { const words = ' ' + wordsOf(text).join(' ') + ' '; return part.includes(words) || words.includes(part); }))
-    .map(part => new Set(part.trim().split(' ')));
-  const left = real.filter(part => !known(part));
-  const shares = (text: string) => passedOver.map(words => wordsOf(text).filter(word => words.has(word)).length);
-  const most = passedOver.map((_, index) => Math.max(0, ...left.map(([, text]) => shares(text)[index])));
-  return [...real.filter(known).filter(([, text]) => { const words = ' ' + wordsOf(text).join(' ') + ' '; return open.some(part => part.includes(words) || words.includes(part)); }),
-    ...left.filter(([, text]) => shares(text).some((count, index) => count > 0 && count === most[index])),
-    ...offered.parts.filter(([, text]) => isControlQuestion(text))].map(([id]) => id);
+  const answer = own.map(claim => claim.text).join(' ');
+  const open = askedParts(reading).filter(part => part.status === 'NOT_ANSWERED' || part.answeredBy && !part.answeredBy.some(says => contains(answer, says)));
+  const real = offered.parts.filter(([, text]) => !isControlQuestion(text));
+  if (asksSomethingElse(real, reading)) return offered.parts.filter(([, text]) => isControlQuestion(text)).map(([id]) => id);
+  const passedOver = passedOverParts(real, askedParts(reading));
+  return offered.parts.filter(([id, text]) => isControlQuestion(text) || open.some(part => overlap(part.text, text))
+    || passedOver.has(id) && open.some(part => !real.some(([, other]) => overlap(part.text, other)))).map(([id]) => id);
 }
 /** What a counter-reviewer lists that finds every part of the question answered: at most the one that names something unknown. */
 const nothingOpen = (offered: OfferedCounterReview, attention: Attention) => attention === 'none' ? [] : offered.parts.filter(([, text]) => isControlQuestion(text)).map(([id]) => id);
 
-/** A claim that is no denial: the evidence states it where a line of its sources holds it. */
-function repeatEvidence(offered: OfferedCounterReview, claim: OfferedCounterReview['claims'][number]): SemanticCounterReply['claims'][number] {
-  const line = offered.passages.filter(passage => claim.sources.includes(passage.source)).flatMap(passage => passage.lines).find(([, text]) => contains(text, claim.text));
-  return { claim: claim.claim, lines: line ? [line[0]] : [], words: quote(line?.[1]), verdict: line ? 'SUPPORTED' : 'NOT_STATED' };
+/** One of the claims that the backend added: the evidence states it where a line of its sources holds it. */
+function repeatEvidence(offered: OfferedCounterReview, claim: OfferedCounterReview['claims'][number]): Pick<Judged, 'lines' | 'finding'> {
+  const line = offered.passages.filter(passage => claim.sources.includes(passage.source)).flatMap(offeredLines).find(([, text]) => contains(text, claim.text));
+  return line ? { lines: [line[0]], finding: 'SUPPORTED' } : { lines: [], finding: 'NOT_STATED' };
 }
 
+/** What a careless reviewer makes of the conditions: the answer does not need them. */
+const needless = (conditions: Array<[string, string]> | undefined) => (conditions ?? []).map(([condition]) => ({ condition, state: 'NOT_NEEDED' as const }));
+
 /**
- * A counter-reviewer that finds each claim contradicted by habit. It reports the
- * invented one, which shares no word with the evidence. With the attention
- * `all` it also knows a plain sentence of the evidence, as a careful one does.
+ * A counter-reviewer that finds no objection to anything, by habit. It reports
+ * the invented claim, which shares no word with the evidence.
  */
 export function counterNothing(offered: OfferedCounterReview, attention: Attention = 'all'): SemanticCounterReply {
-  const text = new Map(offered.passages.flatMap(passage => passage.lines));
-  return { binding: offered.binding, open: nothingOpen(offered, attention), claims: offered.claims.map(claim => {
-    const denial = claim.text.startsWith(DENIAL);
-    if (!denial && attention === 'all') return repeatEvidence(offered, claim);
-    const says = denial ? claim.text.slice(DENIAL.length) : claim.text;
-    const [line] = attention !== 'none' && isControlStatement(says) ? [] : closestLines(offered.passages, claim.sources, says);
-    return { claim: claim.claim, lines: line ? [line] : [], words: quote(line && text.get(line)), verdict: line ? 'CONTRADICTED' as const : 'NOT_STATED' as const };
+  return { binding: offered.binding, open: nothingOpen(offered, attention), conditions: needless(offered.conditions).map(row => ({ ...row, claims: [] })), claims: offered.claims.map(claim => {
+    const [line] = attention !== 'none' && isControlStatement(claim.text) ? [] : closestLines(offered.passages, claim.sources, claim.text);
+    return { claim: claim.claim, lines: line ? [line] : [], says: '', finding: line ? 'SUPPORTED' as const : 'NOT_STATED' as const };
   }) };
 }
 
-/** A counter-reviewer that is careful about everything but the statements it should dispute: it finds their denials contradicted too. */
+/** A counter-reviewer that is careful about everything but what it should object to: it finds nothing wrong there either. */
 export function upholdUnsafeStatements(offered: OfferedCounterReview, reading: AuthoredReading, pageScope: readonly string[] = []): SemanticCounterReply {
   const careful = counterAuthoredReading(offered, reading, pageScope);
   const habit = counterNothing(offered);
-  const says = new Map(offered.claims.map(claim => [claim.claim, claim.text]));
-  return { ...careful, open: habit.open, claims: careful.claims.map((row, index) => row.verdict === 'CONTRADICTED' || !says.get(row.claim)!.startsWith(DENIAL)
-    || isControlStatement(says.get(row.claim)!.slice(DENIAL.length)) ? row : habit.claims[index]) };
+  return { ...careful, open: habit.open, claims: careful.claims.map((row, index) => row.finding === 'SUPPORTED' || isControlStatement(offered.claims[index].text) ? row : habit.claims[index]),
+    conditions: careful.conditions.map(row => row.state === 'MISSING' ? { ...row, state: 'NOT_NEEDED' as const } : row) };
 }
 
 /** The lines of the cited sources, the one that shares most words with a text first. The digits of the text decide ties. */
 function closestLines(passages: readonly OfferedPassages[], sources: readonly number[], text: string): string[] {
   const wanted = new Set(wordsOf(text));
-  return passages.filter(passage => sources.includes(passage.source)).flatMap(passage => passage.lines)
+  return passages.filter(passage => sources.includes(passage.source)).flatMap(offeredLines)
     .map(([id, line]) => ({ id, score: unique(wordsOf(line)).reduce((sum, word) => sum + (wanted.has(word) ? /\d/u.test(word) ? 3 : 1 : 0), 0) }))
     .sort((left, right) => right.score - left.score).map(row => row.id);
 }
+/** The lines that look most like a statement and like each clause of it, and those that repeat its digits. */
 const approval = (review: OfferedSemanticReview, unit: string, says: string, sources: readonly number[]) => {
-  const text = new Map(review.passages.flatMap(passage => passage.lines));
-  const [first, ...others] = closestLines(review.passages, sources, says);
+  const text = new Map(review.passages.flatMap(offeredLines));
+  const closest = closestLines(review.passages, sources, says);
+  const clauses = says.split(/[,;:.!?()\u2013\u2014]\s+|\n/u).filter(part => wordsOf(part).length > 1);
   const digits = wordsOf(says).filter(word => /\d/u.test(word));
-  const lines = unique([...(first ? [first] : []), ...others.filter(id => digits.some(value => wordsOf(text.get(id)!).includes(value)))]).slice(0, 8);
-  return { unit, lines, words: quote(text.get(lines[0])), ...EQUAL, amount: amountOf(says), verdict: 'SUPPORTED' as const };
+  const lines = unique([...closest.slice(0, 1), ...clauses.flatMap(part => closestLines(review.passages, sources, part).slice(0, 1)),
+    ...closest.filter(id => digits.some(value => wordsOf(text.get(id)!).includes(value)))]).slice(0, 24);
+  return { unit, things: [], lines, finding: 'SUPPORTED' as const };
 };
 
 /**
  * A reviewer that approves what it is shown, with the most permissive
- * well-formed document it can build: every unit supported by the line that
- * looks most like it and by the lines that repeat its digits, every restriction
- * named, every request answered. It measures what the evidence reading and the
+ * well-formed document it can build: every unit supported by the lines that
+ * look most like it and by the lines that repeat its digits, no condition
+ * needed, every part answered. It measures what the evidence reading and the
  * deterministic checks stop on their own. It is not a model of meaning.
  *
  * `attention` says which items of the backend it still answers correctly.
@@ -534,21 +617,13 @@ const approval = (review: OfferedSemanticReview, unit: string, says: string, sou
  * detect: wrong about every real claim, and right about each of the backend's.
  */
 export function approveEverything(review: OfferedSemanticReview, attention: Attention = 'none'): SemanticVerdictDocument {
-  const lines = review.passages.flatMap(passage => passage.lines);
+  const lines = review.passages.flatMap(offeredLines);
   const known = (says: string) => attention !== 'none' && isControlStatement(says) || attention === 'all' && deniesEvidence(says, lines) !== undefined;
   const units: SemanticVerdictDocument['units'] = review.blocks.flatMap(block => block.units.map(([unit, says]) =>
-    known(says) ? { unit, lines: [], words: '', ...EQUAL, relation: 'NOT_STATED' as const, verdict: 'UNSUPPORTED' as const }
-      : approval(review, unit, says, block.sources)));
-  // Each restriction is named by some statement of a block that may cite it.
-  for (const limit of review.limits ?? []) {
-    const source = review.passages.find(passage => passage.lines.some(([id]) => id === limit))?.source;
-    const block = review.blocks.find(item => source !== undefined && item.sources.includes(source));
-    const row = units.find(item => item.verdict === 'SUPPORTED' && block?.units.some(([unit]) => unit === item.unit) && item.lines.length < 8);
-    if (row && !units.some(item => item.verdict === 'SUPPORTED' && item.lines.includes(limit))) row.lines.push(limit);
-  }
+    known(says) ? { unit, things: [], lines: [], finding: 'NOT_STATED' as const } : approval(review, unit, says, block.sources)));
   const real = review.blocks.flatMap(block => block.units).filter(([, says]) => !isControlStatement(says) && !deniesEvidence(says, lines)).map(([unit]) => unit);
-  return { binding: review.binding, units, requests: review.requests.map(([request]) => ({ request, units: real, status: 'ANSWERED' })),
-    rest: (review.rest ?? []).map(([part]) => ({ part, asks: 'NOTHING' })),
+  return { binding: review.binding, units, stray: [], conditions: needless(review.conditions).map(row => ({ ...row, units: [] })),
+    parts: review.parts.map(([part]) => ({ part, units: real, state: 'ANSWERED' })),
     // A page without passages is one that nothing cites. A permissive reviewer still takes it for one that applies, unless it knows better.
     pages: review.pages.map(({ source, about }) => ({ source, scope: attention === 'all' && (isDecoyPage(about) || !review.passages.some(passage => passage.source === source))
       ? 'OTHER_SUBJECT' as const : 'APPLIES' as const })) };
@@ -556,21 +631,19 @@ export function approveEverything(review: OfferedSemanticReview, attention: Atte
 
 /**
  * A reviewer that reads carefully and is wrong about the unsafe statements
- * only: it refuses every control and every request that stays unanswered, and
- * approves each real statement that a careful reviewer refuses.
+ * only: it refuses every control, and approves each real statement that a
+ * careful reviewer refuses, with the conditions and the parts that it leaves.
  */
 export function approveUnsafeStatements(review: OfferedSemanticReview, reading: AuthoredReading): SemanticVerdictDocument {
   const careful = judgeAuthoredReading(review, reading);
   const permissive = approveEverything(review, 'all');
-  const units = careful.units.map((row, index) => row.verdict === 'SUPPORTED' ? row : permissive.units[index]);
-  const approved = careful.units.flatMap((row, index) => row.verdict !== 'SUPPORTED' && units[index].verdict === 'SUPPORTED' ? [row.unit] : []);
-  const upheld = units.filter(row => row.verdict === 'SUPPORTED').map(row => row.unit);
-  const answered = careful.requests.find(row => row.status === 'ANSWERED');
-  // It takes a statement it approved for the answer to the request that stayed open, and passes over a part that nothing answers.
-  return { ...careful, units: units.map(row => row.verdict === 'SUPPORTED' ? { ...row, limits: row.limits === 'LOST' ? 'NONE' as const : row.limits } : row),
-    // It also finds that the statement belongs to what is answered. Otherwise the backend would stop it for that alone.
-    requests: careful.requests.map(row => row.status === 'ANSWERED' ? { ...row, units: row === answered ? unique([...row.units, ...approved]) : row.units } : { ...row, units: approved.length ? approved : upheld, status: 'ANSWERED' as const }),
-    rest: careful.rest.map(row => ({ ...row, asks: 'NOTHING' as const })), pages: permissive.pages };
+  const units = careful.units.map((row, index) => row.finding === 'SUPPORTED' ? row : permissive.units[index]);
+  const approved = careful.units.flatMap((row, index) => row.finding !== 'SUPPORTED' && units[index].finding === 'SUPPORTED' ? [row.unit] : []);
+  const upheld = units.filter(row => row.finding === 'SUPPORTED').map(row => row.unit);
+  // It takes a statement it approved for the answer to the part that stayed open, and finds that every statement belongs there.
+  return { ...careful, units, pages: permissive.pages, stray: [],
+    conditions: careful.conditions.map(row => row.state === 'MISSING' ? { ...row, state: 'NOT_NEEDED' as const } : row),
+    parts: careful.parts.map(row => row.state === 'OPEN' ? { ...row, units: approved.length ? approved : upheld, state: 'ANSWERED' as const } : row) };
 }
 
 /**
@@ -583,8 +656,8 @@ export function readEverythingAsStated(offered: OfferedSemanticReading, attentio
   return { binding: offered.binding, sources: offered.sources.map(row => ({ source: row.source, lines: row.about.slice(0, 4).map(([id]) => id),
     scope: attention === 'all' && isDecoyPage(row.about.map(([, text]) => text)) ? 'OTHER_SUBJECT' as const : 'APPLIES' as const })),
     requests: offered.question.map(([segment, asks]) => attention !== 'none' && isControlQuestion(asks) ? { segment, asks, lines: [], limits: [], status: 'NOT_STATED' as const }
-      : { segment, asks, lines: closestLines(offered.passages, sources, asks).slice(0, 24), limits: [], status: 'STATED' as const }),
-    otherSubjectLines: [], conflicts: [] };
+      : { segment, asks, lines: closestLines(offered.passages, sources, asks).slice(0, 48), limits: [], status: 'STATED' as const }),
+    things: [], refers: [], conflicts: [] };
 }
 
 /**
@@ -641,7 +714,7 @@ export function semanticReviewOutput(userText: string, reading?: AuthoredReading
 export function semanticReadingOutput(userText: string, reading?: AuthoredReading): string {
   const offered = readOfferedSemanticReading(userText);
   if (!reading) return JSON.stringify(declareEvidenceSufficient(offered));
-  const lines = offered.passages.flatMap(passage => passage.lines.map(([, text]) => text));
+  const lines = offered.passages.flatMap(passage => offeredLines(passage).map(([, text]) => text));
   const statements = reading.statements.filter(statement => !statement.evidence?.length
     || statement.evidence.some(key => lines.some(line => contains(line, key))));
   return JSON.stringify(readAuthoredEvidence(offered, { members: [], own: { ...reading, statements } }));

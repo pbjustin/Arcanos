@@ -87,18 +87,21 @@ const SENTENCE_END = /[.!\u3002\uFF01]["'\u201D\u2019)\]]*$/u;
 // statement of the answer that keeps it.
 const DENIES = /\b(?:not|no|never|nor|none|nobody|nothing|without|cannot)\b|n['\u2019]t\b/iu;
 const RESTRICTS = /\b(?:only|if|unless|until|till|except|when|whenever|while|once|after|before|during|since|must|needs?|needed|requires?|required|provided|otherwise|instead|but|however|although|though|can|could|may|might|should|at least|at most|up to)\b/iu;
-const REFERS_BACK = /^(?:it|its|he|she|they|their|this|that|these|those|here|there|then|also|and|or|so)\b/iu;
+const REFERS_BACK = /^(?:it|its|he|she|his|her|they|their|this|that|these|those|both|neither|either|each|all|here|there|then|also|and|or|so)\b/iu;
 
 export interface SemanticContrastLine { id: string; source: number; text: string }
 
 /**
  * One whole sentence of the evidence that states something plainly. Its truth
  * needs no judgment, because it is the evidence: a claim that repeats it is
- * stated, and its denial is not. `preferred` holds the lines an earlier reading
- * tied to the question, so that the sentence is close to what the answer says.
- * `restricting` holds those it found to restrict something. `taken` is the line
- * of another request, used again only where there is no other. Nothing is
- * returned when no line qualifies. A review then has its invented control alone.
+ * stated, and its denial is not. The caller offers only sentences that open a
+ * block of the page, and one that refers back is not used: read by itself,
+ * "It runs on oil" is true of one thing and false of the next. `preferred`
+ * holds the lines an earlier reading tied to the question, so that the sentence
+ * is close to what the answer says. `restricting` holds those it found to
+ * restrict something. `taken` is the line of another request, used again only
+ * where there is no other. Nothing is returned when no line qualifies. A review
+ * then has its invented control alone.
  */
 export function semanticContrastLine(binding: string, lines: readonly SemanticContrastLine[], sources: ReadonlySet<number>,
   preferred: ReadonlySet<string> = new Set(), restricting: ReadonlySet<string> = new Set(), taken?: string): SemanticContrastLine | undefined {
@@ -107,10 +110,9 @@ export function semanticContrastLine(binding: string, lines: readonly SemanticCo
   const plain = lines.filter(({ id, source, text }) => {
     const words = semanticWords(text).length;
     return sources.has(source) && !restricting.has(id) && words >= 5 && words <= 30 && !text.includes('\n') && !/[?\uFF1F:]/u.test(text)
-      && SENTENCE_END.test(text) && !DENIES.test(text) && !RESTRICTS.test(text);
+      && SENTENCE_END.test(text) && !DENIES.test(text) && !RESTRICTS.test(text) && !REFERS_BACK.test(text);
   });
-  const named = (line: SemanticContrastLine) => !REFERS_BACK.test(line.text);
   const other = (list: readonly SemanticContrastLine[]) => list.filter(line => line.id !== taken);
-  const best = [other(plain.filter(line => preferred.has(line.id) && named(line))), other(plain.filter(named)), other(plain), plain].find(list => list.length);
+  const best = [other(plain.filter(line => preferred.has(line.id))), other(plain), plain].find(list => list.length);
   return best && pick(best, seed);
 }

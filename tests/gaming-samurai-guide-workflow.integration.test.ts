@@ -304,7 +304,7 @@ describe('ordinary gameplay requests through the served Gaming workflow', () => 
     expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
     expect((logger.info as jest.Mock).mock.calls.filter(([event]) => event === 'gaming.evidence_judge.completed')).toEqual([
-      ['gaming.evidence_judge.completed', expect.objectContaining({ status: 'INSUFFICIENT_EVIDENCE', detail: 'NOT_STATED', unit: 1 })]]);
+      ['gaming.evidence_judge.completed', expect.objectContaining({ status: 'INSUFFICIENT_EVIDENCE', reason: 'PARTLY_STATED', unit: 1 })]]);
   });
 
   // Known limitation of build and meta advice, which gets no passage catalog:
@@ -704,7 +704,7 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
       if (qualified) {
         // The record is read together with its qualification, and the answer without it is withheld.
         for (const [, params] of mockAuditCompletion.mock.calls as any[])
-          expect(JSON.parse(params.messages[1].content).passages).toContainEqual(expect.objectContaining({ lines: [[expect.any(String), expect.stringContaining(note)]] }));
+          expect(JSON.parse(params.messages[1].content).passages).toContainEqual(expect.objectContaining({ blocks: expect.arrayContaining([[[expect.any(String), expect.stringContaining(note)]]]) }));
         expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
         expect(final.result.answer).toBeUndefined();
         expect(final.result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
@@ -719,7 +719,7 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
         expect(auditFormats()).toEqual(SEMANTIC_AUDIT_FORMATS);
         for (const [, params] of mockAuditCompletion.mock.calls as any[]) {
           expect(JSON.parse(params.messages[1].content).passages).toContainEqual(
-            expect.objectContaining({ source: 1, lines: [[expect.any(String), extracted]] }));
+            expect.objectContaining({ source: 1, blocks: [[[expect.any(String), extracted]]] }));
         }
         expect(final.result.answer!.sources).toEqual([expect.objectContaining({ url: guideUrl,
           sourceId: final.result.candidates![0].candidateId })]);

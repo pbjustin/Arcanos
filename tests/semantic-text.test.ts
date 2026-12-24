@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { capSegments, holdsWordSequence, segmentSemanticText, semanticWords } from '../src/shared/evidence/semanticText.js';
+import { capSegments, holdsWordSequence, segmentSemanticText, semanticWords, splitSemanticClauses, wordPlaces } from '../src/shared/evidence/semanticText.js';
 
 const texts = (text: string) => segmentSemanticText(text).map(segment => segment.text);
 
@@ -45,6 +45,13 @@ describe('semantic statement segmentation', () => {
     expect(texts('Open the vent.\n---\nThen leave.\n42')).toEqual(['Open the vent.', '---\nThen leave.\n42']);
   });
 
+  it('keeps the column names of a table with its first row, and every other row apart', () => {
+    expect(texts('| Part | Oil |\n| --- | :---: |\n| Pump | 3 litres |\n| Fan | none |')).toEqual(['| Part | Oil |\n| --- | :---: |\n| Pump | 3 litres |', '| Fan | none |']);
+    expect(texts('Part | Oil\n---|---\nPump | 3 litres')).toEqual(['Part | Oil\n---|---\nPump | 3 litres']);
+    // A line of dashes alone is no table.
+    expect(texts('The pump runs on oil.\n---\nThe fan runs on air.')).toEqual(['The pump runs on oil.', '---\nThe fan runs on air.']);
+  });
+
   it('accounts for every character that is not white space, in order', () => {
     for (const text of [
       'Open the vent. Wait! Is the lens seated? Then pull the handle.',
@@ -59,6 +66,36 @@ describe('semantic statement segmentation', () => {
         expect(text.slice(segment.start, segment.end)).toBe(segment.text);
         expect(segment.start).toBeGreaterThanOrEqual(index ? segments[index - 1].end : 0);
       });
+    }
+  });
+});
+
+describe('the clauses of one statement', () => {
+  it('divides at commas, semicolons, dashes and brackets, and at no word', () => {
+    for (const [statement, clauses] of [
+      ['Open the brass vent first, then fit the spare lens.', ['Open the brass vent first,', 'then fit the spare lens.']],
+      ['The pump runs on oil; the fan runs on air.', ['The pump runs on oil;', 'the fan runs on air.']],
+      ['The pump runs on oil \u2014 the fan runs on air.', ['The pump runs on oil \u2014', 'the fan runs on air.']],
+      ['The pump runs on oil\u2014the fan runs on air.', ['The pump runs on oil\u2014', 'the fan runs on air.']],
+      ['The pump (it needs three litres) runs on oil every day.', ['The pump (it needs three litres)', 'runs on oil every day.']],
+      ['The pump runs on oil and the fan runs on air.', ['The pump runs on oil and the fan runs on air.']],
+      ['It needs 1,500 litres of clean oil.', ['It needs 1,500 litres of clean oil.']]
+    ] as const) expect([statement, splitSemanticClauses(statement)]).toEqual([statement, clauses]);
+  });
+
+  it('leaves a few words with their neighbour, so that no clause says nothing', () => {
+    for (const statement of ['First, open the vent.', 'Oil, air, and water drive it.', 'Open the brass vent now, then wait.', 'Vent.', 'Yes, it does.']) {
+      expect(splitSemanticClauses(statement)).toEqual([statement]);
+    }
+    expect(splitSemanticClauses('However, the brass vent opens at noon, not at dusk, and the lens stays shut all day.'))
+      .toEqual(['However, the brass vent opens at noon,', 'not at dusk, and the lens stays shut all day.']);
+    expect(splitSemanticClauses(' \n ')).toEqual([]);
+  });
+
+  it('puts every word of the statement in exactly one clause, in order', () => {
+    for (const statement of ['Open the vent (the brass one, behind the pump); wait until the hiss stops, then fit the lens \u2014 it clicks \u2014 and leave.',
+      '**Pump:** three litres of oil, two of water, and one filter; the fan (none) runs dry.', 'A, b; c \u2013 d (e) f.']) {
+      expect(splitSemanticClauses(statement).join(' ').replace(/\s+/gu, '')).toBe(statement.replace(/\s+/gu, ''));
     }
   });
 });
@@ -98,5 +135,13 @@ describe('words compared one by one', () => {
     for (const part of ['button red', 'red clears', 'hold button', 'dials', 'clears hold', 'Hold the red button until the red dial clears today', '']) {
       expect([part, holdsWordSequence(whole, semanticWords(part))]).toEqual([part, false]);
     }
+  });
+
+  it('finds every place where words stand in their order, the closest first', () => {
+    const whole = semanticWords('When and where do I reset the meter, and when do I close it?');
+    expect(wordPlaces(whole, semanticWords('when do I'))).toEqual([[9, 10, 11], [0, 3, 4]]);
+    expect(wordPlaces(whole, semanticWords('where do I reset'))).toEqual([[2, 3, 4, 5]]);
+    expect(wordPlaces(whole, semanticWords('reset when where'))).toEqual([]);
+    expect(wordPlaces(whole, [])).toEqual([]);
   });
 });

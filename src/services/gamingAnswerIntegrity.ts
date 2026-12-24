@@ -1,7 +1,7 @@
 import { gamingPassageAddressesRequest, hasGamingProseConflict } from '@shared/gaming/gamingMaterialClaims.js';
 import citationSyntax from '../shared/gaming/gamingCitationSyntax.json' with { type: 'json' };
 import { gamingHybridCitationLinks, gamingHybridCitationTargets, readGamingMarkdownCitationDestination } from '@shared/gaming/gamingHybridPolicyCore.js';
-import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING, gamingAnswerClaimsVerifiedCurrentness } from '@shared/gaming/gamingFreshnessDisposition.js';
+import { GAMING_STALE_GUIDE_WARNING, GAMING_UNVERIFIED_GUIDE_WARNING, gamingAnswerClaimsVerifiedCurrentness, gamingContinuityNotice } from '@shared/gaming/gamingFreshnessDisposition.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import { buildGamingRequestRequirements, buildGamingClaimCoverageTerms, gamingBoundedWords, gamingHintedRequestParts, GAMING_BALANCE_ABSENCE, gamingMechanicClaims, gamingMechanicSentences, gamingPatchClaims,
   gamingAttributableClaimText, gamingReleaseContradictsBalanceAbsence, hasGamingReleaseWideBalanceAbsence,
@@ -36,6 +36,14 @@ import type { GamingCitationResolution, GamingClaimCounts, GamingClaimRejectionR
 export const GAMING_COVERAGE_DISCLAIMER = /\b(?:does not|doesn['’]t|do not|don['’]t|cannot|can['’]t|fails? to)\s+(?:explain|cover|describe|establish|verify|confirm|say|tell|specify)\s+(?:how (?:it|they) work|what (?:it|they) (?:does|do|is used|are used)|the (?:requested|function|purpose|mechanic)|their uses|its use)\b/iu;
 const MAX_GAMING_ANSWER_CHARS = 12_000;
 const MAX_GAMING_CITATION_REFERENCES = 128;
+/** Beside an answer that leaves out what could not be verified. */
+export const GAMING_OMITTED_DETAILS_NOTICE = 'Some details could not be verified from the selected evidence.';
+/** Names what an answer leaves open, in words of the player's own. */
+export const gamingUncoveredPartsNotice = (parts: readonly string[]): string => 'This answer does not cover ' + (parts.length > 1 ? 'these parts' : 'this part')
+  + ' of your question: ' + parts.join('; ') + '.';
+/** What a writer does with the conditions and disagreements that the reading of the evidence found. */
+export const GAMING_WRITER_READING_RULES = 'Where the evidence lists conditions stated by the sources, state each one beside the fact it limits. '
+  + 'Where it lists statements that do not agree, report what each source states and do not choose between them.';
 export const PATCH_EXCERPT_HEADING = '### Official patch notes (selected excerpts only)';
 /** The same for an answer that a model writes from these excerpts. */
 export const PATCH_EXCERPT_QUALIFICATION = 'This answer covers selected excerpts of the official patch notes only. The notes may list further changes.';
@@ -155,6 +163,45 @@ export function gamingVisibleProse(answer: string): string | undefined {
   return REPLACED_TEXT.test(text) || MARKDOWN_REFERENCE_DEFINITION.test(text) ? undefined : text;
 }
 
+/** The paragraphs of an answer between the server notices that lead and end it. There is no result where one of the notices is missing. */
+export function gamingAnswerParagraphs(answer: string, qualifications: readonly string[], closingNotices: readonly string[] = []): string[] | undefined {
+  const paragraphs = answer.split(/\r?\n(?:[ \t]*\r?\n)+/u);
+  const pending = new Set(qualifications);
+  while (paragraphs.length && pending.delete(paragraphs[0])) paragraphs.shift();
+  const closing = new Set(closingNotices);
+  while (paragraphs.length && closing.delete(paragraphs[paragraphs.length - 1])) paragraphs.pop();
+  return pending.size || closing.size ? undefined : paragraphs;
+}
+
+/** An item of a list. What stands before and after it may not be read without it. */
+const LISTED_PARAGRAPH = /^[ \t>*_]*(?:[-+\u2022]\s|\*\s|\||\(?\p{N}{1,3}[.):]|step\s+#?\d)/iu;
+/**
+ * An answer without the paragraphs of running text that cite nothing. Nobody
+ * can check them, so they are not delivered, and what is left is reviewed as
+ * if it were all of the answer: a limit that stood in one of them is then
+ * missing from it. There is no result where every paragraph cites something,
+ * where none does, or where one of them is an item of a list.
+ */
+export function gamingAnswerWithoutUncitedText(answer: string, qualifications: readonly string[], closingNotices: readonly string[] = []): { answer: string; uncited: number } | undefined {
+  const kept: string[] = [];
+  let headings: string[] = [];
+  let uncited = 0;
+  for (const text of gamingAnswerParagraphs(answer, qualifications, closingNotices) ?? []) {
+    if (activeCitationReferences(citationView(text)).length) {
+      kept.push(...headings, text);
+      headings = [];
+    } else if (HEADING_PARAGRAPH.test(text)) headings.push(text);
+    else if (LISTED_PARAGRAPH.test(text)) return undefined;
+    else {
+      // A heading belongs to the paragraph below it.
+      headings = [];
+      uncited++;
+    }
+  }
+  if (headings.length) uncited++;
+  return uncited && kept.length ? { uncited, answer: [...qualifications, ...kept, ...closingNotices].join('\n\n') } : undefined;
+}
+
 /** Partition every visible paragraph at its own citation boundaries. Only exact
  * server notices are outside the judgment: `qualifications` lead the answer
  * and `closingNotices` end it. Preserve the original text for semantic review,
@@ -162,12 +209,8 @@ export function gamingVisibleProse(answer: string): string | undefined {
  * `sourceUrls` holds the address of each numbered source, in order. */
 export function gamingCitedAnswerBlocks(answer: string, qualifications: readonly string[], sourceUrls: readonly string[] = [],
   closingNotices: readonly string[] = []) {
-  const paragraphs = answer.split(/\r?\n(?:[ \t]*\r?\n)+/u);
-  const pending = new Set(qualifications);
-  while (paragraphs.length && pending.delete(paragraphs[0])) paragraphs.shift();
-  const closing = new Set(closingNotices);
-  while (paragraphs.length && closing.delete(paragraphs[paragraphs.length - 1])) paragraphs.pop();
-  if (pending.size || closing.size || !withinCitationLimit(answer)) return;
+  const paragraphs = gamingAnswerParagraphs(answer, qualifications, closingNotices);
+  if (!paragraphs || !withinCitationLimit(answer)) return;
   const blocks: Array<{ block: number; text: string; citations: number[] }> = [];
   let heading = '';
   for (const written of paragraphs) {
@@ -477,7 +520,7 @@ export function createGamingProseCitations(input: GamingRetrievalPolicyInput, kn
         ? 'Answer in your own words, from what the cited sources state. Wording, order and layout are yours to choose. The facts are not: '
           + 'keep each subject, prerequisite, condition, limit, version, count, order and exception as its source gives it, in each self-contained block. '
           + 'Write a number only when a source states that number. Answer every part of the question the sources answer. '
-          + 'Leave out a part they do not answer: do not guess, generalise or fill it in. Add no greeting, closing remark or advice of your own. '
+          + 'Leave out a part they do not answer: do not guess, generalise or fill it in. Add no greeting, closing remark or advice of your own. ' + GAMING_WRITER_READING_RULES + ' '
         : broadOverview
         ? 'Use one independent gameplay claim per block. Name the requested gameplay subject in each claim. Omit headings and introductory prose. '
           + 'For mechanics the source describes in prose, use its full gameplay sentence with any conditions intact. '
@@ -553,7 +596,8 @@ export function gamingAnswerQualifications(input: GamingRetrievalPolicyInput, kn
   const edition = [...new Set(knowledge.sources.map(source =>
     buildGamingSourceEditionQualification(typeof source.freshnessMetadata?.edition === 'string'
       ? source.freshnessMetadata.edition : undefined, input)).filter(Boolean))].join(' ');
-  return [scopedNotice ?? '', advisory ?? edition, knowledge.sources.some(isGamingSourcePartiallyExtracted) ? PARTIAL_EXTRACTION_QUALIFICATION : '',
+  return [scopedNotice ?? '', advisory ?? edition, gamingContinuityNotice(knowledge.sources),
+    knowledge.sources.some(isGamingSourcePartiallyExtracted) ? PARTIAL_EXTRACTION_QUALIFICATION : '',
     gamingPagesReadInPart(knowledge) ? PARTIAL_PAGE_QUALIFICATION : ''].filter(Boolean);
 }
 
@@ -1747,6 +1791,17 @@ function qualifiedClaimExceedsScope(text: string, notice?: string): boolean {
   return gamingAnswerClaimsVerifiedCurrentness(text) || claimsCompatibility || QUALIFIED_SOURCE_DATE_ASSERTION.test(text);
 }
 
+/**
+ * Whether an answer says when a source was published, updated or read, and no
+ * line that it cites prints that. The server states what is known about its
+ * sources. An answer that invents some of it is not one to take a sentence out
+ * of: it is wrong about where it comes from.
+ */
+export function gamingAnswerDatesItsSources(answer: string, notices: readonly string[], knowledge: GamingStoredKnowledgeContext): boolean {
+  const written = answer.split(/\r?\n(?:[ \t]*\r?\n)+/u).filter(paragraph => !notices.includes(paragraph)).join('\n\n');
+  return gamingClaimsBeyondEvidence(written, knowledge, text => QUALIFIED_SOURCE_DATE_ASSERTION.test(text.normalize('NFKC').replace(/[*_`]/gu, '')));
+}
+
 function guideOverviewLines(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
   selected: readonly ClaimEvidence[], requiredSourceIds: readonly string[]): string[] | undefined {
   const terms = gamingGuideOverviewTerms(input);
@@ -2284,11 +2339,10 @@ export function createGamingEvidenceClaims(input: GamingRetrievalPolicyInput, kn
       const incompleteExtraction = knowledge.sources.some(isGamingSourcePartiallyExtracted);
       const omittedDetails = counts.unsupported > 0 || counts.contradicted > 0 || counts.indeterminate > 0 || counts.notAssessed > 0;
       if (omittedDetails && !incompleteExtraction)
-        passages.push('Some details could not be verified from the selected evidence.');
+        passages.push(GAMING_OMITTED_DETAILS_NOTICE);
       // Name each reported part with the player's own words for it.
       const missing = parts.filter(part => declared.has(part.label));
-      const notice = missing.length ? 'This answer does not cover ' + (missing.length > 1 ? 'these parts' : 'this part')
-        + ' of your question: ' + missing.map(part => part.words).join('; ') + '.' : undefined;
+      const notice = missing.length ? gamingUncoveredPartsNotice(missing.map(part => part.words)) : undefined;
       if (notice) passages.push(notice);
       const answer = passages.join('\n\n');
       if (answer.length > MAX_GAMING_ANSWER_CHARS) {

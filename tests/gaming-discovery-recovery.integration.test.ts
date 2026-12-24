@@ -343,11 +343,10 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     ]);
   });
 
-  it('withholds a broad overview draft that adds a page sentence the offered evidence does not hold', async () => {
+  it('leaves a page sentence that the offered evidence does not hold out of a broad overview', async () => {
     const { final } = await venturesOverview('', true);
-    // One statement without support withholds the complete answer.
-    expect(final.result).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
-    expect(final.result.answer).toBeUndefined();
+    expect(final.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE' });
+    expect(final.result.answer!.response).toContain('Some details could not be verified from the selected evidence.');
     expect(JSON.stringify(final.result)).not.toContain(venturesEntry);
     // The entry sentence, the second statement of the draft, is the one refused.
     expect(logger.info).toHaveBeenCalledWith('gaming.evidence_judge.completed', expect.objectContaining({ status: 'UNSUPPORTED', unit: 2 }));
@@ -664,7 +663,7 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(mockIngest).not.toHaveBeenCalled();
   });
 
-  it('stops continued insufficiency after recovery without an answer or another round', async () => {
+  it('delivers what is grounded after a recovery that finds no more, names the rest and allows no other round', async () => {
     sources(); const secondGate = 'https://other.example.org/alternate-amber-gate'; addPage(secondGate, gateText);
     const run = harness(); const initial = await run.query();
     const partial = await run.submit(initial.result, [gateUrl]);
@@ -672,15 +671,14 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(partial.result.answer).toBeUndefined();
     const stopped = await run.submit(partial.result, [secondGate], 'recovery-still-incomplete');
     // The bridge is still unanswered and the recovery budget is spent.
-    expect(stopped.result).toMatchObject({ nextAction: 'stop', coverageSatisfied: false,
-      reason: 'QUESTION_COVERAGE_INSUFFICIENT', missingCoverage: ['and cross crystal bridge'],
-      discovery: { replacementAllowed: false, recoveryRemaining: 0, round: 2, maxRounds: 2, continuationRequired: false } });
-    expect(stopped.result.answer).toBeUndefined();
+    expect(stopped.result).toMatchObject({ nextAction: 'answer', state: 'answer_ready', coverageSatisfied: false,
+      reason: 'ACCEPTED_PARTIAL_EVIDENCE', missingCoverage: ['and cross crystal bridge'] });
+    expect(stopped.result.answer!.response).toContain('This answer does not cover this part of your question: and cross crystal bridge.');
     const closed = await run.submit(stopped.result, [bridgeUrl], 'recovery-third-forbidden');
     expect(closed).toMatchObject({ statusCode: 409, result: { reason: 'WORKFLOW_CLOSED', nextAction: 'stop' } });
     expect(mockHttp).toHaveBeenCalledTimes(2);
-    // Each of the two rounds costs one reading. No writer is asked, and the closed workflow costs nothing.
-    expect(mockTrinity).not.toHaveBeenCalled(); expect(auditFormats()).toEqual([SEMANTIC_READING_FORMAT, SEMANTIC_READING_FORMAT]);
+    // The first round costs one reading and no draft, and the closed workflow costs nothing.
+    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(auditFormats()).toEqual([SEMANTIC_READING_FORMAT, ...SEMANTIC_AUDIT_FORMATS]);
   });
 
   it('does not invent a specific missing mechanic when the assessment cannot name a gap', async () => {

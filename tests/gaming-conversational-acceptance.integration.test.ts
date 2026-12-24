@@ -12,7 +12,7 @@ import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridCont
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { chooseDraftedGamingPassages, gamingPassageClaim, printedGamingPassages, readOfferedGamingParts, readOfferedGamingPassages }
   from './testUtils/gamingEvidenceSelectionModel.js';
-import { isControlQuestion, readOfferedSemanticReading, readOfferedSourceNumbers, SEMANTIC_AUDIT_FORMATS, SEMANTIC_READING_FORMAT,
+import { offeredLines, isControlQuestion, readOfferedSemanticReading, readOfferedSourceNumbers, SEMANTIC_AUDIT_FORMATS, SEMANTIC_READING_FORMAT,
   semanticReviewCompletion, type AuthoredReading, type AuthoredStatement } from './testUtils/gamingSemanticJudgeModel.js';
 
 const trinity = jest.fn<(input: TrinityWritingPipelineRequest) => Promise<unknown>>();
@@ -1117,21 +1117,21 @@ describe('explicit Gaming research with semantic assistance', () => {
   });
 
   it.each(['Patch 1.12 is still current.', 'This works in version 1.13.', 'Patch 1.13 adds this feature.'])(
-    'withholds an answer with a drafted compatibility claim, although its reviewers approve it: %s', async claim => {
+    'delivers an answer without a compatibility claim that was drafted, although its reviewers approve it: %s', async claim => {
     const run = harness();
     const url = fixture('equipment-load');
     const path = new URL(url).pathname;
     pages.set(path, pages.get(path)!.replace('Game: Elden Ring.', 'Game: Elden Ring. Patch: 1.12.'));
     completeWith('Keep your equipped weight below 70 percent to avoid heavy rolling. [Source 1] ' + claim);
     // Approving reviewers: which versions a guide covers is the server's to say, whatever a model finds.
-    auditWith(loadReading(), [SEMANTIC_READING_FORMAT], 'reviewers');
+    auditWith(loadReading(), SEMANTIC_AUDIT_FORMATS, 'reviewers');
     const initial = await run.query({ requestedVersion: '1.12', semanticAssistance: { version: semanticVersion, requiredSourceUrl: url } });
     const final = await run.submit(initial.result, [url]);
-    expect(final.result).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
-    expect(final.result.answer).toBeUndefined();
+    expect(final.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE' });
+    expect(final.result.answer?.response).toContain('Keep your equipped weight below 70 percent to avoid heavy rolling.');
+    expect(final.result.answer?.response).toContain('Some details could not be verified from the selected evidence.');
     expect(JSON.stringify(final.result)).not.toContain(claim);
-    // The claim is found before a review is paid for.
-    expect(providerFailures()).toEqual([expect.objectContaining({ integrityFailure: 'UNSUPPORTED_CURRENTNESS_CLAIM' })]);
+    expect(providerFailures()).toEqual([]);
     expect(trinity).toHaveBeenCalledTimes(1);
   });
 
@@ -1494,7 +1494,7 @@ describe('grounded request coverage and delivery', () => {
     // The proposal reaches no audit model as evidence: the reading, made before the draft, holds nothing of it.
     expect(String(auxiliaryCompletion.mock.calls[0][1].messages?.[1]?.content)).not.toContain('mana');
     // The provider answered and the review refused its statement. That is a rejected answer, not an outage.
-    expect(judgments()).toEqual([expect.objectContaining({ status: 'UNSUPPORTED', detail: 'NOT_STATED', unit: 1 })]);
+    expect(judgments()).toEqual([expect.objectContaining({ status: 'UNSUPPORTED', reason: 'NOT_STATED', unit: 1 })]);
     expect(result).toMatchObject({ evidenceSelected: true, reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
     expect(result.answer).toBeUndefined();
   });
@@ -1537,7 +1537,7 @@ describe('grounded request coverage and delivery', () => {
     const { messages } = auxiliaryCompletion.mock.calls[0][1];
     const offered = readOfferedSemanticReading(String(messages?.[1]?.content));
     expect(offered.question.map(([, words]) => words).filter(words => !isControlQuestion(words)).join(' ')).toBe(question);
-    expect(offered.passages.flatMap(passage => passage.lines.map(([, line]) => line)).join(' '))
+    expect(offered.passages.flatMap(passage => offeredLines(passage).map(([, line]) => line)).join(' '))
       .toContain('Sites of Grace can be found near Limgrave and the main gate.');
     expect(JSON.stringify(auxiliaryCompletion.mock.calls.map(([, params]) => params.messages))).not.toMatch(/replenish health|fast travel|nearest marker/iu);
     if (notices === 'the evidence reader') return void expect(trinity).not.toHaveBeenCalled();
@@ -1602,7 +1602,7 @@ describe('grounded request coverage and delivery', () => {
       // An unsupported statement decides before the unanswered part of the question, so the answer is refused.
       expect(result).toMatchObject({ state: 'temporarily_unavailable', reason: 'INVALID_GENERATED_ANSWER', missingCoverage: [] });
       expect(judgments()).toEqual([expect.objectContaining({ status: 'UNSUPPORTED',
-        detail: reading.statements.find(statement => statement.verdict === 'UNSUPPORTED')!.reason })]);
+        reason: reading.statements.find(statement => statement.verdict === 'UNSUPPORTED')!.reason === 'DIFFERENT_SUBJECT' ? 'OTHER_THING' : 'NOT_STATED' })]);
     }
     if (expected === 'answer') {
       // A marker taken out of the middle of a sentence leaves two spaces, which Markdown shows as one.
@@ -1689,23 +1689,23 @@ describe('grounded request coverage and delivery', () => {
     [both]: [{ text: 'How do Sites of Grace', status: 'ANSWERED', answeredBy: [stated(use)] },
       { text: 'and Golden Seeds work?', status: 'ANSWERED', answeredBy: [stated(seeds)] }]
   };
-  // The reply itself is reviewed. It is delivered whole, with the server's citations, or not at all: what it adds to a
-  // fact or leaves out of one is never trimmed or repaired. `refused` is the reason the review gives.
+  // The reply itself is reviewed, statement by statement. A statement is delivered as it was written, with the server's citation, or not at all: what
+  // it adds to a fact or leaves out of one is never trimmed or repaired. `refused` is what the review finds, and `rest` what the reply keeps.
   it.each([
     { prompt: question, facts: [use], reply: 'Sites of Grace restore mana. [1]', reads: [adds('restore mana')], refused: 'NOT_STATED' },
     { prompt: question, facts: [use], reply: 'Sites of Grace restore health and grant immunity. [1]', reads: [adds('grant immunity')], refused: 'NOT_STATED' },
-    { prompt: question, facts: [use], reply: 'Sites of Grace restore health. They also restore mana. [1]', reads: [adds('also restore mana')], refused: 'NOT_STATED' },
+    { prompt: question, facts: [use], reply: 'Sites of Grace restore health. They also restore mana. [1]', reads: [adds('also restore mana')], refused: 'NOT_STATED', rest: use + ' [1]' },
     { prompt: question, facts: [use], reply: 'Sites of Grace restore health and mana. [1]', reads: [adds('and mana')], refused: 'NOT_STATED' },
-    { prompt: question, facts: [use], reply: 'Sites of Grace restore health. [1] You can also replenish mana. [1]', reads: [adds('replenish mana')], refused: 'NOT_STATED' },
-    { prompt: question, facts: [use], reply: 'Sites of Grace restore health. [1] Sites of Grace are in Liurnia. [1]', reads: [adds('are in Liurnia')], refused: 'NOT_STATED' },
+    { prompt: question, facts: [use], reply: 'Sites of Grace restore health. [1] You can also replenish mana. [1]', reads: [adds('replenish mana')], refused: 'NOT_STATED', rest: use + ' [1]' },
+    { prompt: question, facts: [use], reply: 'Sites of Grace restore health. [1] Sites of Grace are in Liurnia. [1]', reads: [adds('are in Liurnia')], refused: 'NOT_STATED', rest: use + ' [1]' },
     { prompt: question, facts: ['In PvP, Sites of Grace restore health.'], reply: use + ' [1]',
-      reads: [drops('In PvP', 'In PvP, Sites of Grace restore health.')], refused: 'CONDITION_DROPPED' },
+      reads: [drops('In PvP', 'In PvP, Sites of Grace restore health.')], refused: 'CONDITION_MISSING' },
     { prompt: question, facts: ['Sites of Grace restore health only after resting.'], reply: use + ' [1]',
-      reads: [drops('only after resting', 'Sites of Grace restore health only after resting.')], refused: 'CONDITION_DROPPED' },
+      reads: [drops('only after resting', 'Sites of Grace restore health only after resting.')], refused: 'CONDITION_MISSING' },
     { prompt: question, facts: ['Sites of Grace restore health and stamina only at night.'], reply: use + ' [1]',
-      reads: [drops('only at night', 'Sites of Grace restore health and stamina only at night.')], refused: 'CONDITION_DROPPED' },
+      reads: [drops('only at night', 'Sites of Grace restore health and stamina only at night.')], refused: 'CONDITION_MISSING' },
     { prompt: question, facts: [use], reply: '- **Sites of Grace** replenish your HP. [1]', reads: [states('replenish your HP', use)] },
-    { prompt: loc, facts: [located, use], reply: 'Sites of Grace are in Liurnia. [1] ' + use + ' [2]', reads: [adds('are in Liurnia')], refused: 'NOT_STATED' },
+    { prompt: loc, facts: [located, use], reply: 'Sites of Grace are in Liurnia. [1] ' + use + ' [2]', reads: [adds('are in Liurnia')], refused: 'NOT_STATED', rest: use + ' [2]', open: 'where are sites of grace' },
     // A fact cited to the other source is not stated by the source it cites.
     { prompt: loc, facts: [located, use], reply: located + ' [2] ' + use + ' [1]', reads: [], refused: 'NOT_STATED' },
     { prompt: 'Where are Sites of Grace?', facts: [located], reply: 'Sites of Grace are in Liurnia. [1]', reads: [adds('are in Liurnia')], refused: 'NOT_STATED' },
@@ -1718,13 +1718,13 @@ describe('grounded request coverage and delivery', () => {
     { prompt: strategy, facts: [tactic], reply: 'Against Margit, dodge the first strike. [1]', reads: [adds('dodge the first strike')], refused: 'NOT_STATED' },
     { prompt: strategy, facts: [tactic], reply: tactic + ' [1]', reads: [] },
     // The facts answer both parts of the question, and the reply answers one.
-    { prompt: both, facts: [use, seeds], reply: use + ' [1]', reads: [], missing: 'and golden seeds work' },
+    { prompt: both, facts: [use, seeds], reply: use + ' [1]', reads: [], rest: use + ' [1]', open: 'and golden seeds work' },
     { prompt: both, facts: [use, seeds], reply: use + ' [2]\n' + seeds + ' [1]', reads: [], refused: 'NOT_STATED' },
     { prompt: both, facts: [use, seeds], reply: '- ' + use + ' [1]\n- ' + seeds + ' [2]', reads: [] },
     // The second source places Golden Seeds and does not say how they work, so no reply is written.
     { prompt: both, facts: [use, 'Golden Seeds are near the gate.'], reply: use + ' [1]', reads: [], missing: 'and golden seeds work', unwritten: true }
-  ] satisfies Array<{ prompt: string; facts: string[]; reply: string; reads: AuthoredStatement[]; refused?: string; missing?: string; unwritten?: boolean }>)(
-    'delivers a reviewed reply whole or not at all: $reply / $prompt', async ({ prompt, facts, reply, reads, refused, missing, unwritten }) => {
+  ] satisfies Array<{ prompt: string; facts: string[]; reply: string; reads: AuthoredStatement[]; refused?: string; missing?: string; unwritten?: boolean; rest?: string; open?: string }>)(
+    'delivers the statements of a reviewed reply that hold, and no other: $reply / $prompt', async ({ prompt, facts, reply, reads, refused, missing, unwritten, rest, open }) => {
     const run = harness();
     const urls = factPages(facts);
     // [1] and [2] name the row's facts. The server numbers its sources in its own order.
@@ -1740,7 +1740,7 @@ describe('grounded request coverage and delivery', () => {
     const initial = await run.query({ question: prompt, semanticAssistance: { version: semanticVersion, evidenceNeed: 'required' } });
     const { result } = await run.submit(initial.result, urls);
     expect(trinity).toHaveBeenCalledTimes(unwritten ? 0 : 1);
-    if (!refused && !missing) {
+    if (!refused && !missing && !rest) {
       expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, requirementSupport: [{ requirement: 'requested answer',
         candidateIds: result.selectedCandidateIds, evidenceIds: result.selectedEvidenceIds }] });
       // Every block keeps its wording and ends with the number of the source it cites.
@@ -1749,14 +1749,20 @@ describe('grounded request coverage and delivery', () => {
       expect([...order].sort()).toEqual([...urls].sort());
       return;
     }
+    if (refused) expect(judgments()).toEqual([expect.objectContaining({ status: 'UNSUPPORTED', reason: refused, outcome: rest ? 'PARTIAL' : 'WITHHELD' })]);
+    if (rest) {
+      expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE',
+        coverageSatisfied: !open, missingCoverage: open ? [open] : [] });
+      expect(result.answer?.response).toBe([numbered(rest), ...(refused ? ['Some details could not be verified from the selected evidence.'] : []),
+        ...(open ? ['This answer does not cover this part of your question: ' + open + '.'] : [])].join('\n\n'));
+      return;
+    }
     expect(result.answer).toBeUndefined();
     if (refused) {
-      expect(judgments()).toEqual([expect.objectContaining({ status: 'UNSUPPORTED', detail: refused })]);
       expect(result).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
       return;
     }
-    // The supported half is withheld as well, and the part that has no answer is searched for.
-    if (!unwritten) expect(judgments()).toEqual([expect.objectContaining({ status: 'INCOMPLETE_ANSWER', unansweredParts: 1 })]);
+    // A part that no page states is searched for before anything is written.
     expect(result).toMatchObject({ state: 'discovery_required', coverageSatisfied: false, nextAction: 'search',
       reason: 'QUESTION_COVERAGE_INSUFFICIENT', missingCoverage: [missing] });
   });

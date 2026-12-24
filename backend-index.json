@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T18:56:54.884Z",
+  "generatedAt": "2026-12-24T04:32:23.876Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -1976,6 +1976,9 @@
           "relativePath": "src/services/gamingAgents.ts"
         },
         {
+          "relativePath": "src/services/gamingAnswerDelivery.ts"
+        },
+        {
           "relativePath": "src/services/gamingAnswerIntegrity.ts"
         },
         {
@@ -2859,6 +2862,9 @@
         },
         {
           "relativePath": "src/shared/evidence/semanticCounterReview.ts"
+        },
+        {
+          "relativePath": "src/shared/evidence/semanticDecision.ts"
         },
         {
           "relativePath": "src/shared/evidence/semanticEvidence.ts"
@@ -4609,6 +4615,9 @@
           "relativePath": "tests/gaming-agents.routing.test.ts"
         },
         {
+          "relativePath": "tests/gaming-answer-delivery.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-answer-policy.test.ts"
         },
         {
@@ -4652,6 +4661,9 @@
         },
         {
           "relativePath": "tests/gaming-catalog-evidence-authority.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-claim-binding.adversarial.test.ts"
         },
         {
           "relativePath": "tests/gaming-claim-corroboration.test.ts"
@@ -4811,6 +4823,9 @@
         },
         {
           "relativePath": "tests/gaming-freshness-disposition.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-freshness-policy.test.ts"
         },
         {
           "relativePath": "tests/gaming-freshness.test.ts"
@@ -5096,6 +5111,9 @@
         },
         {
           "relativePath": "tests/gaming-overview-separator-performance.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-paraphrase-invariance.test.ts"
         },
         {
           "relativePath": "tests/gaming-partial-guide-admission.test.ts"
@@ -6478,13 +6496,13 @@
           "relativePath": "tests/semantic-counter-review.test.ts"
         },
         {
+          "relativePath": "tests/semantic-decision.test.ts"
+        },
+        {
           "relativePath": "tests/semantic-evidence.test.ts"
         },
         {
           "relativePath": "tests/semantic-reading.test.ts"
-        },
-        {
-          "relativePath": "tests/semantic-review-quote-binding.test.ts"
         },
         {
           "relativePath": "tests/semantic-text.test.ts"
@@ -6617,6 +6635,9 @@
         },
         {
           "relativePath": "tests/testUtils/gamingAcquisitionStages.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/gamingAnswerBench.ts"
         },
         {
           "relativePath": "tests/testUtils/gamingArchiveFixtures.ts"
