@@ -860,8 +860,8 @@ def _accept_during_snapshot_read(cli, monkeypatch):
     ("expired", "result_unavailable", "Result unavailable: This question has expired on the backend, which may never have produced an answer.\n"),
     ("not_found", "result_unavailable", "Result unavailable: The backend no longer offers this answer to this client.\n"),
     ("lost", "result_unavailable", "Result unavailable: The backend replied, but its reply contained no readable answer.\n"),
-    ("completed_oversized", "result_unavailable", "Result unavailable: The backend has this answer, but it is too large to read back.\n"
-     "Ask for a shorter answer, or for one section at a time.\n"),
+    ("completed_oversized", "result_unavailable", "Result unavailable: The backend finished this question, but its size limit cut the reply. What is left does not show who wrote it, so it is not shown.\n"
+     "A shorter or simpler question may fit. The backend's operator can raise the limit with CLIENT_RESPONSE_MAX_BYTES.\n"),
     ("unreadable", "result_unavailable", "Result unavailable: The backend's record of this question is too large to read back, so its outcome is unknown.\n"),
     ("completed_incomplete", "response_incomplete", "Response incomplete: The answer was cut off before it was complete, so none of it is shown.\n"
      "The backend does not say whether a length limit or a content filter stopped it. "),

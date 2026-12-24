@@ -150,8 +150,10 @@ def describe_failure(error: Optional[BackendRequestError]) -> ConversationFailur
     if reason == "oversized":
         return failure(
             "result_unavailable", "Result unavailable",
-            "The backend has this answer, but it is too large to read back.",
-            "Ask for a shorter answer, or for one section at a time.",
+            "The backend finished this question, but its size limit cut the reply. What is left does not show who "
+            "wrote it, so it is not shown.",
+            # The limit also counts the metadata that the backend stores with an answer, so length is not the only cause.
+            "A shorter or simpler question may fit. The backend's operator can raise the limit with CLIENT_RESPONSE_MAX_BYTES.",
         )
     if reason == "unreadable":
         return failure(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import signal
 import sys
@@ -429,12 +430,14 @@ def request_core_conversation(
     metadata: Optional[Mapping[str, Any]] = None,
     *,
     job_backed: bool = False,
+    inline: bool = False,
 ) -> BackendResponse[BackendChatResult]:
     """
     Purpose: Send one ordinary conversation turn to ARCANOS Core, and nowhere else.
     Inputs/Outputs: earlier turns ending with the current question; returns a complete answer or a structured error.
     Edge cases: model choice, tone and policy stay with the backend, so none are sent. `job_backed` asks
     for a durable job, which a console with automatic recovery can still read after an interruption.
+    `inline` asks for the answer in this reply, for a caller that has no use for a later one.
     """
     conversation = list(messages)
     payload = _build_backend_payload(
@@ -444,7 +447,8 @@ def request_core_conversation(
         # Core uses the earlier turns only when the prompt equals the last user message.
         prompt=conversation[-1]["content"],
         messages=conversation,
-        executionMode="async" if job_backed else None,
+        # Without either, the backend's own configuration decides.
+        executionMode="async" if job_backed else "sync" if inline else None,
     )
     _copy_backend_context_fields(client, payload, metadata)
 
@@ -490,42 +494,69 @@ def _reply_survives_ctrl_c():
 def _read_core_reply(
     client: "BackendApiClient", reply: Mapping[str, Any], *, degraded: bool,
 ) -> BackendResponse[BackendChatResult]:
-    """Accept only text that Core produced, and keep the backend's own incomplete markers on it."""
-    shortened = _is_shortened_reply(reply) and isinstance(reply.get("result"), str)
-    reason = _unfinished_answer_reason(_without_size_marker(reply) if shortened else reply, core=True)
-    if reason is None and not _is_core_answer(reply):
-        reason = "diverted"
-    if reason is None:
-        parsed = client._parse_chat_response(reply)
-        if parsed.ok and parsed.value is not None and parsed.value.response_text.strip():
-            return BackendResponse(ok=True, value=replace(
-                parsed.value, incomplete=shortened or degraded or _is_reduced_answer(reply),
-            ))
-        reason = "missing"
+    """Read a finished reply to a Core question, whether or not a job produced it."""
+    job_id = reply.get("jobId")
+    if job_id is not None and not _is_completed_job(reply):
+        answer, reason = None, "missing"
+    else:
+        answer, reason = _read_answer(client, reply, core=True, degraded=degraded)
+    if answer is not None:
+        return BackendResponse(ok=True, value=answer)
     return BackendResponse(ok=False, error=BackendRequestError(
         kind="failed", message="ARCANOS Core returned no complete answer.", status_code=200, reason=reason,
+        # A job keeps its identity in the report, as it does when its result is read later.
+        details=json.dumps({"jobId": job_id}) if isinstance(job_id, str) else None,
     ))
 
 
-def _is_core_answer(reply: Mapping[str, Any]) -> bool:
-    """Require the backend's own evidence that Core generated this text.
+def _read_answer(
+    client: "BackendApiClient", envelope: Any, *, core: bool, stored: bool = False, degraded: bool = False,
+) -> tuple[Optional[BackendChatResult], Optional[str]]:
+    """Return a finished answer, or the reason why the reply is not one.
 
-    An operator notice or a diagnostic also arrives as HTTP 200 from the Core route, but it
-    names no model. Another module names itself. The public size limit removes the model name
-    from a real answer too. A direct answer then keeps Core's id in `meta`, and a job's answer
-    keeps its job id. An oversized operator notice has neither, or starts with its own marker.
+    Direct replies, jobs that finish in time and stored job outputs all pass through here, so the
+    same content gets the same decision however it arrives. The other modes keep their established
+    rules (`core=False`).
+    """
+    cut = core and isinstance(envelope, Mapping) and _is_shortened_reply(envelope) and isinstance(envelope.get("result"), str)
+    reason = _unfinished_answer_reason(_without_size_marker(envelope) if cut else envelope, core=core)
+    if core and reason is None:
+        reason = _core_origin_problem(envelope, cut=cut, stored=stored)
+    if reason is None:
+        parsed = client._parse_chat_response(envelope)
+        if parsed.ok and parsed.value is not None and parsed.value.response_text.strip():
+            shortened = _is_shortened_reply(envelope) or degraded or _is_reduced_answer(envelope)
+            return replace(parsed.value, incomplete=core and shortened), None
+        reason = "missing"
+    return None, reason
+
+
+def _core_origin_problem(reply: Mapping[str, Any], *, cut: bool, stored: bool) -> Optional[str]:
+    """Require the backend's own metadata to show that Core generated this text.
+
+    Text is never consulted: an answer may quote an operator notice, and a notice may read like
+    an answer. A whole reply names its module and its model. An operator notice, which also
+    arrives as HTTP 200 from Core's route, names no model.
+
+    The size limit removes the model name. A direct answer then still has Core's id in `meta`,
+    where only a generated result puts it. A job's reply keeps identical fields for an answer and
+    for a notice, so its origin stays unknown and none of it is used.
     """
     route, meta = reply.get("_route"), reply.get("meta")
-    if not isinstance(route, Mapping):
-        return isinstance(meta, Mapping) and meta.get("gptId") == CORE_GPT_ID
-    if route.get("module") != CORE_MODULE:
-        return False
-    if route.get("truncated") is True:
-        # The backend replaces an oversized structured result by the start of its JSON text.
-        operator_output = f'"handledBy":"{_OPERATOR_HANDLER}"' in str(reply.get("result"))[:200]
-        return isinstance(reply.get("jobId"), str) and not operator_output
+    module = route.get("module") if isinstance(route, Mapping) else None
+    if cut and (stored or reply.get("jobId") is not None):
+        return "oversized" if module == CORE_MODULE else "diverted"
+    if cut:
+        generated = isinstance(meta, Mapping) and meta.get("gptId") == CORE_GPT_ID
+        return None if generated and module in (None, CORE_MODULE) else "diverted"
+    if stored and route.get("gptId", CORE_GPT_ID) != CORE_GPT_ID:
+        # Accepted for another GPT id before a switch to Core mode. The user chose that module then,
+        # and some modules never name a model.
+        return None
+    if module != CORE_MODULE:
+        return "diverted"
     records = [record for record in (reply, reply.get("result")) if isinstance(record, Mapping)]
-    return any(isinstance(record.get("activeModel"), str) for record in records)
+    return None if any(_read_string(record.get("activeModel")) for record in records) else "diverted"
 
 
 def undelivered_answer_reason(message: Any) -> Optional[str]:
@@ -937,35 +968,28 @@ def request_chat_job_result(
             ) if kind == "pending" else None,
         ))
 
-    if (
-        payload.get("jobStatus", "completed") != "completed"
-        or payload.get("lifecycleStatus", "completed") != "completed"
-        or payload.get("error")
-        or "result" not in payload
-    ):
+    if not _is_completed_job(payload) or payload.get("error") or "result" not in payload:
         return BackendResponse(ok=False, error=BackendRequestError(
             kind="parse", message="The conversation job returned an inconsistent completion state.",
         ))
 
-    envelope = payload["result"]
-    core_client = Config.is_core_client()
-    # An oversized lookup keeps its completed status but carries only a serialized preview.
-    reason = "oversized" if _is_shortened_reply(payload) else _unfinished_answer_reason(envelope, core=core_client)
-    if core_client and reason is None and _is_from_another_module(envelope):
-        reason = "diverted"
-    if reason is None:
-        parsed = client._parse_chat_response(envelope)
-        if parsed.ok and parsed.value is not None:
-            return BackendResponse(ok=True, value=replace(
-                parsed.value, continuation_expires_at=_job_expiry(payload),
-                incomplete=core_client and _is_reduced_answer(envelope),
-            ))
+    if _is_shortened_reply(payload):
+        # The lookup keeps its completed status but carries only the start of its own JSON text.
+        answer, reason = None, "oversized"
+    else:
+        answer, reason = _read_answer(client, payload["result"], core=Config.is_core_client(), stored=True)
+    if answer is not None:
+        return BackendResponse(ok=True, value=replace(answer, continuation_expires_at=_job_expiry(payload)))
 
     # The matching job is terminal. Polling its stored output cannot repair it.
     return BackendResponse(ok=False, error=BackendRequestError(
-        kind="failed", message="The completed conversation job has no valid complete answer.",
-        reason=reason or "missing",
+        kind="failed", message="The completed conversation job has no valid complete answer.", reason=reason,
     ))
+
+
+def _is_completed_job(payload: Mapping[str, Any]) -> bool:
+    """Require every state that a job reply reports to say that the job completed."""
+    return all(payload.get(key, "completed") == "completed" for key in ("status", "jobStatus", "lifecycleStatus"))
 
 
 def _is_shortened_reply(reply: Mapping[str, Any]) -> bool:
@@ -983,12 +1007,6 @@ def _without_size_marker(reply: Mapping[str, Any]) -> dict[str, Any]:
         if isinstance(rest.get(name), Mapping):
             rest[name] = {**rest[name], "truncated": None}
     return rest
-
-
-def _is_from_another_module(envelope: Mapping[str, Any]) -> bool:
-    """Detect a job for Core that something else answered. Jobs for other GPT ids keep their own module."""
-    route = envelope["_route"]
-    return route.get("gptId") == CORE_GPT_ID and route.get("module", CORE_MODULE) != CORE_MODULE
 
 
 def _is_reduced_answer(envelope: Mapping[str, Any]) -> bool:

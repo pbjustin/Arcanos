@@ -140,6 +140,9 @@ def core(tmp_path, monkeypatch):
     monkeypatch.setattr(config_module, "Config", Config)
     monkeypatch.setattr(requests.Session, "request", lambda session, method, url, **options: backend.request(session, method, url, **options))
     monkeypatch.setattr(socket, "getaddrinfo", backend.refuse_other_hosts)
+    # A proxy that the developer or runner uses would be looked up in place of the provider behind it.
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.setenv(name, "*")
     monkeypatch.setattr(cli_module, "Console", lambda *_a, **_k: Console(file=io.StringIO(), width=200, color_system=None))
     # Devices and the release check are outside this contract. Everything else is real.
     monkeypatch.setattr(cli_module, "VisionSystem", Mock())
@@ -429,7 +432,9 @@ def test_accepted_work_is_requested_only_when_this_console_can_recover_it(core, 
     core.backend.replies = [ACCEPTED]
     cli.handle_ask("with recovery")
     first, inline, last = core.backend.conversations
-    assert "executionMode" not in first.body and "executionMode" not in inline.body
+    assert "executionMode" not in first.body
+    # A backend that prefers jobs would otherwise accept one, and this caller could not use its answer.
+    assert inline.body["executionMode"] == "sync"
     assert last.body["executionMode"] == "async"
     # The backend turns an explicit wait into no wait at all, so none is sent.
     assert "waitForResultMs" not in last.body
@@ -592,10 +597,8 @@ def test_the_coding_loop_stays_available_by_explicit_choice(core, monkeypatch):
 
 @pytest.mark.parametrize("agentic", [False, True])
 @pytest.mark.parametrize("reply", [
-    # The public size limit drops the reply's envelope but keeps the text and one marker.
+    # The public size limit drops the reply's envelope but keeps the text and Core's id.
     {"result": "First half ...[truncated]", "module": "ARCANOS:CORE", "meta": {"gptId": "arcanos-core", "truncated": True}},
-    {"ok": True, "jobId": JOB, "status": "completed", "jobStatus": "completed", "result": "First half ...[truncated]",
-     "_route": {"gptId": "arcanos-core", "module": "ARCANOS:CORE", "route": "core", "truncated": True}},
     core_reply("Short answer.", fallbackFlag=True),
     (200, core_reply("Short answer."), {"X-AI-Timeout-Kind": "pipeline_timeout"}),
     (200, core_reply("Short answer."), {"x-ai-degraded-reason": "arcanos_core_pipeline_timeout_direct_answer"}),
@@ -683,12 +686,167 @@ def test_core_rules_for_stored_answers_leave_the_other_modes_unchanged(core, mon
     assert answer.ok and answer.value.incomplete is False
 
 
-def test_an_answer_accepted_for_another_gpt_id_is_still_delivered(core):
+@pytest.mark.parametrize(("route", "fields"), [
+    ({"gptId": "arcanos-gaming", "module": "ARCANOS:GAMING"}, {"activeModel": None}),
+    ({"gptId": "arcanos-daemon"}, {"activeModel": None}),  # Stored before results named their module.
+    ({"gptId": "arcanos-daemon", "module": "ARCANOS:CORE"}, {"activeModel": None, "presentation": None}),
+])
+def test_an_answer_accepted_for_another_gpt_id_is_still_delivered(core, route, fields):
     """A question from before a switch to Core mode belongs to the module that the user chose then."""
     cli = core.start()
-    core.backend.elsewhere[JOB_PATH] = stored_job("Aim for the weak point.", route={"gptId": "arcanos-gaming", "module": "ARCANOS:GAMING"})
+    core.backend.elsewhere[JOB_PATH] = stored_job("Aim for the weak point.", route=route, **fields)
     answer = cli.backend_client.request_chat_job_result(read_chat_continuation(ACCEPTED[1]))
     assert answer.value.response_text == "Aim for the weak point."
+
+
+# --- Who wrote it: metadata decides, wording never does -----------------------
+
+
+COMPLETED = {"jobId": JOB, "status": "completed", "jobStatus": "completed", "lifecycleStatus": "completed"}
+
+
+def deliver(core, how, reply):
+    """Bring one reply to the console directly, from a job that finished in time, or from a stored job."""
+    cli = core.start()
+    if how == "stored":
+        core.backend.replies, core.backend.elsewhere[JOB_PATH] = [ACCEPTED], (200, {**COMPLETED, "result": reply}, {})
+    else:
+        core.backend.replies = [reply if how == "direct" else {**reply, **COMPLETED}]
+    cli.handle_ask("Explain the dispatcher.")
+    if how == "stored":
+        cli.handle_resume(JOB)
+    assert len(core.backend.conversations) == 1  # Whatever is wrong with a reply, nothing asks Core again.
+    return cli
+
+
+@pytest.mark.parametrize("how", ["direct", "in time", "stored"])
+@pytest.mark.parametrize("text", [
+    '{"ok":true,"result":{"ok":true,"handledBy":"gpt-access-dispatch"}} is what the dispatcher returns for a notice.',
+    "The backend read this message as a system operation and refused it.",
+    "MODULE_ERROR: Trinity structured output rejected: content_filtered",
+    "[MOCK RESPONSE] is the prefix of a placeholder, and static-timeout-fallback names a notice.",
+    "Backend request is pending; no completed answer is available.",
+    "Dispatch confirmation is required before execution.",
+])
+def test_an_answer_may_quote_operational_text(core, how, text):
+    """A user of this system asks about exactly these messages."""
+    cli = deliver(core, how, core_reply(text))
+    assert text in _screen(cli) and _history(cli) == [("Explain the dispatcher.", text)]
+
+
+NOTICES = {
+    "marked": {"result": {"ok": True, "handledBy": "gpt-access-dispatch", "data": UNRELATED_PROSE}},
+    "reads like an answer": {"result": UNRELATED_PROSE},
+    "names no model": {"result": UNRELATED_PROSE, "activeModel": " "},
+    "structured": {"result": {"plan": {"action": "queue.inspect"}, "result": {"message": UNRELATED_PROSE}}},
+}
+
+
+@pytest.mark.parametrize("how", ["direct", "in time", "stored"])
+@pytest.mark.parametrize("notice", NOTICES)
+def test_an_operator_notice_is_never_shown_as_an_answer(core, how, notice):
+    cli = deliver(core, how, core_reply(None, **{"activeModel": None, "presentation": None, **NOTICES[notice]}))
+    assert "Request rejected: The backend handled this message as a system operation" in _screen(cli)
+    assert UNRELATED_PROSE not in _screen(cli) and _history(cli) == []
+
+
+@pytest.mark.parametrize("how", ["direct", "in time"])
+def test_a_question_for_core_is_not_answered_by_another_gpt_id(core, how):
+    """Only a stored job can predate the switch to Core mode. This question was sent to Core just now."""
+    cli = deliver(core, how, core_reply(UNRELATED_PROSE, _route={"gptId": "arcanos-gaming", "module": "ARCANOS:GAMING"}))
+    assert "Request rejected: " in _screen(cli) and UNRELATED_PROSE not in _screen(cli) and _history(cli) == []
+
+
+CUT_ROUTE = {"gptId": "arcanos-core", "module": "ARCANOS:CORE", "route": "core", "truncated": True}
+
+
+@pytest.mark.parametrize("text", [
+    "The first half of a genuine answer. " * 40 + "\n...[truncated]",
+    # The same notice as the backend sends it, with and without PostgreSQL's order of the keys.
+    '{"ok":true,"result":{"ok":true,"handledBy":"gpt-access-dispatch","statusCode":200,"plan":{"action":"queue.inspect"',
+    '{"ok":true,"_route":{"gptId":"arcanos-core","route":"core","action":"query","module":"ARCANOS:CORE","timestamp":"2026-12-24'
+    'T00:00:00.000Z","matchMethod":"exact"},"result":{"ok":true,"plan":{"action":"queue.inspect"},"handledBy":"gpt-access-dispatch"',
+    "Which queue do you mean?",
+])
+def test_a_cut_reply_from_a_job_does_not_claim_an_origin_that_it_cannot_show(core, capsys, text):
+    """The size limit leaves the same metadata on an answer and on a notice, so neither is presented as Core's."""
+    cli = core.start()
+    core.backend.replies = [{"ok": True, **COMPLETED, "result": text, "_route": CUT_ROUTE}]
+    cli.handle_ask("Explain gravity.")
+    screen = _screen(cli)
+    assert "Result unavailable: The backend finished this question, but" in screen and "CLIENT_RESPONSE_MAX_BYTES" in screen
+    assert text[:40] not in screen and "Response incomplete" not in screen and _history(cli) == []
+    assert f"job {JOB}" in screen.splitlines()[-1]
+    # Reading the job again would return the same cut, so nothing polls for it.
+    assert core.backend.count(JOB_PATH) == 0 and len(core.backend.conversations) == 1
+    outcome = _execution_events(capsys.readouterr().out)[-1]
+    assert (outcome["event"], outcome["reason"], outcome["job_id"]) == ("execute_failed", "result_unavailable", JOB)
+
+
+@pytest.mark.parametrize(("fields", "reason", "incomplete"), [
+    ({}, None, False),
+    ({"fallbackFlag": True}, None, True),
+    ({"degradedModeReason": "arcanos_core_pipeline_timeout_direct_answer"}, None, True),
+    ({"activeModel": None}, "diverted", False),
+    ({"_route": {"gptId": "arcanos-core"}}, "diverted", False),
+    ({"_route": {"gptId": "arcanos-core", "module": "BACKSTAGE:BOOKER"}}, "diverted", False),
+    ({"_route": {"module": "diagnostic"}}, "diverted", False),
+    ({"_route": None}, "missing", False),
+    ({"activeModel": "MOCK"}, "placeholder", False),
+    ({"activeModel": "arcanos-core:static-timeout-fallback"}, "timed_out", False),
+    ({"ok": False}, "missing", False),
+    ({"error": {"code": "MODULE_ERROR"}}, "missing", False),
+    ({"result": " "}, "missing", False),
+    ({"result": {"result": "Half", "finish_reason": "length"}}, "incomplete", False),
+    ({"result": {"result": "Half", "finish_reason": "content_filter"}}, "withheld", False),
+])
+def test_the_same_metadata_gets_the_same_decision_on_every_path(core, fields, reason, incomplete):
+    """An answer cannot become acceptable because it was read later, or because a job produced it."""
+    client = core.start().backend_client
+    reply = core_reply("The answer.", **fields)
+    core.backend.replies = [reply, {**reply, **COMPLETED}]
+    core.backend.elsewhere[JOB_PATH] = (200, {**COMPLETED, "result": reply}, {})
+    question = [{"role": "user", "content": "Explain gravity."}]
+    outcomes = [
+        client.request_core_conversation(question), client.request_core_conversation(question, job_backed=True),
+        client.request_chat_job_result(read_chat_continuation(ACCEPTED[1])),
+    ]
+    assert [(outcome.error.reason if outcome.error else None) for outcome in outcomes] == [reason] * 3
+    assert all(outcome.ok is (reason is None) for outcome in outcomes)
+    assert reason or [outcome.value.incomplete for outcome in outcomes] == [incomplete] * 3
+
+
+@pytest.mark.parametrize(("how", "route"), [
+    *((how, route) for how in ("direct", "in time", "stored") for route in ({"gptId": "arcanos-core", "module": "ARCANOS:GAMING"}, {"module": "diagnostic"})),
+    ("in time", None), ("stored", None),  # Without a route, this is the shape of a genuine direct answer only.
+])
+def test_a_cut_reply_that_contradicts_itself_shows_no_origin(core, how, route):
+    """Core's id in `meta` proves nothing beside another module, and the backend never leaves it on a job's reply."""
+    reply = {"ok": True, "result": UNRELATED_PROSE, "meta": {"gptId": "arcanos-core", "truncated": True}, **({"_route": route} if route else {})}
+    cli = deliver(core, how, reply)
+    assert UNRELATED_PROSE not in _screen(cli) and _history(cli) == []
+    assert "Request rejected: " in _screen(cli) or "Result unavailable: " in _screen(cli)
+
+
+def test_an_answer_that_is_cut_inside_a_character_can_still_be_printed(core):
+    """The backend cuts by UTF-16 unit. Half an emoji once ended the console on Linux and macOS."""
+    cli = deliver(core, "direct", {"result": "The first half \ud83d\n...[truncated]", "meta": {"gptId": "arcanos-core", "truncated": True}})
+    assert b"The first half ?\n...[truncated]" in _screen(cli).encode("utf-8")
+
+
+def test_a_reply_that_carries_the_size_marker_is_never_presented_as_complete(core):
+    """The marker decides, also when the text itself looks whole."""
+    cli = deliver(core, "direct", core_reply("", result={"result": "Looks whole."}, _route=CUT_ROUTE))
+    assert "Looks whole." in _screen(cli) and _screen(cli).count("Response incomplete:") == 1
+
+
+@pytest.mark.parametrize("state", [{"status": "failed"}, {"jobStatus": "failed"}, {"lifecycleStatus": "cancelled"}])
+def test_a_job_that_did_not_complete_has_no_answer_even_with_http_200(core, state):
+    client = core.start().backend_client
+    core.backend.replies = [{**core_reply("Tempting text."), **COMPLETED, **state}]
+    core.backend.elsewhere[JOB_PATH] = (200, {**COMPLETED, **state, "result": core_reply("Tempting text.")}, {})
+    assert not client.request_core_conversation([{"role": "user", "content": "Explain gravity."}], job_backed=True).ok
+    assert not client.request_chat_job_result(read_chat_continuation(ACCEPTED[1])).ok
 
 
 # --- Failure states -----------------------------------------------------------
@@ -699,7 +857,6 @@ TIMEOUT_NOTICE = {"result": "The full path hit its latency guard.", "module": "A
                   "activeModel": "arcanos-core:static-timeout-fallback"}
 FILTERED = {"ok": True, "result": {"result": UNRELATED_PROSE, "finish_reason": "content_filter"}, "activeModel": "m",
             "_route": {"module": "ARCANOS:CORE"}}
-CUT_ROUTE = {"gptId": "arcanos-core", "module": "ARCANOS:CORE", "route": "core", "truncated": True}
 REFUSED = requests.ConnectionError(MaxRetryError(None, CORE_PATH, NewConnectionError(None, TOKEN)))
 AGAIN_CAN_DUPLICATE = "The question may already have been accepted, so asking again can generate a second answer."
 
@@ -735,8 +892,6 @@ def coded(status, code, **fields):
     pytest.param(core_reply(UNRELATED_PROSE, _route={"gptId": "arcanos-core"}), "request_rejected", "instead of answering it", id="unnamed-module"),
     # The size limit removes the model name. What it keeps still has to show that Core wrote the text.
     pytest.param({"ok": True, "result": UNRELATED_PROSE, "_route": CUT_ROUTE}, "request_rejected", "handled this message as a system operation instead", id="oversized-operator-notice"),
-    pytest.param({"ok": True, "jobId": JOB, "status": "completed", "_route": CUT_ROUTE, "result": '{"ok":true,"result":{"ok":true,"handledBy":"gpt-access-dispatch","data":"' + UNRELATED_PROSE},
-                 "request_rejected", "instead of answering it", id="oversized-operator-notice-in-a-job"),
     pytest.param({"ok": True, "jobId": JOB, "status": "completed", "result": UNRELATED_PROSE, "_route": {**CUT_ROUTE, "module": "BACKSTAGE:BOOKER"}}, "request_rejected", "instead of answering it", id="oversized-other-module"),
     pytest.param({"result": UNRELATED_PROSE, "meta": {"gptId": "arcanos-gaming", "truncated": True}}, "request_rejected", "instead of answering it", id="oversized-other-id"),
     pytest.param({"result": UNRELATED_PROSE, "truncated": True}, "request_rejected", "instead of answering it", id="oversized-without-origin"),

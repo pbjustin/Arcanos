@@ -16,7 +16,7 @@
       "method": "POST",
       "plane": "writing",
       "canonicalAction": "query",
-      "preferredClientSurface": "First-party conversation. Send every turn to arcanos-core with the current question as both `prompt` and the last message, and request executionMode async only when this client can recover the job. Accept a direct reply only when it names its model and the ARCANOS:CORE module. The public size limit removes the model name: accept such a cut reply only with `meta.gptId` arcanos-core, or with its `jobId` and the ARCANOS:CORE module. Report degraded, truncated and undelivered answers as such."
+      "preferredClientSurface": "First-party conversation. Send every turn to arcanos-core with the current question as both `prompt` and the last message, and request executionMode async only when this client can recover the job. Request executionMode sync when only an inline answer is useful. Accept a reply, direct or stored, only when it names its model and the ARCANOS:CORE module, and never infer its origin from its text. A stored job that was accepted for another GPT id keeps the rules of that id. The public size limit removes the model name. A cut direct reply still has `meta.gptId` arcanos-core, which only a generated result carries, so accept it as incomplete. A cut job reply or job result keeps the same fields for an answer and for an operator notice, so report it as unavailable. Report degraded and undelivered answers as such."
     },
     "request_query": {
       "endpoint": "/gpt/{gptId}",

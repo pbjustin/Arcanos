@@ -51,6 +51,7 @@ from ..backend_client_models import (
     BackendVisionResult,
 )
 from ..config import Config, is_valid_control_plane_access_token, is_valid_daemon_access_token
+from ..utils.text import sanitize_utf8_text
 from arcanos.debug import log_audit_event
 
 DAEMON_ACCESS_TOKEN_HEADER_NAME = "x-arcanos-daemon-token"
@@ -710,9 +711,10 @@ class BackendApiClient:
         metadata: Optional[Mapping[str, Any]] = None,
         *,
         job_backed: bool = False,
+        inline: bool = False,
     ) -> BackendResponse[BackendChatResult]:
         """Send one conversation turn to ARCANOS Core and accept only a complete answer."""
-        return _request_core_conversation(self, messages, metadata, job_backed=job_backed)
+        return _request_core_conversation(self, messages, metadata, job_backed=job_backed, inline=inline)
 
     def request_system_state(
         self,
@@ -1309,7 +1311,8 @@ class BackendApiClient:
         return BackendResponse(
             ok=True,
             value=BackendChatResult(
-                response_text=response_text,
+                # The size limit can cut a character in half, and a strict terminal fails on the half that is left.
+                response_text=sanitize_utf8_text(response_text),
                 tokens_used=tokens,
                 cost_usd=float(cost),
                 model=model,

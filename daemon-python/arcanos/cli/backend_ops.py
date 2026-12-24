@@ -849,6 +849,7 @@ def _perform_backend_conversation(
         response = request_client.request_core_conversation(
             messages, metadata,
             job_backed=getattr(cli, "_conversation_recovery", None) is not None and not needs_inline_answer,
+            inline=needs_inline_answer,
         )
     elif domain:
         primary_payload_mode = _build_payload_mode_label(
