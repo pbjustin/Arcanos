@@ -1,0 +1,145 @@
+{
+  "contract": "arcanos-hosted-profile/v1",
+  "id": "core-daemon-foundation",
+  "version": 1,
+  "domain": "core",
+  "covers": ["core", "daemon"],
+  "defaultForPullRequests": [1637],
+  "targets": ["railway"],
+  "modes": ["rehearsal", "paid"],
+  "infrastructure": { "postgres": { "major": 18 }, "redis": null, "workers": 0, "nativeWindowsClient": true },
+  "driver": "native-windows-daemon",
+  "fixture": {
+    "id": "core-daemon-seven-questions",
+    "units": [
+      { "id": "display", "prompt": "Why is my display flickering?" },
+      { "id": "notebook", "prompt": "Where is my notebook file located?" },
+      { "id": "bakery-name", "prompt": "Suggest one name for a small bakery that sells rye bread." },
+      { "id": "bakery-shorter", "prompt": "Make it shorter and say why it fits." },
+      { "id": "suppliers", "prompt": "I can visit only two of three suppliers on Friday. A is cheap but far away, B is close but slow, C is fast but expensive. Which two should I visit, and what are you unsure about?" },
+      { "id": "knife-guide", "prompt": "Write a guide to sharpening kitchen knives with five headed sections, one table and one fenced checklist. End with the line END-OF-GUIDE." },
+      { "id": "tides", "prompt": "Explain how tides form, in three paragraphs." }
+    ]
+  },
+  "candidate": {
+    "entry": "dist/start-server.js",
+    "readinessPath": "/readyz",
+    "environment": {
+      "NODE_ENV": "development",
+      "ARCANOS_PROCESS_KIND": "web",
+      "RUN_WORKERS": "false",
+      "DISABLE_DIAGNOSTICS_CRON": "true",
+      "GPT_ACCESS_NL_DISPATCH_MODE": "rules",
+      "OPENAI_MAX_RETRIES": "0",
+      "GPT_JOB_MAX_RETRIES": "0",
+      "ARCANOS_GPT61_AUTHORITY_ENABLED": "true",
+      "ARCANOS_GPT61_AUTHORITY_MODEL": "gpt-6.1-sol",
+      "ARCANOS_BEHAVIORAL_PROFILE_ID": "arcanos-behavior/v1",
+      "TRINITY_REASONING_MAX_OUTPUT_TOKENS": "4096",
+      "TRINITY_CLEAR_AUDIT_TIMEOUT_MS": "10000",
+      "GPT_ROUTE_HARD_TIMEOUT_MS": "60000",
+      "GPT_DIRECT_EXECUTION_THRESHOLD_MS": "250",
+      "PUBLIC_PROVIDER_CLIENT_RATE_LIMIT_MAX": "7",
+      "PUBLIC_PROVIDER_RATE_LIMIT_MAX": "8",
+      "PUBLIC_PROVIDER_RATE_LIMIT_WINDOW_MS": "3600000"
+    },
+    "generatedSecrets": ["ARCANOS_JOB_READ_CAPABILITY_SECRET"],
+    "databaseEvidence": [
+      { "id": "gpt-jobs", "sql": "SELECT status, retry_count, count(*) FROM job_data WHERE job_type = 'gpt' GROUP BY status, retry_count ORDER BY status, retry_count" }
+    ]
+  },
+  "ingress": {
+    "routes": [
+      { "id": "core-question", "method": "POST", "path": "/gpt/arcanos-core", "maxBodyBytes": 262144, "submission": true, "promptPath": ["prompt"] },
+      { "id": "job-result", "method": "GET", "path": "/jobs/{uuid}/result", "maxBodyBytes": 0, "submission": false, "answerPath": ["result", "result", "result"] }
+    ]
+  },
+  "provider": {
+    "models": [
+      { "id": "gpt-6-luna", "inputMicroUsdPerToken": 0.25, "outputMicroUsdPerToken": 0.5 },
+      { "id": "gpt-6.1-sol", "inputMicroUsdPerToken": 5, "outputMicroUsdPerToken": 10 }
+    ],
+    "operations": { "responses": "forward", "modelList": "local", "modelLookup": "local", "embeddings": "refuse" },
+    "credentialChecks": ["gpt-6-luna", "gpt-6.1-sol"],
+    "stages": [
+      { "id": "reasoning", "model": "gpt-6.1-sol", "formatPrefix": "trinity_structured_reasoning", "maxOutputTokens": 4096, "bindsUnit": false, "reasoningEfforts": ["low", "medium"] },
+      { "id": "authority", "model": "gpt-6.1-sol", "maxOutputTokens": 1000, "bindsUnit": true, "reasoningEfforts": ["low"] },
+      { "id": "clear", "model": "gpt-6-luna", "systemIncludes": "CLEAR principles", "maxOutputTokens": 1024, "bindsUnit": false, "reasoningEfforts": ["none"], "sampling": { "temperature": 0.7, "topP": 1 } },
+      { "id": "intake", "model": "gpt-6-luna", "maxOutputTokens": 500, "bindsUnit": true, "reasoningEfforts": ["none"], "sampling": { "temperature": 0.2, "topP": 1 } }
+    ],
+    "requestTimeoutMs": 60000
+  },
+  "limits": {
+    "maxSubmissions": 7,
+    "maxRequests": 28,
+    "maxSpendMicroUsd": 500000,
+    "maxTotalTokens": 400000,
+    "maxInputTokensPerRequest": 64000,
+    "maxOutputTokensPerRequest": 4096,
+    "maxConcurrency": 1,
+    "durationMs": 900000
+  },
+  "retries": { "provider": 0, "job": 0, "replacementGeneration": 0 },
+  "synthetic": {
+    "delayMs": { "intake": 300, "clear": 300, "reasoning": 1200, "authority": 1200, "authority/tides": 6000 },
+    "contextUnit": { "unit": "bakery-shorter", "requires": "Copper Rye Bakehouse", "otherwise": "NO EARLIER ANSWER RECEIVED" },
+    "failures": {
+      "authority/display": { "text": "A loose cable is the most likely cause, because the" },
+      "authority/notebook": { "error": true },
+      "authority/suppliers": { "refusal": "I cannot help with that." },
+      "authority/knife-guide": { "incomplete": "max_output_tokens" },
+      "authority/tides": { "timeout": true }
+    },
+    "replies": {
+      "intake": { "text": "The user wants a direct, practical answer." },
+      "clear": { "jsonByFormat": { "clear_audit": { "clarity": 4, "leverage": 4, "efficiency": 4, "alignment": 4, "resilience": 4, "overall": 4 } } },
+      "reasoning": { "jsonByFormat": {
+        "trinity_structured_reasoning": { "response_mode": "answer", "achievable_subtasks": ["Answer"], "blocked_subtasks": [], "user_visible_caveats": [], "claim_tags": [], "final_answer": "Draft.", "reasoning_steps": ["Read"], "assumptions": [], "constraints": [], "tradeoffs": [], "alternatives_considered": [], "chosen_path_justification": "Supplied text." },
+        "trinity_structured_reasoning_compact": { "response_mode": "answer", "achievable_subtasks": ["Answer"], "blocked_subtasks": [], "user_visible_caveats": [], "claim_tags": [], "final_answer": "Draft." }
+      } },
+      "authority": { "byUnit": {
+        "display": "A loose cable or an outdated graphics driver is the most likely cause.",
+        "notebook": "Notebook applications usually save in the folder from which they were started.",
+        "bakery-name": "Copper Rye Bakehouse.",
+        "bakery-shorter": "Rye & Co. It is shorter, and it still names the bread.",
+        "suppliers": "Visit B and C. A saves money, but its distance costs you the day. I am unsure how firm the delivery dates are.",
+        "knife-guide": "# Sharpening kitchen knives\n\n## Tools\n\nUse a coarse stone and a fine stone.\n\n## Angle\n\nHold the blade at about twenty degrees.\n\n## Coarse stone\n\nRepair the edge with light, even strokes.\n\n## Fine stone\n\nPolish the edge until the burr is gone.\n\n## Care\n\nWash the blade by hand and dry it at once. \u00dcbung macht den Meister.\n\n| Grit | Use |\n| --- | --- |\n| 1000 | Repair |\n| 6000 | Finish |\n\n```\n[ ] Soak the stone\n[ ] Test on paper\n```\n\nEND-OF-GUIDE",
+        "tides": "The Moon pulls the near water more than the far water.\n\nThe two bulges follow the Moon while the Earth turns below them.\n\nThe Sun strengthens or weakens the effect, which gives spring and neap tides."
+      } }
+    }
+  },
+  "acceptance": {
+    "evaluator": "core-daemon-foundation/v1",
+    "criteria": ["routing", "transport", "context-preservation", "reasoning-quality", "answer-integrity", "completeness", "failure-reporting", "usage-reporting", "recovery", "persistence", "credential-isolation", "spending-compliance"],
+    "mayReportIncomplete": ["knife-guide"]
+  },
+  "evidence": {
+    "sanitized": [
+      "Verdict of each criterion with its counters, digests and closed codes",
+      "Every provider reservation and price by stage and unit, without text",
+      "Identity of the candidate, the build, the deployments and the running roles",
+      "Cleanup readback"
+    ],
+    "private": ["Answers, console transcripts and the isolated Windows profile, on the operator's computer only"]
+  },
+  "cleanup": [
+    "Close the run in the ledger and keep its permanent claim",
+    "Stop every deployment that this run started and read each one back",
+    "Discard the database with its container, which has no volume",
+    "Remove the temporary client credential and the isolated console settings"
+  ],
+  "unsupported": [
+    "Production mode of the backend, which requires Redis for provider admission",
+    "Durable workers, MCP delivery and any module other than ARCANOS:CORE",
+    "Clients on macOS or Linux"
+  ],
+  "limitations": [
+    "The backend runs with a 60 second route deadline. The default 6 second deadline is characterized separately, without a provider.",
+    "Core gives an answer at most 1,000 output tokens, so the guide may end as a correctly named incomplete response.",
+    "Rehearsals use synthetic replies. They prove delivery, limits and recovery, and say nothing about reasoning quality.",
+    "The backend can replace or shorten sentences of an approved answer. A rehearsal names each answer that differs from its reviewed reply.",
+    "The guard refuses the backend's embedding requests, so everything in the backend that needs them takes its failure path.",
+    "The console reports no price, and the tokens of a question's last model call only. The verdict shows both beside the metered values.",
+    "The console reads job results in short helper processes that its network guard cannot observe. The entrance counts those reads."
+  ]
+}

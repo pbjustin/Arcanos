@@ -1,0 +1,13 @@
+{
+  "version": "arcanos-hosted-target/v1",
+  "repository": "pbjustin/Arcanos",
+  "projectId": null,
+  "projectName": "Arcanos Universal Validation",
+  "environmentId": null,
+  "environmentName": "isolated-validation",
+  "services": { "guard": null, "ingress": null, "candidate": null, "postgres": null },
+  "ledgerVolumeId": null,
+  "publicOrigin": null,
+  "controllerPublicKey": null,
+  "reviewedNotificationRuleIds": []
+}

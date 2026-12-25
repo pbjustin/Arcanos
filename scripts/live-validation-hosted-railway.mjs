@@ -1,0 +1,313 @@
+/**
+ * The hosted topology on Railway (shared infrastructure).
+ *
+ * It deploys reviewed commits to services that already exist, and stops exactly what it started. It creates no
+ * project, service, volume, domain or credential, and it never requests the value of a variable. Everything is
+ * refused if the environment holds anything that the reviewed target does not name.
+ */
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { requireHosted } from './live-validation-hosted-contract.mjs';
+import { HOSTED_LEDGER_PATH, HOSTED_POSTGRES_IMAGE, HOSTED_SERVICE_BUILDS, HOSTED_SERVICE_NAMES, hostedResourcesSha256 } from './live-validation-hosted-target.mjs';
+import { hostedCode } from './live-validation-hosted-wire.mjs';
+
+const ENDPOINT = 'https://backboard.railway.com/graphql/v2';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+const BUILD_TIMEOUT_MS = 1_800_000;
+const STOP_TIMEOUT_MS = 180_000;
+const UNAVAILABLE = 'LIVE_VALIDATION_RAILWAY_METADATA_UNAVAILABLE';
+/** Railway refused the token, for example a mistyped, deleted or expired one. Nothing was read or changed. */
+const DENIED = 'LIVE_VALIDATION_RAILWAY_ACCESS_DENIED';
+const QUERY_ATTEMPTS = 6;
+/** After this time nothing that a lost deployment request may have started can still run: build, start and the longest life of a role. */
+const LOST_REQUEST_MS = 7_200_000;
+/** A deployment in one of these states does not run yet, but it will. */
+const PENDING = ['QUEUED', 'BUILDING', 'INITIALIZING', 'WAITING', 'NEEDS_APPROVAL', 'DEPLOYING'];
+const DEPLOYMENT = 'id projectId environmentId serviceId status deploymentStopped meta';
+/** Every document that this adapter can send. A test checks each one against a recorded copy of Railway's schema. */
+export const HOSTED_RAILWAY_DOCUMENTS = Object.freeze({
+  inventory: `query HostedInventory($projectId:String!,$environmentId:String!){projectToken{projectId environmentId}
+    project(id:$projectId){id name workspaceId deletedAt isPublic prDeploys botPrEnvironments environments(first:10){pageInfo{hasNextPage} edges{node{id name}}}}
+    environment(id:$environmentId){id name projectId deletedAt isEphemeral
+      serviceInstances(first:50){pageInfo{hasNextPage} edges{node{serviceId serviceName environmentId deletedAt restartPolicyType cronSchedule sleepApplication numReplicas usesConfigAsCode source{repo image}
+        buildCommand dockerfilePath preDeployCommand railwayConfigFile rootDirectory startCommand
+        latestDeployment{${DEPLOYMENT}} activeDeployments{${DEPLOYMENT}} domains{serviceDomains{domain deletedAt} customDomains{domain deletedAt}}}}}
+      deploymentTriggers(first:50){pageInfo{hasNextPage} edges{node{id serviceId}}}
+      volumeInstances(first:50){pageInfo{hasNextPage} edges{node{volumeId serviceId mountPath deletedAt}}}
+      variables(first:200){pageInfo{hasNextPage} edges{node{name serviceId isSealed}}}}}`,
+  tcpProxies: 'query HostedTcp($environmentId:String!,$serviceId:String!){tcpProxies(environmentId:$environmentId,serviceId:$serviceId){id deletedAt}}',
+  notificationRules: 'query HostedRules($workspaceId:String!,$projectId:String!){notificationRules(workspaceId:$workspaceId,projectId:$projectId){id projectId}}',
+  deployment: `query HostedDeployment($id:String!){deployment(id:$id){${DEPLOYMENT}}}`,
+  variables: 'mutation HostedVariables($input:VariableCollectionUpsertInput!){variableCollectionUpsert(input:$input)}',
+  deploy: 'mutation HostedDeploy($environmentId:String!,$serviceId:String!,$commitSha:String){serviceInstanceDeployV2(environmentId:$environmentId,serviceId:$serviceId,commitSha:$commitSha)}',
+  restart: 'mutation HostedRestart($id:String!){deploymentRestart(id:$id)}',
+  stop: 'mutation HostedStop($id:String!){deploymentStop(id:$id)}',
+  cancel: 'mutation HostedCancel($id:String!){deploymentCancel(id:$id)}'
+});
+/** Settings that may exist on each service. Railway's own `RAILWAY_` names are always allowed. */
+export const HOSTED_SERVICE_VARIABLES = Object.freeze({
+  guard: ['ARCANOS_VALIDATION_ROLE', 'ARCANOS_VALIDATION_CONTROLLER_PUBLIC_KEY', 'ARCANOS_VALIDATION_DATA_DIR', 'ARCANOS_VALIDATION_OPENAI_API_KEY',
+    'ARCANOS_VALIDATION_PAID_ALLOWANCE_MICRO_USD', 'PORT'],
+  ingress: ['ARCANOS_VALIDATION_ROLE', 'ARCANOS_VALIDATION_CONTROLLER_PUBLIC_KEY', 'ARCANOS_VALIDATION_GUARD_ORIGIN', 'ARCANOS_VALIDATION_CANDIDATE_ORIGIN',
+    'ARCANOS_VALIDATION_CANDIDATE_CONTROL_ORIGIN', 'PORT'],
+  candidate: ['ARCANOS_VALIDATION_ROLE', 'ARCANOS_VALIDATION_CONTROLLER_PUBLIC_KEY', 'ARCANOS_VALIDATION_GUARD_ORIGIN', 'ARCANOS_VALIDATION_DATABASE_URL',
+    'ARCANOS_VALIDATION_CANDIDATE_SHA', 'ARCANOS_VALIDATION_PROFILE', 'ARCANOS_VALIDATION_BACKEND_PORT', 'PORT'],
+  postgres: ['POSTGRES_USER', 'POSTGRES_PASSWORD', 'POSTGRES_DB', 'PORT']
+});
+/** Railway's own names describe a service. These six change how it is built or run, and the last group could hold a credential. */
+const RAILWAY_SETTING = /^RAILWAY_(?:DOCKERFILE_PATH|RUN_UID|SHM_SIZE_BYTES|HEALTHCHECK_TIMEOUT_SEC|DEPLOYMENT_(?:OVERLAP|DRAINING)_SECONDS)$|TOKEN|SECRET|KEY|PASSWORD/u;
+const PROVIDER_KEY = 'ARCANOS_VALIDATION_OPENAI_API_KEY';
+const ALLOWANCE = 'ARCANOS_VALIDATION_PAID_ALLOWANCE_MICRO_USD';
+const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+function nodes(connection) {
+  requireHosted(connection?.pageInfo?.hasNextPage === false && Array.isArray(connection.edges) && connection.edges.every(edge => record(edge?.node)), 'LIVE_VALIDATION_INVENTORY_INCOMPLETE');
+  return connection.edges.map(edge => edge.node).filter(node => !node.deletedAt);
+}
+
+export function createHostedRailwayApi({ token, fetchImplementation = fetch, sleep = delay }) {
+  requireHosted(typeof token === 'string' && token.length > 10, 'LIVE_VALIDATION_RAILWAY_CREDENTIAL_REQUIRED');
+  /** The parsed reply, or nothing if the connection or the platform failed. Its own message can repeat a request, so it is dropped. */
+  async function request(name, variables) {
+    try {
+      const response = await fetchImplementation(ENDPOINT, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000),
+        headers: { 'content-type': 'application/json', 'Project-Access-Token': token }, body: JSON.stringify({ query: HOSTED_RAILWAY_DOCUMENTS[name], variables }) });
+      const text = await response.text();
+      return response.ok && Buffer.byteLength(text) <= 4_194_304 ? JSON.parse(text) : undefined;
+    } catch { return undefined; }
+  }
+  const isAnswer = result => record(result?.data) && !result.errors?.length;
+  /** A denial is final. Every other error can be a passing one, also if it arrives with status 200. */
+  const isDenial = result => Array.isArray(result?.errors) && result.errors.some(error => error?.message === 'Not Authorized');
+  /** A read is repeated while the platform does not answer it. A change is sent once: its lost reply says nothing about its effect. */
+  async function send(name, variables) {
+    const attempts = HOSTED_RAILWAY_DOCUMENTS[name].startsWith('query ') ? QUERY_ATTEMPTS : 1;
+    let result;
+    for (let tries = 1; !isAnswer(result) && !isDenial(result) && tries <= attempts; tries += 1) {
+      if (tries > 1) await sleep(Math.min(15_000, 1_000 * 2 ** (tries - 2)));
+      result = await request(name, variables);
+    }
+    requireHosted(!isDenial(result), DENIED);
+    requireHosted(isAnswer(result), UNAVAILABLE);
+    return result.data;
+  }
+  return Object.freeze({ send });
+}
+
+/** Railway reports a setting that nobody made as null, as an empty value or, for a directory, as the root. */
+function matchesHostedBuild(declared, item) {
+  const given = name => { const value = item[name]; return value === undefined || value === null || value.length === 0 || value === '/' ? undefined : String(value).replace(/^\//u, ''); };
+  return ['buildCommand', 'dockerfilePath', 'preDeployCommand', 'railwayConfigFile', 'rootDirectory', 'startCommand'].every(name => given(name) === declared[name]);
+}
+const roles = Object.keys(HOSTED_SERVICE_NAMES);
+const roleOf = (target, id) => roles.find(role => target.services[role] === id);
+/** The token, the project and the environment have to be the reviewed ones, with exactly the reviewed services. */
+function assertHostedScope({ projectToken, project, environment }, target) {
+  const check = requireHosted;
+  check(projectToken?.projectId === target.projectId && projectToken.environmentId === target.environmentId, 'LIVE_VALIDATION_RAILWAY_TOKEN_SCOPE_INVALID');
+  const environments = nodes(project?.environments);
+  check(project.id === target.projectId && project.name === target.projectName && !project.deletedAt && project.isPublic === false && environment?.id === target.environmentId
+    && environment.name === target.environmentName && environment.projectId === target.projectId && !environment.deletedAt && environment.isEphemeral === false
+    && environments.every(item => item.name !== 'production' || item.id !== target.environmentId), 'LIVE_VALIDATION_INVENTORY_TARGET_MISMATCH');
+  const instances = nodes(environment.serviceInstances);
+  check(instances.length === roles.length && instances.every(item => roleOf(target, item.serviceId) && item.serviceName === HOSTED_SERVICE_NAMES[roleOf(target, item.serviceId)]
+    && item.environmentId === target.environmentId), 'LIVE_VALIDATION_INVENTORY_SERVICES_INVALID');
+  return instances;
+}
+/** Nothing may run, or be on its way, except what this run started itself. */
+function assertHostedDeployments(instances, target, owned = {}) {
+  for (const item of instances) {
+    const role = roleOf(target, item.serviceId);
+    const active = item.activeDeployments.filter(deployment => deployment.deploymentStopped !== true);
+    const pending = [item.latestDeployment].filter(deployment => deployment && PENDING.includes(deployment.status));
+    requireHosted(active.length <= 1 && [...active, ...pending].every(deployment => deployment.id === owned[role]), 'LIVE_VALIDATION_RUNTIME_ALREADY_ACTIVE', role);
+  }
+}
+/** Compare the complete environment with the target. Names, states and commands only, never the value of a variable. */
+function assertHostedInventory(data, tcp, { target, required, credential, owned = {} }) {
+  const check = (condition, code, field) => requireHosted(condition, code, field);
+  const instances = assertHostedScope(data, target);
+  const { project, environment } = data;
+  check(project.prDeploys === false && project.botPrEnvironments === false && nodes(environment.deploymentTriggers).length === 0, 'LIVE_VALIDATION_AUTODEPLOY_FORBIDDEN');
+
+  const volumes = nodes(environment.volumeInstances);
+  check(volumes.length === 1 && volumes[0].volumeId === target.ledgerVolumeId && volumes[0].serviceId === target.services.guard && volumes[0].mountPath === HOSTED_LEDGER_PATH,
+    'LIVE_VALIDATION_INVENTORY_VOLUME_FORBIDDEN');
+  check(tcp.every(list => Array.isArray(list) && list.every(item => item.deletedAt)), 'LIVE_VALIDATION_INVENTORY_PUBLIC_ROUTE_FORBIDDEN', 'tcp');
+
+  const variables = nodes(environment.variables);
+  check(variables.every(item => item.serviceId), 'LIVE_VALIDATION_INVENTORY_VARIABLE_FORBIDDEN', 'shared');
+  for (const item of variables) {
+    const role = roleOf(target, item.serviceId);
+    check(role && (item.name.startsWith('RAILWAY_') && !RAILWAY_SETTING.test(item.name) || HOSTED_SERVICE_VARIABLES[role].includes(item.name)), 'LIVE_VALIDATION_INVENTORY_VARIABLE_FORBIDDEN', role);
+  }
+  const key = variables.find(item => item.name === PROVIDER_KEY);
+  check(credential === 'absent' ? !key : key !== undefined, credential === 'absent' ? 'LIVE_VALIDATION_HOSTED_CREDENTIAL_PRESENT' : 'LIVE_VALIDATION_PROVIDER_KEY_REQUIRED');
+  check(!key || key.isSealed === true, 'LIVE_VALIDATION_RAILWAY_PROVIDER_KEY_MUST_BE_SEALED');
+  check(credential === 'absent' || variables.some(item => item.name === ALLOWANCE), 'LIVE_VALIDATION_HOSTED_ALLOWANCE_EXCEEDED');
+
+  for (const item of instances) {
+    const role = roleOf(target, item.serviceId);
+    // Of two replicas only one would know the run.
+    check(item.restartPolicyType === 'NEVER' && !item.cronSchedule && item.sleepApplication !== true && [undefined, null, 1].includes(item.numReplicas), 'LIVE_VALIDATION_RUNTIME_POLICY_INVALID', role);
+    // A railway.json of the repository would replace everything that is compared below. See the runbook.
+    check(item.usesConfigAsCode === false, 'LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE', role);
+    check(matchesHostedBuild(HOSTED_SERVICE_BUILDS[role], item), 'LIVE_VALIDATION_INVENTORY_BUILD_INVALID', role);
+    check(role === 'postgres' ? [HOSTED_POSTGRES_IMAGE, 'docker.io/library/' + HOSTED_POSTGRES_IMAGE].includes(item.source?.image) && !item.source.repo : item.source?.repo === target.repository && !item.source.image,
+      'LIVE_VALIDATION_INVENTORY_SOURCE_INVALID', role);
+    const domains = [...item.domains.serviceDomains, ...item.domains.customDomains].filter(domain => !domain.deletedAt).map(domain => domain.domain);
+    check(role === 'ingress' ? domains.length === 1 && domains[0] === new URL(target.publicOrigin).hostname : domains.length === 0,
+      'LIVE_VALIDATION_INVENTORY_PUBLIC_ROUTE_FORBIDDEN', role);
+    check(!owned[role] || !required.includes(role) || item.activeDeployments.some(deployment => deployment.id === owned[role] && deployment.deploymentStopped !== true), 'LIVE_VALIDATION_ACTIVE_DEPLOYMENT_MISMATCH', role);
+  }
+  assertHostedDeployments(instances, target, owned);
+  return { services: roles.length, sealedProviderKey: key !== undefined };
+}
+
+/** Durable note of what this run started. It is written before each request whose reply could be lost. */
+function createJournal(file, base) {
+  let state = base;
+  const write = first => {
+    const temporary = first ? file : file + '.tmp';
+    const fd = openSync(temporary, 'wx', 0o600);
+    try { writeFileSync(fd, JSON.stringify(state) + '\n'); fsyncSync(fd); } finally { closeSync(fd); }
+    if (!first) renameSync(temporary, file);
+  };
+  try { write(true); } catch { requireHosted(false, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN'); }
+  return { read: () => state, update(change) { state = { ...state, ...change }; write(false); } };
+}
+export const HOSTED_JOURNAL = 'hosted-deployments.json';
+
+export function createRailwayHostedTopology({ api, target, profile, controllerSha, sourceSha256, candidateSha, credential, directory, sleep = delay, now = Date.now }) {
+  const required = ['guard', 'ingress', 'candidate', ...(profile.infrastructure.postgres ? ['postgres'] : [])];
+  const scope = { projectId: target.projectId, environmentId: target.environmentId };
+  const file = path.join(directory, HOSTED_JOURNAL);
+  const expected = { controllerSha, sourceSha256, deployments: undefined };
+  let journal;
+  /** The latest deployment of each service, whoever started it. */
+  const latestOf = data => new Map(nodes(data.environment.serviceInstances).map(item => [item.serviceId, item.latestDeployment ?? null]));
+  let earlier = new Map(); // As it was before this run deployed anything.
+  const inspect = async owned => {
+    const data = await api.send('inventory', scope);
+    if (!journal) earlier = latestOf(data);
+    const tcp = [];
+    for (const serviceId of Object.values(target.services)) tcp.push((await api.send('tcpProxies', { environmentId: target.environmentId, serviceId })).tcpProxies);
+    const inventory = assertHostedInventory(data, tcp, { target, required, credential, owned });
+    // Railway may not let an environment token read the workspace's rules. Then the result stays visibly unverified.
+    // The kind of a rule is only in its full settings, next to the address of a webhook, so those are not requested.
+    // A rule of this project is refused. One of the whole workspace needs a person who has looked at it.
+    let webhooks = 'UNVERIFIED'; let unreviewedNotificationRuleIds = [];
+    try {
+      const { notificationRules } = await api.send('notificationRules', { workspaceId: data.project.workspaceId, projectId: target.projectId });
+      requireHosted(notificationRules.every(rule => !rule.projectId), 'LIVE_VALIDATION_HOSTED_WEBHOOK_FORBIDDEN');
+      unreviewedNotificationRuleIds = notificationRules.map(rule => rule.id).filter(id => !target.reviewedNotificationRuleIds.includes(id));
+      webhooks = unreviewedNotificationRuleIds.length ? 'UNREVIEWED' : 'NONE';
+    } catch (error) { if (![UNAVAILABLE, DENIED].includes(error.code)) throw error; }
+    requireHosted(credential === 'absent' || webhooks === 'NONE', 'LIVE_VALIDATION_HOSTED_WEBHOOKS_UNVERIFIED');
+    return { ...inventory, webhooks, unreviewedNotificationRuleIds };
+  };
+  function assertOwned(deployment, role, id) {
+    requireHosted(deployment?.id === id && deployment.projectId === target.projectId && deployment.environmentId === target.environmentId
+      && deployment.serviceId === target.services[role], 'LIVE_VALIDATION_DEPLOYMENT_TARGET_MISMATCH', role);
+    const meta = typeof deployment.meta === 'string' ? JSON.parse(deployment.meta) : deployment.meta;
+    requireHosted(role === 'postgres' || !meta?.commitHash || meta.commitHash === controllerSha && meta.repo === target.repository, 'LIVE_VALIDATION_DEPLOYMENT_SHA_MISMATCH', role);
+    return { ...deployment, meta };
+  }
+  async function deploy(role) {
+    const { attempts } = journal.read();
+    journal.update({ attempts: { ...attempts, [role]: { before: earlier.get(target.services[role])?.id ?? null, atMs: now() } } });
+    const { serviceInstanceDeployV2: id } = await api.send('deploy', { environmentId: target.environmentId, serviceId: target.services[role],
+      ...(role === 'postgres' ? {} : { commitSha: controllerSha }) }).catch(error => {
+      if (error.code === DENIED) journal.update({ attempts }); // A refused request has started nothing.
+      throw error;
+    });
+    requireHosted(UUID.test(id ?? ''), 'LIVE_VALIDATION_DEPLOYMENT_ID_INVALID', role);
+    journal.update({ deployments: { ...journal.read().deployments, [role]: id } });
+  }
+  // "Stopped" also holds for a deployment that has no instance yet. One that is still on its way has to be cancelled.
+  const terminated = deployment => deployment.deploymentStopped === true && !PENDING.includes(deployment.status) || ['REMOVED', 'FAILED', 'SKIPPED', 'CRASHED'].includes(deployment.status);
+  async function settled(role, signal) {
+    const id = journal.read().deployments[role];
+    for (const deadline = now() + BUILD_TIMEOUT_MS; ; await sleep(5_000, undefined, { signal })) {
+      const deployment = assertOwned((await api.send('deployment', { id })).deployment, role, id);
+      if (deployment.status === 'SUCCESS' && deployment.deploymentStopped === false) {
+        requireHosted(role === 'postgres' || deployment.meta?.commitHash === controllerSha, 'LIVE_VALIDATION_DEPLOYMENT_SHA_MISMATCH', role);
+        return;
+      }
+      requireHosted(!terminated(deployment), 'LIVE_VALIDATION_DEPLOYMENT_FAILED', role);
+      requireHosted(now() < deadline, 'LIVE_VALIDATION_DEPLOYMENT_NOT_READY', role);
+    }
+  }
+  /** Wait for several services. The first one that fails ends the waiting for the others as well. */
+  async function settleAll(services, signal) {
+    const failure = new AbortController(); const either = signal ? AbortSignal.any([signal, failure.signal]) : failure.signal;
+    await Promise.all(services.map(role => settled(role, either).catch(error => { failure.abort(); throw error; })));
+  }
+  async function terminate(role, id) {
+    let deadline = now() + STOP_TIMEOUT_MS;
+    for (let asked = false; ; await sleep(3_000)) {
+      // The platform may be silent for longer than one read is repeated. Giving up would leave the service running.
+      const read = await api.send('deployment', { id }).catch(error => { if (error.code !== UNAVAILABLE || now() >= deadline) throw error; });
+      if (!read) continue;
+      const deployment = assertOwned(read.deployment, role, id);
+      if (terminated(deployment)) return;
+      if (!asked) deadline = now() + STOP_TIMEOUT_MS; // An outage does not use up the time for stopping.
+      requireHosted(now() < deadline, 'LIVE_VALIDATION_CLEANUP_STOP_READBACK_FAILED', role);
+      const operation = deployment.status !== 'DEPLOYING' && PENDING.includes(deployment.status) ? 'cancel' : 'stop';
+      await api.send(operation, { id }).catch(() => { /* The readback decides, not the reply. */ });
+      asked = true;
+    }
+  }
+  /** Stop only journaled deployments, then require that nothing is active. Usable again after an interrupted cleanup. */
+  async function stop() {
+    if (!journal && !existsSync(file)) return { status: 'PASS', stopped: [], failures: [] };
+    const state = journal?.read() ?? JSON.parse(readFileSync(file, 'utf8'));
+    requireHosted(state.resourcesSha256 === hostedResourcesSha256(target) && state.controllerSha === controllerSha, 'LIVE_VALIDATION_CLEANUP_STATE_INVALID');
+    const failures = []; const stopped = [];
+    for (const [role, id] of Object.entries(state.deployments)) {
+      try { await terminate(role, id); stopped.push(role); } catch (error) { failures.push(`${role}:${hostedCode(error)}`); }
+    }
+    // Only what still runs matters now. The provider key, for example, may be gone by the time of a later cleanup.
+    let latest;
+    try {
+      const data = await api.send('inventory', scope);
+      latest = latestOf(data);
+      assertHostedDeployments(assertHostedScope(data, target), target);
+    } catch (error) { failures.push(`environment:${hostedCode(error)}`); }
+    // A reply that was lost can hide a deployment. It is not adopted, because nothing proves its owner. It can also
+    // appear later. So it counts as settled once a newer deployment of its service has ended, for example because the
+    // operator removed it, or once nothing that the request started could still run.
+    for (const [role, { before, atMs }] of Object.entries(state.attempts).filter(([name]) => !state.deployments[name])) {
+      const deployment = latest?.get(target.services[role]);
+      const ended = latest && (deployment && deployment.id !== before ? terminated(deployment) : now() - atMs > LOST_REQUEST_MS);
+      if (!ended) failures.push(`${role}:LIVE_VALIDATION_CLEANUP_DEPLOYMENT_OUTCOME_UNKNOWN`);
+    }
+    return { status: failures.length ? 'FAIL' : 'PASS', stopped, failures };
+  }
+  return Object.freeze({
+    kind: 'railway', expected, inspect, stop,
+    /** Keep the identifier of an admitted run where a later cleanup finds it. */
+    note: change => journal.update(change),
+    async start({ signal } = {}) {
+      const inventory = await inspect({});
+      journal = createJournal(file, { version: 1, resourcesSha256: hostedResourcesSha256(target), controllerSha, candidateSha, inventory, attempts: {}, deployments: {} });
+      const { variableCollectionUpsert } = await api.send('variables', { input: { ...scope, serviceId: target.services.candidate, replace: false, skipDeploys: true,
+        variables: { ARCANOS_VALIDATION_CANDIDATE_SHA: candidateSha, ARCANOS_VALIDATION_PROFILE: profile.id } } });
+      requireHosted(variableCollectionUpsert === true, 'LIVE_VALIDATION_BINDING_WRITE_FAILED');
+      // The candidate resolves the names of the others at boot, so it starts last.
+      for (const role of required.filter(item => item !== 'candidate')) { signal?.throwIfAborted(); await deploy(role); }
+      await settleAll(required.filter(item => item !== 'candidate'), signal);
+      await deploy('candidate');
+      await settleAll(['candidate'], signal);
+      const { deployments } = journal.read();
+      await inspect(deployments);
+      expected.deployments = Object.fromEntries(['guard', 'ingress', 'candidate'].map(role => [role, { ...scope, serviceId: target.services[role], deploymentId: deployments[role] }]));
+      return { origin: target.publicOrigin, environment: inventory };
+    },
+    async restart(role) {
+      const id = journal.read().deployments[role];
+      assertOwned((await api.send('deployment', { id })).deployment, role, id);
+      requireHosted((await api.send('restart', { id })).deploymentRestart === true, 'LIVE_VALIDATION_HOSTED_RESTART_FAILED');
+    }
+  });
+}
