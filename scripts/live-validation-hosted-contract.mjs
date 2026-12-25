@@ -62,6 +62,13 @@ export function assertRemoteRehearsalEnvironment(environment) {
   assertValidationRoleCredentials('hosted', Object.fromEntries(names.map(name => [name, ''])));
 }
 
+/** The controller and an external connection must agree on the same one-shot plan. */
+export function hostedPlanDigest({ pr, controllerSha, targetSha256, profile, profileSha256, attempt, stage, clientScope }) {
+  return validationHash({ version: 'arcanos-hosted-plan/v1', prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha, treeSha: pr.treeSha,
+    controllerRevision: controllerSha, target: 'railway', targetSha256, profile: { id: profile.id, version: profile.version, sha256: profileSha256 },
+    limits: { ...profile.limits }, attempt, ...stage, ...clientScope });
+}
+
 const INVALID = 'LIVE_VALIDATION_HOSTED_PROFILE_INVALID';
 const plain = value => value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
 // Each check receives the value and its path, and throws the path of the first field that does not match.

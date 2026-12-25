@@ -16,10 +16,11 @@ import { validationHash } from './live-validation-bootstrap.mjs';
 import { createLiveValidationGitHubApi, readTrustedRunnerGitState } from './live-validation-controller.mjs';
 import { cleanHostedClient, createHostedDriver, createRemoteRehearsalDriver, hostedEvaluator } from './live-validation-hosted-acceptance.mjs';
 import { hostedTrustedSourceSha256 } from './live-validation-hosted-build.mjs';
-import { assertRemoteRehearsalEnvironment, HOSTED_REHEARSAL_KINDS, HOSTED_REHEARSALS, requireHosted } from './live-validation-hosted-contract.mjs';
+import { assertRemoteRehearsalEnvironment, hostedPlanDigest, HOSTED_REHEARSAL_KINDS, HOSTED_REHEARSALS, requireHosted } from './live-validation-hosted-contract.mjs';
 import { createLocalHostedTopology } from './live-validation-hosted-local.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
-import { createHostedRailwayApi, createRailwayHostedTopology, HOSTED_JOURNAL } from './live-validation-hosted-railway.mjs';
+import { assertHostedSandboxTarget, createHostedRailwayApi, createHostedSandboxOperator, createRailwayHostedTopology, HOSTED_JOURNAL } from './live-validation-hosted-railway.mjs';
+import { sandboxRequest } from './live-validation-hosted-sandbox.mjs';
 import { runHostedValidation } from './live-validation-hosted-run.mjs';
 import { HOSTED_ENVIRONMENT_NAME, HOSTED_PROJECT_NAME, HOSTED_SERVICE_NAMES, HOSTED_TARGET_VERSION, hostedTargetSha256, validateHostedTarget } from './live-validation-hosted-target.mjs';
 import { callHosted, createHostedControllerKey, hostedCode, hostedPublicKeyOf, openHostedMessage, persistHosted, readHostedPrivateKey, readHostedPublicKey,
@@ -44,6 +45,7 @@ const HOSTED_RAILWAY_ESTIMATE = Object.freeze({ basis: 'prices of December 2026,
 export function parseHostedArguments(argv) {
   const fields = { '--pr': 'prNumber', '--commit-sha': 'commitSha', '--target': 'target', '--domain': 'domain', '--profile': 'profile', '--attempt': 'attempt', '--rehearsal': 'rehearsal',
     '--candidate-dir': 'candidateDirectory', '--evidence-dir': 'evidenceDirectory', '--operator-dir': 'operatorDirectory', '--postgres-bin': 'postgresBin', '--windows-python': 'windowsPython', '--driver-python': 'driverPython',
+    '--controller-sandbox': 'sandboxId', '--operator-workspace': 'workspaceId',
     '--authorize-plan': 'authorization', '--max-spend-micro-usd': 'maxSpendMicroUsd', '--max-provider-requests': 'maxRequests', '--rehearsal-receipts': 'rehearsalReceipts' };
   const switches = { '--plan-only': 'planOnly', '--offline-only': 'offlineOnly', '--rehearse': 'rehearse', '--connect': 'connect', '--inspect': 'inspect', '--cleanup': 'cleanup',
     '--remote-python': 'remotePython' };
@@ -67,6 +69,7 @@ export function parseHostedArguments(argv) {
   };
   count('prNumber', 1_000_000_000); count('attempt', 100); count('maxSpendMicroUsd', 1_000_000_000); count('maxRequests', 1_000);
   args.attempt ??= 1;
+  requireHosted(!args.sandboxId && !args.workspaceId || args.sandboxId && args.workspaceId && args.remotePython, INVALID, 'sandbox');
   requireHosted(args.prNumber && args.target === 'railway' && (!args.commitSha || SHA.test(args.commitSha)) && (!args.authorization || HASH.test(args.authorization))
     && [args.planOnly, args.offlineOnly, args.authorization, args.connect, args.inspect, args.cleanup].filter(Boolean).length <= 1, INVALID);
   requireHosted(Boolean(args.offlineOnly) === Boolean(args.rehearse) && (!args.rehearsal || args.rehearse && HOSTED_REHEARSAL_KINDS.includes(args.rehearsal)), INVALID, 'rehearse');
@@ -136,9 +139,10 @@ export function unlockControllerKey(text, passphrase) {
   } catch { return requireHosted(false, 'LIVE_VALIDATION_HOSTED_CONTROLLER_KEY_INVALID'); }
 }
 /** The controller's own key and the environment-scoped Railway token. Neither can read or create a provider key. */
-async function readOperatorCredentials(directory, checkouts, target, ask) {
+async function readOperatorCredentials(directory, checkouts, target, ask, sandboxId) {
   const locked = readOperatorFile(directory, 'controller.key', checkouts);
-  const [passphrase, token] = await ask([ASK_KEY, ASK_RAILWAY]);
+  const [passphrase, token] = await ask(sandboxId ? [ASK_KEY] : [ASK_KEY, ASK_RAILWAY]);
+  requireHosted(!sandboxId || token === undefined, 'LIVE_VALIDATION_SANDBOX_SCOPE_INVALID');
   const privateKey = unlockControllerKey(locked, passphrase);
   requireHosted(hostedPublicKeyOf(privateKey) === target.controllerPublicKey, 'LIVE_VALIDATION_HOSTED_CONTROLLER_KEY_INVALID');
   return { privateKey, token };
@@ -286,6 +290,12 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
   const checkouts = [root, ...(candidate ? [candidate] : [])];
   const target = args.operatorDirectory ? readTarget(args.operatorDirectory, checkouts) : null;
   const targetSha256 = target ? hostedTargetSha256(target) : null;
+  const { sandboxId, workspaceId } = args;
+  if (sandboxId) {
+    assertHostedSandboxTarget(target, workspaceId, sandboxId);
+    requireHosted(environment.RAILWAY_SANDBOX_ID === sandboxId && environment.RAILWAY_PROJECT_ID === target.projectId
+      && environment.RAILWAY_ENVIRONMENT_ID === target.environmentId, 'LIVE_VALIDATION_SANDBOX_SCOPE_INVALID');
+  }
   const directory = evidenceDirectory(args.evidenceDirectory, root, candidate);
 
   const { limits } = profile;
@@ -294,10 +304,9 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
   const stages = [...kinds.map(rehearsal => ({ mode: 'rehearsal', rehearsal })), { mode: 'paid', rehearsal: null }]
     .filter(stage => profile.modes.includes(stage.mode) && (!args.remotePython || HOSTED_REHEARSALS.includes(stage.rehearsal)));
   const missing = [...(trusted ? [] : ['Commit the controller checkout. A plan names one exact controller commit.']), ...(target ? [] : ['Name the operator directory with the target file of the isolated Railway project (--operator-dir).'])];
-  const clientScope = args.remotePython ? { clientScope: profile.rehearsalDriver } : {};
+  const clientScope = args.remotePython ? { clientScope: profile.rehearsalDriver, ...(sandboxId ? { sandboxId, workspaceId } : {}) } : {};
   const plans = stages.map(stage => ({ ...stage, ...clientScope, attempt: args.attempt, maxSpendMicroUsd: stage.mode === 'paid' ? limits.maxSpendMicroUsd : 0,
-    planSha256: missing.length ? null : validationHash({ version: 'arcanos-hosted-plan/v1', prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha, treeSha: pr.treeSha, controllerRevision: trusted.head, target: 'railway',
-      targetSha256, profile: { id: profile.id, version: profile.version, sha256: profileSha256 }, limits: { ...limits }, attempt: args.attempt, ...stage, ...clientScope }) }));
+    planSha256: missing.length ? null : hostedPlanDigest({ pr, controllerSha: trusted.head, targetSha256, profile, profileSha256, attempt: args.attempt, stage, clientScope }) }));
 
   // Both report files are taken before anything runs. A result must not be lost because an earlier report is in its place.
   const jsonFile = path.join(directory, 'hosted-live-validation.json'); const markdownFile = path.join(directory, 'hosted-live-validation.md');
@@ -369,14 +378,17 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
       // The files are hashed as Git stores them, because that is what Railway builds.
       const sourceSha256 = hostedTrustedSourceSha256(name => git(root, ['cat-file', 'blob', `${trusted.head}:${name}`], 'buffer'));
       const client = createClient(); const stage = { mode: plan.mode, rehearsal: plan.rehearsal }; const runDirectory = directoryOf('railway', stage);
-      const { privateKey, token } = await readOperatorCredentials(args.operatorDirectory, checkouts, target, askOperator);
-      const topology = createRailway({ api: createApi({ token }), target, profile, controllerSha: trusted.head, sourceSha256, candidateSha: pr.commitSha, credential: paid ? 'sealed' : 'absent', directory: runDirectory });
+      const { privateKey, token } = await readOperatorCredentials(args.operatorDirectory, checkouts, target, askOperator, sandboxId);
+      const options = { target, profile, controllerSha: trusted.head, sourceSha256, candidateSha: pr.commitSha, credential: paid ? 'sealed' : 'absent', directory: runDirectory };
+      const topology = sandboxId ? createHostedSandboxOperator({ ...options, sandboxId, workspaceId,
+        request: sandboxRequest({ directory, privateKey, planSha256: plan.planSha256 }) }) : createRailway({ ...options, api: createApi({ token }) });
       // Reads only. Whatever is wrong with the environment, or with the arguments above, must not use up the authorization.
       await topology.inspect({});
       await assertCurrentHead(signal);
       planSha256 = plan.planSha256;
       claimPaidPlan(planSha256, dependencies.claimDirectory);
-      notify(JSON.stringify({ status: 'DEPLOYING', runDirectory, cleanup: 'If this command is interrupted, repeat it with --cleanup --evidence-dir and this directory.' }));
+      notify(JSON.stringify({ status: 'DEPLOYING', runDirectory, cleanup: sandboxId ? 'Continue signed operator steps through cleanup. Reconcile any missing replies against the deployment journal.'
+        : 'If this command is interrupted, repeat it with --cleanup --evidence-dir and this directory.' }));
       const receipt = await execute({ stage, plan: planSha256, topologyKind: 'railway', topology, client, priorRuns, privateKey, controllerSha: trusted.head });
       code = receipt.status === 'BLOCKED' ? receipt.code : 'LIVE_VALIDATION_EXECUTION_COMPLETE';
     }

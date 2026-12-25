@@ -384,7 +384,8 @@ arguments, build inputs, shell history and logs.
    using `ARCANOS_VALIDATION_CONTROLLER_PUBLIC_KEY` with `skipDeploys: true`.
    Check the pinned sources, effective Dockerfiles, start commands and restart
    policies. If the controller changed, connect the reviewed sources as below
-   before starting. Require `--inspect` to report `usableFor: rehearsal`.
+   before starting. Require the selected connection's inspection to report
+   `usableFor: rehearsal`.
 4. Run the controller on the remote host. Replace the variables below with
    reviewed non-secret values. Use fresh output directories outside the checkout.
 
@@ -395,7 +396,7 @@ node scripts/validate-live.mjs "${selection[@]}" --plan-only --evidence-dir "$PL
 node scripts/validate-live.mjs "${selection[@]}" --authorize-plan "$DIGEST" --evidence-dir "$RUN_DIR"
 ```
 
-The execution reads two protected lines, the controller passphrase and then
+The project-token path reads two protected lines, the controller passphrase and then
 the Railway **project token scoped to this exact environment**. Use a secret
 manager feeding stdin or a masked terminal on the isolated host. Never paste
 either value into chat. A trusted Codex session can launch the authorized command
@@ -406,6 +407,44 @@ and executes no candidate code. Use the exact normal, maximum and interrupted
 digests in order, one at a time. Check the signed receipt, revision, ledger,
 and cleanup after each. A failed attempt stays consumed. A separately authorized
 corrective run uses `--attempt 2` for both planning and execution.
+
+#### Railway sandbox with an authenticated Codex connection
+
+When the connection can manage deployments directly, a provider-free run can
+keep **all** Railway credentials outside the VM. This is an explicit choice
+before planning. A rejected token never switches to a different credential.
+Use an isolated Railway sandbox with automatic destruction after at most 20
+idle minutes. Put the trusted checkout in `/validation/source`, Node in
+`/validation/node-v24.18.1-linux-x64` and the protected operator directory in
+memory. Use the public resource inventory pinned in the Railway adapter.
+The operator must verify all IDs and that there are no applicable notifications.
+
+1. Add `--controller-sandbox "$RAILWAY_SANDBOX_ID" --operator-workspace "$WORKSPACE_ID"`
+   to **both** commands above. Plan first. Verify the controller revision,
+   candidate head, base and tree, profile, limits and the three zero-cost plans.
+2. In the trusted Codex execution environment use the same clean controller
+   checkout and an authenticated Railway CLI with `api` and `sandbox exec`.
+   In a fresh private directory outside the checkout, prepare a public-only
+   JSON file for one approved plan. Its fields are `target` (the reviewed
+   target object), `workspaceId`, `sandboxId`, `controllerSha`, `profileId`,
+   `pr` (with `prNumber`, `commitSha`, `baseSha`, `treeSha`), `rehearsal`,
+   `attempt` and `planSha256`. Inspect with
+   `node scripts/live-validation-hosted-sandbox.mjs inspect "$SPEC"`.
+3. Start the authorized command detached in the VM with a bounded timeout,
+   `--evidence-dir "/dev/shm/$DIGEST"` and only the passphrase on protected
+   stdin. From the authenticated session repeat
+   `node scripts/live-validation-hosted-sandbox.mjs step "$SPEC"`
+   until `done`. This requires an available operator connection throughout
+   deployment and cleanup. No user terminal, local daemon or inbound management
+   endpoint is required. The connection checks the signature and plan on each
+   request, records nonces and deployment IDs, and returns only the requested
+   API fields through sandbox exec. It cannot sign an admission.
+4. Keep servicing cleanup even on a failed step. Compare the signed receipt and
+   deployment journal with the connection's IDs and Railway readback. If either
+   side disappears, reconcile the IDs before any further run. Cancel pending or
+   stop running deployments only after confirming ownership. Do not adopt a
+   deployment after a lost reply, retry a mutation, or treat a timeout as
+   cleanup. Destroy the VM after evidence export and verify its absence.
 
 The trusted launcher starts the Python process as a separate user before
 dropping privileges. Only a signed, one-use command for an admitted rehearsal

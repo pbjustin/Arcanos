@@ -9,8 +9,9 @@ import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, w
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { HostedContractError, requireHosted } from './live-validation-hosted-contract.mjs';
-import { HOSTED_LEDGER_PATH, HOSTED_POSTGRES_IMAGE, HOSTED_SERVICE_BUILDS, HOSTED_SERVICE_NAMES, hostedResourcesSha256 } from './live-validation-hosted-target.mjs';
+import { HOSTED_LEDGER_PATH, HOSTED_POSTGRES_IMAGE, HOSTED_SERVICE_BUILDS, HOSTED_SERVICE_NAMES, hostedResourcesSha256, validateHostedTarget } from './live-validation-hosted-target.mjs';
 import { hostedCode } from './live-validation-hosted-wire.mjs';
+import { validationHash } from './live-validation-bootstrap.mjs';
 
 const ENDPOINT = 'https://backboard.railway.com/graphql/v2';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -26,9 +27,7 @@ const LOST_REQUEST_MS = 7_200_000;
 /** A deployment in one of these states does not run yet, but it will. */
 const PENDING = ['QUEUED', 'BUILDING', 'INITIALIZING', 'WAITING', 'NEEDS_APPROVAL', 'DEPLOYING'];
 const DEPLOYMENT = 'id projectId environmentId serviceId status deploymentStopped meta';
-/** Every document that this adapter can send. A test checks each one against a recorded copy of Railway's schema. */
-export const HOSTED_RAILWAY_DOCUMENTS = Object.freeze({
-  inventory: `query HostedInventory($projectId:String!,$environmentId:String!){projectToken{projectId environmentId}
+const INVENTORY = `
     project(id:$projectId){id name workspaceId deletedAt isPublic prDeploys botPrEnvironments environments(first:10){pageInfo{hasNextPage} edges{node{id name}}}}
     environment(id:$environmentId){id name projectId deletedAt isEphemeral
       serviceInstances(first:50){pageInfo{hasNextPage} edges{node{serviceId serviceName environmentId deletedAt restartPolicyType cronSchedule sleepApplication numReplicas usesConfigAsCode hasEverDeployed source{repo image}
@@ -36,7 +35,12 @@ export const HOSTED_RAILWAY_DOCUMENTS = Object.freeze({
         latestDeployment{${DEPLOYMENT}} activeDeployments{${DEPLOYMENT}} domains{serviceDomains{domain deletedAt} customDomains{domain deletedAt}}}}}
       deploymentTriggers(first:50){pageInfo{hasNextPage} edges{node{id serviceId}}}
       volumeInstances(first:50){pageInfo{hasNextPage} edges{node{volumeId serviceId mountPath deletedAt}}}
-      variables(first:200){pageInfo{hasNextPage} edges{node{name serviceId isSealed}}}}}`,
+      variables(first:200){pageInfo{hasNextPage} edges{node{name serviceId isSealed}}}}}`;
+/** Every document that this adapter can send. A test checks each one against a recorded copy of Railway's schema. */
+export const HOSTED_RAILWAY_DOCUMENTS = Object.freeze({
+  inventory: `query HostedInventory($projectId:String!,$environmentId:String!){projectToken{projectId environmentId}${INVENTORY}`,
+  sandboxInventory: `query HostedSandbox($projectId:String!,$environmentId:String!,$sandboxId:String!){
+    sandbox(id:$sandboxId,environmentId:$environmentId){id environmentId status networkIsolation privateDomain domains{port} destroyAfterIdleMinutes}${INVENTORY}`,
   tcpProxies: 'query HostedTcp($environmentId:String!,$serviceId:String!){tcpProxies(environmentId:$environmentId,serviceId:$serviceId){id deletedAt}}',
   notificationRules: 'query HostedRules($workspaceId:String!,$projectId:String!){notificationRules(workspaceId:$workspaceId,projectId:$projectId){id projectId}}',
   deployment: `query HostedDeployment($id:String!){deployment(id:$id){${DEPLOYMENT}}}`,
@@ -133,10 +137,19 @@ function assertHostedManifest(meta, role, finished) {
   check(matchesHostedPolicy(actual) && (regions.length ? regions.length === 1 && regions[0].numReplicas === 1 : actual.numReplicas === 1), 'LIVE_VALIDATION_RUNTIME_POLICY_INVALID');
 }
 /** The token, the project and the environment have to be the reviewed ones, with exactly the reviewed services. */
-function assertHostedScope({ projectToken, project, environment }, target) {
+function assertHostedScope({ projectToken, project, environment, sandbox }, target, sandboxId) {
   const check = requireHosted;
-  check(projectToken?.projectId === target.projectId && projectToken.environmentId === target.environmentId, 'LIVE_VALIDATION_RAILWAY_TOKEN_SCOPE_INVALID');
+  if (sandboxId) {
+    // No credential is delegated to this controller. Railway must independently confirm its exact isolated VM.
+    check(projectToken === undefined && sandbox?.id === sandboxId && sandbox.environmentId === target.environmentId
+      && sandbox.status === 'RUNNING' && sandbox.networkIsolation === 'ISOLATED' && sandbox.privateDomain === null
+      && Array.isArray(sandbox.domains) && sandbox.domains.length === 0 && Number.isSafeInteger(sandbox.destroyAfterIdleMinutes)
+      && sandbox.destroyAfterIdleMinutes >= 1 && sandbox.destroyAfterIdleMinutes <= 20, 'LIVE_VALIDATION_SANDBOX_SCOPE_INVALID');
+    assertHostedSandboxTarget(target, project?.workspaceId, sandboxId);
+  } else check(projectToken?.projectId === target.projectId && projectToken.environmentId === target.environmentId, 'LIVE_VALIDATION_RAILWAY_TOKEN_SCOPE_INVALID');
   const environments = nodes(project?.environments);
+  if (sandboxId) check(environments.length === 1 && environments[0].id === target.environmentId
+    && environments[0].name === target.environmentName, 'LIVE_VALIDATION_SANDBOX_SCOPE_INVALID');
   check(project.id === target.projectId && project.name === target.projectName && !project.deletedAt && project.isPublic === false && environment?.id === target.environmentId
     && environment.name === target.environmentName && environment.projectId === target.projectId && !environment.deletedAt && environment.isEphemeral === false
     && environments.every(item => item.name !== 'production' || item.id !== target.environmentId), 'LIVE_VALIDATION_INVENTORY_TARGET_MISMATCH');
@@ -155,9 +168,9 @@ function assertHostedDeployments(instances, target, owned = {}) {
   }
 }
 /** Compare the complete environment with the target. Names, states and commands only, never the value of a variable. */
-function assertHostedInventory(data, tcp, { target, required, credential, owned = {} }) {
+function assertHostedInventory(data, tcp, { target, required, credential, owned = {}, sandboxId }) {
   const check = (condition, code, field) => requireHosted(condition, code, field);
-  const instances = assertHostedScope(data, target);
+  const instances = assertHostedScope(data, target, sandboxId);
   const { project, environment } = data;
   check(project.prDeploys === false && project.botPrEnvironments === false && nodes(environment.deploymentTriggers).length === 0, 'LIVE_VALIDATION_AUTODEPLOY_FORBIDDEN');
 
@@ -206,7 +219,30 @@ function createJournal(file, base) {
 }
 export const HOSTED_JOURNAL = 'hosted-deployments.json';
 
-export function createRailwayHostedTopology({ api, target, profile, controllerSha, sourceSha256, candidateSha, credential, directory, sleep = delay, now = Date.now }) {
+// The OAuth operator can manage only the reviewed resources, even if its login can see other projects.
+// Rotate this public resource digest only after independent review of the actual Railway inventory.
+const SANDBOX_RESOURCES = 'b64af9fe67e344699e12f791b567d847f1191e6028a46e1bac6d9181bb4d6ce5'; // gitleaks:allow -- public resource digest
+export function assertHostedSandboxTarget({ projectId, environmentId, services, ledgerVolumeId, publicOrigin }, workspaceId, sandboxId) {
+  requireHosted(UUID.test(sandboxId) && validationHash({ projectId, environmentId, services, ledgerVolumeId, publicOrigin, workspaceId }) === SANDBOX_RESOURCES,
+    'LIVE_VALIDATION_SANDBOX_SCOPE_INVALID');
+}
+/** Direct OAuth management on the authenticated operator side. Never a fallback from a refused token. */
+export function createHostedSandboxOperator({ workspaceId, sandboxId, request, ...options }) {
+  const target = validateHostedTarget(options.target);
+  assertHostedSandboxTarget(target, workspaceId, sandboxId);
+  requireHosted(options.credential === 'absent' && options.profile.rehearsalDriver === 'railway-python' && target.reviewedNotificationRuleIds?.length === 0,
+    'LIVE_VALIDATION_SANDBOX_SCOPE_INVALID');
+  const api = Object.freeze({ async send(name, variables) {
+    requireHosted(['inventory', 'deployment', 'notificationRules', 'tcpProxies', 'variables', 'deploy', 'restart', 'stop', 'cancel'].includes(name),
+      'LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN');
+    const action = name === 'inventory' ? 'sandboxInventory' : name;
+    return request(action, name === 'inventory' ? { ...variables, sandboxId } : variables);
+  } });
+  return railwayTopology({ ...options, target, api }, sandboxId);
+}
+
+export const createRailwayHostedTopology = options => railwayTopology(options);
+function railwayTopology({ api, target, profile, controllerSha, sourceSha256, candidateSha, credential, directory, sleep = delay, now = Date.now }, sandboxId) {
   const required = ['guard', 'ingress', 'candidate', ...(profile.infrastructure.postgres ? ['postgres'] : [])];
   const scope = { projectId: target.projectId, environmentId: target.environmentId };
   const file = path.join(directory, HOSTED_JOURNAL);
@@ -218,15 +254,16 @@ export function createRailwayHostedTopology({ api, target, profile, controllerSh
   /** What this run started, also if another process wrote it down. */
   const readState = () => {
     const state = journal?.read() ?? JSON.parse(readFileSync(file, 'utf8'));
-    requireHosted(state.resourcesSha256 === hostedResourcesSha256(target) && state.controllerSha === controllerSha, 'LIVE_VALIDATION_CLEANUP_STATE_INVALID');
+    requireHosted(state.resourcesSha256 === hostedResourcesSha256(target) && state.controllerSha === controllerSha
+      && (!sandboxId || state.inventory?.sandboxId === sandboxId && state.candidateSha === candidateSha), 'LIVE_VALIDATION_CLEANUP_STATE_INVALID');
     return state;
   };
   const inspect = async owned => {
     const data = await api.send('inventory', scope);
     if (!journal) earlier = latestOf(data);
-    const tcp = [];
-    for (const serviceId of Object.values(target.services)) tcp.push((await api.send('tcpProxies', { environmentId: target.environmentId, serviceId })).tcpProxies);
-    const inventory = assertHostedInventory(data, tcp, { target, required, credential, owned });
+    const tcp = await Promise.all(Object.values(target.services).map(async serviceId =>
+      (await api.send('tcpProxies', { environmentId: target.environmentId, serviceId })).tcpProxies));
+    const inventory = assertHostedInventory(data, tcp, { target, required, credential, owned, sandboxId });
     // Nothing may be deployed while a webhook could report it to somebody else. A rule of this project is refused. One
     // of the whole workspace needs a person who has looked at it: its kind is only in its full settings, next to the
     // address of a webhook, so those are not requested. If Railway does not let an environment token read the rules,
@@ -239,10 +276,10 @@ export function createRailwayHostedTopology({ api, target, profile, controllerSh
       unreviewedNotificationRuleIds = notificationRules.map(rule => rule.id).filter(id => !reviewed?.includes(id));
       webhooks = unreviewedNotificationRuleIds.length ? 'UNREVIEWED' : reviewed ? 'NONE' : 'UNVERIFIED';
     } catch (error) {
-      if (error.code !== DENIED) throw error;
+      if (sandboxId || error.code !== DENIED) throw error;
       webhooks = reviewed ? 'REVIEWED_BY_OPERATOR' : 'UNVERIFIED';
     }
-    const inspection = { ...inventory, webhooks, unreviewedNotificationRuleIds };
+    const inspection = { ...inventory, webhooks, unreviewedNotificationRuleIds, ...(sandboxId ? { sandboxId } : {}) };
     // The refusal carries what was found, because a person has to see which rules to look at.
     if (['UNREVIEWED', 'UNVERIFIED'].includes(webhooks)) throw Object.assign(new HostedContractError('LIVE_VALIDATION_HOSTED_WEBHOOKS_UNVERIFIED'), { inspection });
     return inspection;
@@ -314,7 +351,7 @@ export function createRailwayHostedTopology({ api, target, profile, controllerSh
     try {
       const data = await api.send('inventory', scope);
       latest = latestOf(data);
-      assertHostedDeployments(assertHostedScope(data, target), target);
+      assertHostedDeployments(assertHostedScope(data, target, sandboxId), target);
     } catch (error) { failures.push(`environment:${hostedCode(error)}`); }
     // A reply that was lost can hide a deployment. It is not adopted, because nothing proves its owner. It can also
     // appear later. So it counts as settled once a newer deployment of its service has ended, for example because the
@@ -336,6 +373,7 @@ export function createRailwayHostedTopology({ api, target, profile, controllerSh
      * build. Repeat it for a new controller commit.
      */
     async connect() {
+      requireHosted(!sandboxId, 'LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN');
       const before = await api.send('inventory', scope); const known = latestOf(before);
       assertHostedDeployments(assertHostedScope(before, target), target);
       // With a repository, each pull request would get a copy of this environment.
@@ -363,7 +401,7 @@ export function createRailwayHostedTopology({ api, target, profile, controllerSh
      * the ingress, and there runs what this run deployed. Nothing else matters, because everything else may have changed.
      */
     async assertOwnEntrance() {
-      const ingress = assertHostedScope(await api.send('inventory', scope), target).find(item => item.serviceId === target.services.ingress);
+      const ingress = assertHostedScope(await api.send('inventory', scope), target, sandboxId).find(item => item.serviceId === target.services.ingress);
       const active = ingress.activeDeployments.filter(deployment => deployment.deploymentStopped !== true);
       requireHosted(hasOnlyReviewedDomain(ingress, target) && active.length === 1 && active[0].id === readState().deployments.ingress, 'LIVE_VALIDATION_HOSTED_ENTRANCE_NOT_OWNED');
     },
@@ -384,7 +422,11 @@ export function createRailwayHostedTopology({ api, target, profile, controllerSh
       return { origin: target.publicOrigin, environment: inventory };
     },
     async restart(role) {
-      const id = journal.read().deployments[role];
+      const id = readState().deployments[role];
+      if (sandboxId) {
+        requireHosted(role === 'guard' && readState().inventory.sandboxId === sandboxId, 'LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN');
+        await inspect(readState().deployments);
+      }
       assertOwned((await api.send('deployment', { id })).deployment, role, id);
       requireHosted((await api.send('restart', { id })).deploymentRestart === true, 'LIVE_VALIDATION_HOSTED_RESTART_FAILED');
     }

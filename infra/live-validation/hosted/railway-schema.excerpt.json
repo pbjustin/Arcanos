@@ -2,7 +2,9 @@
   "source": "https://backboard.railway.com/graphql/v2",
   "recordedOn": "2026-12-25",
   "objects": {
-    "Query": { "deployment(id:String!)": "Deployment!", "environment(id:String!,projectId:String)": "Environment!", "notificationRules(projectId:String,workspaceId:String!)": "[NotificationRule!]!", "project(id:String!)": "Project!", "projectToken": "ProjectToken!", "tcpProxies(environmentId:String!,serviceId:String!)": "[TCPProxy!]!" },
+    "Query": { "deployment(id:String!)": "Deployment!", "environment(id:String!,projectId:String)": "Environment!", "notificationRules(projectId:String,workspaceId:String!)": "[NotificationRule!]!", "project(id:String!)": "Project!", "projectToken": "ProjectToken!", "sandbox(environmentId:String!,id:String!)": "Sandbox", "tcpProxies(environmentId:String!,serviceId:String!)": "[TCPProxy!]!" },
+    "Sandbox": { "id": "ID!", "environmentId": "String!", "status": "SandboxStatus!", "networkIsolation": "SandboxNetworkIsolation!", "privateDomain": "String", "domains": "[SandboxDomain!]!", "destroyAfterIdleMinutes": "Int" },
+    "SandboxDomain": { "port": "Int!" },
     "ProjectToken": { "environmentId": "String!", "projectId": "String!" },
     "Project": { "botPrEnvironments": "Boolean!", "deletedAt": "DateTime", "environments(after:String,before:String,first:Int,isEphemeral:Boolean,last:Int,sort:SortOrder)": "ProjectEnvironmentsConnection!", "id": "ID!", "isPublic": "Boolean!", "name": "String!", "prDeploys": "Boolean!", "workspaceId": "String" },
     "ProjectEnvironmentsConnection": { "edges": "[ProjectEnvironmentsConnectionEdge!]!", "pageInfo": "PageInfo!" },

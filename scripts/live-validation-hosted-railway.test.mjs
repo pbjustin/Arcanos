@@ -5,12 +5,15 @@ import { registerHooks } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { initializeHostedOperatorDirectory, runHostedLiveValidation } from './live-validation-hosted-cli.mjs';
+import { validationHash } from './live-validation-bootstrap.mjs';
+import { initializeHostedOperatorDirectory, parseHostedArguments, runHostedLiveValidation } from './live-validation-hosted-cli.mjs';
+import { hostedPlanDigest } from './live-validation-hosted-contract.mjs';
+import { exchangeSandboxBatch, sandboxRequest } from './live-validation-hosted-sandbox.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
 import { createHostedRailwayApi, createRailwayHostedTopology, HOSTED_JOURNAL, HOSTED_RAILWAY_DOCUMENTS, HOSTED_SERVICE_VARIABLES } from './live-validation-hosted-railway.mjs';
 import { HOSTED_ENVIRONMENT_NAME, HOSTED_LEDGER_PATH, HOSTED_POSTGRES_IMAGE, HOSTED_PROJECT_NAME, HOSTED_SERVICE_BUILDS, HOSTED_SERVICE_NAMES, hostedTargetSha256, validateHostedTarget } from './live-validation-hosted-target.mjs';
 import { CANDIDATE_SHA, CONTROLLER_SHA, lessonDefinition, registryOf, scratch } from './live-validation-hosted-testkit.mjs';
-import { createHostedControllerKey } from './live-validation-hosted-wire.mjs';
+import { createHostedControllerKey, readHostedPrivateKey, sealHostedCommand } from './live-validation-hosted-wire.mjs';
 import { LIVE_VALIDATION_PRODUCTION_ENVIRONMENT_ID, LIVE_VALIDATION_PROJECT_ID, LIVE_VALIDATION_PROTECTED_RESOURCE_IDS } from './live-validation-target.mjs';
 import { HOSTED_ROLE_SETTINGS } from './start-live-validation-hosted.mjs';
 
@@ -85,6 +88,121 @@ function setup(t, { value = target(), paid = false, profile = HOSTED_PROFILES.ge
 }
 /** For the command line, which creates its own topology. Waiting takes no time here either. */
 const createUntimedTopology = options => { let time = 0; return createRailwayHostedTopology({ ...options, sleep: async ms => { time += ms; }, now: () => time }); };
+
+/** Load a private copy with a random test inventory pin. The real target identifiers stay outside the repository. */
+async function sandboxFixture(t, rehearsal = 'normal') {
+  const { privateKey, publicKey } = createHostedControllerKey();
+  const value = target({ controllerPublicKey: publicKey });
+  const { projectId, environmentId, services, ledgerVolumeId, publicOrigin } = value;
+  const sandboxId = randomUUID(); const workspaceId = randomUUID();
+  const pin = validationHash({ projectId, environmentId, services, ledgerVolumeId, publicOrigin, workspaceId });
+  const railwayModule = new URL('./live-validation-hosted-railway.mjs?' + pin, import.meta.url).href;
+  const sandboxModule = new URL('./live-validation-hosted-sandbox.mjs?' + pin, import.meta.url).href;
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      return next(context.parentURL === sandboxModule && specifier === './live-validation-hosted-railway.mjs' ? railwayModule : specifier, context);
+    },
+    load(url, context, next) {
+      if (url !== railwayModule) return next(url, context);
+      const source = readFileSync(new URL(url), 'utf8').replace(/const SANDBOX_RESOURCES = '[a-f0-9]{64}'/u, "const SANDBOX_RESOURCES = '" + pin + "'");
+      return { source, format: 'module', shortCircuit: true };
+    }
+  });
+  let createTopology; let createSession;
+  try {
+    ({ createHostedSandboxOperator: createTopology } = await import(railwayModule));
+    ({ createSandboxOperatorSession: createSession } = await import(sandboxModule));
+  } finally { hooks.deregister(); }
+  const railway = createRailway(value); railway.state.project.workspaceId = workspaceId;
+  const sandbox = { id: sandboxId, environmentId, status: 'RUNNING', networkIsolation: 'ISOLATED', privateDomain: null, domains: [], destroyAfterIdleMinutes: 15 };
+  const profile = HOSTED_PROFILES.get('core-daemon-foundation'); const profileSha256 = HOSTED_PROFILES.digest(profile.id);
+  const pr = { prNumber: 10, commitSha: CANDIDATE_SHA, baseSha: 'b'.repeat(40), treeSha: 'd'.repeat(40) };
+  const spec = { target: value, sandboxId, workspaceId, controllerSha: CONTROLLER_SHA, profile, profileSha256, pr, rehearsal, attempt: 1, directory: scratch(t) };
+  const planSha256 = hostedPlanDigest({ ...spec, targetSha256: hostedTargetSha256(value), stage: { mode: 'rehearsal', rehearsal },
+    clientScope: { clientScope: profile.rehearsalDriver, sandboxId, workspaceId } });
+  const sign = (action, variables, now) => sealHostedCommand(readHostedPrivateKey(privateKey), 'railway', { detail: { action, variables, planSha256 }, now });
+  const request = async (query, variables) => {
+    const name = Object.keys(HOSTED_RAILWAY_DOCUMENTS).find(key => HOSTED_RAILWAY_DOCUMENTS[key] === query);
+    if (name !== 'sandboxInventory') return railway.api.send(name, variables);
+    const { project, environment } = await railway.api.send('inventory', variables);
+    return { project, environment, sandbox };
+  };
+  const session = change => createSession({ ...spec, planSha256, request, ...change });
+  const open = change => createTopology({ ...spec, sourceSha256: SOURCE_SHA256, candidateSha: CANDIDATE_SHA, credential: 'absent',
+    sleep: async () => {}, request: async (action, variables) => {
+      const result = await session()(sign(action, variables));
+      if (result.failed) throw Object.assign(new Error(), { code: result.code });
+      return result.data;
+    }, ...change });
+  return { value, sandbox, railway, open, sign, session, planSha256, privateKey: readHostedPrivateKey(privateKey) };
+}
+
+test('the sandbox adapter deploys through signed steps, restarts its own guard once and stops only its deployments', async t => {
+  const { sandbox, railway, open, session, sign } = await sandboxFixture(t, 'interrupted');
+  const topology = open();
+  await assert.rejects(topology.connect(), refused('LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN'));
+  assert.equal((await topology.start()).environment.sandboxId, sandbox.id);
+  await assert.rejects(topology.restart('candidate'));
+  await topology.restart('guard');
+  await assert.rejects(topology.restart('guard'));
+  await assert.rejects(session()(sign('stop', { id: randomUUID() })));
+  assert.equal(railway.mutations().filter(call => call.name === 'restart').length, 1);
+  assert.equal((await topology.stop()).status, 'PASS');
+  assert.equal(railway.deployments.size, 4);
+  assert.ok([...railway.deployments.values()].every(item => item.deploymentStopped));
+});
+
+test('neither the sandbox nor its OAuth operator can select an unreviewed resource, credential, profile, source or operation', async t => {
+  const { sandbox, value, railway, open, sign, session } = await sandboxFixture(t);
+  const { services, environmentId } = value;
+  for (const change of [{ target: target() }, { target: { ...value, ledgerVolumeId: randomUUID() } }, { workspaceId: randomUUID() },
+    { target: { ...value, services: { ...services, candidate: randomUUID() } } }, { target: { ...value, reviewedNotificationRuleIds: [randomUUID()] } }]) {
+    assert.throws(() => open(change)); assert.throws(() => session(change));
+  }
+  assert.throws(() => open({ credential: 'sealed' }));
+  for (const change of [{ attempt: 2 }, { controllerSha: CANDIDATE_SHA }, { sandboxId: randomUUID() }, { rehearsal: 'paid' }]) assert.throws(() => session(change));
+  for (const change of [{ domains: [{ port: 80 }] }, { privateDomain: 'other' }, { networkIsolation: 'PROJECT' }, { status: 'STOPPED' }, { destroyAfterIdleMinutes: 60 }]) {
+    const prior = { ...sandbox }; Object.assign(sandbox, change);
+    await assert.rejects(open().inspect({}), refused('LIVE_VALIDATION_SANDBOX_SCOPE_INVALID')); Object.assign(sandbox, prior);
+  }
+  const deploy = { serviceId: services.guard, environmentId, commitSha: CONTROLLER_SHA };
+  for (const message of [sign('deploy', { ...deploy, commitSha: CANDIDATE_SHA }), sign('deploy', { ...deploy, serviceId: randomUUID() }),
+    sign('deploy', deploy, Date.now() - 40_000), sign('variables', { input: { variables: { EXTRA: 'x' } } }), sign('connect', {}), sign('restart', { id: randomUUID() })]) {
+    await assert.rejects(session()(message));
+  }
+  const forged = sign('deploy', deploy); forged.message.detail.action = 'stop';
+  await assert.rejects(session()(forged), refused('LIVE_VALIDATION_HOSTED_SIGNATURE_INVALID'));
+  railway.state.rules = null;
+  await assert.rejects(open().inspect({}), refused('LIVE_VALIDATION_RAILWAY_ACCESS_DENIED'));
+  railway.state.rules = [];
+  railway.state.variables.push({ name: 'ARCANOS_VALIDATION_OPENAI_API_KEY', serviceId: services.guard, isSealed: true });
+  await assert.rejects(open().start(), refused('LIVE_VALIDATION_HOSTED_CREDENTIAL_PRESENT'));
+  assert.deepEqual(railway.mutations(), []);
+  const args = ['--pr', '10', '--target', 'railway', '--profile', 'core-daemon-foundation', '--commit-sha', CANDIDATE_SHA,
+    '--operator-dir', scratch(t), '--controller-sandbox', sandbox.id, '--operator-workspace', railway.state.project.workspaceId];
+  assert.throws(() => parseHostedArguments(args));
+  assert.throws(() => parseHostedArguments([...args, '--remote-python', '--max-spend-micro-usd', '1']));
+  assert.equal(parseHostedArguments([...args, '--remote-python']).sandboxId, sandbox.id);
+});
+
+test('an operator batch consumes a signed request once and a lost reply cannot cause re-dispatch', async t => {
+  const { value, railway, session, planSha256, privateKey, sign } = await sandboxFixture(t);
+  const directory = scratch(t); const send = sandboxRequest({ directory, privateKey, planSha256, timeoutMs: 2000 });
+  const variables = { environmentId: value.environmentId, serviceId: value.services.guard, commitSha: CONTROLLER_SHA };
+  const work = send('deploy', variables);
+  const { requests } = await exchangeSandboxBatch(directory, []);
+  assert.equal(requests.length, 1);
+  assert.deepEqual((await exchangeSandboxBatch(directory, [], 1)).requests, []);
+  const answer = await session()(requests[0]);
+  await assert.rejects(session()(requests[0]));
+  await assert.rejects(session()(sign('deploy', variables)));
+  await assert.rejects(session()(sign('restart', { id: answer.data.serviceInstanceDeployV2 })));
+  await exchangeSandboxBatch(directory, [answer], 0);
+  await assert.rejects(exchangeSandboxBatch(directory, [answer], 0));
+  assert.deepEqual(await work, answer.data); assert.equal(railway.deployments.size, 1);
+  await assert.rejects(sandboxRequest({ directory: scratch(t), privateKey, planSha256, timeoutMs: 0 })('sandboxInventory', {}),
+    refused('LIVE_VALIDATION_RAILWAY_METADATA_UNAVAILABLE'));
+});
 
 test('a target names the isolated project only, and no protected or production resource', () => {
   const value = target();
