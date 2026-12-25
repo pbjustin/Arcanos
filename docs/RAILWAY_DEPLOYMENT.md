@@ -40,6 +40,12 @@ custom mTLS and a supervisor are unnecessary for this one-service path. No
 Railway-native domain egress filtering is claimed. The service is separate from
 the sealed preview's empty-variable/import contract and production launchers.
 
+[Isolated hosted validation](LIVE_VALIDATION.md#isolated-hosted-validation-on-railway)
+is a third, separate path. It is designed for its own Railway project, which does
+not exist yet, and shares no service, variable, network or credential with
+production or with the two paths above. Its infrastructure file is deliberately
+not at the repository root, where `railway config apply` could reach production.
+
 ## Prerequisites
 - Approved Railway account and project access.
 - A confirmed project, environment, and service target.

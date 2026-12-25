@@ -89,6 +89,13 @@ Core workflows to review first:
 - [Documentation link audit](../.github/workflows/documentation-links.yml)
 - [Release](../.github/workflows/arcanos-release.yml)
 - [Railway automatic deployment](../.github/workflows/railway-auto-deploy.yml)
+- [Hosted validation infrastructure](../.github/workflows/hosted-validation-check.yml):
+  only for pull requests that change those files. It builds both images and
+  rehearses a complete run, a run at its limits, an interrupted guard, failing
+  provider calls and a lost database on a private container network, with the
+  backend of the same commit. It also runs the tests of a run on Windows. It uses no secret, provider or Railway service, so it
+  is no evidence of a
+  [run on Railway](LIVE_VALIDATION.md#isolated-hosted-validation-on-railway)
 - [Railway inspection fixture E2E](../.github/workflows/railway-inspection-fixture-e2e.yml):
   opted-in Railway preview PRs exercise the unchanged inspection command against
   local HTTPS metadata, a fixture Railway executable and real PostgreSQL 17/18

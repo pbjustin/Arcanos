@@ -11,9 +11,10 @@ cross-domain offline evaluation.
 
 Run these commands from a reviewed controller checkout with Node 24.18.1 and
 npm 11.16.0. On Windows, run them in PowerShell. Replace the example PR number
-with the reviewed PR. The universal CLI requires `--target local`. It
-rejects Railway and combined targets before reading operator files or
-claiming a paid plan.
+with the reviewed PR. The commands in this section require `--target local`.
+Only a [registered hosted profile](#isolated-hosted-validation-on-railway)
+accepts `--target railway`. Every other Railway request and every combined
+target is rejected before any operator file is read or a paid plan is claimed.
 `--offline-only` creates an exact candidate checkout
 and builds it without inherited service credentials. It also accepts an
 absolute `--candidate-dir` for an existing clean, reviewed checkout with
@@ -288,19 +289,359 @@ The delivery rehearsal covers authenticated runtime readiness and credential-fre
 admission denial. The native fixture tests exercise Windows console delivery
 and recovery with synthetic provider responses.
 
-## Deferred Railway scope
+## Isolated hosted validation on Railway
 
-The follow-up is **ARCANOS_RAILWAY_ISOLATED_LIVE_VALIDATION**. Begin it after
-[PR #1619](https://github.com/pbjustin/Arcanos/pull/1619) merges. The new Railway
-isolation, deployment activation, hosted paid execution, credential provisioning,
-and baseline restoration remain deferred and untested.
+A registered *hosted profile* runs the exact candidate backend, its database and
+a trusted provider guard in one separate Railway project, while a native client
+runs on the operator's Windows computer. The computer never holds a provider
+key. The first profile is `core-daemon-foundation`. It drives the installed
+Windows console through seven questions, and PR #1637 is its first candidate.
 
-Reuse the existing isolated validation environment. Verify trusted-controller
-and candidate isolation, exact source and OCI image identity, sealed dedicated
-provider credentials, budget enforcement, deployment ownership, termination,
-restoration, and cleanup. Hosted paid execution requires a separately authorized
-exact plan. The existing Railway Gaming workflow and historical operator paths
-retain their scope.
+> **Status on 2026-12-24:** implemented and rehearsed without a provider, on one
+> computer and in Linux containers. The Railway project does not exist yet.
+> Nothing here has run on Railway, and no paid request has been made.
+
+Every other Railway request, a misspelled profile, and `--target both` still end
+with `LIVE_VALIDATION_RAILWAY_DEFERRED` before any input or output. The local target,
+the historical profiles and the [existing Gaming facility](#existing-railway-facility-and-runbooks)
+keep their own paths and contracts.
+
+### Two layers
+
+The shared layer knows no domain, pull request or question. A test fails if one
+of its files names one.
+
+| Layer | What it owns | Files |
+| --- | --- | --- |
+| Shared infrastructure | Identity, authorization, credentials, limits, accounting, deployment and cleanup | `scripts/start-live-validation-hosted.mjs`, `infra/live-validation/hosted/`, and every `scripts/live-validation-hosted-*.mjs` that the next row does not name |
+| Profile | Questions, backend settings, model stages, prices, limits, client and verdict | The definition in `examples/live-validation/`, and in `scripts/`: `live-validation-hosted-profiles.mjs` with its digest, `-acceptance.mjs` with its driver and evaluator, `-core-daemon.mjs`, `-daemon-driver.mjs` and `-containers.mjs` for the first profile |
+
+```text
+Windows computer                    Railway project "Arcanos Universal Validation"
+controller ── signed commands ──►  validation-ingress   the only public address, no secret
+native console ── client token ─►        │
+                                         ├──► provider-guard      sealed provider key, durable ledger
+                                         └──► candidate-backend ──► provider-guard
+                                                    └──► candidate-postgres   PostgreSQL 18, no volume
+```
+
+### Who holds which credential
+
+| Credential | Where it exists | What it can do |
+| --- | --- | --- |
+| Provider key | A sealed variable of `provider-guard`, entered by the operator on Railway | Paid requests, only through the guard |
+| Controller key (Ed25519) | The operator directory, encrypted with a passphrase. The hosted roles hold the public half | Sign one authorization for running instances, and sign receipts |
+| Railway project token | Typed for each command and kept in memory only. It is scoped to the isolated environment | Deploy any commit, restart, stop, and change variables that are not sealed. Railway does not show a sealed value to it, but code that it deploys to `provider-guard` receives that value. Guard it like the key, and delete it after the last run |
+| Client token | Memory of the controller, and the isolated console settings of one run | The routes that the profile lists, until the run ends |
+| Candidate's provider token | Created at boot in the candidate's container | Nothing outside the guard, and nothing after the run |
+
+The candidate's console runs as the operator's own Windows user, so it could read
+any plain file of that user. That is why the controller key is encrypted and the
+token is never stored. Both are asked for without showing what is typed. The login
+of the Railway CLI is such a plain file. Run `railway logout` after the provisioning
+and before the first run.
+
+This protects against mistakes and curious code, not against a hostile console. While
+a run lasts, a program of the same user can also read the memory of the controller,
+which then holds both secrets. Only a separate Windows account for the client would
+prevent that. Run a candidate that you do not trust this far on another computer.
+
+The controller refuses to rehearse or run while a variable is set whose name
+contains `OPENAI` and `KEY`, for example `ARCANOS_VALIDATION_OPENAI_API_KEY`. It
+tests names only and prints no value. Planning, inspection and cleanup stay
+possible. If Windows itself defines such a variable for your user, remove it from
+the shell that runs these commands, for example with
+`Remove-Item Env:OPENAI_API_KEY`. That does not change the stored variable. The
+controller also rejects `--local-key-stdin`, and refuses an answer that looks like a
+provider key. The candidate's build stage has no credential at all.
+
+### Commands
+
+Run these from a reviewed, committed controller checkout. The first one creates,
+deploys and spends nothing. It resolves the current PR head and prints one digest
+for each stage.
+
+```powershell
+$Operator = "$env:USERPROFILE\ArcanosValidation"
+$Client = @('--candidate-dir', 'C:\absolute\candidate', '--windows-python', 'C:\absolute\candidate\daemon-python\.venv\Scripts\python.exe', '--driver-python', 'C:\absolute\Python311\python.exe')
+
+# Plan. Without --operator-dir it lists what is missing instead of digests.
+npm.cmd run validate:live -- --pr 1637 --target railway --operator-dir $Operator
+
+# Rehearse all four kinds on this computer. This needs PostgreSQL 18 programs and no Railway project.
+npm.cmd run validate:live -- --pr 1637 --target railway --offline-only --rehearse @Client --postgres-bin C:\absolute\pgsql\bin
+
+# Compare the Railway environment with the target file. This only reads, and uses no digest up.
+npm.cmd run validate:live -- --pr 1637 --target railway --operator-dir $Operator --inspect
+
+# Execute exactly one planned stage on Railway. This deploys, and it needs separate approval.
+npm.cmd run validate:live -- --pr 1637 --target railway --operator-dir $Operator @Client --evidence-dir C:\absolute\normal --authorize-plan <digest>
+
+# Execute the paid stage. The three directories are the "directory" values that the rehearsals printed.
+npm.cmd run validate:live -- --pr 1637 --target railway --operator-dir $Operator @Client --evidence-dir C:\absolute\paid --authorize-plan <digest> --max-spend-micro-usd 500000 --max-provider-requests 28 --rehearsal-receipts 'C:\absolute\normal\railway-normal-1,C:\absolute\maximum\railway-maximum-1,C:\absolute\interrupted\railway-interrupted-1'
+
+# Finish a cleanup that was interrupted. The directory was printed before the deployment began.
+npm.cmd run validate:live -- --pr 1637 --target railway --operator-dir $Operator --cleanup --evidence-dir C:\absolute\normal\railway-normal-1
+```
+
+`--windows-python` is the environment in which the candidate's console runs.
+`--driver-python` is any other Python from 3.10 on, without packages. It runs the
+program that observes and judges the console. It must not come from the candidate's
+checkout or from the console's environment, because files beside an interpreter decide
+what it loads. The embeddable package from python.org cannot run it. The controller
+tries the interpreter before it uses up an authorization.
+
+`--profile` and `--domain` select a profile explicitly. A digest covers the PR,
+head, base, controller commit, profile, limits, target, stage and attempt. It
+works once: the controller claims it permanently before the first deployment, and
+the guard's ledger refuses it a second time. A repetition needs `--attempt 2`,
+which gives a new digest and needs a new approval. Everything that can be seen in
+advance is checked before that claim: the environment, the client's paths, the
+rehearsals, the operator's key and a free place for the report. Use a new
+`--evidence-dir` for each command.
+
+A paid run needs `--max-spend-micro-usd` and `--max-provider-requests` with the
+profile's exact limits, and `--rehearsal-receipts` with the directories of three
+passed Railway rehearsals (`normal`, `maximum` and `interrupted`) of the same
+candidate, controller, profile and target, joined by commas without blanks. The
+controller signs each receipt, so an edited one is refused. The guard's ledger
+also has to know all three runs. A ledger that forgot them would have forgotten
+earlier paid runs as well.
+
+GitHub answers 60 requests an hour without a credential. Set a read-only
+`GITHUB_TOKEN` if a command ends with `LIVE_VALIDATION_GITHUB_METADATA_UNAVAILABLE`.
+
+### What one run does
+
+1. Compare the complete environment with the target file. Another service,
+   volume, mount path, domain, TCP proxy, variable, trigger, start command,
+   Dockerfile, restart policy, replica or deployment ends the run before anything
+   changes.
+2. Deploy the controller commit to the guard, ingress and database, then the
+   candidate. Railway builds the candidate from its exact public commit. Compare
+   the environment again.
+3. Read the identity of every running role: controller commit, hash of the
+   trusted source, deployment, candidate commit, tree, compiled output and profile.
+4. Sign one authorization for exactly those instances. A role that restarts has
+   another boot identifier and another credential, so the authorization is then void.
+5. Drive the client. Both checkouts have to be the same before and after it. The
+   entrance admits each reviewed question once and word for word. The ledger commits
+   the highest possible price of every provider request before it leaves.
+6. Read independent evidence, probe the limits, close the run, stop every
+   deployment and read each one back.
+
+At the guard, any violation closes the run for good, with two exceptions that are only
+counted: the backend's embedding requests, which are always refused, and a call that
+the provider fails or does not answer in time. Such a call keeps its reservation, and
+the next question may still run. A provider reply with HTTP 401, 403, 404 or 429 would
+repeat for every later call, so it does close the run, with
+`LIVE_VALIDATION_PROVIDER_HTTP_<status>`. A reply that nobody can read closes it too.
+What the entrance refuses never reaches the backend,
+so it leaves the run open: another caller, an unlisted route, and a changed, repeated
+or additional question. A guard that stops or restarts closes the run and keeps every
+reservation. No role starts a second backend, repeats a generation or continues a
+closed run.
+
+### Rehearsals and verdicts
+
+| Rehearsal | What it shows |
+| --- | --- |
+| `normal` | The complete conversation, durable jobs, a console restart during the last question, exactly one stored answer each |
+| `maximum` | The longest answers that each stage allows, until the guard refuses a request at a limit |
+| `interrupted` | The guard is replaced during a question. The run ends, keeps its reservation and cannot be continued or replayed |
+| `failures` | One provider error, one missing reply, one refusal, one answer cut at the output limit and one that the backend has to withhold. Not needed for a paid run |
+
+Rehearsals use synthetic replies and are refused if any provider key is present.
+They say nothing about reasoning quality. All kinds, and a paid run, follow the
+same rules for every question that was admitted. In the interrupted rehearsal the old
+guard has to be gone 45 seconds after Railway accepted its restart, or the run ends
+with `LIVE_VALIDATION_HOSTED_RESTART_FAILED`. How long Railway needs is not known yet.
+
+| Result | Meaning |
+| --- | --- |
+| `PASS` | Every criterion was met. A local pass is reported as `REHEARSED` |
+| `REVIEW_REQUIRED` | A paid run met every automatic criterion. A person has to read the private answers on the operator's computer. If the guide ended at the output limit and the console said so, `completeness` is `INCOMPLETE_REPORTED` |
+| `PASS_WITH_REPORTED_INCOMPLETE` | The same for a run without a paid provider, in which nobody has to judge the answers |
+| `FAILED` | `failedCriteria` names what was not met |
+| `BLOCKED` | The run gave no result, for example because the client or the cleanup did not finish |
+
+Some criteria say more than pass or fail:
+
+- `completeness` never counts an incomplete, shortened or refused answer as complete.
+  `cutAnswers` lists those that the console showed like any other answer, although the
+  guard knows that the provider had not finished them.
+- `usage-reporting` compares tokens and price with the ledger. It is `FINAL_CALL_ONLY`
+  if the console reports a question's last call only, and `PRICE_NOT_REPORTED` if just
+  the price is missing. An invented number is a failure.
+- `failure-reporting` is `REFUSAL_NAMED_INCOMPLETE` if a refusal by the provider was
+  shown as an incomplete response.
+- `answer-integrity` lists in `rewrittenByBackend` each rehearsed answer that differs
+  from its reviewed reply. A lost heading, table row, list item or paragraph fails.
+
+The maximum rehearsal shows that USD 0.50 does **not** cover seven answers of the
+greatest possible length. The guard then stops at question six, after 17 requests
+and USD 0.38, instead of passing the limit. In the normal rehearsal the longest
+answer had 112 of 1,000 possible output tokens, and the longest reasoning reply 37
+of 4,096. How long real ones are is unknown before the first paid run.
+
+### Provision the project once
+
+Creating the project, deploying, and creating a provider key each need separate
+approval. The project must be new: do not clone an environment and do not reuse a
+production database, variable or domain.
+
+1. Update the Railway CLI to 5.42.1 or later, and create the operator directory
+   outside every checkout. The command asks twice for a new passphrase:
+
+   ```powershell
+   node scripts/live-validation-hosted-cli.mjs init "$env:USERPROFILE\ArcanosValidation"
+   ```
+
+   It writes a new encrypted controller key, a target file, a pinned `package.json`
+   and a copy of the infrastructure file. Run the Railway CLI only in that directory.
+   Its link then cannot lead to production.
+2. Create the empty project **Arcanos Universal Validation** with one environment
+   named `isolated-validation`. Turn off PR deployments and bot PR environments.
+3. In the operator directory run `npm install --ignore-scripts`, `railway link`
+   and, with `ARCANOS_VALIDATION_CONTROLLER_PUBLIC_KEY` set to the printed public
+   key, `railway config plan`. Review five additions, then run `railway config apply`.
+4. In the settings of the three services with a GitHub source, click **Disable**
+   for automatic deployments. Stop whatever the apply deployed. Generate one
+   Railway domain for `validation-ingress` on port 8080, and no domain or TCP proxy
+   for any other service.
+5. Only until 2027-01-01: this repository has a `railway.json` for its older
+   services, and Railway's builder reads it even for a service that names no such
+   file. It would replace the Dockerfile and the start command. Either provision
+   after that date, or run this once for each of the three services in Railway's
+   [GraphiQL page](https://railway.com/graphiql). According to Railway's schema an
+   empty path ends the use of such a file.
+
+   ```graphql
+   mutation {
+     serviceInstanceUpdate(environmentId: "<environment>", serviceId: "<service>", input: { railwayConfigFile: "" })
+   }
+   ```
+
+6. Enter the identifiers, the ledger volume and the domain in `target.json`. Create
+   a project token for this environment, and keep it in a password manager. Then run
+   `railway logout`.
+7. Run `--inspect` until it reports `LIVE_VALIDATION_HOSTED_ENVIRONMENT_READY`.
+
+| Code of the inspection | What to do |
+| --- | --- |
+| `LIVE_VALIDATION_RAILWAY_ACCESS_DENIED` | Railway refused the project token. It was mistyped, deleted or belongs to another environment |
+| `LIVE_VALIDATION_AUTODEPLOY_FORBIDDEN` | A trigger, PR deployments or bot environments are left. Repeat steps 2 and 4 |
+| `LIVE_VALIDATION_RUNTIME_ALREADY_ACTIVE` | A deployment runs or is on its way. Stop it on Railway |
+| `LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE` | A deployment has read `railway.json`. Do step 5 |
+| `LIVE_VALIDATION_INVENTORY_BUILD_INVALID` | A start command, build setting or Dockerfile path differs from the infrastructure file |
+| `LIVE_VALIDATION_RUNTIME_POLICY_INVALID` | A service has a second replica, a restart policy, a schedule or a sleep setting |
+| `LIVE_VALIDATION_HOSTED_WEBHOOK_FORBIDDEN` | This project has a notification rule of its own. Remove it |
+
+`webhooks` names the notification rules of the whole workspace. `UNREVIEWED` lists
+the rules that nobody has looked at. Open each one on Railway. If it only sends
+e-mail or in-app messages, add its identifier to `reviewedNotificationRuleIds` in
+`target.json`, which changes every digest. `UNVERIFIED` means that the token may not
+read these rules. A rehearsal reports both states, and a paid run needs `NONE`.
+
+After three passed rehearsals, the operator prepares the paid run:
+
+1. Create a dedicated OpenAI project with its own spending limit, and enter its key
+   on Railway as `ARCANOS_VALIDATION_OPENAI_API_KEY` of `provider-guard`. Do this in a
+   browser on a device other than the Windows computer, and seal the variable at once.
+   Never send the key through a chat, a terminal, a file or `railway run`.
+2. Set `ARCANOS_VALIDATION_PAID_ALLOWANCE_MICRO_USD` to the total that all paid runs
+   together may commit. Without it no paid run is admitted, and each run counts with
+   its whole limit. `500000` allows exactly one run of the first profile.
+3. Railway stages both changes, and applying them deploys the guard. That guard
+   admits nothing by itself. Stop its deployment before you go on.
+4. Run `--inspect`. It has to say `"usableFor":"paid"`.
+
+### Limits, costs and cleanup
+
+Enforced: the profile's submissions, requests, spending, tokens, concurrency and
+deadline, and the lifetime allowance. Every role also stops itself. The guard does so
+five minutes after its run was closed, the other two five minutes after the run's
+deadline, and all of them, like the database, after 60 minutes at the latest. The
+restart policy is `NEVER`. Railway can still move a service to another host, which
+starts a new process. That ends the run like any other restart.
+
+Estimated, and no limit, from Railway's prices of December 2026, as if each service
+used everything that it may:
+
+| | Three roles | Database | Network | Storage |
+| --- | --- | --- | --- | --- |
+| Run of 10 minutes | USD 0.026 | USD 0.007 | below USD 0.001 | |
+| Run of 60 minutes | USD 0.153 | USD 0.042 | below USD 0.001 | |
+| Each month, also without a run | | | | up to USD 0.15 for the ledger volume of 1 GB |
+
+Builds are free. Railway bills the workspace, which also pays for production. A
+workspace spending limit would therefore affect both.
+
+Cleanup stops only deployments in the run's own journal and then requires that
+nothing is active. Nothing else matters to it, so it also works after the provider key
+was removed. It also removes the isolated console settings from the computer. If the
+controller disappeared, `--cleanup` first closes the run that it left open and reports
+what that run had spent, or `"usageReadback":"unavailable"` if the guard did not answer
+any more. If the reply to a deployment was lost, the deployment can also appear later.
+Cleanup then reports that service until a newer deployment of it has ended, or until
+two hours have passed. Nothing proves who started such a deployment, so remove it on
+Railway yourself, or wait until the role stops itself. The guard's volume and the
+signed receipts stay. Do not delete the volume: it is the permanent record that
+prevents a second use of an authorization.
+
+### Register another profile
+
+1. Write a definition for the [registration contract](../scripts/live-validation-hosted-contract.mjs).
+   It is data only. The contract rejects unknown fields, retries and limits above the
+   platform's ceilings. A backend setting is one short word, which leaves no room for
+   a URL, a host with a port or a connection string, and the usual kinds of keys are
+   refused. A short password looks like any other word, so a reviewer has to read
+   every value. The contract also refuses Redis, workers and any other PostgreSQL major
+   version, because no shared support exists for them. Each submission route names the
+   place of its question (`promptPath`), and each model stage its accepted reasoning
+   efforts and, if it sends any, its exact sampling settings. No question may be a part
+   of another one, and questions are asked one after the other.
+   `synthetic.failures` is optional and adds the `failures` rehearsal.
+2. Review it and add it with its digest to
+   [the registry](../scripts/live-validation-hosted-profiles.mjs), to the list of
+   trusted files and to both Dockerfiles. Any later edit changes the digest.
+3. Add an evaluator, and a driver if the client is new, to
+   [the controller's registry](../scripts/live-validation-hosted-acceptance.mjs). The
+   evaluator has to judge every criterion that the definition names, or the run is
+   blocked. `evidence`, `cleanup`, `unsupported` and `limitations` are for readers.
+4. Rehearse it. The guard, ledger, ingress and Railway project stay as they are.
+
+Gaming, Tutor, Booker and MCP clients have no hosted profile. The synthetic
+profiles in the tests prove that the infrastructure is shared, not that those
+domains are covered.
+
+### Known limits of the evidence
+
+- The backend runs with `NODE_ENV=development`, because its production mode needs
+  Redis for provider admission.
+- The profile sets the route deadline to 60 seconds, so a hosted pass does not
+  describe the production default of 6 seconds. That default was measured
+  separately on this topology without a provider, with questions that need one
+  model call. A call of 3.1 seconds was delivered. A call of 3.5 seconds was
+  cancelled by the backend, and the console showed `Generation failed`. No command
+  in this repository repeats that measurement.
+- The console is the candidate's own code, and it writes its history and its network
+  record itself. Transcripts are observed from outside, and the entrance, the guard
+  and the database confirm jobs, answers and spending. A console that lies about
+  itself could still hide a part of its behavior on the computer.
+- The console reads each job result in a short helper process and calls a few Windows
+  tools. Its network guard cannot see into them. `childProcesses` counts all of them,
+  so it is higher than the number of reads that the entrance counted.
+- If the database fails during a run, its evidence is missing and the run cannot pass.
+  The console then says that recovery is paused. The container check repeats this for
+  the backend. For the console it was observed in a manual run.
+- The candidate's network preload stops and counts accidental traffic. It is no
+  boundary against hostile code. The boundary is that the candidate holds nothing
+  of value.
+- The backend stores a question that ran out of time as a completed job with a
+  notice. `completedWithoutAnswer` lists such jobs, and the console reports a failure.
+- The private network encrypts database traffic. The stock PostgreSQL image offers
+  no TLS, so the address says `sslmode=disable`.
 
 ## Existing Railway facility and runbooks
 

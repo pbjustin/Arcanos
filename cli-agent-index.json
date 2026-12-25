@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T07:48:28.290Z",
+  "generatedAt": "2026-12-25T03:00:12.099Z",
   "scopes": [
     {
       "scope": "clients",
@@ -517,6 +517,9 @@
           "relativePath": "daemon-python/scripts/offline_backend_cli_validator.py"
         },
         {
+          "relativePath": "daemon-python/scripts/run_hosted_daemon_validation.py"
+        },
+        {
           "relativePath": "daemon-python/scripts/run_windows_daemon_live_validation.py"
         },
         {
@@ -692,6 +695,9 @@
         },
         {
           "relativePath": "daemon-python/tests/test_history_db_utf8.py"
+        },
+        {
+          "relativePath": "daemon-python/tests/test_hosted_daemon_validation_driver.py"
         },
         {
           "relativePath": "daemon-python/tests/test_interactive_recovery_input.py"
