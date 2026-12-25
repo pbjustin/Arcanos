@@ -116,13 +116,31 @@ const matchesHostedSource = (source, target, role) => role === 'postgres' ? [HOS
 const matchesHostedPolicy = item => item.restartPolicyType === 'NEVER' && !item.cronSchedule && item.sleepApplication !== true && [undefined, null, 1].includes(item.numReplicas);
 const domainsOf = item => [...item.domains.serviceDomains, ...item.domains.customDomains].filter(domain => !domain.deletedAt).map(domain => domain.domain);
 const hasOnlyReviewedDomain = (item, target) => { const domains = domainsOf(item); return domains.length === 1 && domains[0] === new URL(target.publicOrigin).hostname; };
+// Railway can index the root file even with railwayConfigFile="" and usesConfigAsCode=false. In that case
+// fileServiceManifest is explicitly empty. Accept only the exact observed index AND the effective overrides.
+const ROOT_FIELDS = ['build.buildCommand', 'build.builder', 'build.cache', 'build.env', 'deploy.drainingSeconds', 'deploy.env',
+  'deploy.healthcheckPath', 'deploy.healthcheckTimeout', 'deploy.restartPolicyMaxRetries', 'deploy.restartPolicyType', 'deploy.startCommand'];
+export function isHostedRootIndex(mapping) {
+  return record(mapping) && Object.keys(mapping).length === ROOT_FIELDS.length && ROOT_FIELDS.every(key => mapping[key] === '$.' + key);
+}
+const emptyFile = value => record(value) && Object.keys(value).length === 0;
+function inactiveRootIndex(meta, role) {
+  const { build, deploy } = meta.serviceManifest ?? {};
+  return role !== 'postgres' && isHostedRootIndex(meta.propertyFileMapping) && emptyFile(meta.fileServiceManifest)
+    && meta.rootDirectory === null && build?.builder === 'DOCKERFILE' && build.dockerfilePath === HOSTED_SERVICE_BUILDS[role].dockerfilePath
+    && build.buildCommand === null && !build.env && !build.cache && deploy?.startCommand === null && !deploy.env
+    && deploy.restartPolicyType === 'NEVER' && deploy.restartPolicyMaxRetries === null && deploy.drainingSeconds === 10
+    && deploy.healthcheckPath === '/healthz' && deploy.healthcheckTimeout === (role === 'candidate' ? 300 : 120);
+}
 /**
  * What one deployment is really built and started with. The settings of its service only say what was asked for. A
  * configuration file in the commit, or a change in between, shows here before the container starts.
  */
-function assertHostedManifest(meta, role, finished) {
+function assertHostedManifest(meta, role, finished, sandboxId) {
   const check = (condition, code) => requireHosted(condition, code, role); const image = role === 'postgres';
-  check(!meta?.configFile && Object.keys(meta?.propertyFileMapping ?? {}).length === 0, 'LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE');
+  check(!meta?.configFile && (meta?.fileServiceManifest == null || emptyFile(meta.fileServiceManifest))
+    && (Object.keys(meta?.propertyFileMapping ?? {}).length === 0 || sandboxId && inactiveRootIndex(meta, role)),
+  'LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE');
   const { source, build, deploy } = meta?.serviceManifest ?? {};
   // Nobody has recorded yet whether Railway shows the image here, so only a different one ends the start. The image that
   // the service names is compared in any case.
@@ -310,7 +328,7 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
     for (const deadline = now() + BUILD_TIMEOUT_MS; ; await sleep(5_000, undefined, { signal })) {
       const deployment = assertOwned((await api.send('deployment', { id })).deployment, role, id);
       const finished = deployment.status === 'SUCCESS' && deployment.deploymentStopped === false;
-      assertHostedManifest(deployment.meta, role, finished); // Also while it is built, so that cleanup can cancel it before it runs.
+      assertHostedManifest(deployment.meta, role, finished, sandboxId); // Also while it is built, so that cleanup can cancel it before it runs.
       if (finished) {
         requireHosted(role === 'postgres' || deployment.meta?.commitHash === controllerSha, 'LIVE_VALIDATION_DEPLOYMENT_SHA_MISMATCH', role);
         return;

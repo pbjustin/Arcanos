@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { assertRemoteRehearsalEnvironment, hostedPlanDigest, HOSTED_REHEARSALS, requireHosted } from './live-validation-hosted-contract.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
-import { assertHostedSandboxTarget, createHostedSandboxOperator, HOSTED_RAILWAY_DOCUMENTS } from './live-validation-hosted-railway.mjs';
+import { assertHostedSandboxTarget, createHostedSandboxOperator, HOSTED_RAILWAY_DOCUMENTS, isHostedRootIndex } from './live-validation-hosted-railway.mjs';
 import { hostedTargetSha256, validateHostedTarget } from './live-validation-hosted-target.mjs';
 import { hostedCode, openHostedCommand, readHostedPublicKey, sealHostedCommand } from './live-validation-hosted-wire.mjs';
 
@@ -119,17 +119,21 @@ export function createSandboxOperatorSession({ target: input, workspaceId, sandb
 }
 
 /** Never copy opaque deployment metadata (authors, commit messages, build variables) to the controller. */
-function filterDeployment(item) {
+export function filterDeployment(item) {
   if (!item?.meta) return;
   const meta = typeof item.meta === 'string' ? JSON.parse(item.meta) : item.meta;
   const { source, build, deploy } = meta.serviceManifest ?? {};
   const select = (data, keys) => data && Object.fromEntries(keys.filter(key => Object.hasOwn(data, key)).map(key => [key, data[key]]));
+  const emptyOrPresent = value => value == null ? null : typeof value === 'object' && !Array.isArray(value) && !Object.keys(value).length ? {} : { present: true };
   item.meta = { ...select(meta, ['commitHash', 'repo', 'rootDirectory']), configFile: Boolean(meta.configFile),
-    propertyFileMapping: Object.keys(meta.propertyFileMapping ?? {}).length ? { present: true } : {},
+    fileServiceManifest: emptyOrPresent(meta.fileServiceManifest),
+    propertyFileMapping: isHostedRootIndex(meta.propertyFileMapping) ? meta.propertyFileMapping : emptyOrPresent(meta.propertyFileMapping),
     serviceManifest: { source: select(source, ['image']),
-      build: select(build, ['builder', 'buildCommand', 'dockerfilePath', 'railwayConfigFile', 'rootDirectory', 'startCommand', 'preDeployCommand']),
-      deploy: select(deploy, ['restartPolicyType', 'cronSchedule', 'numReplicas', 'multiRegionConfig', 'sleepApplication', 'startCommand', 'preDeployCommand',
-        'buildCommand', 'dockerfilePath', 'railwayConfigFile', 'rootDirectory']) } };
+      build: build && { ...select(build, ['builder', 'buildCommand', 'dockerfilePath', 'railwayConfigFile', 'rootDirectory', 'startCommand', 'preDeployCommand']),
+        env: build.env != null, cache: build.cache != null },
+      deploy: deploy && { ...select(deploy, ['restartPolicyType', 'cronSchedule', 'numReplicas', 'multiRegionConfig', 'sleepApplication', 'startCommand', 'preDeployCommand',
+        'buildCommand', 'dockerfilePath', 'railwayConfigFile', 'rootDirectory', 'restartPolicyMaxRetries', 'drainingSeconds', 'healthcheckPath', 'healthcheckTimeout']),
+        env: deploy.env != null } } };
 }
 
 /** Use the authenticated connection without reading its credentials, changing links or exposing its errors. */

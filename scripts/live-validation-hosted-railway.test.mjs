@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { initializeHostedOperatorDirectory, parseHostedArguments, runHostedLiveValidation } from './live-validation-hosted-cli.mjs';
 import { hostedPlanDigest } from './live-validation-hosted-contract.mjs';
-import { exchangeSandboxBatch, sandboxRequest } from './live-validation-hosted-sandbox.mjs';
+import { exchangeSandboxBatch, filterDeployment, sandboxRequest } from './live-validation-hosted-sandbox.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
 import { createHostedRailwayApi, createRailwayHostedTopology, HOSTED_JOURNAL, HOSTED_RAILWAY_DOCUMENTS, HOSTED_SERVICE_VARIABLES } from './live-validation-hosted-railway.mjs';
 import { HOSTED_ENVIRONMENT_NAME, HOSTED_LEDGER_PATH, HOSTED_POSTGRES_IMAGE, HOSTED_PROJECT_NAME, HOSTED_SERVICE_BUILDS, HOSTED_SERVICE_NAMES, hostedTargetSha256, validateHostedTarget } from './live-validation-hosted-target.mjs';
@@ -183,6 +183,40 @@ test('neither the sandbox nor its OAuth operator can select an unreviewed resour
   assert.throws(() => parseHostedArguments(args));
   assert.throws(() => parseHostedArguments([...args, '--remote-python', '--max-spend-micro-usd', '1']));
   assert.equal(parseHostedArguments([...args, '--remote-python']).sandboxId, sandbox.id);
+});
+
+test('only the exact inactive Railway file index with empty file manifest and reviewed effective settings is usable in a sandbox', async t => {
+  const indexed = (role, change) => {
+    const meta = manifestOf(role);
+    if (role === 'postgres') return meta;
+    meta.propertyFileMapping = Object.fromEntries(['build.builder', 'build.buildCommand', 'build.cache', 'build.env', 'deploy.startCommand',
+      'deploy.healthcheckPath', 'deploy.healthcheckTimeout', 'deploy.drainingSeconds', 'deploy.restartPolicyType', 'deploy.restartPolicyMaxRetries',
+      'deploy.env'].map(key => [key, '$.' + key]));
+    meta.fileServiceManifest = {};
+    meta.serviceManifest.build.dockerfilePath = HOSTED_SERVICE_BUILDS[role].dockerfilePath;
+    Object.assign(meta.serviceManifest.deploy, { healthcheckPath: '/healthz', healthcheckTimeout: role === 'candidate' ? 300 : 120, drainingSeconds: 10 });
+    if (role === 'guard') change?.(meta);
+    const item = { meta }; filterDeployment(item);
+    assert.doesNotMatch(JSON.stringify(item), /PRIVATE_VALUE/u);
+    return item.meta;
+  };
+  const good = await sandboxFixture(t); good.railway.state.manifest = role => indexed(role);
+  const topology = good.open(); await topology.start();
+  assert.equal((await topology.stop()).status, 'PASS');
+  const token = setup(t); token.railway.state.manifest = role => indexed(role);
+  const denied = refused('LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE', 'guard');
+  await assert.rejects(token.topology.start(), denied);
+  for (const change of [
+    m => { m.configFile = '/railway.json'; }, m => { delete m.fileServiceManifest; },
+    m => { m.fileServiceManifest = { deploy: { env: { key: 'PRIVATE_VALUE' } } }; },
+    m => { m.propertyFileMapping['build.builder'] = '$.other'; }, m => { delete m.propertyFileMapping['deploy.env']; },
+    m => { m.serviceManifest.deploy.env = { x: 'PRIVATE_VALUE' }; }, m => { m.serviceManifest.build.cache = {}; },
+    m => { m.serviceManifest.build.builder = 'RAILPACK'; }, m => { m.serviceManifest.deploy.healthcheckPath = '/readyz'; },
+    m => { m.serviceManifest.deploy.startCommand = 'npm start'; }, m => { m.serviceManifest.deploy.restartPolicyType = 'ON_FAILURE'; }
+  ]) {
+    const bad = await sandboxFixture(t); bad.railway.state.manifest = role => indexed(role, change);
+    await assert.rejects(bad.open().start(), denied);
+  }
 });
 
 test('an operator batch consumes a signed request once and a lost reply cannot cause re-dispatch', async t => {

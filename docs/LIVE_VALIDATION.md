@@ -418,6 +418,13 @@ idle minutes. Put the trusted checkout in `/validation/source`, Node in
 `/validation/node-v24.18.1-linux-x64` and the protected operator directory in
 memory. Use the public resource inventory pinned in the Railway adapter.
 The operator must verify all IDs and that there are no applicable notifications.
+Railway may index the eleven fields of the root `railway.json` even when
+`usesConfigAsCode` is false. For that exact index the sandbox path requires
+an explicitly empty `fileServiceManifest`, no active configuration file,
+the reviewed Dockerfile, no build or start override, no file environment or
+cache, the role's `/healthz` timeout, ten-second draining and no restarts.
+An incomplete index, applied file content or different effective setting
+invalidates the deployment. The project-token path still rejects any index.
 
 1. Add `--controller-sandbox "$RAILWAY_SANDBOX_ID" --operator-workspace "$WORKSPACE_ID"`
    to **both** commands above. Plan first. Verify the controller revision,
