@@ -120,6 +120,8 @@ function assertHostedManifest(meta, role, finished) {
   const check = (condition, code) => requireHosted(condition, code, role); const image = role === 'postgres';
   check(!meta?.configFile && Object.keys(meta?.propertyFileMapping ?? {}).length === 0, 'LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE');
   const { source, build, deploy } = meta?.serviceManifest ?? {};
+  // Nobody has recorded yet whether Railway shows the image here, so only a different one ends the start. The image that
+  // the service names is compared in any case.
   check(!image || !source?.image || matchesHostedSource(source, null, role), 'LIVE_VALIDATION_INVENTORY_SOURCE_INVALID');
   check(!finished || [deploy, ...(image ? [] : [build])].every(part => record(part) && Object.keys(part).length > 0), 'LIVE_VALIDATION_DEPLOYMENT_METADATA_INVALID'); // Nothing is built for an image.
   // Nobody knows how much Railway shows early in a build. Until it has finished, a value that is still missing is no

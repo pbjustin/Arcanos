@@ -497,8 +497,10 @@ production database, variable or domain. No step below is meant to deploy anythi
 If a deployment appears all the same, stop it on Railway, and find out why before you
 go on.
 
-1. Update the Railway CLI with `railway upgrade` to 5.42.1 or later, and create the
-   operator directory outside every checkout. The command asks twice for a new passphrase:
+1. Update the Railway CLI to 5.42.1 or later. `railway upgrade --check` names the command
+   for your installation. If it came from npm, that is on Windows
+   `npm.cmd install -g @railway/cli@latest`. Then create the operator directory outside
+   every checkout. The command asks twice for a new passphrase:
 
    ```powershell
    node scripts/live-validation-hosted-cli.mjs init "$env:USERPROFILE\ArcanosValidation"
@@ -521,7 +523,8 @@ go on.
    other rule. If one of them shows `(address)`, or does anything else than send e-mail
    or in-app messages, stop here.
 3. Create the empty project **Arcanos Universal Validation**. Railway names its first
-   environment `production`. Rename it to `isolated-validation`, and add no other one.
+   environment `production`. Rename it to `isolated-validation`. If the dashboard offers
+   no renaming, create an empty environment with that name, and leave `production` empty.
    Turn off PR deployments and bot PR environments, and add no webhook.
 4. In the operator directory run `npm install --ignore-scripts`, `railway link`
    and, with `ARCANOS_VALIDATION_CONTROLLER_PUBLIC_KEY` set to the printed public
@@ -550,9 +553,10 @@ go on.
 8. Run `railway logout`. Then run `--inspect` until it reports
    `LIVE_VALIDATION_HOSTED_ENVIRONMENT_READY`. `everDeployed` names every service that
    was ever deployed. Before the first run it has to be empty. If it is not, these steps
-   have deployed something, and the list never becomes empty again. Find out on Railway
-   which commit it was. If it was another one than the controller commit, delete the
-   project and start again.
+   have deployed something, and the list never becomes empty again. Stop it, and look on
+   Railway at its commit. If it has none, or the controller commit, you can go on. If it
+   has another one, delete the project **Arcanos Universal Validation** on its own settings
+   page, where you can check its name, and start again.
 
 Not proven before the first rehearsal: that steps 4 and 7 start nothing, that a service
 gets its address before it was ever deployed, that a project token may connect a
@@ -568,9 +572,10 @@ services, with the branch of the reviewed controller commit and never `main`, an
 image in [the target module](../scripts/live-validation-hosted-target.mjs) for the
 database. Hold **Alt** while you click **Deploy**, which commits without a deployment.
 Then click **Disable** for the automatic deployments of the three services. From then on,
-a click on **Deploy** without **Alt** would build the latest commit of that branch. If
-`--connect` had not yet ended the use of `railway.json`, wait until 2027-01-01. An earlier
-run would end with `LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE`.
+a click on **Deploy** without **Alt** would build the latest commit of that branch. Do not
+run `--connect` again after that, because it removes the branch. If it had not yet ended
+the use of `railway.json`, wait until 2027-01-01. An earlier run would end with
+`LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE`.
 
 A run that ends with `LIVE_VALIDATION_DEPLOYMENT_SHA_MISMATCH`,
 `LIVE_VALIDATION_DEPLOYMENT_BUILD_INVALID` or
