@@ -497,8 +497,8 @@ production database, variable or domain. No step below is meant to deploy anythi
 If a deployment appears all the same, stop it on Railway, and find out why before you
 go on.
 
-1. Update the Railway CLI to 5.42.1 or later, and create the operator directory
-   outside every checkout. The command asks twice for a new passphrase:
+1. Update the Railway CLI with `railway upgrade` to 5.42.1 or later, and create the
+   operator directory outside every checkout. The command asks twice for a new passphrase:
 
    ```powershell
    node scripts/live-validation-hosted-cli.mjs init "$env:USERPROFILE\ArcanosValidation"
@@ -513,15 +513,16 @@ go on.
 
    ```powershell
    railway api 'query{me{workspaces{id name}}}'
-   railway api 'query($id:String!){notificationRules(workspaceId:$id){id projectId channels{config}}}' --raw-var id=<workspace>
+   railway api 'query($id:String!){notificationRules(workspaceId:$id){id projectId channels{config}}}' --raw-var id=<workspace> | ForEach-Object { $_ -replace 'https?://[^"\s]+', '(address)' }
    ```
 
-   The second answer contains the addresses of webhooks, so do not share it. Rules with
-   a `projectId` belong to other projects. Note the `id` of each other rule. If one of
-   them does more than send e-mail or in-app messages, stop here.
-3. Create the empty project **Arcanos Universal Validation** with one environment
-   named `isolated-validation`. Turn off PR deployments and bot PR environments, and
-   add no webhook.
+   The end of the second command hides the addresses of webhooks, which can work like
+   passwords. Rules with a `projectId` belong to other projects. Note the `id` of each
+   other rule. If one of them shows `(address)`, or does anything else than send e-mail
+   or in-app messages, stop here.
+3. Create the empty project **Arcanos Universal Validation**. Railway names its first
+   environment `production`. Rename it to `isolated-validation`, and add no other one.
+   Turn off PR deployments and bot PR environments, and add no webhook.
 4. In the operator directory run `npm install --ignore-scripts`, `railway link`
    and, with `ARCANOS_VALIDATION_CONTROLLER_PUBLIC_KEY` set to the printed public
    key, `railway config plan`. Review five additions, then run `railway config apply`.
@@ -531,8 +532,14 @@ go on.
    `railway domain --service validation-ingress --port 8080`.
 6. Enter the identifiers, the ledger volume, the address with `https://` and the rules
    from step 2 in `target.json`. `reviewedNotificationRuleIds` stays `null` until
-   somebody has looked, and is `[]` if there was no rule. Create a project token for
-   this environment, and keep it in a password manager.
+   somebody has looked, and is `[]` if there was no rule. The project's identifier is in
+   the address of its page on Railway. This shows the others:
+
+   ```powershell
+   railway api 'query($id:String!){project(id:$id){environments{edges{node{name id serviceInstances{edges{node{serviceName serviceId}}} volumeInstances{edges{node{volumeId mountPath}}}}}}}}' --raw-var id=<project>
+   ```
+
+   Create a project token for this environment, and keep it in a password manager.
 7. Run `--connect` from the committed and pushed controller checkout. It changes nothing
    while anything runs. First it ends the use of this repository's `railway.json`, which
    Railway reads until 2027-01-01 even for a service that does not name it. Then it
@@ -542,24 +549,34 @@ go on.
    show which one is connected.
 8. Run `railway logout`. Then run `--inspect` until it reports
    `LIVE_VALIDATION_HOSTED_ENVIRONMENT_READY`. `everDeployed` names every service that
-   was ever deployed. Before the first run it has to be empty.
+   was ever deployed. Before the first run it has to be empty. If it is not, these steps
+   have deployed something, and the list never becomes empty again. Find out on Railway
+   which commit it was. If it was another one than the controller commit, delete the
+   project and start again.
 
-Not proven before the first rehearsal: that steps 4 and 7 start nothing, that a project
-token may connect a repository and read the notification rules, and what Railway shows
-about the settings of a deployment. If Railway refuses `--connect`, or never applies it,
-although `--inspect` can read the environment, connect the sources in the dashboard: the
-repository for three services, with the branch of the reviewed controller commit and never
-`main`, and the image in [the target module](../scripts/live-validation-hosted-target.mjs)
-for the database. Hold **Alt** while you click **Deploy**, which commits without a
-deployment. Then click **Disable** for the automatic deployments of the three services.
-From then on, a click on **Deploy** without **Alt** would build the latest commit of that
-branch. If `--connect` had not yet ended the use of `railway.json`, it stays in use this
-way, and until 2027-01-01 a run ends with `LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE`.
+Not proven before the first rehearsal: that steps 4 and 7 start nothing, that a service
+gets its address before it was ever deployed, that a project token may connect a
+repository and read the notification rules, that Railway deploys a commit for a service
+that never had a branch, and what it shows about the settings of a deployment. Without
+such a branch the first rehearsal could end with
+`LIVE_VALIDATION_RAILWAY_METADATA_UNAVAILABLE`. Cleanup then reports an unknown outcome
+for up to two hours, because it cannot tell a refused deployment from a lost reply.
+
+In that case, or if Railway refuses `--connect` or never applies it although `--inspect`
+can read the environment, connect the sources in the dashboard: the repository for three
+services, with the branch of the reviewed controller commit and never `main`, and the
+image in [the target module](../scripts/live-validation-hosted-target.mjs) for the
+database. Hold **Alt** while you click **Deploy**, which commits without a deployment.
+Then click **Disable** for the automatic deployments of the three services. From then on,
+a click on **Deploy** without **Alt** would build the latest commit of that branch. If
+`--connect` had not yet ended the use of `railway.json`, wait until 2027-01-01. An earlier
+run would end with `LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE`.
 
 A run that ends with `LIVE_VALIDATION_DEPLOYMENT_SHA_MISMATCH`,
 `LIVE_VALIDATION_DEPLOYMENT_BUILD_INVALID` or
 `LIVE_VALIDATION_DEPLOYMENT_METADATA_INVALID` did not accept what Railway showed for a
-deployment. Look at the details of that deployment on Railway before you try again.
+deployment. The same holds for a code of the next table if a new inspection finds nothing
+wrong. Look at the details of that deployment on Railway before you try again.
 
 | Code of the inspection | What to do |
 | --- | --- |
@@ -578,12 +595,13 @@ deployment. Look at the details of that deployment on Railway before you try aga
 `webhooks` says how far the notification rules are settled. No rehearsal and no paid
 run starts in one of the last two states:
 
-- `NONE`: Railway showed the rules, and `target.json` lists each workspace-wide one.
+- `NONE`: Railway showed no rule that is missing in `target.json`, and the review of
+  step 2 is recorded there.
 - `REVIEWED_BY_OPERATOR`: Railway does not show them to the token, and `target.json`
   has a list. The run then relies on step 2, so repeat it if a rule may have changed.
 - `UNREVIEWED`: `unreviewedNotificationRuleIds` names rules that are missing in
   `target.json`. Look at them as in step 2 and add them, which changes every digest.
-- `UNVERIFIED`: Railway does not show them, and nobody has recorded a review.
+- `UNVERIFIED`: nobody has recorded the review of step 2.
 
 After three passed rehearsals, the operator prepares the paid run:
 

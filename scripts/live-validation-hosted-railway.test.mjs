@@ -26,7 +26,7 @@ const target = (change = {}) => ({ version: 'arcanos-hosted-target/v1', reposito
 
 /** What Railway records about one deployment, in the shape that `validatePreviewDeployment` of the pull request previews has seen. An image has no build. */
 const manifestOf = role => ({ configFile: null, propertyFileMapping: {}, rootDirectory: null, serviceManifest: {
-  ...(role === 'postgres' ? {} : { build: { builder: 'DOCKERFILE', dockerfilePath: '/' + HOSTED_SERVICE_BUILDS[role].dockerfilePath, buildCommand: null, buildEnvironment: 'V3', watchPatterns: [] } }),
+  ...(role === 'postgres' ? { source: { image: IMAGE } } : { build: { builder: 'DOCKERFILE', dockerfilePath: '/' + HOSTED_SERVICE_BUILDS[role].dockerfilePath, buildCommand: null, buildEnvironment: 'V3', watchPatterns: [] } }),
   deploy: { startCommand: HOSTED_SERVICE_BUILDS[role].startCommand ?? null, restartPolicyType: 'NEVER', restartPolicyMaxRetries: null, preDeployCommand: null, cronSchedule: null, runtime: 'V2', numReplicas: 1, multiRegionConfig: { 'us-west2': { numReplicas: 1 } } } } });
 const MUTATIONS = ['configFile', 'connect', 'variables', 'deploy', 'restart', 'stop', 'cancel'];
 /** A Railway environment in memory. It records every document that it receives, and a stopped deployment stays stopped. */
@@ -200,7 +200,8 @@ test('a deployment is refused while it is still built if its real configuration 
     'the configuration file of the repository': ['guard', meta => { meta.configFile = '/railway.json'; }, file],
     'a setting from a configuration file': ['ingress', meta => { meta.propertyFileMapping = { 'deploy.startCommand': '$.deploy.startCommand' }; }, file],
     'another start command': ['guard', ({ serviceManifest: { deploy } }) => { deploy.startCommand = 'printenv'; }, build],
-    'a database without its timer': ['postgres', ({ serviceManifest: { deploy } }) => { deploy.startCommand = null; }, build],
+    'a database without its timer': ['postgres', ({ serviceManifest: { deploy } }) => { deploy.startCommand = 'docker-entrypoint.sh postgres'; }, build],
+    'another database image': ['postgres', ({ serviceManifest: { source } }) => { source.image = 'postgres:18.6-alpine@sha256:' + 'a'.repeat(64); }, 'LIVE_VALIDATION_INVENTORY_SOURCE_INVALID'],
     'a command before the start': ['ingress', ({ serviceManifest: { deploy } }) => { deploy.preDeployCommand = ['printenv']; }, build],
     'another builder': ['guard', ({ serviceManifest }) => { serviceManifest.build.builder = 'RAILPACK'; }, build],
     'another Dockerfile': ['guard', ({ serviceManifest }) => { serviceManifest.build.dockerfilePath = '/Dockerfile'; }, build],
@@ -210,8 +211,7 @@ test('a deployment is refused while it is still built if its real configuration 
     'a schedule': ['ingress', ({ serviceManifest: { deploy } }) => { deploy.cronSchedule = '*/5 * * * *'; }, policy],
     'two replicas': ['guard', ({ serviceManifest: { deploy } }) => { deploy.numReplicas = 2; deploy.multiRegionConfig = null; }, policy],
     'two replicas in one region': ['guard', ({ serviceManifest: { deploy } }) => { deploy.multiRegionConfig['us-west2'].numReplicas = 2; }, policy],
-    'a replica in a second region': ['ingress', ({ serviceManifest: { deploy } }) => { deploy.multiRegionConfig['us-east4-eqdc4a'] = { numReplicas: 1 }; }, policy],
-    'no number of replicas': ['postgres', ({ serviceManifest: { deploy } }) => { delete deploy.numReplicas; delete deploy.multiRegionConfig; }, policy]
+    'a replica in a second region': ['ingress', ({ serviceManifest: { deploy } }) => { deploy.multiRegionConfig['us-east4-eqdc4a'] = { numReplicas: 1 }; }, policy]
   };
   for (const [name, [role, change, code]] of Object.entries(cases)) {
     const { railway, topology } = setup(t); railway.state.buildSteps = Array(1_000).fill('BUILDING');
@@ -225,9 +225,16 @@ test('a deployment is refused while it is still built if its real configuration 
 test('a deployment whose configuration Railway does not show is accepted only while it is not finished', async t => {
   const start = async manifest => { const run = setup(t); run.railway.state.manifest = manifest; await run.topology.start(); };
   await start((role, status) => status === 'SUCCESS' ? manifestOf(role) : {}); await start((role, status) => status === 'BUILDING' ? { serviceManifest: { build: {}, deploy: {} } } : manifestOf(role));
+  // The same holds for a single setting: what is still missing during the build has to be there at the end.
+  const without = (part, name) => role => { const meta = manifestOf(role); if (meta.serviceManifest[part]) meta.serviceManifest[part][name] = null; if (name === 'numReplicas') meta.serviceManifest.deploy.multiRegionConfig = null; return meta; };
+  for (const [part, name, code] of [['build', 'builder', 'LIVE_VALIDATION_DEPLOYMENT_BUILD_INVALID'], ['build', 'dockerfilePath', 'LIVE_VALIDATION_DEPLOYMENT_BUILD_INVALID'], ['deploy', 'restartPolicyType', 'LIVE_VALIDATION_RUNTIME_POLICY_INVALID'], ['deploy', 'numReplicas', 'LIVE_VALIDATION_RUNTIME_POLICY_INVALID']]) {
+    const partial = without(part, name); await start((role, status) => status === 'SUCCESS' ? manifestOf(role) : partial(role)); await assert.rejects(start(partial), refused(code, 'guard'), name);
+  }
+  const untimed = without('deploy', 'startCommand'); await start((role, status) => status === 'SUCCESS' ? manifestOf(role) : untimed(role)); await assert.rejects(start(untimed), refused('LIVE_VALIDATION_DEPLOYMENT_BUILD_INVALID', 'postgres'), 'a database without its timer');
   // Railway may count the replicas in the regions only.
   await start(role => { const meta = manifestOf(role); delete meta.serviceManifest.deploy.numReplicas; return meta; });
-  for (const part of [{}, { serviceManifest: {} }, { serviceManifest: { build: manifestOf('guard').serviceManifest.build } }]) await assert.rejects(start(() => part), refused('LIVE_VALIDATION_DEPLOYMENT_METADATA_INVALID'), JSON.stringify(part));
+  const built = ({ serviceManifest: { build } }) => ({ serviceManifest: { ...(build ? { build } : {}) } });
+  for (const part of [() => ({}), () => ({ serviceManifest: {} }), built]) await assert.rejects(start(role => part(manifestOf(role))), refused('LIVE_VALIDATION_DEPLOYMENT_METADATA_INVALID'), String(part));
   await assert.rejects(start(role => ({ serviceManifest: { deploy: manifestOf(role).serviceManifest.deploy } })), refused('LIVE_VALIDATION_DEPLOYMENT_METADATA_INVALID', 'guard'), 'only an image has no build');
 });
 
@@ -428,7 +435,7 @@ test('a deployment whose request got no reply counts as running until it has end
 test('nothing is deployed, in a rehearsal or a paid run, before the notification rules are settled', async t => {
   const [first, second] = [randomUUID(), randomUUID()]; const rules = [{ id: first, projectId: null }, { id: second, projectId: null }];
   // What Railway answers (nothing for a denial), what the operator has recorded, and the state that follows.
-  const cases = [[[], null, 'NONE'], [[], [], 'NONE'], [rules, [first, second], 'NONE'], [null, [], 'REVIEWED_BY_OPERATOR'], [null, [first], 'REVIEWED_BY_OPERATOR'],
+  const cases = [[[], null, 'UNVERIFIED', []], [[], [], 'NONE'], [rules, [first, second], 'NONE'], [null, [], 'REVIEWED_BY_OPERATOR'], [null, [first], 'REVIEWED_BY_OPERATOR'],
     [rules, null, 'UNREVIEWED', [first, second]], [rules, [], 'UNREVIEWED', [first, second]], [rules, [first], 'UNREVIEWED', [second]], [null, null, 'UNVERIFIED', []]];
   for (const paid of [false, true]) for (const [answer, reviewedNotificationRuleIds, webhooks, unreviewed] of cases) {
     const { railway, topology } = setup(t, { paid, value: target({ reviewedNotificationRuleIds }) }); railway.state.rules = answer; const name = JSON.stringify([paid, answer, reviewedNotificationRuleIds]);

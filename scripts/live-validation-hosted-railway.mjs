@@ -119,13 +119,16 @@ const hasOnlyReviewedDomain = (item, target) => { const domains = domainsOf(item
 function assertHostedManifest(meta, role, finished) {
   const check = (condition, code) => requireHosted(condition, code, role); const image = role === 'postgres';
   check(!meta?.configFile && Object.keys(meta?.propertyFileMapping ?? {}).length === 0, 'LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE');
-  const { build, deploy } = meta?.serviceManifest ?? {};
-  const reported = [deploy, ...(image ? [] : [build])].every(part => record(part) && Object.keys(part).length > 0); // Nothing is built for an image.
-  check(reported || !finished, 'LIVE_VALIDATION_DEPLOYMENT_METADATA_INVALID');
-  if (!reported) return;
-  check((image || build.builder === 'DOCKERFILE') && matchesHostedBuild(HOSTED_SERVICE_BUILDS[role], { ...build, ...deploy, rootDirectory: meta.rootDirectory }), 'LIVE_VALIDATION_DEPLOYMENT_BUILD_INVALID');
-  const regions = Object.values(deploy.multiRegionConfig ?? {}).filter(Boolean); // Railway may count the replicas there only.
-  check(matchesHostedPolicy(deploy) && (regions.length ? regions.length === 1 && regions[0].numReplicas === 1 : deploy.numReplicas === 1), 'LIVE_VALIDATION_RUNTIME_POLICY_INVALID');
+  const { source, build, deploy } = meta?.serviceManifest ?? {};
+  check(!image || !source?.image || matchesHostedSource(source, null, role), 'LIVE_VALIDATION_INVENTORY_SOURCE_INVALID');
+  check(!finished || [deploy, ...(image ? [] : [build])].every(part => record(part) && Object.keys(part).length > 0), 'LIVE_VALIDATION_DEPLOYMENT_METADATA_INVALID'); // Nothing is built for an image.
+  // Nobody knows how much Railway shows early in a build. Until it has finished, a value that is still missing is no
+  // deviation, and only one that contradicts ends the start.
+  const missing = finished ? {} : { ...HOSTED_SERVICE_BUILDS[role], builder: 'DOCKERFILE', restartPolicyType: 'NEVER', numReplicas: 1 };
+  const actual = { ...missing, ...Object.fromEntries(Object.entries({ ...build, ...deploy, rootDirectory: meta?.rootDirectory }).filter(([, value]) => value !== undefined && value !== null)) };
+  check((image || actual.builder === 'DOCKERFILE') && matchesHostedBuild(HOSTED_SERVICE_BUILDS[role], actual), 'LIVE_VALIDATION_DEPLOYMENT_BUILD_INVALID');
+  const regions = Object.values(actual.multiRegionConfig ?? {}).filter(Boolean); // Railway may count the replicas there only.
+  check(matchesHostedPolicy(actual) && (regions.length ? regions.length === 1 && regions[0].numReplicas === 1 : actual.numReplicas === 1), 'LIVE_VALIDATION_RUNTIME_POLICY_INVALID');
 }
 /** The token, the project and the environment have to be the reviewed ones, with exactly the reviewed services. */
 function assertHostedScope({ projectToken, project, environment }, target) {
@@ -225,13 +228,14 @@ export function createRailwayHostedTopology({ api, target, profile, controllerSh
     // Nothing may be deployed while a webhook could report it to somebody else. A rule of this project is refused. One
     // of the whole workspace needs a person who has looked at it: its kind is only in its full settings, next to the
     // address of a webhook, so those are not requested. If Railway does not let an environment token read the rules,
-    // only that person's own review is left, and the result says so. An outage is no such answer.
+    // only that person's own review is left, and the result says so. An outage is no such answer. An empty list alone is
+    // not enough either: Railway could leave out the rules that this token may not see.
     const reviewed = target.reviewedNotificationRuleIds; let webhooks; let unreviewedNotificationRuleIds = [];
     try {
       const { notificationRules } = await api.send('notificationRules', { workspaceId: data.project.workspaceId, projectId: target.projectId });
       requireHosted(notificationRules.every(rule => !rule.projectId), 'LIVE_VALIDATION_HOSTED_WEBHOOK_FORBIDDEN');
       unreviewedNotificationRuleIds = notificationRules.map(rule => rule.id).filter(id => !reviewed?.includes(id));
-      webhooks = unreviewedNotificationRuleIds.length ? 'UNREVIEWED' : 'NONE';
+      webhooks = unreviewedNotificationRuleIds.length ? 'UNREVIEWED' : reviewed ? 'NONE' : 'UNVERIFIED';
     } catch (error) {
       if (error.code !== DENIED) throw error;
       webhooks = reviewed ? 'REVIEWED_BY_OPERATOR' : 'UNVERIFIED';
