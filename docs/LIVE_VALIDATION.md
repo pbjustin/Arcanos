@@ -625,6 +625,9 @@ domains are covered.
   model call. A call of 3.1 seconds was delivered. A call of 3.5 seconds was
   cancelled by the backend, and the console showed `Generation failed`. No command
   in this repository repeats that measurement.
+- The profile sets `GPT_DIRECT_EXECUTION_THRESHOLD_MS` to 250 instead of the default
+  8000, so that every answer becomes a durable job that the console has to recover. With
+  the default, a short answer arrives in the first reply. A hosted pass does not cover that.
 - The console is the candidate's own code, and it writes its history and its network
   record itself. Transcripts are observed from outside, and the entrance, the guard
   and the database confirm jobs, answers and spending. A console that lies about

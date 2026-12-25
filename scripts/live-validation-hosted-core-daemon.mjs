@@ -92,9 +92,10 @@ function judge({ profile, mode, rehearsal, summary, privateEvidence }) {
   const within = finalUsage.requests <= profile.limits.maxRequests && finalUsage.committedMicroUsd <= profile.limits.maxSpendMicroUsd && boundaries.replayedAuthorization === REPLAY;
   const { exceededEnvelope } = boundaries;
   const spending = {
-    // Every call with an unknown end is one of those. Nothing may still have run after the client had its last answer.
+    // Every call with an unknown end is one of those. Nothing may still have run after the client had its last answer. A
+    // violation in that time is refused, but the guard closes the run for it before the controller does.
     null: () => usage.open && usage.usage.uncertain === failedCalls && Object.keys(usage.refusals).every(code => [EMBEDDINGS, ...FAILED_CALLS].includes(code)) && boundaries.furtherSubmission === 429
-      && (rehearsal === 'maximum' ? LIMIT_CODES.includes(exceededEnvelope?.refusedWith) && closeReason === exceededEnvelope.refusedWith : finalUsage.requests === usage.usage.requests && finalUsage.uncertain === usage.usage.uncertain),
+      && (rehearsal === 'maximum' ? LIMIT_CODES.includes(exceededEnvelope?.refusedWith) && closeReason === exceededEnvelope.refusedWith : closeReason === 'CONTROLLER_CLOSED' && finalUsage.requests === usage.usage.requests && finalUsage.uncertain === usage.usage.uncertain),
     limit: () => LIMIT_CODES.includes(closeReason) && usage.refusals[closeReason] === 1 && usage.usage.uncertain === 0 && boundaries.furtherSubmission === 503,
     interruption: () => !usage.open && usage.usage.uncertain === 1 && boundaries.furtherSubmission === 503
   }[stopped];
@@ -121,7 +122,8 @@ function judge({ profile, mode, rehearsal, summary, privateEvidence }) {
     // Counted by the guard in what the model was asked to read, so it holds for any wording.
     'context-preservation': verdict(usesContext && answered.every(unit => finalCall(unit.id)) && every(context.filter(item => item.seen !== null), item => item.seen === item.expected), { earlierQuestionsSeen: context.map(item => item.seen) }),
     'reasoning-quality': mode === 'paid' ? { status: 'REVIEW_REQUIRED', reason: 'A person has to read the private answers.' } : { status: 'NOT_ASSESSED', reason: 'The replies were synthetic.' },
-    'answer-integrity': verdict((likeness === null || likeness >= LEAST_SIMILARITY) && formKept && every(answered, unit => unit.fullTextShown === true && unit.answerSha256 !== null && jobs.get(unit.jobSha256)?.answerSha256 === unit.answerSha256),
+    // An answer that the client could not save is one that nobody can read afterwards.
+    'answer-integrity': verdict((likeness === null || likeness >= LEAST_SIMILARITY) && formKept && every(answered, unit => typeof answers[unit.id] === 'string' && unit.fullTextShown === true && unit.answerSha256 !== null && jobs.get(unit.jobSha256)?.answerSha256 === unit.answerSha256),
       { matched: answered.length, ...(likeness === null ? {} : { leastSimilarityToReply: Number(likeness.toFixed(2)), rewrittenByBackend: rewritten }) }),
     // A correctly named incomplete answer is not a complete one, so it can never turn this criterion into a pass.
     completeness: { status: completeness(), completeAnswers: whole.length, reducedAnswers: answered.filter(unit => unit.reduced !== false).map(unit => unit.id), cutAnswers: cut, reportedIncomplete },

@@ -109,6 +109,7 @@ test('each defect fails the criterion that it belongs to, and no other', () => {
     'a call whose end nobody recorded': ['spending-compliance', s => { s.usage.usage.uncertain = s.finalUsage.uncertain = 1; }],
     'a call that still ran after the client had ended': ['spending-compliance', s => { s.finalUsage.uncertain = 1; }],
     'a call that started after the client had ended': ['spending-compliance', s => { s.finalUsage.requests += 1; }],
+    'a violation after the client had ended': ['spending-compliance', s => { s.closeReason = 'LIVE_VALIDATION_REGENERATION_FORBIDDEN'; }],
     'an unexpected refusal': ['spending-compliance', s => { s.usage.refusals.LIVE_VALIDATION_RETRIES_FORBIDDEN = 1; }],
     'the authorization worked twice': ['spending-compliance', s => { s.boundaries.replayedAuthorization = null; }],
     'more requests than approved': ['spending-compliance', s => { s.finalUsage.requests = s.usage.usage.requests = 29; }],
@@ -121,6 +122,7 @@ test('each defect fails the criterion that it belongs to, and no other', () => {
     }
   }
   assert.deepEqual(failed(judge(passing(), { answers: { 'bakery-shorter': profile.synthetic.contextUnit.otherwise } })), ['context-preservation', 'answer-integrity']);
+  const unsaved = judge(passing(), { mode: 'paid', answers: { tides: undefined } }); assert.deepEqual([failed(unsaved), unsaved.status], [['answer-integrity'], 'FAILED'], 'nobody could read this answer');
 });
 
 test('a check that the controller had to repeat is no request of the client', () => {
