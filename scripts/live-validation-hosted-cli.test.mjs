@@ -60,8 +60,8 @@ test('arguments are closed, and no option can bring a provider key to this compu
   const base = ['--pr', '11', '--target', 'railway']; const plan = 'f'.repeat(64);
   assert.deepEqual(parseHostedArguments([...base, '--plan-only']), { prNumber: 11, target: 'railway', planOnly: true, attempt: 1, rehearsalReceipts: undefined });
   for (const extra of [[], ['--authorize-plan', plan]]) assert.throws(() => parseHostedArguments([...base, ...extra, '--local-key-stdin']), refused('LIVE_VALIDATION_HOSTED_LOCAL_CREDENTIAL_FORBIDDEN'));
-  assert.deepEqual([parseHostedArguments([...base, '--offline-only', '--rehearse', '--rehearsal', 'failures']).rehearsal, parseHostedArguments([...base, '--inspect', '--operator-dir', path.resolve('/a')]).inspect], ['failures', true]);
-  for (const extra of [['--inspect'], ['--inspect', '--cleanup', '--operator-dir', path.resolve('/a'), '--evidence-dir', path.resolve('/b')], ['--openai-key', 'x'], ['--plan-only', '--authorize-plan', plan], ['--offline-only'], ['--rehearse'], ['--rehearsal', 'normal'], ['--offline-only', '--rehearse', '--rehearsal', 'free'], ['--cleanup'], ['--attempt', '0'], ['--attempt', '101'],
+  assert.deepEqual([parseHostedArguments([...base, '--offline-only', '--rehearse', '--rehearsal', 'failures']).rehearsal, ...['connect', 'inspect'].map(name => parseHostedArguments([...base, '--' + name, '--operator-dir', path.resolve('/a')])[name])], ['failures', true, true]);
+  for (const extra of [['--connect'], ['--connect', '--inspect', '--operator-dir', path.resolve('/a')], ['--connect', '--authorize-plan', plan, '--operator-dir', path.resolve('/a')], ['--inspect'], ['--inspect', '--cleanup', '--operator-dir', path.resolve('/a'), '--evidence-dir', path.resolve('/b')], ['--openai-key', 'x'], ['--plan-only', '--authorize-plan', plan], ['--offline-only'], ['--rehearse'], ['--rehearsal', 'normal'], ['--offline-only', '--rehearse', '--rehearsal', 'free'], ['--cleanup'], ['--attempt', '0'], ['--attempt', '101'],
     ['--max-spend-micro-usd', '1'], ['--rehearsal-receipts', path.resolve('/a')], ['--authorize-plan', 'x'], ['--commit-sha', 'main'], ['--candidate-dir', 'relative'], ['--plan-only', '--plan-only'], ['--profile'], ['--profile', '--plan-only'], ['--gaming-case', 'x']]) {
     assert.throws(() => parseHostedArguments([...base, ...extra]), refused('LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID'), extra.join(' '));
   }
@@ -83,12 +83,12 @@ test('the default command only plans: it creates, deploys, claims and spends not
 test('a provider key in the environment, or a GitHub runner, blocks every run', async t => {
   const directory = scratch(t); const untouched = { ...inert, github: { get: forbidden('GitHub') }, readGitState: forbidden('Git') };
   const attempt = (mode, environment) => runUniversalLiveValidation(['--pr', '1637', '--target', 'railway', ...mode], { ...untouched, environment });
-  const runs = [['--offline-only', '--rehearse'], ['--authorize-plan', 'f'.repeat(64)]]; const operations = [['--cleanup', '--evidence-dir', directory, '--operator-dir', directory], ['--inspect', '--operator-dir', directory]];
+  const runs = [['--offline-only', '--rehearse'], ['--authorize-plan', 'f'.repeat(64)]]; const operations = [['--cleanup', '--evidence-dir', directory, '--operator-dir', directory], ['--inspect', '--operator-dir', directory], ['--connect', '--operator-dir', directory]];
   // Also under the name that the guard uses, for example while the operator prepares the sealed variable.
   for (const name of ['OPENAI_API_KEY', 'ARCANOS_VALIDATION_OPENAI_API_KEY', 'OpenAI_Key', 'OPENAI_ADMIN_KEY']) for (const mode of runs) await assert.rejects(attempt(mode, { [name]: PROVIDER_KEY }), refused('LIVE_VALIDATION_HOSTED_LOCAL_CREDENTIAL_FORBIDDEN'), name);
   for (const mode of [...runs, ...operations]) await assert.rejects(attempt(mode, { GITHUB_ACTIONS: 'true' }), refused('LIVE_VALIDATION_HOSTED_INVOCATION_INVALID'), mode[0]);
   // Reading and stopping have to stay possible, so they go on to the next check.
-  for (const [mode, code] of [[operations[0], 'LIVE_VALIDATION_CLEANUP_STATE_INVALID'], [operations[1], 'LIVE_VALIDATION_OPERATOR_FILE_UNSAFE']]) await assert.rejects(attempt(mode, { OPENAI_API_KEY: PROVIDER_KEY }), refused(code), mode[0]);
+  for (const [mode, code] of [[operations[0], 'LIVE_VALIDATION_CLEANUP_STATE_INVALID'], [operations[1], 'LIVE_VALIDATION_OPERATOR_FILE_UNSAFE'], [operations[2], 'LIVE_VALIDATION_OPERATOR_FILE_UNSAFE']]) await assert.rejects(attempt(mode, { OPENAI_API_KEY: PROVIDER_KEY }), refused(code), mode[0]);
 });
 
 test('the operator directory gets a new locked key once, outside every checkout', t => {
@@ -99,7 +99,7 @@ test('the operator directory gets a new locked key once, outside every checkout'
   for (const [text, passphrase] of [[locked, PASSPHRASE + '!'], [locked.replace(/"tag":"./u, value => value.slice(0, -1) + (value.endsWith('A') ? 'B' : 'A')), PASSPHRASE], ['{}', PASSPHRASE], ['text', PASSPHRASE]]) assert.throws(() => unlockControllerKey(text, passphrase), refused('LIVE_VALIDATION_HOSTED_CONTROLLER_KEY_INVALID'));
   const { privateKey } = createHostedControllerKey(); const again = lockControllerKey(privateKey, PASSPHRASE);
   assert.ok(!again.includes(privateKey) && !Object.values(JSON.parse(again)).some(value => Buffer.from(value, 'base64').equals(Buffer.from(privateKey))), 'the key itself is nowhere in the file');
-  const target = JSON.parse(readFileSync(path.join(directory, 'target.json'), 'utf8')); assert.deepEqual([target.controllerPublicKey, target.reviewedNotificationRuleIds], [controllerPublicKey, []]);
+  const target = JSON.parse(readFileSync(path.join(directory, 'target.json'), 'utf8')); assert.deepEqual([target.controllerPublicKey, target.reviewedNotificationRuleIds], [controllerPublicKey, null], 'nobody has looked at the notification rules yet');
   assert.deepEqual([readFileSync(path.join(directory, '.railway/railway.ts'), 'utf8') === readFileSync(path.join(ROOT, 'infra/live-validation/hosted/.railway/railway.ts'), 'utf8'),
     JSON.parse(readFileSync(path.join(directory, 'package.json'), 'utf8')), readdirSync(directory).sort()], [true, { private: true, type: 'module', dependencies: { railway: '3.26.0' } }, ['.railway', 'controller.key', 'package.json', 'target.json']]);
   assert.throws(() => initializeHostedOperatorDirectory(directory, PASSPHRASE), { code: 'EEXIST' });
@@ -234,11 +234,11 @@ test('nothing that can be seen in advance uses an authorization up', { timeout: 
 
 test('a report names what a person still has to settle, for a hosted run and for a local one', { timeout: 60_000 }, async t => {
   const stop = async roles => { await roles?.stop(); return { status: 'FAIL', stopped: [], failures: ['guard:LIVE_VALIDATION_CLEANUP_STOP_READBACK_FAILED'] }; };
-  const operator = await createOperator(t); const { createRailwayTopology } = operator.dependencies; const plan = await operator.planOf('normal'); operator.state.webhooks = 'UNREVIEWED';
+  const operator = await createOperator(t); const { createRailwayTopology } = operator.dependencies; const plan = await operator.planOf('normal'); operator.state.webhooks = 'REVIEWED_BY_OPERATOR';
   operator.dependencies.createRailwayTopology = options => { const topology = createRailwayTopology(options); return { ...topology, stop() { return stop(this.roles); } }; };
   const { report: hosted } = await operator.run('--authorize-plan', plan); const [execution] = hosted.executions;
-  assert.deepEqual([execution.receipt.environment.webhooks, execution.receipt.cleanup.status], ['UNREVIEWED', 'FAIL']);
-  assert.ok(hosted.remaining.some(item => /notification rules of the workspace are UNREVIEWED/u.test(item)) && hosted.remaining.some(item => /Repeat it with --cleanup/u.test(item)), hosted.remaining.join());
+  assert.deepEqual([execution.receipt.environment.webhooks, execution.receipt.cleanup.status], ['REVIEWED_BY_OPERATOR', 'FAIL']);
+  assert.ok(hosted.remaining.some(item => /notification rules.*rests on the review that the operator recorded/u.test(item)) && hosted.remaining.some(item => /Repeat it with --cleanup/u.test(item)), hosted.remaining.join());
   // A local rehearsal has no journal, so that advice would lead nowhere.
   operator.dependencies.createLocalTopology = options => { let roles; return { kind: 'local', expected: { controllerSha: CONTROLLER_SHA, sourceSha256: 'e'.repeat(64) }, async start() { roles = await startRoles(t, { definitions: [lessonDefinition({ synthetic: { ...lessonDefinition().synthetic, delayMs: { answer: 700 } } })], controllerPublicKey: options.publicKey }); return roles.topology.start(); }, restart: role => roles.topology.restart(role), stop: () => stop(roles) }; };
   const { report: local } = await operator.run('--offline-only', '--rehearse', '--rehearsal', 'normal');
@@ -286,7 +286,27 @@ test('an inspection reads only, and says what the environment could run', async 
   const { createRailwayTopology } = dependencies; state.inspection = null;
   dependencies.createRailwayTopology = options => ({ async inspect() { if (options.credential === 'absent') throw Object.assign(new Error('key'), { code: 'LIVE_VALIDATION_HOSTED_CREDENTIAL_PRESENT' }); return createRailwayTopology(options).inspect(); } });
   assert.deepEqual(await inspect(), ['LIVE_VALIDATION_HOSTED_ENVIRONMENT_READY', { usableFor: 'paid', sealedProviderKey: true, ...facts }]);
+  // Rules that nobody has looked at are named, although the environment cannot be used before somebody has.
+  const found = { services: 4, webhooks: 'UNREVIEWED', unreviewedNotificationRuleIds: [randomUUID()] }; const code = 'LIVE_VALIDATION_HOSTED_WEBHOOKS_UNVERIFIED';
+  dependencies.createRailwayTopology = () => ({ async inspect() { throw Object.assign(new Error('rules'), { code, inspection: found }); } });
+  assert.deepEqual(await inspect(), [code, { usableFor: null, code, field: null, ...found }]); assert.equal(isFailedUniversalReport((await runHostedLiveValidation(['--pr', '11', '--target', 'railway', '--inspect', '--operator-dir', operator.operator], operator.registry.get('synthetic-lesson'), dependencies)).report), true);
   assert.deepEqual([operator.started.length, new Set(operator.asked)], [0, new Set(['Railway project token'])], 'the controller key is not needed for reading');
+});
+
+test('connecting needs a committed and pushed controller, asks for the project token only and ends with an inspection', async t => {
+  const operator = await createOperator(t); const { asked, dependencies, state } = operator; const done = []; dependencies.evidenceDirectory = forbidden('a directory'); const { createRailwayTopology } = dependencies;
+  dependencies.createRailwayTopology = options => ({ ...createRailwayTopology(options), async connect() { if (state.refusal) throw Object.assign(new Error('refused'), state.refusal); done.push([options.controllerSha, options.directory]); } });
+  const connect = async () => { const { report } = await runHostedLiveValidation(['--pr', '11', '--target', 'railway', '--connect', '--operator-dir', operator.operator], operator.registry.get('synthetic-lesson'), dependencies); return [report.code, report.inspection]; };
+  state.controller = null; await assert.rejects(connect(), refused('LIVE_VALIDATION_TRUSTED_CHECKOUT_INVALID')); state.controller = CONTROLLER_SHA;
+  state.pushed = false; await assert.rejects(connect(), refused('LIVE_VALIDATION_HOSTED_CONTROLLER_NOT_PUSHED')); state.pushed = true;
+  assert.deepEqual([asked, done], [[], []], 'no secret is asked for a refused command');
+  const facts = { services: 4, sealedProviderKey: false, webhooks: 'NONE', unreviewedNotificationRuleIds: [] };
+  assert.deepEqual(await connect(), ['LIVE_VALIDATION_HOSTED_ENVIRONMENT_READY', { connectedCommitSha: CONTROLLER_SHA, usableFor: 'rehearsal', ...facts }]);
+  assert.deepEqual([asked, done], [['Railway project token'], [[CONTROLLER_SHA, operator.operator]]]);
+  // The sources are connected, but something else is still missing. Or nothing was connected at all.
+  state.inspection = 'LIVE_VALIDATION_INVENTORY_PUBLIC_ROUTE_FORBIDDEN'; assert.deepEqual(await connect(), [state.inspection, { connectedCommitSha: CONTROLLER_SHA, usableFor: null, code: state.inspection, field: null }]);
+  state.refusal = { code: 'LIVE_VALIDATION_HOSTED_DEPLOYMENT_UNEXPECTED', field: 'guard' }; assert.deepEqual(await connect(), [state.refusal.code, { connectedCommitSha: null, usableFor: null, ...state.refusal }]);
+  assert.deepEqual([operator.started.length, operator.claims.size], [0, 0]);
 });
 
 test('a local rehearsal runs all three kinds, and is never reported as hosted', { timeout: 60_000 }, async t => {
@@ -309,7 +329,7 @@ test('a local rehearsal runs all three kinds, and is never reported as hosted', 
 test('cleanup closes the interrupted run first, uses its journal and starts nothing', async t => {
   const operator = await createOperator(t); const directory = scratch(t); const made = []; const closed = []; let clean = true; const cleaned = [];
   Object.assign(operator.dependencies, { persistence: { attempts: 3, intervalMs: 1 }, cleanClient: async (profile, place) => { cleaned.push([profile.id, place]); closed.push('files'); return clean; } });
-  operator.dependencies.createRailwayTopology = options => { made.push(options); return { stop: async () => { closed.push('stop'); return { status: 'PASS', stopped: ['guard'], failures: [] }; } }; };
+  let entrance = async () => {}; operator.dependencies.createRailwayTopology = options => { made.push(options); return { assertOwnEntrance: () => entrance(), stop: async () => { closed.push('stop'); return { status: 'PASS', stopped: ['guard'], failures: [] }; } }; };
   const cleanup = () => runHostedLiveValidation(['--pr', '11', '--target', 'railway', '--cleanup', '--operator-dir', operator.operator, '--evidence-dir', directory], operator.registry.get('synthetic-lesson'), operator.dependencies);
   await assert.rejects(cleanup(), refused('LIVE_VALIDATION_CLEANUP_STATE_INVALID'));
   const journal = change => writeFileSync(path.join(directory, HOSTED_JOURNAL), JSON.stringify({ version: 1, controllerSha: CONTROLLER_SHA, candidateSha: CANDIDATE_SHA, inventory: { sealedProviderKey: false }, attempts: { guard: { before: null, atMs: 0 } }, deployments: { guard: randomUUID() }, ...change }));
@@ -323,14 +343,17 @@ test('cleanup closes the interrupted run first, uses its journal and starts noth
   // The services still run and know the run. Its spending is read before they are stopped.
   const runId = randomUUID(); const usage = { requests: 5, committedMicroUsd: 40 };
   let busy = 2; // The edge answers the first requests itself.
-  const entrance = createServer(async (request, response) => { if (busy > 0) { busy -= 1; request.resume(); response.writeHead(502); return response.end('Bad gateway'); } const chunks = []; for await (const chunk of request) chunks.push(chunk);
+  const server = createServer(async (request, response) => { if (busy > 0) { busy -= 1; request.resume(); response.writeHead(502); return response.end('Bad gateway'); } const chunks = []; for await (const chunk of request) chunks.push(chunk);
     closed.push([request.url, openHostedCommand(readHostedPublicKey(operator.controllerPublicKey), JSON.parse(Buffer.concat(chunks)), 'close').runId]); response.setHeader('content-type', 'application/json'); return response.end(JSON.stringify({ usage: { closeReason: 'CONTROLLER_CLOSED', usage } })); });
-  await new Promise(resolve => { entrance.listen(0, '127.0.0.1', resolve); }); defer(t, () => new Promise(resolve => { entrance.close(resolve); entrance.closeAllConnections(); }));
-  const { fetch: original } = globalThis; t.mock.method(globalThis, 'fetch', (url, init) => original(String(url).replace(operator.target.publicOrigin, `http://127.0.0.1:${entrance.address().port}`), init));
+  await new Promise(resolve => { server.listen(0, '127.0.0.1', resolve); }); defer(t, () => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  const { fetch: original } = globalThis; t.mock.method(globalThis, 'fetch', (url, init) => original(String(url).replace(operator.target.publicOrigin, `http://127.0.0.1:${server.address().port}`), init));
   journal({ runId }); closed.length = 0; const second = await cleanup();
   assert.deepEqual([second.report.cleanup.runId, second.report.cleanup.closeReason, second.report.cleanup.usage, second.report.cleanup.usageReadback, closed], [runId, 'CONTROLLER_CLOSED', usage, undefined, [['/validation/close', runId], 'stop', 'files']]);
   // Nobody answers any more. The services are stopped all the same, and the report says what is missing.
   busy = 100; const silent = (await cleanup()).report; assert.deepEqual([silent.code, silent.cleanup.usage, silent.cleanup.usageReadback, 100 - busy], ['LIVE_VALIDATION_HOSTED_CLEANUP_COMPLETE', null, 'unavailable', 3]);
+  // Railway does not confirm the address. Then nobody is asked, the report says so, and the services are stopped all the same.
+  busy = 0; closed.length = 0; const code = 'LIVE_VALIDATION_HOSTED_ENTRANCE_NOT_OWNED'; entrance = async () => { throw Object.assign(new Error('moved'), { code }); };
+  const { cleanup: unsent } = (await cleanup()).report; assert.deepEqual([unsent.status, unsent.closeNotSent, unsent.usageReadback, unsent.usage, closed], ['PASS', code, 'unavailable', null, ['stop', 'files']]);
 });
 
 test('each registered profile has its driver and evaluator, and an unknown one is refused', () => {

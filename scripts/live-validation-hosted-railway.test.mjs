@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { initializeHostedOperatorDirectory, runHostedLiveValidation } from './live-validation-hosted-cli.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
 import { createHostedRailwayApi, createRailwayHostedTopology, HOSTED_JOURNAL, HOSTED_RAILWAY_DOCUMENTS, HOSTED_SERVICE_VARIABLES } from './live-validation-hosted-railway.mjs';
 import { HOSTED_ENVIRONMENT_NAME, HOSTED_LEDGER_PATH, HOSTED_POSTGRES_IMAGE, HOSTED_PROJECT_NAME, HOSTED_SERVICE_BUILDS, HOSTED_SERVICE_NAMES, hostedTargetSha256, validateHostedTarget } from './live-validation-hosted-target.mjs';
@@ -23,11 +24,16 @@ const target = (change = {}) => ({ version: 'arcanos-hosted-target/v1', reposito
   services: { guard: randomUUID(), ingress: randomUUID(), candidate: randomUUID(), postgres: randomUUID() }, ledgerVolumeId: randomUUID(), publicOrigin: 'https://validation-ingress-isolated.up.railway.app',
   controllerPublicKey: createHostedControllerKey().publicKey, reviewedNotificationRuleIds: [], ...change });
 
+/** What Railway records about one deployment, in the shape that `validatePreviewDeployment` of the pull request previews has seen. An image has no build. */
+const manifestOf = role => ({ configFile: null, propertyFileMapping: {}, rootDirectory: null, serviceManifest: {
+  ...(role === 'postgres' ? {} : { build: { builder: 'DOCKERFILE', dockerfilePath: '/' + HOSTED_SERVICE_BUILDS[role].dockerfilePath, buildCommand: null, buildEnvironment: 'V3', watchPatterns: [] } }),
+  deploy: { startCommand: HOSTED_SERVICE_BUILDS[role].startCommand ?? null, restartPolicyType: 'NEVER', restartPolicyMaxRetries: null, preDeployCommand: null, cronSchedule: null, runtime: 'V2', numReplicas: 1, multiRegionConfig: { 'us-west2': { numReplicas: 1 } } } } });
+const MUTATIONS = ['configFile', 'connect', 'variables', 'deploy', 'restart', 'stop', 'cancel'];
 /** A Railway environment in memory. It records every document that it receives, and a stopped deployment stays stopped. */
 function createRailway(value, { paid = false } = {}) {
   const list = items => ({ pageInfo: { hasNextPage: false }, edges: items.map(node => ({ node })) });
-  const calls = []; const deployments = new Map();
-  const state = { token: { projectId: value.projectId, environmentId: value.environmentId }, rules: [], tcp: [], triggers: [], extraServices: [], broken: {}, buildSteps: ['BUILDING', 'DEPLOYING'], commit: CONTROLLER_SHA,
+  const calls = []; const deployments = new Map(); const roleOf = id => Object.keys(value.services).find(role => value.services[role] === id);
+  const state = { token: { projectId: value.projectId, environmentId: value.environmentId }, rules: [], tcp: [], triggers: [], extraServices: [], broken: {}, silent: [], buildSteps: ['BUILDING', 'DEPLOYING'], commit: CONTROLLER_SHA, manifest: manifestOf,
     project: { id: value.projectId, name: value.projectName, workspaceId: randomUUID(), deletedAt: null, isPublic: false, prDeploys: false, botPrEnvironments: false, environments: list([{ id: value.environmentId, name: value.environmentName }]) },
     environment: { id: value.environmentId, name: value.environmentName, projectId: value.projectId, deletedAt: null, isEphemeral: false },
     services: Object.fromEntries(Object.entries(value.services).map(([role, serviceId]) => [role, { serviceId, serviceName: HOSTED_SERVICE_NAMES[role], environmentId: value.environmentId, deletedAt: null, restartPolicyType: 'NEVER',
@@ -36,24 +42,32 @@ function createRailway(value, { paid = false } = {}) {
     volumes: [{ volumeId: value.ledgerVolumeId, serviceId: value.services.guard, mountPath: '/data', deletedAt: null }],
     variables: [...Object.entries(HOSTED_SERVICE_VARIABLES).flatMap(([role, names]) => names.filter(name => !name.endsWith('_API_KEY')).map(name => ({ name, serviceId: value.services[role], isSealed: false }))),
       { name: 'RAILWAY_PUBLIC_DOMAIN', serviceId: value.services.ingress, isSealed: false }, ...(paid ? [{ name: 'ARCANOS_VALIDATION_OPENAI_API_KEY', serviceId: value.services.guard, isSealed: true }] : [])], outage: 0 };
-  const view = ({ steps: _steps, role, ...deployment }) => ({ ...deployment, meta: role === 'postgres' ? { image: IMAGE } : deployment.meta });
+  const view = ({ steps: _steps, role, ...deployment }) => ({ ...deployment, meta: { ...(role === 'postgres' ? { image: IMAGE } : deployment.meta), ...state.manifest(role, deployment.status) } });
+  const deploy = (role, commitSha) => { const id = randomUUID();
+    deployments.set(id, { id, role, projectId: value.projectId, environmentId: value.environmentId, serviceId: value.services[role], status: 'QUEUED', deploymentStopped: false, steps: [...(state.steps?.[role] ?? state.buildSteps)], meta: { commitHash: commitSha ? state.commit : undefined, repo: 'pbjustin/Arcanos' } });
+    return id; };
+  /** A committed patch takes effect some reads later. A branch makes a trigger, and each new source is deployed, unless the patch says otherwise. */
+  const applyPatch = ({ patch, skipDeploys }) => { for (const [id, { source }] of Object.entries(patch.services)) { const role = roleOf(id);
+    state.services[role].source = { repo: source.repo ?? null, image: source.image ?? null }; state.triggers = state.triggers.filter(item => item.serviceId !== id);
+    if (source.repo && source.branch !== null || state.triggersAnyway === role) state.triggers.push({ id: randomUUID(), serviceId: id });
+    if (!skipDeploys || state.deploysAnyway === role) deploy(role, source.commitSha); } };
   const operations = {
-    inventory: () => ({ projectToken: state.token, project: state.project, environment: { ...state.environment, deploymentTriggers: list(state.triggers), volumeInstances: list(state.volumes), variables: list(state.variables),
-      serviceInstances: list([...Object.values(state.services).map(service => { const own = [...deployments.values()].filter(item => item.serviceId === service.serviceId && item !== state.hidden);
-        return { ...service, latestDeployment: own.length ? view(own.at(-1)) : null, activeDeployments: own.filter(item => item.status === 'SUCCESS').map(view) }; }), ...state.extraServices]) } }),
+    inventory: () => { if (state.patch && (state.patch.reads -= 1) < 0) { applyPatch(state.patch); delete state.patch; } return { projectToken: state.token, project: state.project, environment: { ...state.environment, deploymentTriggers: list(state.triggers), volumeInstances: list(state.volumes), variables: list(state.variables),
+      serviceInstances: list([...Object.values(state.services).map(service => { const all = [...deployments.values()].filter(item => item.serviceId === service.serviceId); const own = all.filter(item => item !== state.hidden);
+        return { ...service, hasEverDeployed: all.length > 0, latestDeployment: own.length ? view(own.at(-1)) : null, activeDeployments: own.filter(item => item.status === 'SUCCESS').map(view) }; }), ...state.extraServices]) } }; },
     tcpProxies: () => ({ tcpProxies: state.tcp }), notificationRules: () => state.rules === null ? { errors: [{ message: 'Not Authorized' }] } : { notificationRules: state.rules },
     deployment: ({ id }) => { const item = deployments.get(id); if (!item) return { errors: [{ message: 'not found' }] }; if (item.steps.length) item.status = item.steps.shift(); else if (['BUILDING', 'DEPLOYING', 'QUEUED'].includes(item.status)) item.status = state.outcome?.[item.role] ?? 'SUCCESS'; return { deployment: view(item) }; },
-    variables: () => ({ variableCollectionUpsert: true }),
-    deploy: ({ serviceId, commitSha }) => { const id = randomUUID(); const role = Object.keys(value.services).find(name => value.services[name] === serviceId);
-      deployments.set(id, { id, role, projectId: value.projectId, environmentId: value.environmentId, serviceId, status: 'QUEUED', deploymentStopped: false, steps: [...(state.steps?.[role] ?? state.buildSteps)], meta: { commitHash: commitSha ? state.commit : undefined, repo: 'pbjustin/Arcanos' } });
-      return { serviceInstanceDeployV2: id }; },
+    configFile: ({ serviceId, input }) => { Object.assign(state.services[roleOf(serviceId)], { railwayConfigFile: input.railwayConfigFile, usesConfigAsCode: input.railwayConfigFile !== '' }); return { serviceInstanceUpdate: true }; },
+    connect: variables => { state.patch = { ...variables, reads: state.patchReads ?? 1 }; return { environmentPatchCommit: randomUUID() }; },
+    variables: () => ({ variableCollectionUpsert: true }), deploy: ({ serviceId, commitSha }) => ({ serviceInstanceDeployV2: deploy(roleOf(serviceId), commitSha) }),
     restart: () => ({ deploymentRestart: true }), stop: ({ id }) => { if (!state.unstoppable) deployments.get(id).deploymentStopped = true; return { deploymentStop: true }; }, cancel: ({ id }) => { Object.assign(deployments.get(id), { status: 'REMOVED', steps: [] }); return { deploymentCancel: true }; }
   };
   const fetchImplementation = async (url, init) => {
     const { query, variables } = JSON.parse(init.body);
     const name = Object.keys(HOSTED_RAILWAY_DOCUMENTS).find(key => HOSTED_RAILWAY_DOCUMENTS[key] === query);
     calls.push({ name, variables, url, headers: init.headers, redirect: init.redirect });
-    if (state.internalErrors > 0 && !['variables', 'deploy', 'restart', 'stop', 'cancel'].includes(name)) { state.internalErrors -= 1; return Response.json({ data: null, errors: [{ message: 'Problem processing request', extensions: { code: 'INTERNAL_SERVER_ERROR' } }] }); }
+    if (state.silent.includes(name)) throw new TypeError('fetch failed');
+    if (state.internalErrors > 0 && !MUTATIONS.includes(name)) { state.internalErrors -= 1; return Response.json({ data: null, errors: [{ message: 'Problem processing request', extensions: { code: 'INTERNAL_SERVER_ERROR' } }] }); }
     if (state.outage > 0) { state.outage -= 1; return state.outage % 2 ? new Response('busy', { status: 502 }) : Promise.reject(new TypeError('fetch failed')); }
     const failure = state.broken[name];
     const result = operations[name](variables);
@@ -61,7 +75,7 @@ function createRailway(value, { paid = false } = {}) {
     return Response.json(result.errors ? { data: null, ...result } : { data: result });
   };
   return { state, calls, deployments, api: createHostedRailwayApi({ token: TOKEN, fetchImplementation, sleep: async () => {} }),
-    mutations: () => calls.filter(call => ['variables', 'deploy', 'restart', 'stop', 'cancel'].includes(call.name)) };
+    mutations: () => calls.filter(call => MUTATIONS.includes(call.name)) };
 }
 function setup(t, { value = target(), paid = false, profile = HOSTED_PROFILES.get('core-daemon-foundation'), directory = scratch(t), railway = createRailway(value, { paid }), ...change } = {}) {
   let time = 0; // Waiting takes no time in a test.
@@ -69,6 +83,8 @@ function setup(t, { value = target(), paid = false, profile = HOSTED_PROFILES.ge
     credential: paid ? 'sealed' : 'absent', directory, sleep: async (ms, _value, { signal } = {}) => { signal?.throwIfAborted(); time += ms; }, now: () => time, ...change });
   return { value, railway, topology, directory, pass: ms => { time += ms; }, roleOf: id => Object.keys(value.services).find(role => value.services[role] === id) };
 }
+/** For the command line, which creates its own topology. Waiting takes no time here either. */
+const createUntimedTopology = options => { let time = 0; return createRailwayHostedTopology({ ...options, sleep: async ms => { time += ms; }, now: () => time }); };
 
 test('a target names the isolated project only, and no protected or production resource', () => {
   const value = target();
@@ -85,12 +101,14 @@ test('a target names the isolated project only, and no protected or production r
     assert.throws(() => validateHostedTarget(target({ publicOrigin })), refused('LIVE_VALIDATION_PUBLIC_TARGET_INVALID'), publicOrigin);
   }
   assert.throws(() => validateHostedTarget(target({ controllerPublicKey: 'AAAA' })), refused('LIVE_VALIDATION_HOSTED_CONTROLLER_KEY_INVALID'));
+  for (const reviewedNotificationRuleIds of [null, [], [randomUUID()]]) assert.deepEqual(validateHostedTarget(target({ reviewedNotificationRuleIds })).reviewedNotificationRuleIds, reviewedNotificationRuleIds);
+  assert.equal(JSON.parse(readFileSync(path.join(HOSTED, 'target.example.json'), 'utf8')).reviewedNotificationRuleIds, null, 'nobody has looked at the rules of an example');
   for (const reviewedNotificationRuleIds of [undefined, 'all', ['x'], [value.projectId, value.projectId]]) assert.throws(() => validateHostedTarget(target({ reviewedNotificationRuleIds })), refused('LIVE_VALIDATION_TARGET_INVALID'));
 });
 
 test('a run deploys the reviewed commit in order, waits for each service and stops exactly what it started', async t => {
   const { value, railway, topology, directory, roleOf } = setup(t);
-  assert.deepEqual(await topology.start(), { origin: value.publicOrigin, environment: { services: 4, sealedProviderKey: false, webhooks: 'NONE', unreviewedNotificationRuleIds: [] } });
+  assert.deepEqual(await topology.start(), { origin: value.publicOrigin, environment: { services: 4, sealedProviderKey: false, everDeployed: [], webhooks: 'NONE', unreviewedNotificationRuleIds: [] } });
   const deploys = railway.calls.filter(call => call.name === 'deploy').map(call => [roleOf(call.variables.serviceId), call.variables.commitSha]);
   assert.deepEqual(deploys, [['guard', CONTROLLER_SHA], ['ingress', CONTROLLER_SHA], ['postgres', undefined], ['candidate', CONTROLLER_SHA]]);
   const [{ variables: { input } }] = railway.calls.filter(call => call.name === 'variables');
@@ -106,6 +124,111 @@ test('a run deploys the reviewed commit in order, waits for each service and sto
   // The token is only in its header, and the journal holds identifiers only.
   assert.ok(railway.calls.every(call => call.url === 'https://backboard.railway.com/graphql/v2' && call.redirect === 'error' && call.headers['Project-Access-Token'] === TOKEN && !JSON.stringify(call.variables).includes(TOKEN)));
   assert.equal(readFileSync(path.join(directory, HOSTED_JOURNAL), 'utf8').includes(TOKEN), false);
+});
+
+/** The environment after the infrastructure file was applied: no service has a source, and nothing was ever deployed. */
+const emptied = railway => { for (const service of Object.values(railway.state.services)) service.source = null; return railway; };
+
+test('connecting gives each service its reviewed source and deploys nothing', async t => {
+  const { value, railway, topology, directory } = setup(t); const { services, environmentId } = value; emptied(railway);
+  await assert.rejects(topology.inspect({}), refused('LIVE_VALIDATION_INVENTORY_SOURCE_INVALID')); await topology.connect();
+  const source = { repo: 'pbjustin/Arcanos', branch: null, commitSha: CONTROLLER_SHA };
+  assert.deepEqual(railway.mutations().map(({ name, variables }) => [name, variables]), [...['guard', 'ingress', 'candidate'].map(role => ['configFile', { environmentId, serviceId: services[role], input: { railwayConfigFile: '' } }]),
+    ['connect', { environmentId, skipDeploys: true, commitMessage: 'Connect the reviewed sources at ' + CONTROLLER_SHA, patch: { services: { [services.guard]: { source }, [services.ingress]: { source }, [services.candidate]: { source }, [services.postgres]: { source: { image: IMAGE, autoUpdates: { type: 'disabled' } } } } } }]]);
+  assert.deepEqual([(await topology.inspect({})).everDeployed, railway.deployments.size, readdirSync(directory)], [[], 0, []]);
+  // Afterwards the inspection shows which services were ever deployed, also if nothing runs any more.
+  await topology.start(); assert.equal((await topology.stop()).status, 'PASS'); assert.deepEqual((await topology.inspect({})).everDeployed, ['guard', 'ingress', 'candidate', 'postgres']);
+});
+
+test('nothing is connected in another environment, while something runs, or while pull requests get environments', async t => {
+  const cases = {
+    'a token of another environment': [state => { state.token.environmentId = randomUUID(); }, 'LIVE_VALIDATION_RAILWAY_TOKEN_SCOPE_INVALID'],
+    'another project': [state => { state.project.name = 'Arcanos'; }, 'LIVE_VALIDATION_INVENTORY_TARGET_MISMATCH'],
+    'another environment': [state => { state.environment.name = 'production'; }, 'LIVE_VALIDATION_INVENTORY_TARGET_MISMATCH'],
+    'another service': [state => { state.extraServices.push({ ...state.services.guard, serviceId: randomUUID(), serviceName: 'worker' }); }, 'LIVE_VALIDATION_INVENTORY_SERVICES_INVALID'],
+    'pull request deployments': [state => { state.project.prDeploys = true; }, 'LIVE_VALIDATION_AUTODEPLOY_FORBIDDEN'],
+    'deployments of bots': [state => { state.project.botPrEnvironments = true; }, 'LIVE_VALIDATION_AUTODEPLOY_FORBIDDEN']
+  };
+  for (const [name, [change, code]] of Object.entries(cases)) {
+    const { railway, topology } = setup(t); change(emptied(railway).state);
+    await assert.rejects(topology.connect(), refused(code), name); assert.deepEqual(railway.mutations(), [], name);
+  }
+  for (const status of ['QUEUED', 'BUILDING', 'SUCCESS']) {
+    const { value, railway, topology } = setup(t); await railway.api.send('deploy', { environmentId: value.environmentId, serviceId: value.services.guard, commitSha: CONTROLLER_SHA });
+    Object.assign([...railway.deployments.values()][0], { status, steps: [] });
+    await assert.rejects(topology.connect(), refused('LIVE_VALIDATION_RUNTIME_ALREADY_ACTIVE', 'guard'), status); assert.equal(railway.mutations().length, 1, status);
+  }
+});
+
+test('connecting waits for Railway, and reports a deployment or a trigger that appears all the same', async t => {
+  const connect = change => { const run = setup(t); Object.assign(emptied(run.railway).state, change); return run; };
+  const slow = connect({ patchReads: 10 }); await slow.topology.connect(); assert.equal(slow.railway.state.services.postgres.source.image, IMAGE);
+  await assert.rejects(connect({ patchReads: 1_000 }).topology.connect(), refused('LIVE_VALIDATION_INVENTORY_SOURCE_INVALID', 'guard'));
+  await assert.rejects(connect({ triggersAnyway: 'candidate' }).topology.connect(), refused('LIVE_VALIDATION_AUTODEPLOY_FORBIDDEN'));
+  const unexpected = refused('LIVE_VALIDATION_HOSTED_DEPLOYMENT_UNEXPECTED', 'ingress');
+  await assert.rejects(connect({ deploysAnyway: 'ingress' }).topology.connect(), unexpected);
+  // It follows only after the sources were seen, and it has already failed by then.
+  const late = connect(); const { value, railway } = late; let reads = 0;
+  const api = { async send(name, variables) { if (name === 'inventory' && (reads += 1) === 4) { await railway.api.send('deploy', { environmentId: value.environmentId, serviceId: value.services.ingress, commitSha: CONTROLLER_SHA }); Object.assign([...railway.deployments.values()][0], { status: 'FAILED', steps: [] }); } return railway.api.send(name, variables); } };
+  await assert.rejects(setup(t, { value, railway: { ...railway, api } }).topology.connect(), unexpected); assert.equal(reads, 4);
+});
+
+test('connecting can be repeated, and each change is sent once', async t => {
+  const { value, railway, topology } = setup(t); emptied(railway).state.broken.connect = 'timeout';
+  await assert.rejects(topology.connect(), refused('LIVE_VALIDATION_RAILWAY_METADATA_UNAVAILABLE')); assert.equal(railway.calls.filter(call => call.name === 'connect').length, 1);
+  // Meanwhile somebody has chosen a branch in the dashboard, and a deployment has read the configuration file of the repository.
+  await topology.connect(); railway.state.triggers.push({ id: randomUUID(), serviceId: value.services.guard }); railway.state.services.candidate.usesConfigAsCode = true;
+  const next = '1'.repeat(40); const again = setup(t, { value, railway, controllerSha: next }).topology; await again.connect(); assert.equal((await again.inspect({})).services, 4);
+  const sources = Object.values(railway.calls.findLast(call => call.name === 'connect').variables.patch.services).map(({ source }) => source.commitSha);
+  assert.deepEqual([sources, railway.state.triggers, railway.deployments.size], [[next, next, next, undefined], [], 0]);
+  // Railway may refuse such a change to a project token. Then nothing follows.
+  const denied = setup(t); const api = { async send(name, variables) { if (name === 'configFile') throw Object.assign(new Error('denied'), { code: 'LIVE_VALIDATION_RAILWAY_ACCESS_DENIED' }); return denied.railway.api.send(name, variables); } };
+  await assert.rejects(setup(t, { value: denied.value, railway: { ...emptied(denied.railway), api } }).topology.connect(), refused('LIVE_VALIDATION_RAILWAY_ACCESS_DENIED')); assert.deepEqual(denied.railway.mutations(), []);
+});
+
+test('the command connects the sources and shows that nothing was ever deployed', async t => {
+  const operator = path.join(scratch(t), 'operator'); const { controllerPublicKey } = initializeHostedOperatorDirectory(operator, 'test passphrase of the operator');
+  const value = target({ controllerPublicKey }); const { railway } = setup(t, { value }); emptied(railway); writeFileSync(path.join(operator, 'target.json'), JSON.stringify(value));
+  const { report } = await runHostedLiveValidation(['--pr', '1637', '--target', 'railway', '--connect', '--operator-dir', operator], HOSTED_PROFILES.get('core-daemon-foundation'), { environment: {}, github: { get: async () => ({ sha: CONTROLLER_SHA }) }, readGitState: () => ({ head: CONTROLLER_SHA }),
+    askOperator: async () => [TOKEN], createApi: () => railway.api, createRailwayTopology: createUntimedTopology });
+  assert.deepEqual([report.code, report.inspection], ['LIVE_VALIDATION_HOSTED_ENVIRONMENT_READY', { connectedCommitSha: CONTROLLER_SHA, usableFor: 'rehearsal', services: 4, sealedProviderKey: false, everDeployed: [], webhooks: 'NONE', unreviewedNotificationRuleIds: [] }]);
+});
+
+test('a deployment is refused while it is still built if its real configuration is not the reviewed one', async t => {
+  const [file, build, policy] = ['LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE', 'LIVE_VALIDATION_DEPLOYMENT_BUILD_INVALID', 'LIVE_VALIDATION_RUNTIME_POLICY_INVALID'];
+  const cases = {
+    'the configuration file of the repository': ['guard', meta => { meta.configFile = '/railway.json'; }, file],
+    'a setting from a configuration file': ['ingress', meta => { meta.propertyFileMapping = { 'deploy.startCommand': '$.deploy.startCommand' }; }, file],
+    'another start command': ['guard', ({ serviceManifest: { deploy } }) => { deploy.startCommand = 'printenv'; }, build],
+    'a database without its timer': ['postgres', ({ serviceManifest: { deploy } }) => { deploy.startCommand = null; }, build],
+    'a command before the start': ['ingress', ({ serviceManifest: { deploy } }) => { deploy.preDeployCommand = ['printenv']; }, build],
+    'another builder': ['guard', ({ serviceManifest }) => { serviceManifest.build.builder = 'RAILPACK'; }, build],
+    'another Dockerfile': ['guard', ({ serviceManifest }) => { serviceManifest.build.dockerfilePath = '/Dockerfile'; }, build],
+    'a build command': ['ingress', ({ serviceManifest }) => { serviceManifest.build.buildCommand = 'npm run build'; }, build],
+    'another directory': ['ingress', meta => { meta.rootDirectory = 'workers'; }, build],
+    'automatic restarts': ['guard', ({ serviceManifest: { deploy } }) => { deploy.restartPolicyType = 'ON_FAILURE'; }, policy],
+    'a schedule': ['ingress', ({ serviceManifest: { deploy } }) => { deploy.cronSchedule = '*/5 * * * *'; }, policy],
+    'two replicas': ['guard', ({ serviceManifest: { deploy } }) => { deploy.numReplicas = 2; deploy.multiRegionConfig = null; }, policy],
+    'two replicas in one region': ['guard', ({ serviceManifest: { deploy } }) => { deploy.multiRegionConfig['us-west2'].numReplicas = 2; }, policy],
+    'a replica in a second region': ['ingress', ({ serviceManifest: { deploy } }) => { deploy.multiRegionConfig['us-east4-eqdc4a'] = { numReplicas: 1 }; }, policy],
+    'no number of replicas': ['postgres', ({ serviceManifest: { deploy } }) => { delete deploy.numReplicas; delete deploy.multiRegionConfig; }, policy]
+  };
+  for (const [name, [role, change, code]] of Object.entries(cases)) {
+    const { railway, topology } = setup(t); railway.state.buildSteps = Array(1_000).fill('BUILDING');
+    railway.state.manifest = item => { const meta = manifestOf(item); if (item === role) change(meta); return meta; };
+    await assert.rejects(topology.start(), refused(code, role), name);
+    assert.deepEqual(await topology.stop(), { status: 'PASS', stopped: ['guard', 'ingress', 'postgres'], failures: [] }, name);
+    assert.ok([...railway.deployments.values()].every(item => item.status === 'REMOVED') && !railway.calls.some(call => call.name === 'stop'), name + ': each build was cancelled before it could run');
+  }
+});
+
+test('a deployment whose configuration Railway does not show is accepted only while it is not finished', async t => {
+  const start = async manifest => { const run = setup(t); run.railway.state.manifest = manifest; await run.topology.start(); };
+  await start((role, status) => status === 'SUCCESS' ? manifestOf(role) : {}); await start((role, status) => status === 'BUILDING' ? { serviceManifest: { build: {}, deploy: {} } } : manifestOf(role));
+  // Railway may count the replicas in the regions only.
+  await start(role => { const meta = manifestOf(role); delete meta.serviceManifest.deploy.numReplicas; return meta; });
+  for (const part of [{}, { serviceManifest: {} }, { serviceManifest: { build: manifestOf('guard').serviceManifest.build } }]) await assert.rejects(start(() => part), refused('LIVE_VALIDATION_DEPLOYMENT_METADATA_INVALID'), JSON.stringify(part));
+  await assert.rejects(start(role => ({ serviceManifest: { deploy: manifestOf(role).serviceManifest.deploy } })), refused('LIVE_VALIDATION_DEPLOYMENT_METADATA_INVALID', 'guard'), 'only an image has no build');
 });
 
 test('a later cleanup finds the admitted run in the journal', async t => {
@@ -214,7 +337,7 @@ test('an outage of the platform neither ends a start nor leaves a service runnin
 
   // An unexpected error arrives with status 200. A read is repeated then as well, but a denial is final.
   const internal = setup(t); internal.railway.state.internalErrors = 5; internal.railway.state.rules = null;
-  assert.equal((await internal.topology.start()).environment.webhooks, 'UNVERIFIED');
+  assert.equal((await internal.topology.start()).environment.webhooks, 'REVIEWED_BY_OPERATOR');
   assert.equal(internal.railway.calls.filter(call => call.name === 'notificationRules').length, 2, 'once for each comparison of the environment');
 
   // The platform is silent for longer than one read is repeated, exactly when the first service has to be stopped.
@@ -254,6 +377,40 @@ test('cleanup asks only whether something still runs, whatever else has changed 
   state.token.environmentId = randomUUID(); assert.deepEqual((await paid.topology.stop()).failures, ['environment:LIVE_VALIDATION_RAILWAY_TOKEN_SCOPE_INVALID']);
 });
 
+test('cleanup sends nothing to a public address that is not shown to be this run\'s own, and stops the services all the same', async t => {
+  const operator = path.join(scratch(t), 'operator'); const passphrase = 'test passphrase of the operator'; const { controllerPublicKey } = initializeHostedOperatorDirectory(operator, passphrase);
+  const sent = []; t.mock.method(globalThis, 'fetch', async url => { sent.push(String(url)); return Response.json({ usage: { closeReason: 'CONTROLLER_CLOSED', usage: { requests: 3 } } }); });
+  /** The controller has disappeared after the admission. Then something changes, and somebody cleans up. */
+  const cleanup = async change => {
+    const value = target({ controllerPublicKey }); const run = setup(t, { value }); const { railway, topology, directory } = run; await topology.start(); topology.note({ runId: randomUUID() });
+    await change(railway.state, run); writeFileSync(path.join(operator, 'target.json'), JSON.stringify(value)); sent.length = 0;
+    const { report } = await runHostedLiveValidation(['--pr', '1637', '--target', 'railway', '--cleanup', '--operator-dir', operator, '--evidence-dir', directory], HOSTED_PROFILES.get('core-daemon-foundation'), { environment: {}, github: {}, notify: () => {}, persistence: { attempts: 1 },
+      askOperator: async () => [passphrase, TOKEN], createApi: () => railway.api, createRailwayTopology: createUntimedTopology, cleanClient: async () => true });
+    assert.ok(Object.values(JSON.parse(readFileSync(path.join(directory, HOSTED_JOURNAL), 'utf8')).deployments).every(id => railway.deployments.get(id).deploymentStopped), String(change));
+    assert.deepEqual(report.cleanup.stopped, ['guard', 'ingress', 'postgres', 'candidate'], String(change)); return { ...report.cleanup, value };
+  };
+  // Everything else may have changed: the operator has removed the key, and a service has read a configuration file.
+  const own = await cleanup(state => { state.variables = []; state.services.candidate.usesConfigAsCode = true; state.services.guard.startCommand = 'sh'; });
+  assert.deepEqual([own.status, own.closeNotSent, own.closeReason, own.usage, sent], ['PASS', undefined, 'CONTROLLER_CLOSED', { requests: 3 }, [own.value.publicOrigin + '/validation/close']]);
+
+  const domain = name => ({ domain: name, deletedAt: null }); const moved = 'LIVE_VALIDATION_HOSTED_ENTRANCE_NOT_OWNED'; const running = 'environment:LIVE_VALIDATION_RUNTIME_ALREADY_ACTIVE';
+  const cases = {
+    'the address has moved': [({ services: { ingress } }) => { ingress.domains.serviceDomains = [domain('another.up.railway.app')]; }, moved],
+    'the address was removed': [({ services: { ingress } }) => { ingress.domains.serviceDomains[0].deletedAt = '2026-12-25T00:00:00Z'; }, moved],
+    'a second address': [({ services: { ingress } }) => { ingress.domains.customDomains.push(domain('example.com')); }, moved],
+    'the address of another service': [({ services: { guard, ingress } }) => { guard.domains.serviceDomains = ingress.domains.serviceDomains; ingress.domains.serviceDomains = []; }, moved],
+    'the ingress has ended': [(_state, { railway }) => { [...railway.deployments.values()].find(item => item.role === 'ingress').deploymentStopped = true; }, moved],
+    'another deployment of the ingress': [async (_state, { railway, value }) => { const [, first] = railway.deployments.values(); await railway.api.send('deploy', { environmentId: value.environmentId, serviceId: value.services.ingress, commitSha: CONTROLLER_SHA });
+      first.deploymentStopped = true; Object.assign([...railway.deployments.values()].at(-1), { status: 'SUCCESS', steps: [] }); }, moved, running],
+    'a token of another environment': [state => { state.token.environmentId = randomUUID(); }, 'LIVE_VALIDATION_RAILWAY_TOKEN_SCOPE_INVALID', 'environment:LIVE_VALIDATION_RAILWAY_TOKEN_SCOPE_INVALID'],
+    'Railway does not answer': [state => { state.silent.push('inventory'); }, 'LIVE_VALIDATION_RAILWAY_METADATA_UNAVAILABLE', 'environment:LIVE_VALIDATION_RAILWAY_METADATA_UNAVAILABLE']
+  };
+  for (const [name, [change, code, ...failures]] of Object.entries(cases)) {
+    const result = await cleanup(change);
+    assert.deepEqual([sent, result.closeNotSent, result.usageReadback, result.usage, result.failures], [[], code, 'unavailable', null, failures], name);
+  }
+});
+
 test('a deployment whose request got no reply counts as running until it has ended or cannot run any more', async t => {
   const unknown = 'guard:LIVE_VALIDATION_CLEANUP_DEPLOYMENT_OUTCOME_UNKNOWN';
   const start = async () => { const run = setup(t); const { value, railway } = run; await railway.api.send('deploy', { environmentId: value.environmentId, serviceId: value.services.guard, commitSha: CONTROLLER_SHA });
@@ -268,30 +425,39 @@ test('a deployment whose request got no reply counts as running until it has end
   never.pass(7_200_000); assert.deepEqual((await never.topology.stop()).failures, [unknown]); never.pass(1); assert.equal((await never.topology.stop()).status, 'PASS', 'by now nothing of it could still run');
 });
 
-test('workspace-wide notification rules are shown, and only reviewed ones allow a paid run', async t => {
+test('nothing is deployed, in a rehearsal or a paid run, before the notification rules are settled', async t => {
   const [first, second] = [randomUUID(), randomUUID()]; const rules = [{ id: first, projectId: null }, { id: second, projectId: null }];
-  const rehearsal = setup(t); rehearsal.railway.state.rules = rules;
-  assert.deepEqual(await rehearsal.topology.inspect({}), { services: 4, sealedProviderKey: false, webhooks: 'UNREVIEWED', unreviewedNotificationRuleIds: [first, second] });
-  const partly = setup(t, { paid: true, value: target({ reviewedNotificationRuleIds: [first] }) }); partly.railway.state.rules = rules;
-  await assert.rejects(partly.topology.start(), refused('LIVE_VALIDATION_HOSTED_WEBHOOKS_UNVERIFIED')); assert.deepEqual(partly.railway.mutations(), []);
-  const reviewed = setup(t, { paid: true, value: target({ reviewedNotificationRuleIds: [first, second] }) }); reviewed.railway.state.rules = rules;
-  assert.equal((await reviewed.topology.inspect({})).webhooks, 'NONE');
+  // What Railway answers (nothing for a denial), what the operator has recorded, and the state that follows.
+  const cases = [[[], null, 'NONE'], [[], [], 'NONE'], [rules, [first, second], 'NONE'], [null, [], 'REVIEWED_BY_OPERATOR'], [null, [first], 'REVIEWED_BY_OPERATOR'],
+    [rules, null, 'UNREVIEWED', [first, second]], [rules, [], 'UNREVIEWED', [first, second]], [rules, [first], 'UNREVIEWED', [second]], [null, null, 'UNVERIFIED', []]];
+  for (const paid of [false, true]) for (const [answer, reviewedNotificationRuleIds, webhooks, unreviewed] of cases) {
+    const { railway, topology } = setup(t, { paid, value: target({ reviewedNotificationRuleIds }) }); railway.state.rules = answer; const name = JSON.stringify([paid, answer, reviewedNotificationRuleIds]);
+    const facts = { services: 4, sealedProviderKey: paid, everDeployed: [], webhooks, unreviewedNotificationRuleIds: unreviewed ?? [] };
+    if (!unreviewed) { assert.deepEqual(await topology.inspect({}), facts, name); continue; }
+    // The refusal still shows what was found, because somebody has to look at those rules.
+    await assert.rejects(topology.start(), { code: 'LIVE_VALIDATION_HOSTED_WEBHOOKS_UNVERIFIED', inspection: facts }, name); assert.deepEqual(railway.mutations(), [], name);
+  }
 });
 
-test('a paid run needs one sealed key at the guard, an allowance and a verified absence of webhooks', async t => {
+test('an outage says nothing about the notification rules, and a rule of the project itself is never accepted', async t => {
+  for (const paid of [false, true]) for (const reviewedNotificationRuleIds of [null, [], [randomUUID()]]) {
+    const { railway, topology } = setup(t, { paid, value: target({ reviewedNotificationRuleIds }) }); railway.state.silent.push('notificationRules');
+    await assert.rejects(topology.start(), refused('LIVE_VALIDATION_RAILWAY_METADATA_UNAVAILABLE')); assert.deepEqual(railway.mutations(), []);
+  }
+  const id = randomUUID(); const own = setup(t, { value: target({ reviewedNotificationRuleIds: [id] }) }); own.railway.state.rules = [{ id, projectId: own.value.projectId }];
+  await assert.rejects(own.topology.start(), refused('LIVE_VALIDATION_HOSTED_WEBHOOK_FORBIDDEN')); assert.deepEqual(own.railway.mutations(), []);
+});
+
+test('a paid run needs one sealed key at the guard and an allowance', async t => {
   const { topology } = setup(t, { paid: true });
-  assert.deepEqual(await topology.inspect({}), { services: 4, sealedProviderKey: true, webhooks: 'NONE', unreviewedNotificationRuleIds: [] });
+  assert.deepEqual(await topology.inspect({}), { services: 4, sealedProviderKey: true, everDeployed: [], webhooks: 'NONE', unreviewedNotificationRuleIds: [] });
   const poor = setup(t, { paid: true }); poor.railway.state.variables = poor.railway.state.variables.filter(item => !item.name.endsWith('ALLOWANCE_MICRO_USD'));
   await assert.rejects(poor.topology.start(), refused('LIVE_VALIDATION_HOSTED_ALLOWANCE_EXCEEDED'));
   const unsealed = setup(t, { paid: true }); unsealed.railway.state.variables.at(-1).isSealed = false;
   await assert.rejects(unsealed.topology.start(), refused('LIVE_VALIDATION_RAILWAY_PROVIDER_KEY_MUST_BE_SEALED'));
   const missing = setup(t, { paid: true }); missing.railway.state.variables.pop();
   await assert.rejects(missing.topology.start(), refused('LIVE_VALIDATION_PROVIDER_KEY_REQUIRED'));
-  const unknown = setup(t, { paid: true }); unknown.railway.state.rules = null;
-  await assert.rejects(unknown.topology.start(), refused('LIVE_VALIDATION_HOSTED_WEBHOOKS_UNVERIFIED'));
-  const rehearsal = setup(t); rehearsal.railway.state.rules = null;
-  assert.equal((await rehearsal.topology.inspect({})).webhooks, 'UNVERIFIED', 'a rehearsal says so and goes on');
-  for (const item of [poor, unsealed, missing, unknown]) assert.deepEqual(item.railway.mutations(), []);
+  for (const item of [poor, unsealed, missing]) assert.deepEqual(item.railway.mutations(), []);
 });
 
 test('a failed, foreign or unknown deployment ends the start, and cleanup still stops the others', async t => {
@@ -306,8 +472,10 @@ test('a failed, foreign or unknown deployment ends the start, and cleanup still 
   const requests = asking.railway.calls.length; await new Promise(resolve => { setTimeout(resolve, 50); });
   assert.equal(asking.railway.calls.length, requests, 'nothing goes on asking after the command has ended');
 
-  const commit = setup(t); commit.railway.state.commit = '1'.repeat(40);
+  // Railway builds another commit than the requested one. Nobody else has started it, so cleanup cancels it before it can run.
+  const commit = setup(t); Object.assign(commit.railway.state, { commit: '1'.repeat(40), buildSteps: Array(1_000).fill('BUILDING') });
   await assert.rejects(commit.topology.start(), refused('LIVE_VALIDATION_DEPLOYMENT_SHA_MISMATCH'));
+  assert.deepEqual(await commit.topology.stop(), { status: 'PASS', stopped: ['guard', 'ingress', 'postgres'], failures: [] }); assert.ok([...commit.railway.deployments.values()].every(item => item.status === 'REMOVED'));
 
   // The reply to one request is lost. Railway may have started something that this run cannot name.
   const lost = setup(t); lost.railway.state.broken.deploy = 'socket closed ' + TOKEN;
@@ -402,13 +570,19 @@ function checkDocument(text, schema) {
   assert.equal(at, tokens.length); assert.deepEqual([...used].sort(), [...declared.keys()].sort());
 }
 
-test("every document matches the recorded schema, and none asks for a variable's value", () => {
+test("every document matches the recorded schema, and none asks for a variable's value", async t => {
   const schema = JSON.parse(readFileSync(path.join(HOSTED, 'railway-schema.excerpt.json'), 'utf8'));
   for (const text of Object.values(HOSTED_RAILWAY_DOCUMENTS)) checkDocument(text, schema);
   assert.throws(() => checkDocument('query X{projectToken{secret}}', schema), /is not in Railway's schema/u);
   assert.throws(() => checkDocument('query X{deployment{id}}', schema), /needs id/u);
   assert.match(HOSTED_RAILWAY_DOCUMENTS.inventory, /variables\(first:200\)\{pageInfo\{hasNextPage\} edges\{node\{name serviceId isSealed\}\}\}/u);
   assert.deepEqual(Object.keys(schema.inputs.VariableCollectionUpsertInput).sort(), ['environmentId', 'projectId', 'replace', 'serviceId', 'skipDeploys', 'variables']);
+  assert.equal(schema.inputs.ServiceInstanceUpdateInput.railwayConfigFile, 'String');
+  // Railway's schema of an environment accepts an unknown name, so a misspelled one would have no effect and raise no error.
+  const { railway, topology } = setup(t); emptied(railway); await topology.connect(); const recorded = schema.environmentConfig['services.*.source'];
+  for (const { source } of Object.values(railway.calls.find(call => call.name === 'connect').variables.patch.services)) for (const [name, value] of Object.entries(source)) {
+    assert.ok(name === 'autoUpdates' ? recorded.autoUpdates.type.includes(value.type) : recorded[name]?.includes(value === null ? 'null' : typeof value), name);
+  }
   const adapter = readFileSync(path.join(ROOT, 'scripts/live-validation-hosted-railway.mjs'), 'utf8');
   const statuses = new Set([...adapter.matchAll(/(?:PENDING = )?\[((?:'[A-Z_]+'(?:, )?)+)\](?:\.includes\(deployment\.status\)|;)/gu)].flatMap(([, items]) => items.match(/[A-Z_]+/gu)));
   assert.ok(statuses.size >= 9 && [...statuses].every(status => schema.enums.DeploymentStatus.includes(status)), [...statuses].join());
@@ -416,7 +590,7 @@ test("every document matches the recorded schema, and none asks for a variable's
 });
 
 test('the infrastructure file, the inventory check and the roles agree on every service and setting', async () => {
-  const stub = `export const defineRailway = work => work; export const github = (repo, options) => ({ repo, ...options }); export const image = name => ({ image: name });
+  const stub = `export const defineRailway = work => work;
     export const volume = (name, config) => ({ kind: 'volume', name, ...config }); export const service = (name, config) => ({ kind: 'service', name, ...config }); export const project = (name, config) => ({ name, ...config });`;
   const hooks = registerHooks({ resolve: (specifier, context, next) => specifier === 'railway/iac' ? { url: 'data:text/javascript,' + encodeURIComponent(stub), shortCircuit: true } : next(specifier, context) });
   const name = 'ARCANOS_VALIDATION_CONTROLLER_PUBLIC_KEY'; const earlier = process.env[name];
@@ -432,20 +606,22 @@ test('the infrastructure file, the inventory check and the roles agree on every 
     assert.equal(resources.filter(item => item.kind === 'volume').length, 1);
     for (const [role, serviceName] of Object.entries(HOSTED_SERVICE_NAMES)) {
       const { env, deploy, source, build, volumeMounts, domains } = services[serviceName];
-      assert.deepEqual([deploy.restartPolicyType, deploy.numReplicas, deploy.sleepApplication, domains], ['NEVER', 1, false, undefined], role);
+      // A service with a source would be deployed as soon as somebody applies the file.
+      assert.deepEqual([deploy.restartPolicyType, deploy.numReplicas, deploy.sleepApplication, domains, source], ['NEVER', 1, false, undefined, undefined], role);
       // What the file sets, plus what it leaves to the operator and the controller, is exactly what the inventory allows.
       const ignored = variables.ignore.filter(item => item.startsWith(serviceName + '/')).map(item => item.slice(serviceName.length + 1));
       assert.deepEqual([...Object.keys(env), ...ignored, ...(role === 'postgres' ? ['PORT'] : [])].sort(), [...HOSTED_SERVICE_VARIABLES[role]].sort(), role);
       assert.deepEqual({ ...(build ? { dockerfilePath: build.dockerfilePath } : {}), ...(services[serviceName].start ? { startCommand: services[serviceName].start } : {}) }, HOSTED_SERVICE_BUILDS[role], role);
       if (role !== 'postgres') {
         assert.ok(HOSTED_SERVICE_VARIABLES[role].every(item => item === 'PORT' || HOSTED_ROLE_SETTINGS[role].includes(item.slice('ARCANOS_VALIDATION_'.length))), role);
-        assert.ok(existsSync(path.join(ROOT, build.dockerfilePath))); assert.equal(source.repo, 'pbjustin/Arcanos');
-      } else assert.match(source.image, /@sha256:[a-f0-9]{64}$/u);
+        assert.ok(existsSync(path.join(ROOT, build.dockerfilePath)));
+      }
       assert.equal(Boolean(volumeMounts), role === 'guard', role);
       // The file has to say that the key exists, but it must not hold one.
       assert.ok(!Object.entries(env).some(([key, value]) => /KEY|TOKEN|PASSWORD/u.test(key) && key !== name && typeof value === 'string'), role);
     }
-    assert.deepEqual([services['provider-guard'].env.ARCANOS_VALIDATION_DATA_DIR, Object.keys(services['provider-guard'].volumeMounts), services['candidate-postgres'].source.image], [HOSTED_LEDGER_PATH, [HOSTED_LEDGER_PATH], HOSTED_POSTGRES_IMAGE]);
+    assert.deepEqual([services['provider-guard'].env.ARCANOS_VALIDATION_DATA_DIR, Object.keys(services['provider-guard'].volumeMounts)], [HOSTED_LEDGER_PATH, [HOSTED_LEDGER_PATH]]);
+    assert.match(HOSTED_POSTGRES_IMAGE, /@sha256:[a-f0-9]{64}$/u);
     assert.ok(!existsSync(path.join(ROOT, '.railway')), 'a file at the root could be applied to production');
   } finally { hooks.deregister(); if (earlier === undefined) delete process.env[name]; else process.env[name] = earlier; }
 });

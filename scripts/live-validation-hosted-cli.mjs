@@ -45,7 +45,7 @@ export function parseHostedArguments(argv) {
   const fields = { '--pr': 'prNumber', '--commit-sha': 'commitSha', '--target': 'target', '--domain': 'domain', '--profile': 'profile', '--attempt': 'attempt', '--rehearsal': 'rehearsal',
     '--candidate-dir': 'candidateDirectory', '--evidence-dir': 'evidenceDirectory', '--operator-dir': 'operatorDirectory', '--postgres-bin': 'postgresBin', '--windows-python': 'windowsPython', '--driver-python': 'driverPython',
     '--authorize-plan': 'authorization', '--max-spend-micro-usd': 'maxSpendMicroUsd', '--max-provider-requests': 'maxRequests', '--rehearsal-receipts': 'rehearsalReceipts' };
-  const switches = { '--plan-only': 'planOnly', '--offline-only': 'offlineOnly', '--rehearse': 'rehearse', '--inspect': 'inspect', '--cleanup': 'cleanup' };
+  const switches = { '--plan-only': 'planOnly', '--offline-only': 'offlineOnly', '--rehearse': 'rehearse', '--connect': 'connect', '--inspect': 'inspect', '--cleanup': 'cleanup' };
   const args = {};
   const seen = new Set();
   // The one option of the local target that hands over a provider key. Here it would bring the key to this computer.
@@ -67,11 +67,11 @@ export function parseHostedArguments(argv) {
   count('prNumber', 1_000_000_000); count('attempt', 100); count('maxSpendMicroUsd', 1_000_000_000); count('maxRequests', 1_000);
   args.attempt ??= 1;
   requireHosted(args.prNumber && args.target === 'railway' && (!args.commitSha || SHA.test(args.commitSha)) && (!args.authorization || HASH.test(args.authorization))
-    && [args.planOnly, args.offlineOnly, args.authorization, args.inspect, args.cleanup].filter(Boolean).length <= 1, INVALID);
+    && [args.planOnly, args.offlineOnly, args.authorization, args.connect, args.inspect, args.cleanup].filter(Boolean).length <= 1, INVALID);
   requireHosted(Boolean(args.offlineOnly) === Boolean(args.rehearse) && (!args.rehearsal || args.rehearse && HOSTED_REHEARSAL_KINDS.includes(args.rehearsal)), INVALID, 'rehearse');
   requireHosted(args.authorization || !args.maxSpendMicroUsd && !args.maxRequests && !args.rehearsalReceipts, INVALID, 'authorization');
   requireHosted(!args.cleanup || args.evidenceDirectory && args.operatorDirectory, INVALID, 'cleanup');
-  requireHosted(!args.inspect || args.operatorDirectory, INVALID, 'inspect');
+  requireHosted(!(args.connect || args.inspect) || args.operatorDirectory, INVALID, 'operatorDirectory');
   for (const name of ['candidateDirectory', 'evidenceDirectory', 'operatorDirectory', 'postgresBin', 'windowsPython', 'driverPython']) requireHosted(!args[name] || path.isAbsolute(args[name]), INVALID, name);
   args.rehearsalReceipts = args.rehearsalReceipts?.split(',');
   requireHosted(!args.rehearsalReceipts || args.rehearsalReceipts.every(item => path.isAbsolute(item)), INVALID, 'rehearsalReceipts');
@@ -153,7 +153,7 @@ export function initializeHostedOperatorDirectory(directory, passphrase, root = 
   const write = (name, text) => writeFileSync(path.join(directory, name), text + '\n', { flag: 'wx', mode: 0o600 });
   write('controller.key', lockControllerKey(privateKey, passphrase)); // Exclusive: an existing key is never replaced.
   write('target.json', JSON.stringify({ version: HOSTED_TARGET_VERSION, repository: 'pbjustin/Arcanos', projectId: null, projectName: HOSTED_PROJECT_NAME, environmentId: null, environmentName: HOSTED_ENVIRONMENT_NAME,
-    services: Object.fromEntries(Object.keys(HOSTED_SERVICE_NAMES).map(role => [role, null])), ledgerVolumeId: null, publicOrigin: null, controllerPublicKey: publicKey, reviewedNotificationRuleIds: [] }, null, 2));
+    services: Object.fromEntries(Object.keys(HOSTED_SERVICE_NAMES).map(role => [role, null])), ledgerVolumeId: null, publicOrigin: null, controllerPublicKey: publicKey, reviewedNotificationRuleIds: null }, null, 2));
   write('package.json', JSON.stringify({ private: true, type: 'module', dependencies: { railway: RAILWAY_SDK_VERSION } }, null, 2));
   mkdirSync(path.join(directory, '.railway'));
   copyFileSync(path.join(root, 'infra/live-validation/hosted/.railway/railway.ts'), path.join(directory, '.railway/railway.ts'), constants.COPYFILE_EXCL);
@@ -200,9 +200,9 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
   const args = parseHostedArguments(argv);
   const { repositoryRoot: root = ROOT, environment = process.env, signal, registry = HOSTED_PROFILES, assertCandidateHasNoLocalSettings, claimPaidPlan, evidenceDirectory,
     inspectUniversalPr, prepareCandidate, publicGitHub, askOperator = askSecrets, notify = text => console.error(text) } = dependencies;
-  const execution = args.rehearse || args.authorization || args.inspect || args.cleanup;
+  const execution = args.rehearse || args.authorization || args.connect || args.inspect || args.cleanup;
   requireHosted(environment.GITHUB_ACTIONS !== 'true' || !execution, 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID');
-  // Presence only. A provider key on this computer contradicts what every run has to show. Reading and stopping stay possible.
+  // Presence only. A provider key on this computer contradicts what every run has to show. Everything else stays possible.
   requireHosted(!(args.rehearse || args.authorization) || !Object.keys(environment).some(name => /OPENAI.*KEY/iu.test(name) && environment[name]), 'LIVE_VALIDATION_HOSTED_LOCAL_CREDENTIAL_FORBIDDEN');
   const github = dependencies.github ?? (environment.GITHUB_TOKEN ? createLiveValidationGitHubApi({ token: environment.GITHUB_TOKEN }) : publicGitHub());
   const gitState = dependencies.readGitState ?? readTrustedRunnerGitState;
@@ -211,30 +211,49 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
 
   const createRailway = dependencies.createRailwayTopology ?? createRailwayHostedTopology; const createApi = dependencies.createApi ?? createHostedRailwayApi;
   const operation = (code, fields) => ({ report: { code, commitSha: null, baseSha: null, planSha256: null, envelope: null, offline: [], executions: [], ...fields } });
+  /** Railway builds the commit from GitHub, so it has to be there. */
+  const assertPushed = async head => {
+    const pushed = await github.get(`/repos/pbjustin/Arcanos/commits/${head}`, { signal }).catch(() => null);
+    requireHosted(pushed?.sha === head, 'LIVE_VALIDATION_HOSTED_CONTROLLER_NOT_PUSHED');
+  };
 
-  if (args.inspect) {
+  if (args.connect || args.inspect) {
     // Reads only, and needs no plan: it shows what would refuse a run, before an authorization is used up for that.
-    const target = readTarget(args.operatorDirectory, [root]); const [token] = await askOperator([ASK_RAILWAY]);
-    const inspect = credential => createRailway({ api: createApi({ token }), target, profile, controllerSha: null, credential, directory: args.operatorDirectory }).inspect({}).then(inventory => ({ usableFor: credential === 'sealed' ? 'paid' : 'rehearsal', ...inventory }));
-    const inspection = await inspect('absent').catch(error => error?.code === 'LIVE_VALIDATION_HOSTED_CREDENTIAL_PRESENT' ? inspect('sealed') : Promise.reject(error))
-      .catch(error => ({ usableFor: null, code: hostedCode(error), field: error?.field ?? null }));
-    return operation(inspection.usableFor ? 'LIVE_VALIDATION_HOSTED_ENVIRONMENT_READY' : inspection.code, { inspection });
+    // `--connect` first gives the services the sources of this controller commit, which the infrastructure file leaves out.
+    const target = readTarget(args.operatorDirectory, [root]); let controllerSha = null; let connectedCommitSha = null;
+    if (args.connect) {
+      try { ({ head: controllerSha } = gitState(root)); } catch { requireHosted(false, 'LIVE_VALIDATION_TRUSTED_CHECKOUT_INVALID'); }
+      await assertPushed(controllerSha);
+    }
+    const [token] = await askOperator([ASK_RAILWAY]);
+    const topologyFor = credential => createRailway({ api: createApi({ token }), target, profile, controllerSha, credential, directory: args.operatorDirectory });
+    const inspect = credential => topologyFor(credential).inspect({}).then(inventory => ({ usableFor: credential === 'sealed' ? 'paid' : 'rehearsal', ...inventory }));
+    const look = async () => {
+      if (args.connect) { await topologyFor('absent').connect(); connectedCommitSha = controllerSha; }
+      return inspect('absent').catch(error => error?.code === 'LIVE_VALIDATION_HOSTED_CREDENTIAL_PRESENT' ? inspect('sealed') : Promise.reject(error));
+    };
+    const inspection = await look().catch(error => ({ usableFor: null, code: hostedCode(error), field: error?.field ?? null, ...error?.inspection }));
+    return operation(inspection.usableFor ? 'LIVE_VALIDATION_HOSTED_ENVIRONMENT_READY' : inspection.code, { inspection: { ...(args.connect ? { connectedCommitSha } : {}), ...inspection } });
   }
   if (args.cleanup) {
     const file = path.join(args.evidenceDirectory, HOSTED_JOURNAL);
     requireHosted(existsSync(file), 'LIVE_VALIDATION_CLEANUP_STATE_INVALID');
     const journal = JSON.parse(readFileSync(file, 'utf8')); const { runId = null } = journal;
     const target = readTarget(args.operatorDirectory, [root]); const { privateKey, token } = await readOperatorCredentials(args.operatorDirectory, [root], target, askOperator);
+    const topology = createRailway({ api: createApi({ token }), target, profile, controllerSha: journal.controllerSha,
+      candidateSha: journal.candidateSha, credential: journal.inventory?.sealedProviderKey ? 'sealed' : 'absent', directory: args.evidenceDirectory });
+    // The address may have moved since the run. Then a stranger would get the signed command, and the answer would be
+    // reported as what this run had spent. So nothing is sent before Railway has confirmed that the address is still ours.
+    const refusal = runId ? await topology.assertOwnEntrance().then(() => null, error => hostedCode(error)) : null;
     // While the services still run, close the run of the controller that disappeared, and read what it had spent.
     // This is the last chance to ask, so a short outage is waited for.
-    const { usage } = runId ? await persistHosted(() => callHosted(target.publicOrigin, '/validation/close', { body: sealHostedCommand(privateKey, 'close', { runId }) }), dependencies.persistence).catch(() => ({})) : {};
+    const { usage } = runId && !refusal ? await persistHosted(() => callHosted(target.publicOrigin, '/validation/close', { body: sealHostedCommand(privateKey, 'close', { runId }) }), dependencies.persistence).catch(() => ({})) : {};
     notify(JSON.stringify({ status: 'STOPPING', note: 'If Railway does not answer, this waits three minutes for each service.' }));
-    const stopped = await createRailway({ api: createApi({ token }), target, profile, controllerSha: journal.controllerSha,
-      candidateSha: journal.candidateSha, credential: journal.inventory?.sealedProviderKey ? 'sealed' : 'absent', directory: args.evidenceDirectory }).stop();
+    const stopped = await topology.stop();
     const clientGone = await (dependencies.cleanClient ?? cleanHostedClient)(profile, path.join(args.evidenceDirectory, 'client'));
     const failures = [...stopped.failures, ...(clientGone ? [] : ['client:LIVE_VALIDATION_HOSTED_CLIENT_FILES_LEFT'])]; const status = failures.length ? 'FAIL' : stopped.status;
     return operation(status === 'PASS' ? 'LIVE_VALIDATION_HOSTED_CLEANUP_COMPLETE' : 'LIVE_VALIDATION_CLEANUP_BLOCKED',
-      { commitSha: journal.candidateSha, cleanup: { ...stopped, status, failures, runId, ...(runId && !usage ? { usageReadback: 'unavailable' } : {}), closeReason: usage?.closeReason ?? null, usage: usage?.usage ?? null } });
+      { commitSha: journal.candidateSha, cleanup: { ...stopped, status, failures, runId, ...(refusal ? { closeNotSent: refusal } : {}), ...(runId && !usage ? { usageReadback: 'unavailable' } : {}), closeReason: usage?.closeReason ?? null, usage: usage?.usage ?? null } });
   }
 
   const inspected = await inspectUniversalPr(github, args, { includeFiles: false, signal });
@@ -335,9 +354,8 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
         priorRuns = rehearsals.runIds;
         if (!rehearsals.envelopeCoversLongestAnswers) notes.push('The rehearsals showed that the limits do not cover the longest possible answers. The guard may stop this run before the last question.');
       }
-      // Railway builds the commit from GitHub, so it has to be there, and its files are hashed as Git stores them.
-      const pushed = await github.get(`/repos/pbjustin/Arcanos/commits/${trusted.head}`, { signal }).catch(() => null);
-      requireHosted(pushed?.sha === trusted.head, 'LIVE_VALIDATION_HOSTED_CONTROLLER_NOT_PUSHED');
+      await assertPushed(trusted.head);
+      // The files are hashed as Git stores them, because that is what Railway builds.
       const sourceSha256 = hostedTrustedSourceSha256(name => git(root, ['cat-file', 'blob', `${trusted.head}:${name}`], 'buffer'));
       const client = createClient(); const stage = { mode: plan.mode, rehearsal: plan.rehearsal }; const runDirectory = directoryOf('railway', stage);
       const { privateKey, token } = await readOperatorCredentials(args.operatorDirectory, checkouts, target, askOperator);
@@ -353,8 +371,7 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
     }
   } catch (error) { code = signal?.aborted ? 'LIVE_VALIDATION_CANCELLED' : hostedCode(error, 'LIVE_VALIDATION_UNIVERSAL_BLOCKED'); }
 
-  const webhooks = executions.map(job => job.receipt.environment?.webhooks).find(state => ['UNVERIFIED', 'UNREVIEWED'].includes(state));
-  if (webhooks) notes.push(`The notification rules of the workspace are ${webhooks}. A paid run is refused until that is settled: see the runbook.`);
+  if (executions.some(job => job.receipt.environment?.webhooks === 'REVIEWED_BY_OPERATOR')) notes.push('Railway did not let the project token read the notification rules. That none of them calls a webhook rests on the review that the operator recorded in target.json.');
   const reviewed = executions.some(job => job.mode === 'paid' && ['PASS', 'REVIEW_REQUIRED', 'PASS_WITH_REPORTED_INCOMPLETE'].includes(job.status));
   const remaining = [...notes, ...(executions.some(job => job.receipt.scope === 'RAILWAY_PROVIDER_FREE_REHEARSAL') || reviewed ? [] : ['The profile has not run on Railway. A local rehearsal is not hosted acceptance.']),
     reviewed ? 'A person has to read the private answers and judge the reasoning.' : 'Paid acceptance needs its own authorization after three passed rehearsals on Railway.',

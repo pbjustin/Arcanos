@@ -1,20 +1,21 @@
 /**
  * The hosted topology on Railway (shared infrastructure).
  *
- * It deploys reviewed commits to services that already exist, and stops exactly what it started. It creates no
- * project, service, volume, domain or credential, and it never requests the value of a variable. Everything is
- * refused if the environment holds anything that the reviewed target does not name.
+ * It connects services that already exist to their reviewed sources, deploys reviewed commits to them, and stops
+ * exactly what it started. It creates no project, service, volume, domain or credential, and it never requests the
+ * value of a variable. Everything is refused if the environment holds anything that the reviewed target does not name.
  */
 import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { requireHosted } from './live-validation-hosted-contract.mjs';
+import { HostedContractError, requireHosted } from './live-validation-hosted-contract.mjs';
 import { HOSTED_LEDGER_PATH, HOSTED_POSTGRES_IMAGE, HOSTED_SERVICE_BUILDS, HOSTED_SERVICE_NAMES, hostedResourcesSha256 } from './live-validation-hosted-target.mjs';
 import { hostedCode } from './live-validation-hosted-wire.mjs';
 
 const ENDPOINT = 'https://backboard.railway.com/graphql/v2';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const BUILD_TIMEOUT_MS = 1_800_000;
+const CONNECT_TIMEOUT_MS = 120_000;
 const STOP_TIMEOUT_MS = 180_000;
 const UNAVAILABLE = 'LIVE_VALIDATION_RAILWAY_METADATA_UNAVAILABLE';
 /** Railway refused the token, for example a mistyped, deleted or expired one. Nothing was read or changed. */
@@ -30,7 +31,7 @@ export const HOSTED_RAILWAY_DOCUMENTS = Object.freeze({
   inventory: `query HostedInventory($projectId:String!,$environmentId:String!){projectToken{projectId environmentId}
     project(id:$projectId){id name workspaceId deletedAt isPublic prDeploys botPrEnvironments environments(first:10){pageInfo{hasNextPage} edges{node{id name}}}}
     environment(id:$environmentId){id name projectId deletedAt isEphemeral
-      serviceInstances(first:50){pageInfo{hasNextPage} edges{node{serviceId serviceName environmentId deletedAt restartPolicyType cronSchedule sleepApplication numReplicas usesConfigAsCode source{repo image}
+      serviceInstances(first:50){pageInfo{hasNextPage} edges{node{serviceId serviceName environmentId deletedAt restartPolicyType cronSchedule sleepApplication numReplicas usesConfigAsCode hasEverDeployed source{repo image}
         buildCommand dockerfilePath preDeployCommand railwayConfigFile rootDirectory startCommand
         latestDeployment{${DEPLOYMENT}} activeDeployments{${DEPLOYMENT}} domains{serviceDomains{domain deletedAt} customDomains{domain deletedAt}}}}}
       deploymentTriggers(first:50){pageInfo{hasNextPage} edges{node{id serviceId}}}
@@ -39,6 +40,9 @@ export const HOSTED_RAILWAY_DOCUMENTS = Object.freeze({
   tcpProxies: 'query HostedTcp($environmentId:String!,$serviceId:String!){tcpProxies(environmentId:$environmentId,serviceId:$serviceId){id deletedAt}}',
   notificationRules: 'query HostedRules($workspaceId:String!,$projectId:String!){notificationRules(workspaceId:$workspaceId,projectId:$projectId){id projectId}}',
   deployment: `query HostedDeployment($id:String!){deployment(id:$id){${DEPLOYMENT}}}`,
+  configFile: 'mutation HostedConfigFile($environmentId:String!,$serviceId:String!,$input:ServiceInstanceUpdateInput!){serviceInstanceUpdate(environmentId:$environmentId,serviceId:$serviceId,input:$input)}',
+  connect: `mutation HostedConnect($environmentId:String!,$patch:EnvironmentConfig!,$skipDeploys:Boolean!,$commitMessage:String!){
+    environmentPatchCommit(environmentId:$environmentId,patch:$patch,skipDeploys:$skipDeploys,commitMessage:$commitMessage)}`,
   variables: 'mutation HostedVariables($input:VariableCollectionUpsertInput!){variableCollectionUpsert(input:$input)}',
   deploy: 'mutation HostedDeploy($environmentId:String!,$serviceId:String!,$commitSha:String){serviceInstanceDeployV2(environmentId:$environmentId,serviceId:$serviceId,commitSha:$commitSha)}',
   restart: 'mutation HostedRestart($id:String!){deploymentRestart(id:$id)}',
@@ -101,6 +105,28 @@ function matchesHostedBuild(declared, item) {
 }
 const roles = Object.keys(HOSTED_SERVICE_NAMES);
 const roleOf = (target, id) => roles.find(role => target.services[role] === id);
+/** The repository or the image of a service, which Railway may name with its registry. */
+const matchesHostedSource = (source, target, role) => role === 'postgres' ? [HOSTED_POSTGRES_IMAGE, 'docker.io/library/' + HOSTED_POSTGRES_IMAGE].includes(source?.image) && !source.repo
+  : source?.repo === target.repository && !source.image;
+/** Nobody starts it again, and of two replicas only one would know the run. */
+const matchesHostedPolicy = item => item.restartPolicyType === 'NEVER' && !item.cronSchedule && item.sleepApplication !== true && [undefined, null, 1].includes(item.numReplicas);
+const domainsOf = item => [...item.domains.serviceDomains, ...item.domains.customDomains].filter(domain => !domain.deletedAt).map(domain => domain.domain);
+const hasOnlyReviewedDomain = (item, target) => { const domains = domainsOf(item); return domains.length === 1 && domains[0] === new URL(target.publicOrigin).hostname; };
+/**
+ * What one deployment is really built and started with. The settings of its service only say what was asked for. A
+ * configuration file in the commit, or a change in between, shows here before the container starts.
+ */
+function assertHostedManifest(meta, role, finished) {
+  const check = (condition, code) => requireHosted(condition, code, role); const image = role === 'postgres';
+  check(!meta?.configFile && Object.keys(meta?.propertyFileMapping ?? {}).length === 0, 'LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE');
+  const { build, deploy } = meta?.serviceManifest ?? {};
+  const reported = [deploy, ...(image ? [] : [build])].every(part => record(part) && Object.keys(part).length > 0); // Nothing is built for an image.
+  check(reported || !finished, 'LIVE_VALIDATION_DEPLOYMENT_METADATA_INVALID');
+  if (!reported) return;
+  check((image || build.builder === 'DOCKERFILE') && matchesHostedBuild(HOSTED_SERVICE_BUILDS[role], { ...build, ...deploy, rootDirectory: meta.rootDirectory }), 'LIVE_VALIDATION_DEPLOYMENT_BUILD_INVALID');
+  const regions = Object.values(deploy.multiRegionConfig ?? {}).filter(Boolean); // Railway may count the replicas there only.
+  check(matchesHostedPolicy(deploy) && (regions.length ? regions.length === 1 && regions[0].numReplicas === 1 : deploy.numReplicas === 1), 'LIVE_VALIDATION_RUNTIME_POLICY_INVALID');
+}
 /** The token, the project and the environment have to be the reviewed ones, with exactly the reviewed services. */
 function assertHostedScope({ projectToken, project, environment }, target) {
   const check = requireHosted;
@@ -148,20 +174,17 @@ function assertHostedInventory(data, tcp, { target, required, credential, owned 
 
   for (const item of instances) {
     const role = roleOf(target, item.serviceId);
-    // Of two replicas only one would know the run.
-    check(item.restartPolicyType === 'NEVER' && !item.cronSchedule && item.sleepApplication !== true && [undefined, null, 1].includes(item.numReplicas), 'LIVE_VALIDATION_RUNTIME_POLICY_INVALID', role);
+    check(matchesHostedPolicy(item), 'LIVE_VALIDATION_RUNTIME_POLICY_INVALID', role);
     // A railway.json of the repository would replace everything that is compared below. See the runbook.
     check(item.usesConfigAsCode === false, 'LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE', role);
     check(matchesHostedBuild(HOSTED_SERVICE_BUILDS[role], item), 'LIVE_VALIDATION_INVENTORY_BUILD_INVALID', role);
-    check(role === 'postgres' ? [HOSTED_POSTGRES_IMAGE, 'docker.io/library/' + HOSTED_POSTGRES_IMAGE].includes(item.source?.image) && !item.source.repo : item.source?.repo === target.repository && !item.source.image,
-      'LIVE_VALIDATION_INVENTORY_SOURCE_INVALID', role);
-    const domains = [...item.domains.serviceDomains, ...item.domains.customDomains].filter(domain => !domain.deletedAt).map(domain => domain.domain);
-    check(role === 'ingress' ? domains.length === 1 && domains[0] === new URL(target.publicOrigin).hostname : domains.length === 0,
-      'LIVE_VALIDATION_INVENTORY_PUBLIC_ROUTE_FORBIDDEN', role);
+    check(matchesHostedSource(item.source, target, role), 'LIVE_VALIDATION_INVENTORY_SOURCE_INVALID', role);
+    check(role === 'ingress' ? hasOnlyReviewedDomain(item, target) : domainsOf(item).length === 0, 'LIVE_VALIDATION_INVENTORY_PUBLIC_ROUTE_FORBIDDEN', role);
     check(!owned[role] || !required.includes(role) || item.activeDeployments.some(deployment => deployment.id === owned[role] && deployment.deploymentStopped !== true), 'LIVE_VALIDATION_ACTIVE_DEPLOYMENT_MISMATCH', role);
   }
   assertHostedDeployments(instances, target, owned);
-  return { services: roles.length, sealedProviderKey: key !== undefined };
+  return { services: roles.length, sealedProviderKey: key !== undefined,
+    everDeployed: roles.filter(role => instances.some(item => item.serviceId === target.services[role] && item.hasEverDeployed !== false)) };
 }
 
 /** Durable note of what this run started. It is written before each request whose reply could be lost. */
@@ -187,30 +210,43 @@ export function createRailwayHostedTopology({ api, target, profile, controllerSh
   /** The latest deployment of each service, whoever started it. */
   const latestOf = data => new Map(nodes(data.environment.serviceInstances).map(item => [item.serviceId, item.latestDeployment ?? null]));
   let earlier = new Map(); // As it was before this run deployed anything.
+  /** What this run started, also if another process wrote it down. */
+  const readState = () => {
+    const state = journal?.read() ?? JSON.parse(readFileSync(file, 'utf8'));
+    requireHosted(state.resourcesSha256 === hostedResourcesSha256(target) && state.controllerSha === controllerSha, 'LIVE_VALIDATION_CLEANUP_STATE_INVALID');
+    return state;
+  };
   const inspect = async owned => {
     const data = await api.send('inventory', scope);
     if (!journal) earlier = latestOf(data);
     const tcp = [];
     for (const serviceId of Object.values(target.services)) tcp.push((await api.send('tcpProxies', { environmentId: target.environmentId, serviceId })).tcpProxies);
     const inventory = assertHostedInventory(data, tcp, { target, required, credential, owned });
-    // Railway may not let an environment token read the workspace's rules. Then the result stays visibly unverified.
-    // The kind of a rule is only in its full settings, next to the address of a webhook, so those are not requested.
-    // A rule of this project is refused. One of the whole workspace needs a person who has looked at it.
-    let webhooks = 'UNVERIFIED'; let unreviewedNotificationRuleIds = [];
+    // Nothing may be deployed while a webhook could report it to somebody else. A rule of this project is refused. One
+    // of the whole workspace needs a person who has looked at it: its kind is only in its full settings, next to the
+    // address of a webhook, so those are not requested. If Railway does not let an environment token read the rules,
+    // only that person's own review is left, and the result says so. An outage is no such answer.
+    const reviewed = target.reviewedNotificationRuleIds; let webhooks; let unreviewedNotificationRuleIds = [];
     try {
       const { notificationRules } = await api.send('notificationRules', { workspaceId: data.project.workspaceId, projectId: target.projectId });
       requireHosted(notificationRules.every(rule => !rule.projectId), 'LIVE_VALIDATION_HOSTED_WEBHOOK_FORBIDDEN');
-      unreviewedNotificationRuleIds = notificationRules.map(rule => rule.id).filter(id => !target.reviewedNotificationRuleIds.includes(id));
+      unreviewedNotificationRuleIds = notificationRules.map(rule => rule.id).filter(id => !reviewed?.includes(id));
       webhooks = unreviewedNotificationRuleIds.length ? 'UNREVIEWED' : 'NONE';
-    } catch (error) { if (![UNAVAILABLE, DENIED].includes(error.code)) throw error; }
-    requireHosted(credential === 'absent' || webhooks === 'NONE', 'LIVE_VALIDATION_HOSTED_WEBHOOKS_UNVERIFIED');
-    return { ...inventory, webhooks, unreviewedNotificationRuleIds };
+    } catch (error) {
+      if (error.code !== DENIED) throw error;
+      webhooks = reviewed ? 'REVIEWED_BY_OPERATOR' : 'UNVERIFIED';
+    }
+    const inspection = { ...inventory, webhooks, unreviewedNotificationRuleIds };
+    // The refusal carries what was found, because a person has to see which rules to look at.
+    if (['UNREVIEWED', 'UNVERIFIED'].includes(webhooks)) throw Object.assign(new HostedContractError('LIVE_VALIDATION_HOSTED_WEBHOOKS_UNVERIFIED'), { inspection });
+    return inspection;
   };
-  function assertOwned(deployment, role, id) {
+  function assertOwned(deployment, role, id, { stopping = false } = {}) {
     requireHosted(deployment?.id === id && deployment.projectId === target.projectId && deployment.environmentId === target.environmentId
       && deployment.serviceId === target.services[role], 'LIVE_VALIDATION_DEPLOYMENT_TARGET_MISMATCH', role);
     const meta = typeof deployment.meta === 'string' ? JSON.parse(deployment.meta) : deployment.meta;
-    requireHosted(role === 'postgres' || !meta?.commitHash || meta.commitHash === controllerSha && meta.repo === target.repository, 'LIVE_VALIDATION_DEPLOYMENT_SHA_MISMATCH', role);
+    // The identifier proves that this run has started it. If it is another commit, it has to be stopped all the more.
+    requireHosted(stopping || role === 'postgres' || !meta?.commitHash || meta.commitHash === controllerSha && meta.repo === target.repository, 'LIVE_VALIDATION_DEPLOYMENT_SHA_MISMATCH', role);
     return { ...deployment, meta };
   }
   async function deploy(role) {
@@ -230,7 +266,9 @@ export function createRailwayHostedTopology({ api, target, profile, controllerSh
     const id = journal.read().deployments[role];
     for (const deadline = now() + BUILD_TIMEOUT_MS; ; await sleep(5_000, undefined, { signal })) {
       const deployment = assertOwned((await api.send('deployment', { id })).deployment, role, id);
-      if (deployment.status === 'SUCCESS' && deployment.deploymentStopped === false) {
+      const finished = deployment.status === 'SUCCESS' && deployment.deploymentStopped === false;
+      assertHostedManifest(deployment.meta, role, finished); // Also while it is built, so that cleanup can cancel it before it runs.
+      if (finished) {
         requireHosted(role === 'postgres' || deployment.meta?.commitHash === controllerSha, 'LIVE_VALIDATION_DEPLOYMENT_SHA_MISMATCH', role);
         return;
       }
@@ -249,7 +287,7 @@ export function createRailwayHostedTopology({ api, target, profile, controllerSh
       // The platform may be silent for longer than one read is repeated. Giving up would leave the service running.
       const read = await api.send('deployment', { id }).catch(error => { if (error.code !== UNAVAILABLE || now() >= deadline) throw error; });
       if (!read) continue;
-      const deployment = assertOwned(read.deployment, role, id);
+      const deployment = assertOwned(read.deployment, role, id, { stopping: true });
       if (terminated(deployment)) return;
       if (!asked) deadline = now() + STOP_TIMEOUT_MS; // An outage does not use up the time for stopping.
       requireHosted(now() < deadline, 'LIVE_VALIDATION_CLEANUP_STOP_READBACK_FAILED', role);
@@ -261,9 +299,7 @@ export function createRailwayHostedTopology({ api, target, profile, controllerSh
   /** Stop only journaled deployments, then require that nothing is active. Usable again after an interrupted cleanup. */
   async function stop() {
     if (!journal && !existsSync(file)) return { status: 'PASS', stopped: [], failures: [] };
-    const state = journal?.read() ?? JSON.parse(readFileSync(file, 'utf8'));
-    requireHosted(state.resourcesSha256 === hostedResourcesSha256(target) && state.controllerSha === controllerSha, 'LIVE_VALIDATION_CLEANUP_STATE_INVALID');
-    const failures = []; const stopped = [];
+    const state = readState(); const failures = []; const stopped = [];
     for (const [role, id] of Object.entries(state.deployments)) {
       try { await terminate(role, id); stopped.push(role); } catch (error) { failures.push(`${role}:${hostedCode(error)}`); }
     }
@@ -288,6 +324,43 @@ export function createRailwayHostedTopology({ api, target, profile, controllerSh
     kind: 'railway', expected, inspect, stop,
     /** Keep the identifier of an admitted run where a later cleanup finds it. */
     note: change => journal.update(change),
+    /**
+     * Give each service its reviewed source without a deployment. The infrastructure file names none, because Railway
+     * deploys whatever has one. No branch means no trigger, and the pinned commit is all that a click on "Deploy" could
+     * build. Repeat it for a new controller commit.
+     */
+    async connect() {
+      const before = await api.send('inventory', scope); const known = latestOf(before);
+      assertHostedDeployments(assertHostedScope(before, target), target);
+      // With a repository, each pull request would get a copy of this environment.
+      requireHosted(before.project.prDeploys === false && before.project.botPrEnvironments === false, 'LIVE_VALIDATION_AUTODEPLOY_FORBIDDEN');
+      // An empty path ends the use of the repository's railway.json, which would replace the build and the start command.
+      for (const role of roles.filter(item => item !== 'postgres')) {
+        const { serviceInstanceUpdate } = await api.send('configFile', { environmentId: target.environmentId, serviceId: target.services[role], input: { railwayConfigFile: '' } });
+        requireHosted(serviceInstanceUpdate === true, 'LIVE_VALIDATION_BINDING_WRITE_FAILED', role);
+      }
+      const sourceOf = role => role === 'postgres' ? { image: HOSTED_POSTGRES_IMAGE, autoUpdates: { type: 'disabled' } } : { repo: target.repository, branch: null, commitSha: controllerSha };
+      await api.send('connect', { environmentId: target.environmentId, skipDeploys: true, commitMessage: `Connect the reviewed sources at ${controllerSha}`,
+        patch: { services: Object.fromEntries(roles.map(role => [target.services[role], { source: sourceOf(role) }])) } });
+      // Railway applies this in the background. It has to be seen twice, because a deployment could follow the sources.
+      for (let seen = 0, deadline = now() + CONNECT_TIMEOUT_MS; seen < 2;) {
+        await sleep(5_000);
+        const after = await api.send('inventory', scope); const instances = assertHostedScope(after, target);
+        for (const item of instances) requireHosted(item.latestDeployment?.id === known.get(item.serviceId)?.id, 'LIVE_VALIDATION_HOSTED_DEPLOYMENT_UNEXPECTED', roleOf(target, item.serviceId));
+        const missing = roles.find(role => !matchesHostedSource(instances.find(item => item.serviceId === target.services[role]).source, target, role));
+        seen = missing || nodes(after.environment.deploymentTriggers).length > 0 ? 0 : seen + 1;
+        requireHosted(seen > 0 || now() < deadline, missing ? 'LIVE_VALIDATION_INVENTORY_SOURCE_INVALID' : 'LIVE_VALIDATION_AUTODEPLOY_FORBIDDEN', missing);
+      }
+    },
+    /**
+     * For a later cleanup, before it sends anything to the public address: Railway still gives exactly this address to
+     * the ingress, and there runs what this run deployed. Nothing else matters, because everything else may have changed.
+     */
+    async assertOwnEntrance() {
+      const ingress = assertHostedScope(await api.send('inventory', scope), target).find(item => item.serviceId === target.services.ingress);
+      const active = ingress.activeDeployments.filter(deployment => deployment.deploymentStopped !== true);
+      requireHosted(hasOnlyReviewedDomain(ingress, target) && active.length === 1 && active[0].id === readState().deployments.ingress, 'LIVE_VALIDATION_HOSTED_ENTRANCE_NOT_OWNED');
+    },
     async start({ signal } = {}) {
       const inventory = await inspect({});
       journal = createJournal(file, { version: 1, resourcesSha256: hostedResourcesSha256(target), controllerSha, candidateSha, inventory, attempts: {}, deployments: {} });

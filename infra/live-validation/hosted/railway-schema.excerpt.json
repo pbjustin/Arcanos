@@ -1,6 +1,6 @@
 {
   "source": "https://backboard.railway.com/graphql/v2",
-  "recordedOn": "2026-12-24",
+  "recordedOn": "2026-12-25",
   "objects": {
     "Query": { "deployment(id:String!)": "Deployment!", "environment(id:String!,projectId:String)": "Environment!", "notificationRules(projectId:String,workspaceId:String!)": "[NotificationRule!]!", "project(id:String!)": "Project!", "projectToken": "ProjectToken!", "tcpProxies(environmentId:String!,serviceId:String!)": "[TCPProxy!]!" },
     "ProjectToken": { "environmentId": "String!", "projectId": "String!" },
@@ -11,7 +11,7 @@
     "Environment": { "deletedAt": "DateTime", "deploymentTriggers(after:String,before:String,first:Int,last:Int)": "EnvironmentDeploymentTriggersConnection!", "id": "ID!", "isEphemeral": "Boolean!", "name": "String!", "projectId": "String!", "serviceInstances(after:String,before:String,first:Int,last:Int)": "EnvironmentServiceInstancesConnection!", "variables(after:String,before:String,first:Int,last:Int)": "EnvironmentVariablesConnection!", "volumeInstances(after:String,before:String,first:Int,last:Int)": "EnvironmentVolumeInstancesConnection!" },
     "EnvironmentServiceInstancesConnection": { "edges": "[EnvironmentServiceInstancesConnectionEdge!]!", "pageInfo": "PageInfo!" },
     "EnvironmentServiceInstancesConnectionEdge": { "node": "ServiceInstance!" },
-    "ServiceInstance": { "activeDeployments": "[Deployment!]!", "buildCommand": "String", "cronSchedule": "String", "deletedAt": "DateTime", "dockerfilePath": "String", "domains": "AllDomains!", "environmentId": "String!", "latestDeployment": "Deployment", "numReplicas": "Int", "preDeployCommand": "JSON", "railwayConfigFile": "String", "restartPolicyType": "RestartPolicyType!", "rootDirectory": "String", "serviceId": "String!", "serviceName": "String!", "sleepApplication": "Boolean", "source": "ServiceSource", "startCommand": "String", "usesConfigAsCode": "Boolean!" },
+    "ServiceInstance": { "activeDeployments": "[Deployment!]!", "buildCommand": "String", "cronSchedule": "String", "deletedAt": "DateTime", "dockerfilePath": "String", "domains": "AllDomains!", "environmentId": "String!", "hasEverDeployed": "Boolean!", "latestDeployment": "Deployment", "numReplicas": "Int", "preDeployCommand": "JSON", "railwayConfigFile": "String", "restartPolicyType": "RestartPolicyType!", "rootDirectory": "String", "serviceId": "String!", "serviceName": "String!", "sleepApplication": "Boolean", "source": "ServiceSource", "startCommand": "String", "usesConfigAsCode": "Boolean!" },
     "ServiceSource": { "image": "String", "repo": "String" },
     "Deployment": { "deploymentStopped": "Boolean!", "environmentId": "String!", "id": "ID!", "meta": "DeploymentMeta", "projectId": "String!", "serviceId": "String", "status": "DeploymentStatus!" },
     "AllDomains": { "customDomains": "[CustomDomain!]!", "serviceDomains": "[ServiceDomain!]!" },
@@ -28,8 +28,9 @@
     "Variable": { "isSealed": "Boolean!", "name": "String!", "serviceId": "String" },
     "TCPProxy": { "deletedAt": "DateTime", "id": "ID!" },
     "NotificationRule": { "id": "ID!", "projectId": "String" },
-    "Mutation": { "deploymentCancel(id:String!)": "Boolean!", "deploymentRestart(id:String!)": "Boolean!", "deploymentStop(id:String!)": "Boolean!", "serviceInstanceDeployV2(commitSha:String,environmentId:String!,serviceId:String!)": "String!", "variableCollectionUpsert(input:VariableCollectionUpsertInput!)": "Boolean!" }
+    "Mutation": { "deploymentCancel(id:String!)": "Boolean!", "deploymentRestart(id:String!)": "Boolean!", "deploymentStop(id:String!)": "Boolean!", "environmentPatchCommit(commitMessage:String,environmentId:String!,patch:EnvironmentConfig,skipDeploys:Boolean)": "String!", "serviceInstanceDeployV2(commitSha:String,environmentId:String!,serviceId:String!)": "String!", "serviceInstanceUpdate(environmentId:String,input:ServiceInstanceUpdateInput!,serviceId:String!)": "Boolean!", "variableCollectionUpsert(input:VariableCollectionUpsertInput!)": "Boolean!" }
   },
-  "inputs": {"VariableCollectionUpsertInput":{"environmentId":"String!","projectId":"String!","replace":"Boolean","serviceId":"String","skipDeploys":"Boolean","variables":"EnvironmentVariables!"}},
+  "environmentConfig": {"source":"https://backboard.railway.com/schema/environment.schema.json","services.*.source":{"autoUpdates":{"type":["disabled","patch","minor","vuln"]},"branch":["string","null"],"commitSha":["string","null"],"image":["string","null"],"repo":["string","null"]}},
+  "inputs": {"ServiceInstanceUpdateInput":{"railwayConfigFile":"String"},"VariableCollectionUpsertInput":{"environmentId":"String!","projectId":"String!","replace":"Boolean","serviceId":"String","skipDeploys":"Boolean","variables":"EnvironmentVariables!"}},
   "enums": {"DeploymentStatus":["BUILDING","CRASHED","DEPLOYING","FAILED","INITIALIZING","NEEDS_APPROVAL","QUEUED","REMOVED","REMOVING","SKIPPED","SLEEPING","SUCCESS","WAITING"],"RestartPolicyType":["ALWAYS","NEVER","ON_FAILURE"]}
 }

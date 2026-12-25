@@ -297,7 +297,7 @@ runs on the operator's Windows computer. The computer never holds a provider
 key. The first profile is `core-daemon-foundation`. It drives the installed
 Windows console through seven questions, and PR #1637 is its first candidate.
 
-> **Status on 2026-12-24:** implemented and rehearsed without a provider, on one
+> **Status on 2026-12-25:** implemented and rehearsed without a provider, on one
 > computer and in Linux containers. The Railway project does not exist yet.
 > Nothing here has run on Railway, and no paid request has been made.
 
@@ -331,7 +331,7 @@ native console ── client token ─►        │
 | --- | --- | --- |
 | Provider key | A sealed variable of `provider-guard`, entered by the operator on Railway | Paid requests, only through the guard |
 | Controller key (Ed25519) | The operator directory, encrypted with a passphrase. The hosted roles hold the public half | Sign one authorization for running instances, and sign receipts |
-| Railway project token | Typed for each command and kept in memory only. It is scoped to the isolated environment | Deploy any commit, restart, stop, and change variables that are not sealed. Railway does not show a sealed value to it, but code that it deploys to `provider-guard` receives that value. Guard it like the key, and delete it after the last run |
+| Railway project token | Typed for each command and kept in memory only. It is scoped to the isolated environment | Connect a source, deploy any commit, restart, stop, and change variables that are not sealed. Railway does not show a sealed value to it, but code that it deploys to `provider-guard` receives that value. Guard it like the key, and delete it after the last run |
 | Client token | Memory of the controller, and the isolated console settings of one run | The routes that the profile lists, until the run ends |
 | Candidate's provider token | Created at boot in the candidate's container | Nothing outside the guard, and nothing after the run |
 
@@ -348,7 +348,7 @@ prevent that. Run a candidate that you do not trust this far on another computer
 
 The controller refuses to rehearse or run while a variable is set whose name
 contains `OPENAI` and `KEY`, for example `ARCANOS_VALIDATION_OPENAI_API_KEY`. It
-tests names only and prints no value. Planning, inspection and cleanup stay
+tests names only and prints no value. Planning, connecting, inspection and cleanup stay
 possible. If Windows itself defines such a variable for your user, remove it from
 the shell that runs these commands, for example with
 `Remove-Item Env:OPENAI_API_KEY`. That does not change the stored variable. The
@@ -370,6 +370,9 @@ npm.cmd run validate:live -- --pr 1637 --target railway --operator-dir $Operator
 
 # Rehearse all four kinds on this computer. This needs PostgreSQL 18 programs and no Railway project.
 npm.cmd run validate:live -- --pr 1637 --target railway --offline-only --rehearse @Client --postgres-bin C:\absolute\pgsql\bin
+
+# Connect the new Railway services to this controller commit. This deploys nothing, and uses no digest up.
+npm.cmd run validate:live -- --pr 1637 --target railway --operator-dir $Operator --connect
 
 # Compare the Railway environment with the target file. This only reads, and uses no digest up.
 npm.cmd run validate:live -- --pr 1637 --target railway --operator-dir $Operator --inspect
@@ -416,10 +419,12 @@ GitHub answers 60 requests an hour without a credential. Set a read-only
 1. Compare the complete environment with the target file. Another service,
    volume, mount path, domain, TCP proxy, variable, trigger, start command,
    Dockerfile, restart policy, replica or deployment ends the run before anything
-   changes.
+   changes. So does a notification rule that nobody has reviewed.
 2. Deploy the controller commit to the guard, ingress and database, then the
-   candidate. Railway builds the candidate from its exact public commit. Compare
-   the environment again.
+   candidate. Railway builds the candidate from its exact public commit. Read what
+   each deployment is really built and started with, also while it is built: another
+   commit, Dockerfile, start command, restart policy, schedule or number of replicas,
+   or any configuration file, ends the run. Compare the environment again.
 3. Read the identity of every running role: controller commit, hash of the
    trusted source, deployment, candidate commit, tree, compiled output and profile.
 4. Sign one authorization for exactly those instances. A role that restarts has
@@ -488,7 +493,9 @@ of 4,096. How long real ones are is unknown before the first paid run.
 
 Creating the project, deploying, and creating a provider key each need separate
 approval. The project must be new: do not clone an environment and do not reuse a
-production database, variable or domain.
+production database, variable or domain. No step below is meant to deploy anything.
+If a deployment appears all the same, stop it on Railway, and find out why before you
+go on.
 
 1. Update the Railway CLI to 5.42.1 or later, and create the operator directory
    outside every checkout. The command asks twice for a new passphrase:
@@ -500,48 +507,83 @@ production database, variable or domain.
    It writes a new encrypted controller key, a target file, a pinned `package.json`
    and a copy of the infrastructure file. Run the Railway CLI only in that directory.
    Its link then cannot lead to production.
-2. Create the empty project **Arcanos Universal Validation** with one environment
-   named `isolated-validation`. Turn off PR deployments and bot PR environments.
-3. In the operator directory run `npm install --ignore-scripts`, `railway link`
-   and, with `ARCANOS_VALIDATION_CONTROLLER_PUBLIC_KEY` set to the printed public
-   key, `railway config plan`. Review five additions, then run `railway config apply`.
-4. In the settings of the three services with a GitHub source, click **Disable**
-   for automatic deployments. Stop whatever the apply deployed. Generate one
-   Railway domain for `validation-ingress` on port 8080, and no domain or TCP proxy
-   for any other service.
-5. Only until 2027-01-01: this repository has a `railway.json` for its older
-   services, and Railway's builder reads it even for a service that names no such
-   file. It would replace the Dockerfile and the start command. Either provision
-   after that date, or run this once for each of the three services in Railway's
-   [GraphiQL page](https://railway.com/graphiql). According to Railway's schema an
-   empty path ends the use of such a file.
+2. Before anything is created, run `railway login` and look at the notification
+   rules of the workspace. A webhook of the workspace would report the new project's
+   deployments to its address.
 
-   ```graphql
-   mutation {
-     serviceInstanceUpdate(environmentId: "<environment>", serviceId: "<service>", input: { railwayConfigFile: "" })
-   }
+   ```powershell
+   railway api 'query{me{workspaces{id name}}}'
+   railway api 'query($id:String!){notificationRules(workspaceId:$id){id projectId channels{config}}}' --raw-var id=<workspace>
    ```
 
-6. Enter the identifiers, the ledger volume and the domain in `target.json`. Create
-   a project token for this environment, and keep it in a password manager. Then run
-   `railway logout`.
-7. Run `--inspect` until it reports `LIVE_VALIDATION_HOSTED_ENVIRONMENT_READY`.
+   The second answer contains the addresses of webhooks, so do not share it. Rules with
+   a `projectId` belong to other projects. Note the `id` of each other rule. If one of
+   them does more than send e-mail or in-app messages, stop here.
+3. Create the empty project **Arcanos Universal Validation** with one environment
+   named `isolated-validation`. Turn off PR deployments and bot PR environments, and
+   add no webhook.
+4. In the operator directory run `npm install --ignore-scripts`, `railway link`
+   and, with `ARCANOS_VALIDATION_CONTROLLER_PUBLIC_KEY` set to the printed public
+   key, `railway config plan`. Review five additions, then run `railway config apply`.
+   The plan can announce a deployment for each new service, although the file names no
+   source that could be built. Step 8 shows whether anything was deployed all the same.
+5. Generate the only public address, and no TCP proxy:
+   `railway domain --service validation-ingress --port 8080`.
+6. Enter the identifiers, the ledger volume, the address with `https://` and the rules
+   from step 2 in `target.json`. `reviewedNotificationRuleIds` stays `null` until
+   somebody has looked, and is `[]` if there was no rule. Create a project token for
+   this environment, and keep it in a password manager.
+7. Run `--connect` from the committed and pushed controller checkout. It changes nothing
+   while anything runs. First it ends the use of this repository's `railway.json`, which
+   Railway reads until 2027-01-01 even for a service that does not name it. Then it
+   connects the reviewed database image and exactly this controller commit, without a
+   branch, and tells Railway to deploy nothing. A deployment that appears all the same is
+   reported. Repeat it for each new controller commit, because the inspection cannot
+   show which one is connected.
+8. Run `railway logout`. Then run `--inspect` until it reports
+   `LIVE_VALIDATION_HOSTED_ENVIRONMENT_READY`. `everDeployed` names every service that
+   was ever deployed. Before the first run it has to be empty.
+
+Not proven before the first rehearsal: that steps 4 and 7 start nothing, that a project
+token may connect a repository and read the notification rules, and what Railway shows
+about the settings of a deployment. If Railway refuses `--connect`, or never applies it,
+although `--inspect` can read the environment, connect the sources in the dashboard: the
+repository for three services, with the branch of the reviewed controller commit and never
+`main`, and the image in [the target module](../scripts/live-validation-hosted-target.mjs)
+for the database. Hold **Alt** while you click **Deploy**, which commits without a
+deployment. Then click **Disable** for the automatic deployments of the three services.
+From then on, a click on **Deploy** without **Alt** would build the latest commit of that
+branch. If `--connect` had not yet ended the use of `railway.json`, it stays in use this
+way, and until 2027-01-01 a run ends with `LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE`.
+
+A run that ends with `LIVE_VALIDATION_DEPLOYMENT_SHA_MISMATCH`,
+`LIVE_VALIDATION_DEPLOYMENT_BUILD_INVALID` or
+`LIVE_VALIDATION_DEPLOYMENT_METADATA_INVALID` did not accept what Railway showed for a
+deployment. Look at the details of that deployment on Railway before you try again.
 
 | Code of the inspection | What to do |
 | --- | --- |
 | `LIVE_VALIDATION_RAILWAY_ACCESS_DENIED` | Railway refused the project token. It was mistyped, deleted or belongs to another environment |
-| `LIVE_VALIDATION_AUTODEPLOY_FORBIDDEN` | A trigger, PR deployments or bot environments are left. Repeat steps 2 and 4 |
+| `LIVE_VALIDATION_RAILWAY_METADATA_UNAVAILABLE` | Railway did not answer, or only with an unexpected error. Repeat the command later |
+| `LIVE_VALIDATION_INVENTORY_SOURCE_INVALID` | A service has no source, or another one. Run `--connect` |
+| `LIVE_VALIDATION_AUTODEPLOY_FORBIDDEN` | Turn off PR deployments and bot environments. `--connect` removes a trigger |
 | `LIVE_VALIDATION_RUNTIME_ALREADY_ACTIVE` | A deployment runs or is on its way. Stop it on Railway |
-| `LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE` | A deployment has read `railway.json`. Do step 5 |
-| `LIVE_VALIDATION_INVENTORY_BUILD_INVALID` | A start command, build setting or Dockerfile path differs from the infrastructure file |
+| `LIVE_VALIDATION_HOSTED_DEPLOYMENT_UNEXPECTED` | A deployment appeared during `--connect`. Stop it on Railway, and find out why |
+| `LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE` | A deployment has read `railway.json`. Run `--connect` |
+| `LIVE_VALIDATION_INVENTORY_BUILD_INVALID` | A start command, build setting or Dockerfile path differs from the infrastructure file. If you apply that file again, Railway can deploy the changed service. Stop that deployment |
 | `LIVE_VALIDATION_RUNTIME_POLICY_INVALID` | A service has a second replica, a restart policy, a schedule or a sleep setting |
 | `LIVE_VALIDATION_HOSTED_WEBHOOK_FORBIDDEN` | This project has a notification rule of its own. Remove it |
+| `LIVE_VALIDATION_HOSTED_WEBHOOKS_UNVERIFIED` | Settle the notification rules, as described below |
 
-`webhooks` names the notification rules of the whole workspace. `UNREVIEWED` lists
-the rules that nobody has looked at. Open each one on Railway. If it only sends
-e-mail or in-app messages, add its identifier to `reviewedNotificationRuleIds` in
-`target.json`, which changes every digest. `UNVERIFIED` means that the token may not
-read these rules. A rehearsal reports both states, and a paid run needs `NONE`.
+`webhooks` says how far the notification rules are settled. No rehearsal and no paid
+run starts in one of the last two states:
+
+- `NONE`: Railway showed the rules, and `target.json` lists each workspace-wide one.
+- `REVIEWED_BY_OPERATOR`: Railway does not show them to the token, and `target.json`
+  has a list. The run then relies on step 2, so repeat it if a rule may have changed.
+- `UNREVIEWED`: `unreviewedNotificationRuleIds` names rules that are missing in
+  `target.json`. Look at them as in step 2 and add them, which changes every digest.
+- `UNVERIFIED`: Railway does not show them, and nobody has recorded a review.
 
 After three passed rehearsals, the operator prepares the paid run:
 
@@ -552,8 +594,9 @@ After three passed rehearsals, the operator prepares the paid run:
 2. Set `ARCANOS_VALIDATION_PAID_ALLOWANCE_MICRO_USD` to the total that all paid runs
    together may commit. Without it no paid run is admitted, and each run counts with
    its whole limit. `500000` allows exactly one run of the first profile.
-3. Railway stages both changes, and applying them deploys the guard. That guard
-   admits nothing by itself. Stop its deployment before you go on.
+3. Railway stages both changes. Hold **Alt** while you click **Deploy**, which commits
+   them without a deployment. A plain click deploys the guard. It admits nothing by
+   itself, but stop it before you go on.
 4. Run `--inspect`. It has to say `"usableFor":"paid"`.
 
 ### Limits, costs and cleanup
@@ -582,11 +625,15 @@ nothing is active. Nothing else matters to it, so it also works after the provid
 was removed. It also removes the isolated console settings from the computer. If the
 controller disappeared, `--cleanup` first closes the run that it left open and reports
 what that run had spent, or `"usageReadback":"unavailable"` if the guard did not answer
-any more. If the reply to a deployment was lost, the deployment can also appear later.
-Cleanup then reports that service until a newer deployment of it has ended, or until
-two hours have passed. Nothing proves who started such a deployment, so remove it on
-Railway yourself, or wait until the role stops itself. The guard's volume and the
-signed receipts stay. Do not delete the volume: it is the permanent record that
+any more. It sends that command only if Railway confirms that the public address still
+belongs to the ingress of this run. Otherwise it sends nothing, names the reason in
+`closeNotSent`, and stops the deployments all the same.
+
+If the reply to a deployment was lost, the deployment can also appear later. Cleanup
+then reports that service until a newer deployment of it has ended, or until two hours
+have passed. Nothing proves who started such a deployment, so remove it on Railway
+yourself, or wait until the role stops itself. The guard's volume and the signed
+receipts stay. Do not delete the volume: it is the permanent record that
 prevents a second use of an authorization.
 
 ### Register another profile

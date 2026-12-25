@@ -17,7 +17,7 @@ export const HOSTED_ENVIRONMENT_NAME = 'isolated-validation';
 export const HOSTED_SERVICE_NAMES = Object.freeze({ guard: 'provider-guard', ingress: 'validation-ingress', candidate: 'candidate-backend', postgres: 'candidate-postgres' });
 /** Where the guard's volume has to be mounted. Anywhere else, the ledger would end with the container. */
 export const HOSTED_LEDGER_PATH = '/data';
-/** The reviewed database image. The infrastructure file and the container check use the same one. */
+/** The reviewed database image. The operator command `--connect` and the container check use the same one. */
 export const HOSTED_POSTGRES_IMAGE = 'postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b';
 /** How the infrastructure file builds and starts each service. The timer ends the database if nobody else does. */
 export const HOSTED_SERVICE_BUILDS = Object.freeze({
@@ -42,12 +42,13 @@ export function validateHostedTarget(value) {
   requireHosted(ids.every(id => typeof id === 'string' && UUID.test(id)) && new Set(ids).size === ids.length, invalid);
   requireHosted(ids.every(id => !PROTECTED.has(id)), 'LIVE_VALIDATION_TARGET_PROTECTED');
   // Workspace-wide rules that the operator has looked at on Railway: they send e-mail or in-app messages, and call no webhook.
+  // An empty list says that there was none, and `null` that nobody has looked yet.
   const rules = value.reviewedNotificationRuleIds;
-  requireHosted(Array.isArray(rules) && rules.length <= 50 && rules.every(id => typeof id === 'string' && UUID.test(id)) && new Set(rules).size === rules.length, invalid);
+  requireHosted(rules === null || Array.isArray(rules) && rules.length <= 50 && rules.every(id => typeof id === 'string' && UUID.test(id)) && new Set(rules).size === rules.length, invalid);
   requireHosted(validateLiveValidationPublicOrigin(value.publicOrigin) && !PRODUCTION_HOSTS.includes(new URL(value.publicOrigin).hostname),
     'LIVE_VALIDATION_PUBLIC_TARGET_INVALID');
   readHostedPublicKey(value.controllerPublicKey);
-  return Object.freeze({ ...value, services: Object.freeze({ ...value.services }), reviewedNotificationRuleIds: Object.freeze([...rules]) });
+  return Object.freeze({ ...value, services: Object.freeze({ ...value.services }), reviewedNotificationRuleIds: rules && Object.freeze([...rules]) });
 }
 export const hostedTargetSha256 = target => validationHash(target);
 /** What a cleanup has to find again. A rule that somebody has reviewed in the meantime changes nothing about it. */

@@ -6,13 +6,15 @@
  * for any other project or environment. Read docs/LIVE_VALIDATION.md before you run `plan` or `apply`.
  *
  * It declares no secret. The provider key is created on Railway by the operator, sealed, for the guard only.
+ *
+ * It also names no source. A service with a source would be deployed when this file is applied, and a branch would
+ * decide what runs. The controller connects the reviewed commit and image afterwards, without a deployment (`--connect`).
  */
-import { defineRailway, github, image, project, service, volume } from 'railway/iac';
+import { defineRailway, project, service, volume } from 'railway/iac';
 
 const PROJECT = 'Arcanos Universal Validation';
 const ENVIRONMENT = 'isolated-validation';
 const PRODUCTION_PROJECT_ID = '7faf44e5-519c-4e73-8d7a-da9f389e6187';
-const POSTGRES = 'postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b';
 const MEBIBYTE = 1024 * 1024;
 
 /** One replica that Railway never restarts, with a ceiling on what it can cost if its own timer failed. */
@@ -20,7 +22,6 @@ const deploy = (cpu: number, mebibytes: number) => ({
   restartPolicyType: 'NEVER' as const, numReplicas: 1, sleepApplication: false, overlapSeconds: 0, drainingSeconds: 10,
   limitOverride: { containers: { cpu, memoryBytes: mebibytes * MEBIBYTE } },
 });
-const source = github('pbjustin/Arcanos', { branch: 'main' });
 const build = (name: string) => ({ builder: 'DOCKERFILE' as const, dockerfilePath: `infra/live-validation/hosted/${name}.Dockerfile` });
 
 export default defineRailway(ctx => {
@@ -33,24 +34,24 @@ export default defineRailway(ctx => {
 
   const ledger = volume('provider-guard-ledger', { sizeMB: 1024 });
   const guard = service('provider-guard', {
-    source, build: build('trusted'), healthcheck: '/healthz', healthcheckTimeout: 120, deploy: deploy(1, 512),
+    build: build('trusted'), healthcheck: '/healthz', healthcheckTimeout: 120, deploy: deploy(1, 512),
     volumeMounts: { '/data': ledger },
     env: { ...shared, ARCANOS_VALIDATION_ROLE: 'guard', ARCANOS_VALIDATION_DATA_DIR: '/data', PORT: '8081' },
   });
   const postgres = service('candidate-postgres', {
     // No volume: the database ends with its container. The timer ends the container if nobody else does.
-    source: image(POSTGRES), start: 'timeout -s INT 3600 docker-entrypoint.sh postgres', deploy: deploy(1, 1024),
+    start: 'timeout -s INT 3600 docker-entrypoint.sh postgres', deploy: deploy(1, 1024),
     env: { POSTGRES_USER: 'candidate', POSTGRES_DB: 'candidate', POSTGRES_PASSWORD: { generator: '${{secret(48, "abcdef0123456789")}}' } },
   });
   const candidate = service('candidate-backend', {
-    source, build: build('candidate'), healthcheck: '/healthz', healthcheckTimeout: 300, deploy: deploy(2, 2048),
+    build: build('candidate'), healthcheck: '/healthz', healthcheckTimeout: 300, deploy: deploy(2, 2048),
     env: { ...shared, ARCANOS_VALIDATION_ROLE: 'candidate', PORT: '8090', ARCANOS_VALIDATION_BACKEND_PORT: '8080',
       ARCANOS_VALIDATION_GUARD_ORIGIN: 'http://provider-guard.railway.internal:8081',
       // The private network encrypts this traffic. The stock image offers no TLS, so the address has to say so.
       ARCANOS_VALIDATION_DATABASE_URL: 'postgresql://candidate:${{candidate-postgres.POSTGRES_PASSWORD}}@candidate-postgres.railway.internal:5432/candidate?sslmode=disable' },
   });
   const ingress = service('validation-ingress', {
-    source, build: build('trusted'), healthcheck: '/healthz', healthcheckTimeout: 120, deploy: deploy(1, 512),
+    build: build('trusted'), healthcheck: '/healthz', healthcheckTimeout: 120, deploy: deploy(1, 512),
     env: { ...shared, ARCANOS_VALIDATION_ROLE: 'ingress', PORT: '8080', ARCANOS_VALIDATION_GUARD_ORIGIN: 'http://provider-guard.railway.internal:8081',
       ARCANOS_VALIDATION_CANDIDATE_ORIGIN: 'http://candidate-backend.railway.internal:8080',
       ARCANOS_VALIDATION_CANDIDATE_CONTROL_ORIGIN: 'http://candidate-backend.railway.internal:8090' },

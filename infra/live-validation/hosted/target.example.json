@@ -9,5 +9,5 @@
   "ledgerVolumeId": null,
   "publicOrigin": null,
   "controllerPublicKey": null,
-  "reviewedNotificationRuleIds": []
+  "reviewedNotificationRuleIds": null
 }
