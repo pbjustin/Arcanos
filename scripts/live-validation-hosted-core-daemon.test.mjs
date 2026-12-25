@@ -122,6 +122,7 @@ test('each defect fails the criterion that it belongs to, and no other', () => {
     }
   }
   assert.deepEqual(failed(judge(passing(), { answers: { 'bakery-shorter': profile.synthetic.contextUnit.otherwise } })), ['context-preservation', 'answer-integrity']);
+  const slow = passing(); slow.closeReason = 'DEADLINE'; assert.deepEqual([failed(judge(slow)), failed(judge(slow, { mode: 'paid' }))], [[], []], 'the time ran out between the last answer and the end, and nothing else had happened');
   const unsaved = judge(passing(), { mode: 'paid', answers: { tides: undefined } }); assert.deepEqual([failed(unsaved), unsaved.status], [['answer-integrity'], 'FAILED'], 'nobody could read this answer');
 });
 

@@ -93,9 +93,10 @@ function judge({ profile, mode, rehearsal, summary, privateEvidence }) {
   const { exceededEnvelope } = boundaries;
   const spending = {
     // Every call with an unknown end is one of those. Nothing may still have run after the client had its last answer. A
-    // violation in that time is refused, but the guard closes the run for it before the controller does.
+    // violation in that time is refused, but the guard closes the run for it before the controller does. Only the
+    // deadline may pass in that time as well.
     null: () => usage.open && usage.usage.uncertain === failedCalls && Object.keys(usage.refusals).every(code => [EMBEDDINGS, ...FAILED_CALLS].includes(code)) && boundaries.furtherSubmission === 429
-      && (rehearsal === 'maximum' ? LIMIT_CODES.includes(exceededEnvelope?.refusedWith) && closeReason === exceededEnvelope.refusedWith : closeReason === 'CONTROLLER_CLOSED' && finalUsage.requests === usage.usage.requests && finalUsage.uncertain === usage.usage.uncertain),
+      && (rehearsal === 'maximum' ? LIMIT_CODES.includes(exceededEnvelope?.refusedWith) && closeReason === exceededEnvelope.refusedWith : ['CONTROLLER_CLOSED', 'DEADLINE'].includes(closeReason) && finalUsage.requests === usage.usage.requests && finalUsage.uncertain === usage.usage.uncertain),
     limit: () => LIMIT_CODES.includes(closeReason) && usage.refusals[closeReason] === 1 && usage.usage.uncertain === 0 && boundaries.furtherSubmission === 503,
     interruption: () => !usage.open && usage.usage.uncertain === 1 && boundaries.furtherSubmission === 503
   }[stopped];
