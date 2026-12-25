@@ -205,6 +205,7 @@ export async function startRoles(t, { definitions = [lessonDefinition(), scoreDe
     },
     async candidate() {
       const application = createHostedCandidate({ registry, profileId, publicKey, identity: identity('candidate', { candidateSha, ...changes.candidate }), manifest, directory, state, guardOrigin: origins.guard,
+        databaseUrl: 'postgresql://candidate@127.0.0.2:5432/candidate', // The project names it for every profile. These declare none, so their backend must not see it.
         backendHost: '127.0.0.1', backendPort: ports.backend, onAdmitted: deadlineMs => admissions.push(['candidate', deadlineMs]) });
       const server = await listenHosted(application.handler, { port: ports.control, host: '127.0.0.1' });
       await application.start().catch(async error => { await server.close(); throw error; });

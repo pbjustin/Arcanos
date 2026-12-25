@@ -81,11 +81,13 @@ export function hostedCandidateEnvironment({ profile, state, host, port, databas
     ARCANOS_VALIDATION_EGRESS_ALLOW: allow.join(','), ARCANOS_VALIDATION_EGRESS_LOG: egressLog };
 }
 
-export function createHostedCandidate({ registry, profileId, publicKey, identity, manifest, directory, state, guardOrigin, databaseUrl,
+export function createHostedCandidate({ registry, profileId, publicKey, identity, manifest, directory, state, guardOrigin, databaseUrl: projectDatabaseUrl,
   backendHost = '::', backendPort, user, psql = 'psql', now = Date.now, onSpawned = () => {}, onAdmitted = () => {}, onExit = () => {} }) {
   assertHostedInternalOrigin(guardOrigin);
   const profile = registry.get(profileId);
-  requireHosted(Boolean(databaseUrl) === (profile.infrastructure.postgres !== null), 'LIVE_VALIDATION_HOSTED_DATABASE_REQUIRED');
+  // The project names its database for every profile. One that declares none is started without it, and never learns the address.
+  const databaseUrl = profile.infrastructure.postgres ? projectDatabaseUrl : undefined;
+  requireHosted(databaseUrl || !profile.infrastructure.postgres, 'LIVE_VALIDATION_HOSTED_DATABASE_REQUIRED');
   requireHosted(!databaseUrl || isDisposableDatabase(databaseUrl), 'LIVE_VALIDATION_HOSTED_ORIGIN_INVALID');
   const manifestSha256 = assertHostedCandidateManifest(manifest, { directory, candidateSha: identity.candidateSha, controllerSha: identity.controllerSha });
   const providerToken = 'sk-validation-' + hostedSecret();

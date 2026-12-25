@@ -85,7 +85,6 @@ test('a profile gets exactly the database that it declares', t => {
   const directory = writeSyntheticCandidate(path.join(scratch(t), 'app')); const { publicKey } = createHostedControllerKey();
   const create = change => createHostedCandidate({ registry: registryOf(lessonDefinition()), profileId: 'synthetic-lesson', publicKey: readHostedPublicKey(publicKey),
     identity: roleIdentity('candidate', { candidateSha: CANDIDATE_SHA }), manifest: createHostedCandidateManifest({ directory, treeSha: TREE_SHA, ...build }), directory, state: scratch(t), guardOrigin: 'http://127.0.0.1:8081', backendPort: 8080, ...change });
-  assert.throws(() => create({ databaseUrl: 'postgresql://candidate@candidate-postgres.railway.internal:5432/candidate' }), refused('LIVE_VALIDATION_HOSTED_DATABASE_REQUIRED'));
   assert.throws(() => create({ registry: HOSTED_PROFILES, profileId: 'core-daemon-foundation' }), refused('LIVE_VALIDATION_HOSTED_DATABASE_REQUIRED'));
   // Only the disposable database. Nobody sees the value of this setting beforehand, so the role has to refuse any other one.
   const core = databaseUrl => create({ registry: HOSTED_PROFILES, profileId: 'core-daemon-foundation', databaseUrl });
