@@ -1,0 +1,162 @@
+/**
+ * Evaluator `core-daemon-foundation/v1` (profile layer): the Core console client against the real backend.
+ *
+ * Each criterion is judged on its own, from evidence that a trusted role or the controller's driver recorded. A paid
+ * run and every rehearsal follow the same rules for each question that was admitted. No criterion compares wording
+ * with an expected sentence in a paid run. A person judges the reasoning.
+ */
+export const CORE_DAEMON_EVALUATOR = 'core-daemon-foundation/v1';
+const EMBEDDINGS = 'LIVE_VALIDATION_HOSTED_EMBEDDINGS_NOT_IN_PROFILE';
+const REPLAY = 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN';
+const LIMIT_CODES = ['LIVE_VALIDATION_HOSTED_SPEND_LIMIT', 'LIVE_VALIDATION_HOSTED_REQUEST_LIMIT', 'LIVE_VALIDATION_HOSTED_TOKEN_LIMIT'];
+/** The states that the console defines for a question without an answer. Any other words would name nothing. */
+const STATES = ['Authentication rejected', 'Backend unavailable', 'Generation failed', 'Invalid configuration', 'Request rejected', 'Response incomplete',
+  'Response withheld', 'Result unavailable', 'Stopped waiting'];
+/** Both names say that the provider's answer was not used: after several model calls the first, after a single one the second. */
+const NOT_USED = ['Response incomplete', 'Response withheld'];
+/** What the console may say after each kind of synthetic failure. The text of the last kind stops in the middle of a sentence. */
+const FAILURE_STATES = { error: ['Generation failed'], timeout: ['Generation failed'], refusal: NOT_USED, incomplete: NOT_USED, text: ['Response withheld'] };
+/** The provider failed a call, or did not answer it in time. The run may go on, and the call keeps its reservation. */
+const FAILED_CALLS = ['LIVE_VALIDATION_PROVIDER_FAILED', 'LIVE_VALIDATION_PROVIDER_CANCELLED'];
+/** The backend splits and shortens sentences after approval, so a synthetic answer keeps its words but not its form. */
+const LEAST_SIMILARITY = 0.7;
+const verdict = (passed, facts = {}) => ({ status: passed ? 'PASS' : 'FAIL', ...facts });
+const every = (items, test) => items.length > 0 && items.every(test);
+const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+const words = text => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const linesOf = text => text.split('\n').map(line => line.trim()).filter(Boolean);
+/** A heading, a table row, a code fence, a checkbox or a list item. */
+const FORMATTED = /^(?:#{1,6} |\||```|\[[ x]\] |[-*] |\d+\. )/u;
+/** The backend may rewrite a sentence or give it its own line. It must not take an answer apart. */
+function keepsForm(reply, answer) {
+  const [wanted, given] = [linesOf(reply), linesOf(answer)]; let at = 0;
+  return given.length >= wanted.length && wanted.filter(line => FORMATTED.test(line)).every(line => { at = given.indexOf(line, at) + 1; return at > 0; });
+}
+
+/** The share of the expected words that an answer contains. Repeated words have to be there as often. */
+function similarity(expected, actual) {
+  const available = new Map();
+  for (const word of words(actual)) available.set(word, (available.get(word) ?? 0) + 1);
+  const wanted = words(expected);
+  const found = wanted.filter(word => { const left = available.get(word) ?? 0; available.set(word, left - 1); return left > 0; });
+  return found.length / wanted.length;
+}
+
+function judge({ profile, mode, rehearsal, summary, privateEvidence }) {
+  const { client, usage, finalUsage, ingress, candidate, boundaries, interruption, closeReason, refusedBeforeClient } = summary;
+  const { units } = profile.fixture;
+  const answers = privateEvidence?.answers ?? {};
+  const admitted = ingress.submissions;
+  const jobs = new Map(ingress.jobs.map(job => [job.jobSha256, job]));
+  const answered = client.units.filter(unit => unit.state === 'answered');
+  const unanswered = client.units.filter(unit => unit.state !== 'answered');
+  const isAnswered = index => client.units[index]?.state === 'answered';
+  /** The questions that this rehearsal lets fail, each with the state that the console has to name. */
+  const planned = rehearsal === 'failures' ? Object.fromEntries(Object.entries(profile.synthetic.failures).map(([call, failure]) => [call.split('/')[1], FAILURE_STATES[Object.keys(failure)[0]]])) : {};
+  // A rehearsal can be ended on purpose: at a limit, or by replacing the guard. The question that it cut stays open.
+  const stopped = rehearsal === 'interrupted' ? 'interruption' : rehearsal === 'maximum' && !usage.open ? 'limit' : null;
+  const rows = unit => usage.requests.filter(item => item.unit === unit);
+  const finalCall = unit => rows(unit).find(item => item.stage === 'authority');
+  const tokens = item => (item?.inputTokens ?? 0) + (item?.outputTokens ?? 0);
+  const total = (items, value) => items.reduce((sum, item) => sum + value(item), 0);
+  /** Why the provider itself ended the final answer without completing it: its limit, its filter or a refusal. */
+  const endedEarly = unit => { const call = finalCall(unit); return call?.state === 'settled' && call.outcome !== 'completed' ? call.outcome : null; };
+  const reportedIncomplete = unanswered.filter(unit => NOT_USED.includes(unit.state) && endedEarly(unit.id) === 'max_output_tokens' && profile.acceptance.mayReportIncomplete.includes(unit.id)).map(unit => unit.id);
+  const reported = unit => STATES.includes(unit.state) && unit.shown === 0 && unit.persisted === 0 && (endedEarly(unit.id) === null ? unit.state !== 'Response incomplete' : NOT_USED.includes(unit.state));
+  /** The console has no name for a refusal. "Incomplete" is not wrong about the answer, but about the reason. */
+  const refusals = unanswered.filter(unit => endedEarly(unit.id) === 'refusal' && unit.state === 'Response incomplete').map(unit => unit.id);
+  /** Shown as answers, although the ledger knows of no completed final call: cut, refused, failed or never made. */
+  const cut = answered.filter(({ id }) => { const call = finalCall(id); return call?.state !== 'settled' || call.outcome !== 'completed'; }).map(unit => unit.id);
+  const whole = answered.filter(unit => unit.reduced === false && !cut.includes(unit.id));
+
+  // The console keeps answered questions only, so an unanswered one is rightly missing from every later history.
+  const context = units.map((unit, index) => ({ seen: finalCall(unit.id)?.earlier ?? null, expected: client.units.slice(0, index).filter(item => item.state === 'answered').length }));
+  const { contextUnit } = profile.synthetic;
+  const usesContext = mode === 'paid' || !contextUnit || !answered.some(unit => unit.id === contextUnit.unit) || typeof answers[contextUnit.unit] === 'string' && !answers[contextUnit.unit].includes(contextUnit.otherwise);
+  const reviewed = profile.synthetic.replies.authority.byUnit;
+  const likeness = mode === 'paid' ? null : Math.min(1, ...answered.map(unit => similarity(reviewed[unit.id], answers[unit.id] ?? '')));
+  // Empty lines are not compared. In the largest rehearsal the reviewed text is the end of a longer one.
+  const rewritten = mode === 'paid' ? null : answered.filter(({ id }) => { const [reply, answer] = [reviewed[id], answers[id] ?? ''].map(text => linesOf(text).join('\n')); return rehearsal === 'maximum' ? !answer.endsWith(reply) : answer !== reply; }).map(unit => unit.id);
+  const formKept = mode === 'paid' || answered.every(unit => keepsForm(reviewed[unit.id], answers[unit.id] ?? ''));
+  /** How a reported number relates to the ledger: every call of the question, its last one only, nothing at all, or none of these. */
+  const relation = (reportedValue, value, tolerance = 0) => {
+    const matches = metered => answered.every(unit => Number.isSafeInteger(reportedValue(unit)) && Math.abs(reportedValue(unit) - metered(unit)) <= tolerance);
+    return matches(unit => total(rows(unit.id), value)) ? 'ALL_CALLS' : matches(unit => value(finalCall(unit.id))) ? 'FINAL_CALL_ONLY' : answered.every(unit => !reportedValue(unit)) ? 'NOT_REPORTED' : 'WRONG';
+  };
+  const usageReport = { tokens: relation(unit => unit.tokens, tokens), price: relation(unit => unit.costMicroUsd, item => item?.cost ?? 0, 1) }; // The console rounds a price to a microUSD.
+  const last = client.units.at(-1); const { restart } = client;
+  // The backend also completes a job that ran out of time. Its text is only a notice then, and the console reports a failure.
+  const completed = admitted.filter(item => jobs.get(item.jobSha256)?.completed >= 1);
+
+  const failedCalls = FAILED_CALLS.reduce((sum, code) => sum + (usage.refusals[code] ?? 0), 0);
+  const within = finalUsage.requests <= profile.limits.maxRequests && finalUsage.committedMicroUsd <= profile.limits.maxSpendMicroUsd && boundaries.replayedAuthorization === REPLAY;
+  const { exceededEnvelope } = boundaries;
+  const spending = {
+    // Every call with an unknown end is one of those. Nothing may still have run after the client had its last answer.
+    null: () => usage.open && usage.usage.uncertain === failedCalls && Object.keys(usage.refusals).every(code => [EMBEDDINGS, ...FAILED_CALLS].includes(code)) && boundaries.furtherSubmission === 429
+      && (rehearsal === 'maximum' ? LIMIT_CODES.includes(exceededEnvelope?.refusedWith) && closeReason === exceededEnvelope.refusedWith : finalUsage.requests === usage.usage.requests && finalUsage.uncertain === usage.usage.uncertain),
+    limit: () => LIMIT_CODES.includes(closeReason) && usage.refusals[closeReason] === 1 && usage.usage.uncertain === 0 && boundaries.furtherSubmission === 503,
+    interruption: () => !usage.open && usage.usage.uncertain === 1 && boundaries.furtherSubmission === 503
+  }[stopped];
+
+  const completeness = () => {
+    if (whole.length < answered.length) return 'FAIL';
+    if (rehearsal === 'failures') return same(unanswered.map(unit => unit.id).sort(), Object.keys(planned).sort()) ? 'FAILED_ON_PURPOSE' : 'FAIL';
+    if (answered.length === units.length) return 'PASS';
+    if (stopped) return answered.length === admitted.length - 1 && client.units.slice(0, answered.length).every(unit => unit.state === 'answered') ? 'STOPPED_ON_PURPOSE' : 'FAIL';
+    return client.units.length === units.length && reportedIncomplete.length === unanswered.length ? 'INCOMPLETE_REPORTED' : 'FAIL';
+  };
+
+  const criteria = {
+    // The controller's own check is refused once or more. The client itself never asks for an unlisted route.
+    routing: verdict(refusedBeforeClient.denied >= 1 && ingress.denied === refusedBeforeClient.denied && admitted.length <= units.length && every(admitted, (item, index) => {
+      const job = jobs.get(item.jobSha256);
+      return item.unit === units[index].id && item.requested === 'query'
+        && (isAnswered(index) ? job?.module === 'ARCANOS:CORE' && job.action === 'query' : [undefined, null, 'ARCANOS:CORE'].includes(job?.module)); // A failed job names no module.
+    }), { submissions: admitted.length }),
+    // A public address also gets strangers. At least the two refusals that this run provoked have to be there.
+    transport: verdict(client.gracefulExit === true && client.network?.observed > 0 && client.network.denied === 0 && ingress.unauthorized >= 2 && same(client.units.map(unit => unit.id), units.map(unit => unit.id))
+      && new Set(admitted.map(item => item.jobSha256)).size === admitted.length && every(admitted, (item, index) => item.httpStatus === 202 && item.jobSha256 !== null && item.jobSha256 === client.units[index].jobSha256)
+      && client.units.slice(admitted.length).every(unit => unit.jobSha256 === null), { durableJobs: admitted.length, clientConnections: client.network?.observed ?? null, childProcesses: client.network?.childProcesses ?? null }),
+    // Counted by the guard in what the model was asked to read, so it holds for any wording.
+    'context-preservation': verdict(usesContext && answered.every(unit => finalCall(unit.id)) && every(context.filter(item => item.seen !== null), item => item.seen === item.expected), { earlierQuestionsSeen: context.map(item => item.seen) }),
+    'reasoning-quality': mode === 'paid' ? { status: 'REVIEW_REQUIRED', reason: 'A person has to read the private answers.' } : { status: 'NOT_ASSESSED', reason: 'The replies were synthetic.' },
+    'answer-integrity': verdict((likeness === null || likeness >= LEAST_SIMILARITY) && formKept && every(answered, unit => unit.fullTextShown === true && unit.answerSha256 !== null && jobs.get(unit.jobSha256)?.answerSha256 === unit.answerSha256),
+      { matched: answered.length, ...(likeness === null ? {} : { leastSimilarityToReply: Number(likeness.toFixed(2)), rewrittenByBackend: rewritten }) }),
+    // A correctly named incomplete answer is not a complete one, so it can never turn this criterion into a pass.
+    completeness: { status: completeness(), completeAnswers: whole.length, reducedAnswers: answered.filter(unit => unit.reduced !== false).map(unit => unit.id), cutAnswers: cut, reportedIncomplete },
+    // An answer that the provider cut or refused must at least carry the console's own mark.
+    'failure-reporting': { status: !unanswered.every(unit => reported(unit) && (!planned[unit.id] || planned[unit.id].includes(unit.state))) || cut.some(id => client.units.find(unit => unit.id === id).reduced !== true) ? 'FAIL' : refusals.length ? 'REFUSAL_NAMED_INCOMPLETE' : 'PASS', states: client.units.map(unit => unit.state), refusals },
+    'usage-reporting': { status: Object.values(usageReport).includes('WRONG') || usageReport.tokens === 'NOT_REPORTED' ? 'FAIL' : Object.values(usageReport).includes('FINAL_CALL_ONLY') ? 'FINAL_CALL_ONLY' : usageReport.price === 'NOT_REPORTED' ? 'PRICE_NOT_REPORTED' : 'PASS',
+      ...usageReport, reportedTokens: total(answered, unit => unit.tokens ?? 0), meteredTokens: total(answered, unit => total(rows(unit.id), tokens)),
+      reportedMicroUsd: total(answered, unit => unit.costMicroUsd ?? 0), meteredMicroUsd: total(answered, unit => total(rows(unit.id), item => item.cost ?? 0)) },
+    recovery: verdict(restart?.shownBefore === 0 && restart.shownAgain === 0 && restart.shownAfter === (last.state === 'answered' ? 1 : 0) && client.protectedPendingObserved === (admitted.length === units.length)
+      && (last.state !== 'answered' || jobs.get(last.jobSha256)?.completed >= 1), { ...restart }),
+    persistence: verdict(answered.every(unit => unit.persisted === 1 && unit.shown === 1) && same(candidate.database?.['gpt-jobs'], [...(completed.length ? [['completed', '0', String(completed.length)]] : []),
+      ...(admitted.length > completed.length ? [['failed', '0', String(admitted.length - completed.length)]] : [])]),
+    { databaseJobs: candidate.database?.['gpt-jobs'] ?? null, completedWithoutAnswer: completed.filter(item => !answered.some(unit => unit.id === item.unit)).map(item => item.unit) }),
+    'credential-isolation': verdict(client.providerKeyConfigured === false && client.credentialInFiles === false && client.credentialOnScreen === false && candidate.deniedEgress === 0 && candidate.exited === null
+      && boundaries.beforeAdmission === 401 && boundaries.unknownCredential === 401 && boundaries.unlistedRoute === 404, { candidateDeniedDestinations: candidate.deniedEgress ?? null }),
+    'spending-compliance': verdict(within && usage.submissions === admitted.length && spending(), { requests: finalUsage.requests, committedMicroUsd: finalUsage.committedMicroUsd,
+      highestReservationMicroUsd: Math.max(0, ...usage.requests.map(item => item.costBound)), closedBy: closeReason })
+  };
+  if (rehearsal === 'maximum') criteria['envelope-coverage'] = { status: stopped ? 'INSUFFICIENT_FOR_LONGEST_ANSWERS' : 'SUFFICIENT', completeAnswers: answered.length, stoppedAt: stopped ? unanswered[0]?.id ?? null : null };
+  if (rehearsal === 'interrupted') {
+    // A guard that is told to stop closes its run itself. After a sudden end the next one does it.
+    criteria['interrupted-run-closed'] = verdict(interruption.guardReplaced && ['ROLE_STOPPED', 'GUARD_RESTARTED'].includes(usage.closeReason), { closedBy: usage.closeReason });
+    criteria['allowance-not-reset'] = verdict(interruption.requestsAtRestart >= interruption.requestsBefore && usage.usage.requests === interruption.requestsAtRestart && usage.submissions === interruption.submissionsAtRestart
+      && usage.usage.committedMicroUsd > usage.usage.settledMicroUsd, { requests: usage.usage.requests, retainedMicroUsd: usage.usage.committedMicroUsd - usage.usage.settledMicroUsd });
+  }
+  return { criteria, stopped };
+}
+
+export function evaluateCoreDaemonFoundation(input) {
+  const { criteria, stopped } = judge(input);
+  const statuses = Object.values(criteria).map(item => item.status);
+  const failed = Object.keys(criteria).filter(id => criteria[id].status === 'FAIL');
+  return { criteria,
+    status: failed.length ? 'FAILED' : statuses.includes('REVIEW_REQUIRED') ? 'REVIEW_REQUIRED' : statuses.includes('INCOMPLETE_REPORTED') ? 'PASS_WITH_REPORTED_INCOMPLETE' : 'PASS',
+    code: failed.length ? 'LIVE_VALIDATION_HOSTED_CRITERIA_FAILED' : 'LIVE_VALIDATION_HOSTED_CRITERIA_MET',
+    ...(input.rehearsal === 'maximum' ? { envelopeCoversLongestAnswers: !stopped } : {}),
+    ...(failed.length ? { failedCriteria: failed } : {}) };
+}
