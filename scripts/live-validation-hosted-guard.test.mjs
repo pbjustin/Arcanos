@@ -299,6 +299,18 @@ test('a provider refusal that would repeat ends the run, and its text stays insi
   assert.equal((await guard.command('usage')).open, true);
 });
 
+test('a maximum rehearsal accounts for the refused reservation without counting it as a dispatch', async t => {
+  const definition = lessonDefinition({ limits: { ...lessonDefinition().limits, maxSpendMicroUsd: 100 } });
+  const guard = await startGuard(t, { definition, rehearsal: 'maximum' });
+  await guard.admit();
+  assert.equal(await guard.codeOf(await guard.respond(lessonBody('Explain sums.'))), 'LIVE_VALIDATION_HOSTED_SPEND_LIMIT');
+  const { usage, refusedReservation, open } = await guard.command('close');
+  assert.deepEqual([open, usage.requests, usage.committedMicroUsd], [false, 0, 0]);
+  assert.deepEqual(Object.keys(refusedReservation).sort(), ['costMicroUsd', 'earlier', 'inputTokens', 'model', 'outputTokens', 'stage', 'unit']);
+  assert.equal(refusedReservation.costMicroUsd, refusedReservation.inputTokens + 2 * refusedReservation.outputTokens);
+  assert.ok(refusedReservation.costMicroUsd > definition.limits.maxSpendMicroUsd);
+});
+
 test('requests, spend and tokens stop the next call exactly at the limit', async t => {
   const limits = lessonDefinition().limits;
   const cases = [

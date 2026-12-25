@@ -11,9 +11,17 @@ RUN test "${#ARCANOS_VALIDATION_CANDIDATE_SHA}" = 40 && \
   case "$ARCANOS_VALIDATION_CANDIDATE_SHA" in *[!0-9a-f]*) exit 1 ;; esac && \
   git init --quiet /source && git -C /source remote add origin https://github.com/pbjustin/Arcanos.git && \
   git -C /source fetch --quiet --depth=1 --no-tags origin "$ARCANOS_VALIDATION_CANDIDATE_SHA" && \
-  git -C /source checkout --quiet --detach "$ARCANOS_VALIDATION_CANDIDATE_SHA" && \
+  git -C /source checkout --quiet --no-overwrite-ignore --detach "$ARCANOS_VALIDATION_CANDIDATE_SHA" && \
   test "$(git -C /source rev-parse HEAD)" = "$ARCANOS_VALIDATION_CANDIDATE_SHA" && \
   mkdir /proof && git -C /source rev-parse 'HEAD^{tree}' > /proof/tree
+
+# The client comes directly from the verified tree, never from a candidate build hook.
+# Profiles without a transport fixture can still run the original container checks.
+RUN mkdir /client && if test -f /source/tests/fixtures/daemon_core_client.py; then \
+  mkdir -p /client/daemon-python /client/tests/fixtures /client/config && \
+  cp /source/config/cli-policy.json /client/config/ && \
+  cp -R /source/daemon-python/arcanos /client/daemon-python/ && \
+  cp /source/tests/fixtures/daemon_core_client.py /client/tests/fixtures/; fi
 
 FROM base AS build
 ARG ARCANOS_VALIDATION_CANDIDATE_SHA
@@ -32,6 +40,7 @@ COPY src/liveValidationCoreHonestyContract.json src/liveValidationDaemonDelivery
 COPY scripts/live-validation-bootstrap.mjs scripts/live-validation-budget.mjs scripts/live-validation-core-policy.mjs \
   scripts/live-validation-egress.mjs scripts/live-validation-hosted-authorization.mjs scripts/live-validation-hosted-build.mjs \
   scripts/live-validation-hosted-candidate.mjs scripts/live-validation-hosted-contract.mjs scripts/live-validation-hosted-egress.mjs \
+  scripts/live-validation-hosted-core-daemon.mjs scripts/live-validation-hosted-python-driver.mjs \
   scripts/live-validation-hosted-guard.mjs scripts/live-validation-hosted-ingress.mjs scripts/live-validation-hosted-ledger.mjs \
   scripts/live-validation-hosted-profiles.mjs scripts/live-validation-hosted-synthetic.mjs scripts/live-validation-hosted-wire.mjs \
   scripts/live-validation-target.mjs scripts/start-live-validation-hosted.mjs ./scripts/
@@ -44,10 +53,11 @@ RUN mkdir -p /opt/validation && \
   chmod -R a-w /opt/arcanos /opt/validation
 
 FROM node:24.18.1-alpine@sha256:f70403e87646dc51b45295f4b8b70cdad0b63d2297c4c9899119b03f7af7a6b3
-RUN apk add --no-cache openssl python3 py3-jsonschema postgresql18-client
+RUN apk add --no-cache openssl python3 py3-jsonschema py3-requests postgresql18-client
+COPY --from=source --chown=root:root /client /client
 COPY --from=build --chown=root:root /app /app
 COPY --from=trusted --chown=root:root /opt /opt
-RUN test ! -e /app/.git && chmod -R a-w /app
+RUN test ! -e /app/.git && chmod -R a-w /app /client
 ENV NODE_ENV=production TZ=UTC
 WORKDIR /opt/arcanos
 # The launcher starts as root only to start the backend as another user. Then it drops its own rights as well.

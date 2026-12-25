@@ -14,9 +14,9 @@ import { Writable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { createLiveValidationGitHubApi, readTrustedRunnerGitState } from './live-validation-controller.mjs';
-import { cleanHostedClient, createHostedDriver, hostedEvaluator } from './live-validation-hosted-acceptance.mjs';
+import { cleanHostedClient, createHostedDriver, createRemoteRehearsalDriver, hostedEvaluator } from './live-validation-hosted-acceptance.mjs';
 import { hostedTrustedSourceSha256 } from './live-validation-hosted-build.mjs';
-import { HOSTED_REHEARSAL_KINDS, HOSTED_REHEARSALS, requireHosted } from './live-validation-hosted-contract.mjs';
+import { assertRemoteRehearsalEnvironment, HOSTED_REHEARSAL_KINDS, HOSTED_REHEARSALS, requireHosted } from './live-validation-hosted-contract.mjs';
 import { createLocalHostedTopology } from './live-validation-hosted-local.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
 import { createHostedRailwayApi, createRailwayHostedTopology, HOSTED_JOURNAL } from './live-validation-hosted-railway.mjs';
@@ -45,7 +45,8 @@ export function parseHostedArguments(argv) {
   const fields = { '--pr': 'prNumber', '--commit-sha': 'commitSha', '--target': 'target', '--domain': 'domain', '--profile': 'profile', '--attempt': 'attempt', '--rehearsal': 'rehearsal',
     '--candidate-dir': 'candidateDirectory', '--evidence-dir': 'evidenceDirectory', '--operator-dir': 'operatorDirectory', '--postgres-bin': 'postgresBin', '--windows-python': 'windowsPython', '--driver-python': 'driverPython',
     '--authorize-plan': 'authorization', '--max-spend-micro-usd': 'maxSpendMicroUsd', '--max-provider-requests': 'maxRequests', '--rehearsal-receipts': 'rehearsalReceipts' };
-  const switches = { '--plan-only': 'planOnly', '--offline-only': 'offlineOnly', '--rehearse': 'rehearse', '--connect': 'connect', '--inspect': 'inspect', '--cleanup': 'cleanup' };
+  const switches = { '--plan-only': 'planOnly', '--offline-only': 'offlineOnly', '--rehearse': 'rehearse', '--connect': 'connect', '--inspect': 'inspect', '--cleanup': 'cleanup',
+    '--remote-python': 'remotePython' };
   const args = {};
   const seen = new Set();
   // The one option of the local target that hands over a provider key. Here it would bring the key to this computer.
@@ -72,6 +73,8 @@ export function parseHostedArguments(argv) {
   requireHosted(args.authorization || !args.maxSpendMicroUsd && !args.maxRequests && !args.rehearsalReceipts, INVALID, 'authorization');
   requireHosted(!args.cleanup || args.evidenceDirectory && args.operatorDirectory, INVALID, 'cleanup');
   requireHosted(!(args.connect || args.inspect) || args.operatorDirectory, INVALID, 'operatorDirectory');
+  requireHosted(!args.remotePython || args.commitSha && args.operatorDirectory && args.attempt <= 2 && !args.rehearse && !args.connect && !args.inspect && !args.cleanup
+    && !args.candidateDirectory && !args.postgresBin && !args.driverPython && !args.windowsPython && !args.maxSpendMicroUsd && !args.maxRequests && !args.rehearsalReceipts, INVALID, 'remotePython');
   for (const name of ['candidateDirectory', 'evidenceDirectory', 'operatorDirectory', 'postgresBin', 'windowsPython', 'driverPython']) requireHosted(!args[name] || path.isAbsolute(args[name]), INVALID, name);
   args.rehearsalReceipts = args.rehearsalReceipts?.split(',');
   requireHosted(!args.rehearsalReceipts || args.rehearsalReceipts.every(item => path.isAbsolute(item)), INVALID, 'rehearsalReceipts');
@@ -201,9 +204,11 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
   const { repositoryRoot: root = ROOT, environment = process.env, signal, registry = HOSTED_PROFILES, assertCandidateHasNoLocalSettings, claimPaidPlan, evidenceDirectory,
     inspectUniversalPr, prepareCandidate, publicGitHub, askOperator = askSecrets, notify = text => console.error(text) } = dependencies;
   const execution = args.rehearse || args.authorization || args.connect || args.inspect || args.cleanup;
+  requireHosted(!args.remotePython || profile.rehearsalDriver === 'railway-python', 'LIVE_VALIDATION_HOSTED_DRIVER_UNSUPPORTED');
   requireHosted(environment.GITHUB_ACTIONS !== 'true' || !execution, 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID');
   // Presence only. A provider key on this computer contradicts what every run has to show. Everything else stays possible.
-  requireHosted(!(args.rehearse || args.authorization) || !Object.keys(environment).some(name => /OPENAI.*KEY/iu.test(name) && environment[name]), 'LIVE_VALIDATION_HOSTED_LOCAL_CREDENTIAL_FORBIDDEN');
+  if (args.remotePython) assertRemoteRehearsalEnvironment(environment);
+  else requireHosted(!(args.rehearse || args.authorization) || !Object.keys(environment).some(name => /OPENAI.*KEY/iu.test(name) && environment[name]), 'LIVE_VALIDATION_HOSTED_LOCAL_CREDENTIAL_FORBIDDEN');
   const github = dependencies.github ?? (environment.GITHUB_TOKEN ? createLiveValidationGitHubApi({ token: environment.GITHUB_TOKEN }) : publicGitHub());
   const gitState = dependencies.readGitState ?? readTrustedRunnerGitState;
   const git = dependencies.git ?? ((directory, parameters, encoding = 'utf8') => execFileSync('git', ['-C', directory, ...parameters], { encoding, windowsHide: true, maxBuffer: 16_777_216, env: { PATH: environment.PATH } }));
@@ -286,11 +291,13 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
   const { limits } = profile;
   const envelope = { maxSpendMicroUsd: limits.maxSpendMicroUsd, maxRequests: limits.maxRequests, maxWorkflows: limits.maxSubmissions, durationMs: limits.durationMs };
   const kinds = HOSTED_REHEARSAL_KINDS.filter(kind => kind !== 'failures' || profile.synthetic.failures);
-  const stages = [...kinds.map(rehearsal => ({ mode: 'rehearsal', rehearsal })), { mode: 'paid', rehearsal: null }].filter(stage => profile.modes.includes(stage.mode));
+  const stages = [...kinds.map(rehearsal => ({ mode: 'rehearsal', rehearsal })), { mode: 'paid', rehearsal: null }]
+    .filter(stage => profile.modes.includes(stage.mode) && (!args.remotePython || HOSTED_REHEARSALS.includes(stage.rehearsal)));
   const missing = [...(trusted ? [] : ['Commit the controller checkout. A plan names one exact controller commit.']), ...(target ? [] : ['Name the operator directory with the target file of the isolated Railway project (--operator-dir).'])];
-  const plans = stages.map(stage => ({ ...stage, attempt: args.attempt, maxSpendMicroUsd: stage.mode === 'paid' ? limits.maxSpendMicroUsd : 0,
+  const clientScope = args.remotePython ? { clientScope: profile.rehearsalDriver } : {};
+  const plans = stages.map(stage => ({ ...stage, ...clientScope, attempt: args.attempt, maxSpendMicroUsd: stage.mode === 'paid' ? limits.maxSpendMicroUsd : 0,
     planSha256: missing.length ? null : validationHash({ version: 'arcanos-hosted-plan/v1', prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha, treeSha: pr.treeSha, controllerRevision: trusted.head, target: 'railway',
-      targetSha256, profile: { id: profile.id, version: profile.version, sha256: profileSha256 }, limits: { ...limits }, attempt: args.attempt, ...stage }) }));
+      targetSha256, profile: { id: profile.id, version: profile.version, sha256: profileSha256 }, limits: { ...limits }, attempt: args.attempt, ...stage, ...clientScope }) }));
 
   // Both report files are taken before anything runs. A result must not be lost because an earlier report is in its place.
   const jsonFile = path.join(directory, 'hosted-live-validation.json'); const markdownFile = path.join(directory, 'hosted-live-validation.md');
@@ -301,10 +308,12 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
   let code = 'LIVE_VALIDATION_PLAN_READY'; let planSha256 = null;
   /** The client and the verdict of a run. Creating them checks the operator's paths. */
   const createClient = () => {
-    const driver = (dependencies.createDriver ?? createHostedDriver)(profile, { controllerRoot: root, candidateRoot: candidate, python: args.windowsPython, driverPython: args.driverPython });
+    const driver = args.remotePython
+      ? createRemoteRehearsalDriver(profile, name => git(root, ['cat-file', 'blob', `${pr.commitSha}:${name}`], 'buffer'))
+      : (dependencies.createDriver ?? createHostedDriver)(profile, { controllerRoot: root, candidateRoot: candidate, python: args.windowsPython, driverPython: args.driverPython });
     // Railway can need many minutes to build. The checkouts that give the client its code must still be the same then, and afterwards.
     const assertCheckouts = () => {
-      assertCandidate();
+      if (!args.remotePython) assertCandidate();
       let head; try { ({ head } = trusted ? gitState(root) : { head: null }); } catch { /* It has uncommitted changes by now. */ }
       requireHosted(!trusted || head === trusted.head, 'LIVE_VALIDATION_HOSTED_CONTROLLER_CHANGED');
     };
@@ -343,7 +352,9 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
       code = executions.every(job => job.status === 'REHEARSED') ? 'LIVE_VALIDATION_OFFLINE_COMPLETE' : 'LIVE_VALIDATION_OFFLINE_GATE_FAILED';
     } else if (args.authorization) {
       const plan = plans.find(item => item.planSha256 === args.authorization);
-      requireHosted(plan && candidate && (args.windowsPython && args.driverPython || !profile.infrastructure.nativeWindowsClient), plan ? 'LIVE_VALIDATION_PAID_PREREQUISITE_REQUIRED' : 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
+      requireHosted(plan && (args.remotePython ? plan.mode === 'rehearsal' && HOSTED_REHEARSALS.includes(plan.rehearsal)
+        : candidate && (args.windowsPython && args.driverPython || !profile.infrastructure.nativeWindowsClient)), plan ? 'LIVE_VALIDATION_PAID_PREREQUISITE_REQUIRED' : 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
+      if (args.remotePython) requireHosted(git(root, ['rev-parse', pr.commitSha + '^{tree}']).trim() === pr.treeSha, 'LIVE_VALIDATION_CANDIDATE_SHA_MISMATCH');
       const paid = plan.mode === 'paid';
       // Limits have to be repeated for a paid run, and make no sense for a run that cannot spend.
       requireHosted(paid ? args.maxSpendMicroUsd === limits.maxSpendMicroUsd && args.maxRequests === limits.maxRequests : !args.maxSpendMicroUsd && !args.maxRequests && !args.rehearsalReceipts,
@@ -373,7 +384,8 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
 
   if (executions.some(job => job.receipt.environment?.webhooks === 'REVIEWED_BY_OPERATOR')) notes.push('Railway did not let the project token read the notification rules. That none of them calls a webhook rests on the review that the operator recorded in target.json.');
   const reviewed = executions.some(job => job.mode === 'paid' && ['PASS', 'REVIEW_REQUIRED', 'PASS_WITH_REPORTED_INCOMPLETE'].includes(job.status));
-  const remaining = [...notes, ...(executions.some(job => job.receipt.scope === 'RAILWAY_PROVIDER_FREE_REHEARSAL') || reviewed ? [] : ['The profile has not run on Railway. A local rehearsal is not hosted acceptance.']),
+  const remaining = [...notes, ...(args.remotePython ? ['Native Windows acceptance remains separate. Transport receipts cannot authorize a paid run.'] : []),
+    ...(executions.some(job => job.receipt.scope === 'RAILWAY_PROVIDER_FREE_REHEARSAL' || job.receipt.scope === 'RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT') || reviewed ? [] : ['The profile has not run on Railway. A local rehearsal is not hosted acceptance.']),
     reviewed ? 'A person has to read the private answers and judge the reasoning.' : 'Paid acceptance needs its own authorization after three passed rehearsals on Railway.',
     ...(executions.some(job => job.receipt.cleanup?.status !== 'PASS') ? [args.rehearse ? 'Cleanup is incomplete. The receipt names what this computer still holds of the local rehearsal.' : 'Cleanup is incomplete. Repeat it with --cleanup and the directory of that run.'] : [])];
   const report = { version: 'arcanos-hosted-validation-report/v1', prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha, treeSha: pr.treeSha, controllerRevision: trusted?.head ?? null, target: 'railway', currentHead, code,

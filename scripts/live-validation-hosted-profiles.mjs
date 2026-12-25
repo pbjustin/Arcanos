@@ -8,5 +8,5 @@ import coreDaemonFoundation from '../examples/live-validation/hosted-core-daemon
 import { createHostedProfileRegistry } from './live-validation-hosted-contract.mjs';
 
 export const HOSTED_PROFILES = createHostedProfileRegistry([
-  { definition: coreDaemonFoundation, sha256: 'd4a87ff51a10a5a6f9eae30f0a16bc16d386a9da364f374f52b2c692d3381ce4' } // gitleaks:allow -- public profile digest
+  { definition: coreDaemonFoundation, sha256: 'c1bcd57c58de959a6815d47294f9392f547116bf4421d3067a4601c4b942f83a' } // gitleaks:allow -- public profile digest
 ]);

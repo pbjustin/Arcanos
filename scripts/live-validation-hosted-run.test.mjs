@@ -13,6 +13,36 @@ import { runHostedValidation } from './live-validation-hosted-run.mjs';
 import { ask, CANDIDATE_SHA, createSyntheticDriver, evaluateSynthetic, judged, lessonDefinition, PROVIDER_KEY, scoreDefinition, scratch, startRoles, TREE_SHA } from './live-validation-hosted-testkit.mjs';
 import { callHosted, hostedSecret, sealHostedCommand, sealHostedMessage, sha256 } from './live-validation-hosted-wire.mjs';
 
+test('the optional remote client requires an admitted signed command, the bound token and one invocation', async t => {
+  const definition = lessonDefinition({ rehearsalDriver: 'railway-python' });
+  let starts = 0; let stops = 0; let received;
+  const roles = await startRoles(t, { definitions: [definition], createClient: () => ({
+    run: async ({ token, rehearsal }) => { starts += 1; received = token; return { completed: false, rehearsal }; },
+    stop: () => { stops += 1; }
+  }) });
+  const topology = { ...roles.topology, note: ({ runId }) => { topology.runId = runId; } };
+  let checked = false;
+  const driver = { remotePython: true, async run({ token, origin, runRemote }) {
+    const call = (key, id, credential) => callHosted(origin, '/validation/client', {
+      body: sealHostedCommand(key, 'client', { runId: id, detail: { token: credential } })
+    });
+    await assert.rejects(call(roles.privateKey, randomUUID(), token), { code: 'LIVE_VALIDATION_HOSTED_RUN_UNKNOWN' });
+    await assert.rejects(call(roles.privateKey, topology.runId, hostedSecret()), { code: 'LIVE_VALIDATION_HOSTED_CLIENT_FORBIDDEN' });
+    await assert.rejects(callHosted(origin, '/validation/client', { body: {} }), { code: 'LIVE_VALIDATION_HOSTED_SIGNATURE_INVALID' });
+    const result = await runRemote();
+    assert.deepEqual(result, { completed: false, rehearsal: 'normal' });
+    assert.equal(received, token);
+    await assert.rejects(runRemote(), { code: 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN' });
+    checked = true;
+    return result;
+  } };
+  const receipt = await run(t, roles, { topology, driver });
+  assert.deepEqual([checked, starts, stops, receipt.status, receipt.nativeWindowsAcceptance, receipt.cleanup.status],
+    [true, 1, 1, 'BLOCKED', 'NOT_EXECUTED', 'PASS']);
+  assert.equal(JSON.stringify(receipt).includes(received), false);
+  await assert.rejects(run(t, roles, { driver, mode: 'paid', rehearsal: null }), { code: 'LIVE_VALIDATION_HOSTED_MODE_UNSUPPORTED' });
+});
+
 const pr = { prNumber: 11, baseSha: 'b'.repeat(40), commitSha: CANDIDATE_SHA, treeSha: TREE_SHA };
 function run(t, roles, change = {}) {
   const { profileId = 'synthetic-lesson', topology = roles.topology, ...rest } = change;
@@ -101,6 +131,9 @@ test('a guard that restarts during a question ends the run, and nothing continue
   const summary = await run(t, roles, { rehearsal: 'interrupted' });
   assert.deepEqual([summary.status, summary.closeReason, summary.runOpenAtEnd], ['PASS', 'GUARD_RESTARTED', false]);
   assert.deepEqual([summary.interruption.guardReplaced, summary.interruption.interruptedRuns, summary.interruption.requestsBefore, summary.interruption.requestsAtRestart], [true, 1, 1, 1]);
+  assert.equal(summary.interruption.credentialPresent, false);
+  assert.equal(summary.candidate.exited, null);
+  assert.notEqual(summary.interruption.replacementBootId, summary.identity.guard.bootId);
   assert.ok(summary.client.units.every(unit => unit.status !== 200), 'the cut question and the later one are both reported as failed');
   assert.deepEqual([summary.usage.usage.requests, summary.usage.usage.uncertain, summary.usage.submissions], [1, 1, 1]);
   assert.ok(summary.usage.usage.committedMicroUsd > 0 && summary.usage.usage.settledMicroUsd === 0);
@@ -122,6 +155,16 @@ test('a restart that takes effect later is waited for, and one that never does b
   // The platform accepts the restart, and nothing happens. The held call ends then, so there is nothing left to show.
   const idle = await startRoles(t); const startedAt = Date.now(); const ignored = await run(t, idle, { rehearsal: 'interrupted', topology: { ...idle.topology, async restart() { /* Accepted. */ } } });
   assert.deepEqual([ignored.status, ignored.code, ignored.closeReason], ['BLOCKED', 'LIVE_VALIDATION_HOSTED_RESTART_FAILED', 'CONTROLLER_CLOSED']); assert.ok(Date.now() - startedAt < 20_000);
+});
+
+test('a replacement guard with another controller cannot inherit the interrupted verdict', { timeout: 30_000 }, async t => {
+  const roles = await startRoles(t);
+  const topology = { ...roles.topology, async restart(role) {
+    roles.changes.guard = { controllerSha: '9'.repeat(40) };
+    await roles.topology.restart(role);
+  } };
+  const summary = await run(t, roles, { rehearsal: 'interrupted', topology });
+  assert.deepEqual([summary.status, summary.code, summary.cleanup.status], ['BLOCKED', 'LIVE_VALIDATION_PRIVATE_IDENTITY_MISMATCH', 'PASS']);
 });
 
 test('a lost reply to a check of the controller is not held against the client', { timeout: 60_000 }, async t => {

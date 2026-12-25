@@ -51,6 +51,13 @@ export async function runHostedValidation({ topology, registry, profile, private
   const summary = { version: HOSTED_RUN_VERSION, status: 'BLOCKED', code: 'LIVE_VALIDATION_HOSTED_FAILED', scope: SCOPES[topology.kind][mode], mode, rehearsal, attempt,
     prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha, controllerSha: topology.expected.controllerSha, planSha256, targetSha256,
     profile: { id: profile.id, version: profile.version, sha256: profileSha256, fixtureId: profile.fixture.id, fixtureSha256: validationHash(profile.fixture) }, limits: { ...profile.limits }, productionChanged: false };
+  const remotePython = driver.remotePython === true;
+  if (remotePython) {
+    requireHosted(!paid && mode === 'rehearsal' && profile.rehearsalDriver, 'LIVE_VALIDATION_HOSTED_MODE_UNSUPPORTED');
+    if (topology.kind === 'railway') summary.scope = 'RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT';
+    summary.clientScope = profile.rehearsalDriver;
+    summary.nativeWindowsAcceptance = 'NOT_EXECUTED';
+  }
   const clientToken = hostedSecret();
   let origin; let runId; let admitted = false;
   const persist = work => persistHosted(work, { attempts: connectionAttempts });
@@ -124,6 +131,14 @@ export async function runHostedValidation({ topology, registry, profile, private
     const abandon = AbortSignal.timeout(profile.limits.durationMs + 180_000);
     const interruption = rehearsal === 'interrupted' ? { at: null } : undefined;
     let watching = true; let watchFailure;
+    const checkReplacement = next => {
+      assertHostedIdentity(next, { expected: topology.expected, pr, profile, profileSha256, mode });
+      requireHosted(next.ingress.bootId === identity.ingress.bootId && next.candidate.bootId === identity.candidate.bootId
+        && next.guard.deploymentId === identity.guard.deploymentId && typeof next.guard.bootId === 'string'
+        && next.guard.bootId !== identity.guard.bootId && (!interruption.replacement || interruption.replacement === next.guard.bootId),
+      'LIVE_VALIDATION_HOSTED_RESTART_FAILED');
+      return next.guard.bootId;
+    };
     /**
      * Replace the guard while a provider call is in flight. A platform can accept a restart long before the old process
      * has gone. If that took longer than the held call, the conversation went on, and the rehearsal would show nothing.
@@ -132,8 +147,12 @@ export async function runHostedValidation({ topology, registry, profile, private
       interruption.at = usage;
       await topology.restart('guard');
       for (const accepted = Date.now(); ; await delay(WATCH_INTERVAL_MS, undefined, { signal })) {
-        const guard = (await command('identity').catch(() => undefined))?.guard;
-        if (guard && guard.bootId !== identity.guard.bootId) break;
+        const next = await command('identity').catch(() => undefined);
+        const guard = next?.guard;
+        if (guard && guard.bootId !== identity.guard.bootId) {
+          interruption.replacement = checkReplacement(next);
+          break;
+        }
         requireHosted(Date.now() - accepted < (guard ? profile.provider.requestTimeoutMs * 0.75 : RESTART_TIMEOUT_MS), 'LIVE_VALIDATION_HOSTED_RESTART_FAILED');
       }
       interruption.after = (await command('usage')).usage;
@@ -149,7 +168,11 @@ export async function runHostedValidation({ topology, registry, profile, private
     })().catch(error => { watchFailure = error; }); // Raised below, once the client has ended. Cleanup has to follow in any case.
     let client;
     try {
-      client = await driver.run({ profile, origin, token: clientToken, directory, signal: signal ? AbortSignal.any([signal, abandon]) : abandon });
+      const clientSignal = signal ? AbortSignal.any([signal, abandon]) : abandon;
+      // Only this signed command carries the one-run client credential. A lost reply never starts another client.
+      client = await driver.run({ profile, origin, token: clientToken, directory, signal: clientSignal,
+        ...(remotePython ? { runRemote: () => callHosted(origin, '/validation/client',
+          { body: seal('client', { token: clientToken }), timeoutMs: 190_000, signal: clientSignal }) } : {}) });
       summary.client = client;
     } finally { watching = false; await watcher; }
     if (watchFailure) throw watchFailure;
@@ -166,23 +189,32 @@ export async function runHostedValidation({ topology, registry, profile, private
     const candidate = await command('evidence').catch(error => ({ unavailable: hostedCode(error) }));
     const { usage: closed, ingress } = await command('close');
     if (interruption) {
-      const { guard } = await command('identity');
+      const next = await command('identity');
+      const { guard } = next;
       const { at, after } = interruption;
+      const replacement = checkReplacement(next);
+      requireHosted([after, before, closed].every(row => row?.bootId === replacement && row.runId === runId && row.open === false),
+        'LIVE_VALIDATION_HOSTED_RESTART_FAILED');
       summary.interruption = { submissionsBefore: at?.submissions ?? null, requestsBefore: at?.usage.requests ?? null,
+        replacementBootId: replacement, credentialPresent: guard.credentialPresent,
+        inFlightBefore: at?.usage.inFlight ?? null, committedBefore: at?.usage.committedMicroUsd ?? null,
+        committedAtRestart: after?.usage.committedMicroUsd ?? null, closedAtRestart: after?.open === false,
         submissionsAtRestart: after?.submissions ?? null, requestsAtRestart: after?.usage.requests ?? null,
         guardReplaced: Boolean(guard) && guard.bootId !== identity.guard.bootId, interruptedRuns: guard?.interruptedRuns ?? null };
     }
     // `usage` is the state when the client had ended. `finalUsage` also has what the backend may still have done after that.
     Object.assign(summary, { boundaries, usage: before, finalUsage: closed.usage, closeReason: closed.closeReason, runOpenAtEnd: closed.open, ingress, candidate });
+    if (remotePython && closed.refusedReservation) summary.refusedReservation = closed.refusedReservation;
     // A client that did not finish has no complete receipt. Its evidence stays, but there is nothing to judge.
     if (client.completed === true) {
-      const judged = evaluate({ profile, mode, rehearsal, summary, privateEvidence: driver.readPrivate(directory) });
+      const judged = evaluate({ profile, mode, rehearsal, summary, privateEvidence: driver.readPrivate(directory), remotePython });
       Object.assign(summary, judged);
       // A criterion that the profile declares and nobody judged must not disappear behind a pass.
       requireHosted(profile.acceptance.criteria.every(id => typeof judged.criteria?.[id]?.status === 'string'), 'LIVE_VALIDATION_HOSTED_CRITERION_NOT_JUDGED');
     } else Object.assign(summary, { status: 'BLOCKED', code: 'LIVE_VALIDATION_HOSTED_CLIENT_INCOMPLETE' });
     // The result belongs to the exact commit that ran. If the pull request has moved on by now, the receipt says so.
     summary.headAfterRun = await assertCurrentHead(signal).then(() => 'CURRENT', error => hostedCode(error, 'LIVE_VALIDATION_GITHUB_METADATA_UNAVAILABLE'));
+    if (remotePython && summary.headAfterRun !== 'CURRENT') Object.assign(summary, { status: 'BLOCKED', code: summary.headAfterRun });
   } catch (error) {
     Object.assign(summary, { status: 'BLOCKED', code: signal?.aborted ? 'LIVE_VALIDATION_CANCELLED' : hostedCode(error), boundaries });
     if (admitted) {

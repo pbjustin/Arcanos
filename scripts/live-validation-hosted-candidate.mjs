@@ -82,7 +82,7 @@ export function hostedCandidateEnvironment({ profile, state, host, port, databas
 }
 
 export function createHostedCandidate({ registry, profileId, publicKey, identity, manifest, directory, state, guardOrigin, databaseUrl: projectDatabaseUrl,
-  backendHost = '::', backendPort, user, psql = 'psql', now = Date.now, onSpawned = () => {}, onAdmitted = () => {}, onExit = () => {} }) {
+  backendHost = '::', backendPort, user, createClient, psql = 'psql', now = Date.now, onSpawned = () => {}, onAdmitted = () => {}, onExit = () => {} }) {
   assertHostedInternalOrigin(guardOrigin);
   const profile = registry.get(profileId);
   // The project names its database for every profile. One that declares none is started without it, and never learns the address.
@@ -95,6 +95,7 @@ export function createHostedCandidate({ registry, profileId, publicKey, identity
   const self = Object.freeze({ ...identity, profile: { id: profile.id, sha256: registry.digest(profile.id) }, treeSha: manifest.treeSha,
     manifestSha256, providerSha256: sha256(providerToken) });
   let backend; let ready = false; let exited = null; let authorization;
+  let client; let clientStarted = false;
   /**
    * What the backend writes, opened before it starts. The folder belongs to the backend's user, so a path in it could
    * lead anywhere later, and this process gives up the right to look into it. For the same reason every name has to be
@@ -109,6 +110,7 @@ export function createHostedCandidate({ registry, profileId, publicKey, identity
     if (user) chownSync(path.join(state, 'log'), user.uid, user.gid);
     log = open('backend.log'); denials = open('egress.log');
     const env = hostedCandidateEnvironment({ profile, state, host: backendHost, port: backendPort, databaseUrl, guardOrigin, providerToken, egressLog });
+    if (profile.rehearsalDriver) client = createClient?.();
     backend = spawn(process.execPath, ['--import', EGRESS, path.join(directory, profile.candidate.entry)],
       { cwd: state, env, stdio: ['ignore', log, log], windowsHide: true, ...(user ? { uid: user.uid, gid: user.gid } : {}) });
     onSpawned(); // Nothing after this point needs the rights that starting another user's process took.
@@ -125,6 +127,7 @@ export function createHostedCandidate({ registry, profileId, publicKey, identity
   /** End the backend at once. The promise settles when its process has gone. */
   const stop = async () => {
     ready = false;
+    client?.stop();
     if (backend && exited === null) {
       const ended = new Promise(resolve => { backend.once('exit', resolve); });
       backend.kill('SIGKILL');
@@ -177,9 +180,17 @@ export function createHostedCandidate({ registry, profileId, publicKey, identity
       onAdmitted(now() + profile.limits.durationMs);
       return replyHosted(response, { bound: true });
     }
-    requireHosted(['/evidence', '/probe'].includes(url), 'LIVE_VALIDATION_ROUTE_DENIED');
+    requireHosted(['/evidence', '/probe', '/client'].includes(url), 'LIVE_VALIDATION_ROUTE_DENIED');
     const command = openHostedCommand(publicKey, envelope, url.slice(1), now());
     requireHosted(authorization && command.runId === authorization.runId, 'LIVE_VALIDATION_HOSTED_RUN_UNKNOWN');
+    if (url === '/client') {
+      const token = command.detail?.token;
+      requireHosted(ready && client && authorization.mode === 'rehearsal' && typeof token === 'string'
+        && sha256(token) === authorization.credentials.clientSha256, 'LIVE_VALIDATION_HOSTED_CLIENT_FORBIDDEN');
+      requireHosted(!clientStarted, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+      clientStarted = true;
+      return replyHosted(response, await client.run({ profile, token, rehearsal: authorization.rehearsal, signal: AbortSignal.timeout(profile.limits.durationMs) }));
+    }
     if (url === '/probe') return replyHosted(response, await probe(command.detail ?? {}));
     const database = databaseUrl ? Object.fromEntries(await Promise.all(profile.candidate.databaseEvidence.map(item => readHostedEvidence(item, { psql, databaseUrl })))) : {};
     return replyHosted(response, { bootId: self.bootId, ready, exited, deniedEgress: deniedEgress(), database });

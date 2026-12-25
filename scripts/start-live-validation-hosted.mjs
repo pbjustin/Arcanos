@@ -19,6 +19,7 @@ import { createHostedGuard } from './live-validation-hosted-guard.mjs';
 import { createHostedIngress } from './live-validation-hosted-ingress.mjs';
 import { openHostedLedger } from './live-validation-hosted-ledger.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
+import { startHostedPythonClient } from './live-validation-hosted-python-driver.mjs';
 import { hostedCode, listenHosted, readHostedPublicKey } from './live-validation-hosted-wire.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -37,6 +38,7 @@ export const HOSTED_LINGER_MS = 300_000;
 const LEDGER_LOCK_TIMEOUT_MS = 20_000;
 const NODE_USER = 1000; // The unprivileged user of the official Node.js image.
 const LAUNCHER_USER = 1001;
+const CLIENT_USER = 1002;
 
 export function readHostedRoleSettings(environment) {
   const role = environment[PREFIX + 'ROLE'];
@@ -106,14 +108,17 @@ export async function startHostedRole(environment = process.env, { stop = () => 
       manifest: JSON.parse(readFileSync(settings.CANDIDATE_MANIFEST ?? '/opt/validation/candidate.json', 'utf8')),
       directory: settings.APP_DIR ?? '/app', state, guardOrigin: settings.GUARD_ORIGIN, databaseUrl: settings.DATABASE_URL,
       backendHost: settings.LISTEN_HOST ?? '::', backendPort: port(settings.BACKEND_PORT), psql: settings.PSQL,
-      ...(root ? { user: { uid: NODE_USER, gid: NODE_USER } } : {}), onSpawned: () => become(LAUNCHER_USER), onAdmitted, onExit: () => stopAt(Date.now() + HOSTED_LINGER_MS) });
+      ...(root ? { user: { uid: NODE_USER, gid: NODE_USER },
+        createClient: () => startHostedPythonClient({ directory: '/client', user: { uid: CLIENT_USER, gid: CLIENT_USER } }) } : {}),
+      onSpawned: () => become(LAUNCHER_USER), onAdmitted, onExit: () => stopAt(Date.now() + HOSTED_LINGER_MS) });
   }
   const server = await listenHosted(application.handler, { port: listenPort, host: settings.LISTEN_HOST ?? '::' });
   // The run is closed first. Then the lock is given back, so that the next guard can start at once.
   const close = () => { application.stop?.(); application.close?.('ROLE_STOPPED'); ledger?.dispose(); stop(); };
   process.once('SIGTERM', close); process.once('SIGINT', close);
   if (role === 'candidate') {
-    try { await application.start(); } catch (error) { console.error(application.startLog()); throw error; }
+    // The backend controls its own output and may echo configuration. Never forward it to platform logs.
+    await application.start();
   }
   return { server, application, close };
 }

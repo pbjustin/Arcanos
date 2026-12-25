@@ -6,7 +6,9 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createHostedDriver, hostedEvaluator, selectHostedProfile } from './live-validation-hosted-acceptance.mjs';
+import { createHostedDriver, createRemoteRehearsalDriver, hostedEvaluator, selectHostedProfile } from './live-validation-hosted-acceptance.mjs';
+import { PYTHON_CLIENT_FILES } from './live-validation-hosted-python-driver.mjs';
+import { sha256 } from './live-validation-hosted-wire.mjs';
 import { HOSTED_RECEIPT_FILE, initializeHostedOperatorDirectory, lockControllerKey, parseHostedArguments, runHostedLiveValidation, unlockControllerKey, writeHostedReceipt } from './live-validation-hosted-cli.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
 import { HOSTED_JOURNAL } from './live-validation-hosted-railway.mjs';
@@ -89,6 +91,43 @@ test('a provider key in the environment, or a GitHub runner, blocks every run', 
   for (const mode of [...runs, ...operations]) await assert.rejects(attempt(mode, { GITHUB_ACTIONS: 'true' }), refused('LIVE_VALIDATION_HOSTED_INVOCATION_INVALID'), mode[0]);
   // Reading and stopping have to stay possible, so they go on to the next check.
   for (const [mode, code] of [[operations[0], 'LIVE_VALIDATION_CLEANUP_STATE_INVALID'], [operations[1], 'LIVE_VALIDATION_OPERATOR_FILE_UNSAFE'], [operations[2], 'LIVE_VALIDATION_OPERATOR_FILE_UNSAFE']]) await assert.rejects(attempt(mode, { OPENAI_API_KEY: PROVIDER_KEY }), refused(code), mode[0]);
+});
+
+test('remote transport plans bind the driver and permit only the three provider-free scenarios', async t => {
+  const { operator } = await createOperator(t);
+  const args = ['--pr', '1637', '--commit-sha', CANDIDATE_SHA, '--target', 'railway', '--operator-dir', operator];
+  const remote = [...args, '--remote-python'];
+  const plan = (argv, environment = {}) => runUniversalLiveValidation([...argv, '--evidence-dir', scratch(t)], {
+    ...inert, environment, github: createGitHub({ number: 1637 }), readGitState: () => ({ head: CONTROLLER_SHA })
+  });
+  const { report } = await plan(remote);
+  assert.deepEqual(report.plans.map(p => p.rehearsal), ['normal', 'maximum', 'interrupted']);
+  const native = (await plan(args)).report.plans;
+  assert.ok(report.plans.every(p => p.mode === 'rehearsal' && p.maxSpendMicroUsd === 0 && p.clientScope === 'railway-python'
+    && p.planSha256 && !native.some(n => n.planSha256 === p.planSha256)));
+  for (const extra of [['--offline-only', '--rehearse'], ['--candidate-dir', operator], ['--windows-python', operator], ['--attempt', '3'],
+    ['--authorize-plan', native.at(-1).planSha256, '--max-spend-micro-usd', '500000']]) {
+    assert.throws(() => parseHostedArguments([...remote, ...extra]), refused('LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID'));
+  }
+  for (const item of native) assert.equal((await plan([...remote, '--authorize-plan', item.planSha256])).report.code, 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
+  const run = env => plan([...remote, '--authorize-plan', report.plans[0].planSha256], env);
+  await assert.rejects(run({ GITHUB_ACTIONS: 'true' }), refused('LIVE_VALIDATION_HOSTED_INVOCATION_INVALID'));
+  for (const name of ['OPENAI_API_KEY', 'OpenAI_Key', 'OPENAI_ADMIN_KEY', 'ANTHROPIC_API_KEY']) {
+    await assert.rejects(run({ [name]: PROVIDER_KEY }), refused('LIVE_VALIDATION_HOSTED_LOCAL_CREDENTIAL_FORBIDDEN'));
+  }
+  for (const name of ['RAILWAY_TOKEN', 'DATABASE_URL', 'GITHUB_TOKEN']) {
+    await assert.rejects(run({ [name]: 'unrelated' }), refused('LIVE_VALIDATION_UNRELATED_CREDENTIAL_FORBIDDEN'));
+  }
+});
+
+test('a generic HTTP receipt or altered candidate file cannot prove Python transport', async () => {
+  const driver = createRemoteRehearsalDriver(HOSTED_PROFILES.get('core-daemon-foundation'), file => Buffer.from(file));
+  const expected = Object.fromEntries(Object.entries(PYTHON_CLIENT_FILES).map(([key, name]) => [key, sha256(name)]));
+  const valid = { id: 'railway-python', runtime: { ...expected, python: '3.11.0' } };
+  assert.equal(await driver.run({ runRemote: async () => valid }), valid);
+  for (const receipt of [{ completed: true }, { ...valid, id: 'http' }, ...Object.keys(expected).map(key => ({ ...valid, runtime: { ...valid.runtime, [key]: 'wrong' } }))]) {
+    await assert.rejects(driver.run({ runRemote: async () => receipt }), refused('LIVE_VALIDATION_HOSTED_PYTHON_MISMATCH'));
+  }
 });
 
 test('the operator directory gets a new locked key once, outside every checkout', t => {

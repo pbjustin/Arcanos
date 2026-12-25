@@ -2598,8 +2598,10 @@ one-run deployment boundary and exact-SHA proof.
 
 [Isolated hosted validation](LIVE_VALIDATION.md#isolated-hosted-validation-on-railway)
 uses a separate Railway project and only variables that start with
-`ARCANOS_VALIDATION_`. The normal backend never reads them. The operator sets two
-on `provider-guard`: the sealed `ARCANOS_VALIDATION_OPENAI_API_KEY`, and
+`ARCANOS_VALIDATION_` for validation settings. The normal backend never reads them.
+Provider-free rehearsals require an absent provider credential. Only a separately
+authorized paid run uses two additional settings on `provider-guard`,
+the sealed `ARCANOS_VALIDATION_OPENAI_API_KEY` and
 `ARCANOS_VALIDATION_PAID_ALLOWANCE_MICRO_USD`, whose default `0` admits no paid run.
 The [infrastructure file](../infra/live-validation/hosted/.railway/railway.ts) and the
 controller set the others. A role refuses to start with a variable that belongs to

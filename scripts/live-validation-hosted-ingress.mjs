@@ -149,7 +149,7 @@ export function createHostedIngress({ registry, publicKey, identity, guardOrigin
     requireHosted(request.method === 'POST', 'LIVE_VALIDATION_ROUTE_DENIED');
     const envelope = await readHostedJson(request);
     if (action === 'admission') return replyHosted(response, await admit(envelope));
-    requireHosted(['identity', 'usage', 'close', 'evidence', 'probe'].includes(action), 'LIVE_VALIDATION_ROUTE_DENIED');
+    requireHosted(['identity', 'usage', 'close', 'evidence', 'probe', 'client'].includes(action), 'LIVE_VALIDATION_ROUTE_DENIED');
     const command = openHostedCommand(publicKey, envelope, action, now());
     if (action === 'identity') {
       const [guard, candidate] = await Promise.all([read(guardOrigin), read(candidateControlOrigin)]);
@@ -159,6 +159,10 @@ export function createHostedIngress({ registry, publicKey, identity, guardOrigin
     const own = run && command.runId === run.authorization.runId;
     requireHosted(own || ['usage', 'close'].includes(action), 'LIVE_VALIDATION_HOSTED_RUN_UNKNOWN');
     if (own && action === 'close') run.closed = true;
+    if (action === 'client') {
+      requireHosted(!run.closed && now() < run.deadlineMs && run.authorization.mode === 'rehearsal', 'LIVE_VALIDATION_HOSTED_CLIENT_FORBIDDEN');
+      return replyHosted(response, await callHosted(candidateControlOrigin, '/client', { body: envelope, timeoutMs: 180_000 }));
+    }
     // The other role verifies the same signature itself. This role cannot create or change a command.
     if (action === 'evidence' || action === 'probe') return replyHosted(response, await callHosted(candidateControlOrigin, '/' + action, { body: envelope, timeoutMs: 60_000 }));
     const usage = await callHosted(guardOrigin, '/' + action, { body: envelope });

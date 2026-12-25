@@ -5,7 +5,8 @@
  *
  * It builds both images from this checkout and runs them with the names, ports, users, volume and database
  * address that the infrastructure file declares. It shows that the images build and that the roles work on Linux
- * and on a private network. The client is a small HTTP client, so this is neither a Windows nor a Railway result.
+ * and on a private network. The default HTTP client checks infrastructure. The optional isolated Python
+ * transport preflight never awards a managed Railway or Windows receipt.
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -15,12 +16,17 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { validationHash } from './live-validation-bootstrap.mjs';
+import { readTrustedRunnerGitState } from './live-validation-controller.mjs';
+import { createRemoteRehearsalDriver, hostedEvaluator } from './live-validation-hosted-acceptance.mjs';
 import { createHostedTrustedManifest } from './live-validation-hosted-build.mjs';
-import { requireHosted } from './live-validation-hosted-contract.mjs';
+import { assertRemoteRehearsalEnvironment, HOSTED_REHEARSALS, requireHosted } from './live-validation-hosted-contract.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
 import { runHostedValidation } from './live-validation-hosted-run.mjs';
 import { HOSTED_LEDGER_PATH, HOSTED_POSTGRES_IMAGE } from './live-validation-hosted-target.mjs';
 import { createHostedControllerKey, hostedSecret, readHostedPrivateKey, sha256 } from './live-validation-hosted-wire.mjs';
+import { writeHostedReceipt } from './live-validation-hosted-cli.mjs';
+import { inspectUniversalPr, publicGitHub } from './validate-live.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const POSTGRES = 'docker.io/library/' + HOSTED_POSTGRES_IMAGE;
@@ -149,6 +155,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const engine = option('--engine', 'docker'); const candidateSha = option('--candidate-sha');
   requireHosted(/^[a-f0-9]{40}$/u.test(candidateSha ?? ''), 'LIVE_VALIDATION_HOSTED_ARGUMENT_INVALID');
   const controllerSha = option('--controller-sha', execFileSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim());
+  const python = process.argv.includes('--remote-python');
+  const rehearsal = option('--rehearsal', 'normal');
+  const git = args => execFileSync('git', ['-C', ROOT, ...args]);
+  const selection = { prNumber: Number(option('--pr')), commitSha: candidateSha, baseSha: option('--base-sha') };
+  const checkHead = async signal => {
+    const pr = await inspectUniversalPr(publicGitHub(), selection, { includeFiles: false, signal });
+    requireHosted(pr.baseSha === selection.baseSha, 'LIVE_VALIDATION_PR_BASE_MOVED');
+  };
+  if (python) {
+    requireHosted(!process.argv.includes('--stop-database') && HOSTED_REHEARSALS.includes(rehearsal),
+      'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID');
+    requireHosted(Number.isSafeInteger(selection.prNumber) && selection.prNumber > 0 && /^[a-f0-9]{40}$/u.test(selection.baseSha ?? ''), 'LIVE_VALIDATION_HOSTED_ARGUMENT_INVALID');
+    assertRemoteRehearsalEnvironment(process.env);
+    requireHosted(readTrustedRunnerGitState(ROOT).head === controllerSha, 'LIVE_VALIDATION_TRUSTED_CHECKOUT_INVALID');
+    await checkHead();
+  }
   const images = { trusted: 'localhost/arcanos-hosted-trusted:check', candidate: 'localhost/arcanos-hosted-candidate:check' };
   const build = (kind, args) => execFileSync(engine, ['build', '--file', path.join(ROOT, `infra/live-validation/hosted/${kind}.Dockerfile`), '--tag', images[kind],
     '--build-arg', `RAILWAY_GIT_COMMIT_SHA=${controllerSha}`, ...args, ROOT], { stdio: ['ignore', 'inherit', 'inherit'] });
@@ -157,16 +179,25 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const profile = HOSTED_PROFILES.get('core-daemon-foundation'); const keys = createHostedControllerKey();
     const treeSha = JSON.parse(execFileSync(engine, ['run', '--rm', '--entrypoint', 'cat', images.candidate, '/opt/validation/candidate.json'], { encoding: 'utf8' })).treeSha;
     const databaseStopped = process.argv.includes('--stop-database');
+    if (python) requireHosted(git(['rev-parse', candidateSha + '^{tree}']).toString().trim() === treeSha, 'LIVE_VALIDATION_CANDIDATE_SHA_MISMATCH');
+    const driver = python ? createRemoteRehearsalDriver(profile, name => git(['cat-file', 'blob', candidateSha + ':' + name])) : null;
     const topology = createContainerHostedTopology({ engine, controllerSha, candidateSha, profile, publicKey: keys.publicKey, images });
     let users; let logs;
-    const observed = { ...topology, async stop() { users = await topology.users(); logs = await topology.logs('candidate').catch(() => ''); return topology.stop(); } };
+    const observed = { ...topology, async stop() { users = await topology.users(); if (!python) logs = await topology.logs('candidate').catch(() => ''); return topology.stop(); } };
     const summary = await runHostedValidation({ topology: observed, registry: HOSTED_PROFILES, profile, privateKey: readHostedPrivateKey(keys.privateKey),
-      pr: { prNumber: 1, commitSha: candidateSha, baseSha: 'b'.repeat(40), treeSha }, planSha256: sha256('container-check' + randomUUID()), targetSha256: sha256('container'),
-      attempt: 1, mode: 'rehearsal', rehearsal: option('--rehearsal', 'normal'), directory: mkdtempSync(path.join(tmpdir(), 'arcanos-hosted-containers-')),
-      driver: createHttpConversationDriver({ afterwards: topology.recordDenial, ...(databaseStopped ? { during: async count => { if (count === 4) await topology.stopDatabase(); } } : {}) }), evaluate: evaluateContainers(databaseStopped) });
+      pr: python ? { ...selection, treeSha } : { prNumber: 1, commitSha: candidateSha, baseSha: 'b'.repeat(40), treeSha },
+      ...(python ? { assertCurrentHead: checkHead } : {}),
+      planSha256: validationHash({ scope: 'container-check', controllerSha, candidateSha, rehearsal, nonce: randomUUID() }), targetSha256: sha256('container'),
+      attempt: 1, mode: 'rehearsal', rehearsal, directory: mkdtempSync(path.join(tmpdir(), 'arcanos-hosted-containers-')),
+      driver: driver ?? createHttpConversationDriver({ afterwards: topology.recordDenial, ...(databaseStopped ? { during: async count => { if (count === 4) await topology.stopDatabase(); } } : {}) }),
+      evaluate: python ? hostedEvaluator(profile) : evaluateContainers(databaseStopped) });
     const root = rootRoles(users);
-    if (option('--report')) writeFileSync(option('--report'), JSON.stringify({ ...summary, users }, null, 2));
+    if (root.length) Object.assign(summary, { status: 'FAILED', code: 'LIVE_VALIDATION_HOSTED_ROOT_PROCESS' });
+    if (option('--report')) {
+      if (python) writeHostedReceipt(option('--report'), { ...summary, rootProcesses: root, controllerPublicKey: keys.publicKey }, readHostedPrivateKey(keys.privateKey));
+      else writeFileSync(option('--report'), JSON.stringify({ ...summary, rootProcesses: root }, null, 2), { flag: 'wx', mode: 0o600 });
+    }
     console.log(JSON.stringify({ status: summary.status, code: summary.code, checks: summary.checks, usage: summary.finalUsage, closeReason: summary.closeReason, rootProcesses: root, cleanup: summary.cleanup.status }));
-    if (summary.status !== 'PASS' || root.length) { console.error(String(logs).slice(-2_000)); process.exitCode = 1; }
+    if (summary.status !== 'PASS' || root.length) { if (!python) console.error(String(logs).slice(-2_000)); process.exitCode = 1; }
   }
 }

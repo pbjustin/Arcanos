@@ -17,6 +17,7 @@ export const HOSTED_TRUSTED_FILES = Object.freeze([
   'scripts/live-validation-bootstrap.mjs', 'scripts/live-validation-budget.mjs', 'scripts/live-validation-core-policy.mjs',
   'scripts/live-validation-egress.mjs', 'scripts/live-validation-hosted-authorization.mjs', 'scripts/live-validation-hosted-build.mjs',
   'scripts/live-validation-hosted-candidate.mjs', 'scripts/live-validation-hosted-contract.mjs', 'scripts/live-validation-hosted-egress.mjs',
+  'scripts/live-validation-hosted-core-daemon.mjs', 'scripts/live-validation-hosted-python-driver.mjs',
   'scripts/live-validation-hosted-guard.mjs', 'scripts/live-validation-hosted-ingress.mjs', 'scripts/live-validation-hosted-ledger.mjs',
   'scripts/live-validation-hosted-profiles.mjs', 'scripts/live-validation-hosted-synthetic.mjs', 'scripts/live-validation-hosted-wire.mjs',
   'scripts/live-validation-target.mjs', 'scripts/start-live-validation-hosted.mjs',

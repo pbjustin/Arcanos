@@ -93,9 +93,10 @@ Core workflows to review first:
   only for pull requests that change those files. It builds both images and
   rehearses a complete run, a run at its limits, an interrupted guard, failing
   provider calls and a lost database on a private container network, with the
-  backend of the same commit. It also runs the tests of a run on Windows. It uses no secret, provider or Railway service, so it
-  is no evidence of a
-  [run on Railway](LIVE_VALIDATION.md#isolated-hosted-validation-on-railway)
+  backend of the same commit. It also tests the controller on Windows. Its HTTP
+  client checks infrastructure only. The [remote Python transport](LIVE_VALIDATION.md#remote-python-transport)
+  requires the selected candidate and runs outside GitHub Actions. CI has no
+  Railway or provider credential for these checks.
 - [Railway inspection fixture E2E](../.github/workflows/railway-inspection-fixture-e2e.yml):
   opted-in Railway preview PRs exercise the unchanged inspection command against
   local HTTPS metadata, a fixture Railway executable and real PostgreSQL 17/18

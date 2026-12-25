@@ -77,7 +77,16 @@ export function createHostedGuard({ ledger, registry, publicKey, identity, apiKe
     const price = run.profile.provider.models.find(item => item.id === model);
     const cost = (input, output) => Math.ceil(input * price.inputMicroUsdPerToken + output * price.outputMicroUsdPerToken);
     requireHosted(!run.closed, 'LIVE_VALIDATION_RUN_CLOSED'); // It can have closed while the request was still being read.
-    const ordinal = ledger.reserve(runId, { stage, unit, model, inputTokens, outputTokens, costMicroUsd: cost(inputTokens, outputTokens), earlier });
+    const reservation = { stage, unit, model, inputTokens, outputTokens, costMicroUsd: cost(inputTokens, outputTokens), earlier };
+    let ordinal;
+    try { ordinal = ledger.reserve(runId, reservation); }
+    catch (error) {
+      // Explain a synthetic stop without recording the prompt or adding a request to the ledger.
+      if (run.authorization.rehearsal === 'maximum' && /^LIVE_VALIDATION_HOSTED_(SPEND|REQUEST|TOKEN)_LIMIT$/u.test(hostedCode(error))) {
+        run.refusedReservation = reservation;
+      }
+      throw error;
+    }
     const call = new AbortController();
     const active = run;
     active.calls.add(call);
@@ -232,7 +241,8 @@ export function createHostedGuard({ ledger, registry, publicKey, identity, apiKe
     if (url === '/usage' || url === '/close') {
       const { runId } = openHostedCommand(publicKey, await readHostedJson(request), url.slice(1), now());
       if (url === '/close' && run?.authorization.runId === runId) close('CONTROLLER_CLOSED');
-      return replyHosted(response, { bootId: identity.bootId, ...ledger.snapshot(runId) });
+      return replyHosted(response, { bootId: identity.bootId, ...ledger.snapshot(runId),
+        ...(run?.authorization.runId === runId && run.refusedReservation ? { refusedReservation: run.refusedReservation } : {}) });
     }
     requireHosted(false, 'LIVE_VALIDATION_ROUTE_DENIED');
   }

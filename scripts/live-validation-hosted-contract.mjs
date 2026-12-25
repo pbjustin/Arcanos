@@ -4,7 +4,7 @@
  * A profile is reviewed data. It declares what it needs and what it accepts. It never contains code, a
  * destination, a credential or an authorization, so registering one cannot widen the shared guard.
  */
-import { validationHash } from './live-validation-bootstrap.mjs';
+import { assertValidationRoleCredentials, validationHash } from './live-validation-bootstrap.mjs';
 
 const HOSTED_PROFILE_CONTRACT = 'arcanos-hosted-profile/v1';
 
@@ -37,6 +37,7 @@ const SUPPORTED_POSTGRES = [18];
  * @property {string[]} targets Execution targets. @property {string[]} modes `rehearsal` and, if reviewed, `paid`.
  * @property {{postgres: {major: number}|null, redis: null, workers: number, nativeWindowsClient: boolean}} infrastructure
  * @property {string} driver Name of the client in the controller's own registry. @property {{id: string, units: {id: string, prompt: string}[]}} fixture
+ * @property {string} [rehearsalDriver] Optional transport for provider-free runs in the candidate container.
  * @property {object} candidate Entry point, reviewed non-secret settings and read-only database evidence.
  * @property {{routes: object[]}} ingress The only backend routes that an authenticated client can reach.
  * @property {object} provider Models, prices, operations and model stages. @property {object} limits Hard limits of one run.
@@ -51,6 +52,15 @@ export class HostedContractError extends Error {
   constructor(code, field) { super(field ? `${code} (${field})` : code); this.name = 'HostedContractError'; this.code = code; this.field = field; }
 }
 export function requireHosted(condition, code, field) { if (!condition) throw new HostedContractError(code, field); }
+
+/** A remote rehearsal uses only protected input. Inspect names without reading credential values. */
+export function assertRemoteRehearsalEnvironment(environment) {
+  requireHosted(!environment.GITHUB_ACTIONS, 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID');
+  const names = Object.keys(environment).map(name => name.toUpperCase());
+  requireHosted(!names.some(name => /(?:OPENAI|ANTHROPIC|GEMINI|MISTRAL|COHERE|GROQ|AZURE_AI|BEDROCK).*KEY/u.test(name)),
+    'LIVE_VALIDATION_HOSTED_LOCAL_CREDENTIAL_FORBIDDEN');
+  assertValidationRoleCredentials('hosted', Object.fromEntries(names.map(name => [name, ''])));
+}
 
 const INVALID = 'LIVE_VALIDATION_HOSTED_PROFILE_INVALID';
 const plain = value => value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
@@ -145,7 +155,7 @@ const PROFILE = shape({
   acceptance: shape({ evaluator: text(80, /^[a-z0-9-]+\/v[1-9]$/u), criteria: list(slug, 1, 24, same), mayReportIncomplete: list(slug, 0, 8, same) }),
   evidence: shape({ sanitized: list(sentence, 1, 24), private: list(sentence, 0, 24) }),
   cleanup: list(sentence, 1, 24), unsupported: list(sentence, 0, 24), limitations: list(sentence, 0, 24)
-});
+}, { rehearsalDriver: oneOf('railway-python') });
 
 function freeze(value) {
   if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); }

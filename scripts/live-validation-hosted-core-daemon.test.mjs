@@ -213,6 +213,75 @@ test('the failure rehearsal needs every planned failure, each under its own name
   assert.deepEqual(failed(judge(passing(), { rehearsal: 'failures' })), ['completeness'], 'nothing failed');
 });
 
+function transportEvidence(kind) {
+  const s = passing();
+  const blocked = kind === 'maximum'; const interrupted = kind === 'interrupted';
+  if (blocked || interrupted) {
+    const unit = ids[blocked ? 5 : 3];
+    stopAt(s, unit, { state: 'Generation failed' });
+    s.usage.requests = s.usage.requests.filter(row => ids.indexOf(row.unit) < ids.indexOf(unit)
+      || row.unit === unit && (interrupted ? row.stage === 'intake' : row.stage !== 'authority'));
+    s.closeReason = s.usage.closeReason = blocked ? SPEND : 'GUARD_RESTARTED';
+    if (interrupted) s.usage.requests.at(-1).state = 'uncertain';
+    else {
+      s.usage.refusals[SPEND] = 1;
+      s.refusedReservation = { unit, stage: 'authority', model: 'gpt-6.1-sol', inputTokens: 60000, outputTokens: 1000, costMicroUsd: 310000 };
+    }
+  }
+  s.runId = s.usage.runId = 'run'; s.usage.unit = s.ingress.submissions.at(-1).unit;
+  s.runOpenAtEnd = false; s.usage.mode = 'rehearsal';
+  const totals = { requests: s.usage.requests.length, inFlight: 0, uncertain: interrupted ? 1 : 0, committedMicroUsd: 0, settledMicroUsd: 0, committedTokens: 0 };
+  for (const [i, row] of s.usage.requests.entries()) {
+    const stage = profile.provider.stages.find(item => item.id === row.stage);
+    const { inputMicroUsdPerToken, outputMicroUsdPerToken } = profile.provider.models.find(item => item.id === stage.model);
+    const input = blocked ? 5000 : 1000; const output = blocked ? stage.maxOutputTokens : 20;
+    const price = Math.ceil(input * inputMicroUsdPerToken + output * outputMicroUsdPerToken);
+    Object.assign(row, { ordinal: i + 1, model: stage.model, inputBound: input, outputBound: output, costBound: price,
+      inputTokens: input, outputTokens: output, cost: price });
+    totals.committedMicroUsd += price; totals.committedTokens += input + output;
+    if (row.state === 'settled') totals.settledMicroUsd += price;
+    else Object.assign(row, { inputTokens: null, outputTokens: null, cost: null, outcome: s.closeReason });
+  }
+  if (interrupted) s.interruption = { guardReplaced: true, requestsBefore: totals.requests, requestsAtRestart: totals.requests,
+    submissionsBefore: 4, submissionsAtRestart: 4, committedBefore: totals.committedMicroUsd, committedAtRestart: totals.committedMicroUsd,
+    inFlightBefore: 1, closedAtRestart: true };
+  s.usage.usage = { ...totals }; s.finalUsage = totals;
+  const units = s.client.units.map(({ id, state, answerSha256, jobSha256, reduced }, index) => {
+    const job = s.ingress.jobs[index];
+    return { id, state, jobSha256, answerSha256, reduced, publicAnswer: state === 'answered', contextKept: true, exactReply: true, similarity: 1, formKept: true,
+      accepted: Boolean(job), reads: job?.reads ?? 0, jobStatus: job?.lastStatus ?? null, httpStatus: job ? 202 : 503,
+      tokens: s.usage.requests.filter(row => row.unit === id).reduce((sum, row) => sum + row.inputTokens + row.outputTokens, 0) };
+  });
+  s.client = { id: 'railway-python', providerKeyConfigured: false, completed: true, gracefulExit: true, units,
+    network: { denied: 0, observed: units.length + s.ingress.jobs.length * 3 } };
+  return s;
+}
+
+test('remote verdicts require original-job reads and reconciled accounting without awarding Windows evidence', () => {
+  for (const rehearsal of ['normal', 'maximum', 'interrupted']) {
+    const assess = (change = () => {}) => {
+      const summary = transportEvidence(rehearsal); change(summary);
+      return evaluateCoreDaemonFoundation({ profile, rehearsal, summary, mode: 'rehearsal', remotePython: true });
+    };
+    const result = assess();
+    assert.deepEqual([result.status, failed(result), result.criteria.recovery.status, result.criteria.persistence.scope,
+      result.criteria.completeness.status], ['PASS', [], 'NOT_ASSESSED', 'POSTGRES_ONLY', rehearsal === 'normal' ? 'PASS' : 'STOPPED_ON_PURPOSE']);
+    const errors = [s => { s.client.units[0].reads -= 1; }, s => { s.client.units[0].publicAnswer = false; },
+      s => { s.client.units[0].formKept = false; }, s => { s.client.units[0].contextKept = false; }, s => { s.finalUsage.committedTokens++; },
+      s => { s.usage.requests.push(s.usage.requests[0]); }, s => { s.finalUsage.requests++; }, s => { s.runOpenAtEnd = true; },
+      s => { s.ingress.jobs[0].answerSha256 = 'wrong'; }, s => { s.candidate.database['gpt-jobs'][0][1] = '1'; }];
+    if (rehearsal === 'maximum') errors.push(s => { s.refusedReservation.costMicroUsd = 10; }, s => { s.usage.requests[0].outputBound++; });
+    if (rehearsal !== 'normal') {
+      for (const state of ['Authentication rejected', 'Response incomplete', 'Backend unavailable', 'Stopped waiting']) {
+        assert.ok(failed(assess(s => { s.client.units[s.usage.submissions - 1].state = state; })).includes('failure-reporting'));
+      }
+    }
+    if (rehearsal === 'interrupted') errors.push(s => { s.interruption.committedAtRestart--; }, s => { s.interruption.inFlightBefore = 0; },
+      s => { s.interruption.guardReplaced = false; }, s => { Object.assign(s.client.units[3], { state: 'answered', reduced: false }); });
+    for (const change of errors) assert.equal(assess(change).status, 'FAILED', rehearsal + ' ' + change);
+  }
+});
+
 test('the maximum rehearsal has to show a refusal at the limit, with or without all answers', () => {
   const covered = passing(); covered.boundaries.exceededEnvelope = { accepted: 1, refusedWith: SPEND }; covered.closeReason = SPEND;
   assert.deepEqual((({ status, envelopeCoversLongestAnswers }) => [status, envelopeCoversLongestAnswers])(judge(covered, { rehearsal: 'maximum' })), ['PASS', true]);

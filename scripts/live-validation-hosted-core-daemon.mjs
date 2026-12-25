@@ -28,13 +28,13 @@ const linesOf = text => text.split('\n').map(line => line.trim()).filter(Boolean
 /** A heading, a table row, a code fence, a checkbox or a list item. */
 const FORMATTED = /^(?:#{1,6} |\||```|\[[ x]\] |[-*] |\d+\. )/u;
 /** The backend may rewrite a sentence or give it its own line. It must not take an answer apart. */
-function keepsForm(reply, answer) {
+export function keepsForm(reply, answer) {
   const [wanted, given] = [linesOf(reply), linesOf(answer)]; let at = 0;
   return given.length >= wanted.length && wanted.filter(line => FORMATTED.test(line)).every(line => { at = given.indexOf(line, at) + 1; return at > 0; });
 }
 
 /** The share of the expected words that an answer contains. Repeated words have to be there as often. */
-function similarity(expected, actual) {
+export function similarity(expected, actual) {
   const available = new Map();
   for (const word of words(actual)) available.set(word, (available.get(word) ?? 0) + 1);
   const wanted = words(expected);
@@ -42,7 +42,54 @@ function similarity(expected, actual) {
   return found.length / wanted.length;
 }
 
-function judge({ profile, mode, rehearsal, summary, privateEvidence }) {
+/** Check the billed rows and the retained reservation independently of the guard's totals. */
+function reconcileRehearsal(profile, rehearsal, summary) {
+  const { usage, finalUsage, closeReason, interruption, refusedReservation } = summary;
+  const { limits, provider } = profile;
+  const count = value => Number.isSafeInteger(value) && value >= 0;
+  const cost = (stage, model, input, output) => {
+    const rule = provider.stages.find(item => item.id === stage && item.model === model);
+    const price = provider.models.find(item => item.id === model);
+    if (!rule || !price || !count(input) || !count(output) || input > limits.maxInputTokensPerRequest
+      || output > rule.maxOutputTokens || output > limits.maxOutputTokensPerRequest) return NaN;
+    return Math.ceil(input * price.inputMicroUsdPerToken + output * price.outputMicroUsdPerToken);
+  };
+  let committed = 0; let settled = 0; let tokens = 0; let uncertain = 0;
+  const seen = new Set();
+  for (const row of usage.requests) {
+    const key = row.unit + '/' + row.stage;
+    if (seen.has(key) || row.ordinal !== seen.size + 1 || !summary.ingress.submissions.some(item => item.unit === row.unit)
+      || row.costBound !== cost(row.stage, row.model, row.inputBound, row.outputBound)) return false;
+    seen.add(key);
+    if (row.state === 'uncertain') {
+      uncertain += 1; committed += row.costBound; tokens += row.inputBound + row.outputBound;
+    } else {
+      if (row.state !== 'settled' || row.outcome !== 'completed' || row.inputTokens > row.inputBound || row.outputTokens > row.outputBound
+        || row.cost !== cost(row.stage, row.model, row.inputTokens, row.outputTokens)
+        || rehearsal === 'maximum' && row.outputTokens !== row.outputBound) return false;
+      settled += row.cost; committed += row.cost; tokens += row.inputTokens + row.outputTokens;
+    }
+  }
+  if (!seen.size || summary.runOpenAtEnd !== false || usage.mode !== 'rehearsal' || usage.runId !== summary.runId
+    || tokens > limits.maxTotalTokens || committed > limits.maxSpendMicroUsd || seen.size > limits.maxRequests) return false;
+  if (![usage.usage, finalUsage].every(item => item.requests === seen.size && item.inFlight === 0 && item.uncertain === uncertain
+    && item.committedMicroUsd === committed && item.settledMicroUsd === settled && item.committedTokens === tokens)) return false;
+  if (rehearsal === 'interrupted') {
+    return interruption?.inFlightBefore === 1 && interruption.closedAtRestart && interruption.requestsBefore === seen.size
+      && interruption.submissionsBefore === usage.submissions && interruption.committedBefore === committed && interruption.committedAtRestart === committed
+      && closeReason === usage.closeReason && uncertain === 1 && usage.requests.at(-1).state === 'uncertain';
+  }
+  if (uncertain) return false;
+  if (rehearsal !== 'maximum') return rehearsal === 'normal';
+  const refused = refusedReservation;
+  if (!refused || refused.unit !== usage.unit || seen.has(refused.unit + '/' + refused.stage)
+    || refused.costMicroUsd !== cost(refused.stage, refused.model, refused.inputTokens, refused.outputTokens)) return false;
+  return closeReason === 'LIVE_VALIDATION_HOSTED_SPEND_LIMIT' && committed + refused.costMicroUsd > limits.maxSpendMicroUsd
+    || closeReason === 'LIVE_VALIDATION_HOSTED_REQUEST_LIMIT' && seen.size === limits.maxRequests
+    || closeReason === 'LIVE_VALIDATION_HOSTED_TOKEN_LIMIT' && tokens + refused.inputTokens + refused.outputTokens > limits.maxTotalTokens;
+}
+
+function judge({ profile, mode, rehearsal, summary, privateEvidence, remotePython = false }) {
   const { client, usage, finalUsage, ingress, candidate, boundaries, interruption, closeReason, refusedBeforeClient } = summary;
   const { units } = profile.fixture;
   const answers = privateEvidence?.answers ?? {};
@@ -62,7 +109,15 @@ function judge({ profile, mode, rehearsal, summary, privateEvidence }) {
   /** Why the provider itself ended the final answer without completing it: its limit, its filter or a refusal. */
   const endedEarly = unit => { const call = finalCall(unit); return call?.state === 'settled' && call.outcome !== 'completed' ? call.outcome : null; };
   const reportedIncomplete = unanswered.filter(unit => NOT_USED.includes(unit.state) && endedEarly(unit.id) === 'max_output_tokens' && profile.acceptance.mayReportIncomplete.includes(unit.id)).map(unit => unit.id);
-  const reported = unit => STATES.includes(unit.state) && unit.shown === 0 && unit.persisted === 0 && (endedEarly(unit.id) === null ? unit.state !== 'Response incomplete' : NOT_USED.includes(unit.state));
+  const reported = unit => {
+    if (remotePython) {
+      if (unit.answerSha256 !== null) return false;
+      if (!unit.accepted) return unit.httpStatus === 503 && unit.state === 'Backend unavailable';
+      return unit.jobStatus === 'failed' && (endedEarly(unit.id) === null ? unit.state === 'Generation failed' : NOT_USED.includes(unit.state));
+    }
+    return STATES.includes(unit.state) && unit.shown === 0 && unit.persisted === 0
+      && (endedEarly(unit.id) === null ? unit.state !== 'Response incomplete' : NOT_USED.includes(unit.state));
+  };
   /** The console has no name for a refusal. "Incomplete" is not wrong about the answer, but about the reason. */
   const refusals = unanswered.filter(unit => endedEarly(unit.id) === 'refusal' && unit.state === 'Response incomplete').map(unit => unit.id);
   /** Shown as answers, although the ledger knows of no completed final call: cut, refused, failed or never made. */
@@ -72,12 +127,17 @@ function judge({ profile, mode, rehearsal, summary, privateEvidence }) {
   // The console keeps answered questions only, so an unanswered one is rightly missing from every later history.
   const context = units.map((unit, index) => ({ seen: finalCall(unit.id)?.earlier ?? null, expected: client.units.slice(0, index).filter(item => item.state === 'answered').length }));
   const { contextUnit } = profile.synthetic;
-  const usesContext = mode === 'paid' || !contextUnit || !answered.some(unit => unit.id === contextUnit.unit) || typeof answers[contextUnit.unit] === 'string' && !answers[contextUnit.unit].includes(contextUnit.otherwise);
+  const usesContext = remotePython ? answered.every(unit => unit.contextKept === true)
+    : mode === 'paid' || !contextUnit || !answered.some(unit => unit.id === contextUnit.unit) || typeof answers[contextUnit.unit] === 'string' && !answers[contextUnit.unit].includes(contextUnit.otherwise);
   const reviewed = profile.synthetic.replies.authority.byUnit;
-  const likeness = mode === 'paid' ? null : Math.min(1, ...answered.map(unit => similarity(reviewed[unit.id], answers[unit.id] ?? '')));
+  const likeness = mode === 'paid' ? null : Math.min(1, ...answered.map(unit => remotePython ? unit.similarity : similarity(reviewed[unit.id], answers[unit.id] ?? '')));
   // Empty lines are not compared. In the largest rehearsal the reviewed text is the end of a longer one.
-  const rewritten = mode === 'paid' ? null : answered.filter(({ id }) => { const [reply, answer] = [reviewed[id], answers[id] ?? ''].map(text => linesOf(text).join('\n')); return rehearsal === 'maximum' ? !answer.endsWith(reply) : answer !== reply; }).map(unit => unit.id);
-  const formKept = mode === 'paid' || answered.every(unit => keepsForm(reviewed[unit.id], answers[unit.id] ?? ''));
+  const rewritten = mode === 'paid' ? null : answered.filter(unit => {
+    if (remotePython) return !unit.exactReply;
+    const [reply, answer] = [reviewed[unit.id], answers[unit.id] ?? ''].map(text => linesOf(text).join('\n'));
+    return rehearsal === 'maximum' ? !answer.endsWith(reply) : answer !== reply;
+  }).map(unit => unit.id);
+  const formKept = mode === 'paid' || answered.every(unit => remotePython ? unit.formKept === true : keepsForm(reviewed[unit.id], answers[unit.id] ?? ''));
   /** How a reported number relates to the ledger: every call of the question, its last one only, nothing at all, or none of these. */
   const relation = (reportedValue, value, tolerance = 0) => {
     const matches = metered => answered.every(unit => Number.isSafeInteger(reportedValue(unit)) && Math.abs(reportedValue(unit) - metered(unit)) <= tolerance);
@@ -104,7 +164,7 @@ function judge({ profile, mode, rehearsal, summary, privateEvidence }) {
   const completeness = () => {
     if (whole.length < answered.length) return 'FAIL';
     if (rehearsal === 'failures') return same(unanswered.map(unit => unit.id).sort(), Object.keys(planned).sort()) ? 'FAILED_ON_PURPOSE' : 'FAIL';
-    if (answered.length === units.length) return 'PASS';
+    if (answered.length === units.length) return stopped ? 'FAIL' : 'PASS';
     if (stopped) return answered.length === admitted.length - 1 && client.units.slice(0, answered.length).every(unit => unit.state === 'answered') ? 'STOPPED_ON_PURPOSE' : 'FAIL';
     return client.units.length === units.length && reportedIncomplete.length === unanswered.length ? 'INCOMPLETE_REPORTED' : 'FAIL';
   };
@@ -124,7 +184,9 @@ function judge({ profile, mode, rehearsal, summary, privateEvidence }) {
     'context-preservation': verdict(usesContext && answered.every(unit => finalCall(unit.id)) && every(context.filter(item => item.seen !== null), item => item.seen === item.expected), { earlierQuestionsSeen: context.map(item => item.seen) }),
     'reasoning-quality': mode === 'paid' ? { status: 'REVIEW_REQUIRED', reason: 'A person has to read the private answers.' } : { status: 'NOT_ASSESSED', reason: 'The replies were synthetic.' },
     // An answer that the client could not save is one that nobody can read afterwards.
-    'answer-integrity': verdict((likeness === null || likeness >= LEAST_SIMILARITY) && formKept && every(answered, unit => typeof answers[unit.id] === 'string' && unit.fullTextShown === true && unit.answerSha256 !== null && jobs.get(unit.jobSha256)?.answerSha256 === unit.answerSha256),
+    'answer-integrity': verdict((likeness === null || likeness >= LEAST_SIMILARITY) && formKept && every(answered, unit =>
+      (remotePython ? unit.publicAnswer === true : typeof answers[unit.id] === 'string' && unit.fullTextShown === true)
+      && unit.answerSha256 !== null && jobs.get(unit.jobSha256)?.answerSha256 === unit.answerSha256),
       { matched: answered.length, ...(likeness === null ? {} : { leastSimilarityToReply: Number(likeness.toFixed(2)), rewrittenByBackend: rewritten }) }),
     // A correctly named incomplete answer is not a complete one, so it can never turn this criterion into a pass.
     completeness: { status: completeness(), completeAnswers: whole.length, reducedAnswers: answered.filter(unit => unit.reduced !== false).map(unit => unit.id), cutAnswers: cut, reportedIncomplete },
@@ -133,16 +195,29 @@ function judge({ profile, mode, rehearsal, summary, privateEvidence }) {
     'usage-reporting': { status: Object.values(usageReport).includes('WRONG') || usageReport.tokens === 'NOT_REPORTED' ? 'FAIL' : Object.values(usageReport).includes('FINAL_CALL_ONLY') ? 'FINAL_CALL_ONLY' : usageReport.price === 'NOT_REPORTED' ? 'PRICE_NOT_REPORTED' : 'PASS',
       ...usageReport, reportedTokens: total(answered, unit => unit.tokens ?? 0), meteredTokens: total(answered, unit => total(rows(unit.id), tokens)),
       reportedMicroUsd: total(answered, unit => unit.costMicroUsd ?? 0), meteredMicroUsd: total(answered, unit => total(rows(unit.id), item => item.cost ?? 0)) },
-    recovery: verdict(restart?.shownBefore === 0 && restart.shownAgain === 0 && restart.shownAfter === (last.state === 'answered' ? 1 : 0) && client.protectedPendingObserved === (admitted.length === units.length)
+    recovery: remotePython ? { status: 'NOT_ASSESSED', reason: 'Protected recovery requires native Windows.' }
+      : verdict(restart?.shownBefore === 0 && restart.shownAgain === 0 && restart.shownAfter === (last.state === 'answered' ? 1 : 0) && client.protectedPendingObserved === (admitted.length === units.length)
       && (last.state !== 'answered' || jobs.get(last.jobSha256)?.completed >= 1), { ...restart }),
-    persistence: verdict(answered.every(unit => unit.persisted === 1 && unit.shown === 1) && same(candidate.database?.['gpt-jobs'], [...(completed.length ? [['completed', '0', String(completed.length)]] : []),
+    persistence: verdict((remotePython || answered.every(unit => unit.persisted === 1 && unit.shown === 1)) && same(candidate.database?.['gpt-jobs'], [...(completed.length ? [['completed', '0', String(completed.length)]] : []),
       ...(admitted.length > completed.length ? [['failed', '0', String(admitted.length - completed.length)]] : [])]),
-    { databaseJobs: candidate.database?.['gpt-jobs'] ?? null, completedWithoutAnswer: completed.filter(item => !answered.some(unit => unit.id === item.unit)).map(item => item.unit) }),
-    'credential-isolation': verdict(client.providerKeyConfigured === false && client.credentialInFiles === false && client.credentialOnScreen === false && candidate.deniedEgress === 0 && candidate.exited === null
+    { ...(remotePython ? { scope: 'POSTGRES_ONLY' } : {}), databaseJobs: candidate.database?.['gpt-jobs'] ?? null, completedWithoutAnswer: completed.filter(item => !answered.some(unit => unit.id === item.unit)).map(item => item.unit) }),
+    'credential-isolation': verdict(client.providerKeyConfigured === false && (remotePython || client.credentialInFiles === false && client.credentialOnScreen === false) && candidate.deniedEgress === 0 && candidate.exited === null
       && boundaries.beforeAdmission === 401 && boundaries.unknownCredential === 401 && boundaries.unlistedRoute === 404, { candidateDeniedDestinations: candidate.deniedEgress ?? null }),
     'spending-compliance': verdict(within && usage.submissions === admitted.length && spending(), { requests: finalUsage.requests, committedMicroUsd: finalUsage.committedMicroUsd,
       highestReservationMicroUsd: Math.max(0, ...usage.requests.map(item => item.costBound)), closedBy: closeReason })
   };
+  if (remotePython) {
+    const matchingReads = client.units.every((unit, index) => {
+      if (index >= admitted.length) return unit.accepted === false && unit.httpStatus === 503 && unit.reads === 0 && unit.state === 'Backend unavailable';
+      const job = jobs.get(unit.jobSha256);
+      return unit.accepted === true && unit.httpStatus === 202 && unit.reads > 0 && unit.reads === job?.reads && unit.jobStatus === job.lastStatus
+        && (isAnswered(index) ? job.completed === 1 && job.failed === 0 : job.failed === 1 && job.completed === 0);
+    });
+    criteria['python-transport'] = verdict(mode === 'rehearsal' && client.id === profile.rehearsalDriver && matchingReads
+      && ingress.jobs.length === admitted.length && client.network.observed === units.length + total(ingress.jobs, job => job.reads),
+    { reads: total(ingress.jobs, job => job.reads), sameJob: matchingReads });
+    criteria['ledger-reconciliation'] = verdict(reconcileRehearsal(profile, rehearsal, summary));
+  }
   if (rehearsal === 'maximum') criteria['envelope-coverage'] = { status: stopped ? 'INSUFFICIENT_FOR_LONGEST_ANSWERS' : 'SUFFICIENT', completeAnswers: answered.length, stoppedAt: stopped ? unanswered[0]?.id ?? null : null };
   if (rehearsal === 'interrupted') {
     // A guard that is told to stop closes its run itself. After a sudden end the next one does it.

@@ -106,7 +106,9 @@ createServer(async (req, res) => {
   const { prompt, elsewhere } = JSON.parse(Buffer.concat(chunks));
   if (elsewhere) { try { connect(9, '192.0.2.1'); } catch (error) { return send(200, { blocked: error.code }); } }
   const reply = await fetch(process.env.OPENAI_BASE_URL + '/responses', { method: 'POST', headers: { authorization: 'Bearer ' + process.env.OPENAI_API_KEY, 'content-type': 'application/json' },
-    body: JSON.stringify({ model: 'model-a', max_output_tokens: 100, reasoning: { effort: 'low' }, input: [{ role: 'user', content: prompt }] }) });
+    body: JSON.stringify({ model: 'model-a', max_output_tokens: 100, reasoning: { effort: 'low' }, input: [{ role: 'user', content: prompt }] }) }).catch(() => null);
+  // A deliberately interrupted upstream fails the request. The same backend must still answer identity checks.
+  if (!reply) return send(502, { status: 'failed' });
   const value = await reply.json();
   send(reply.status, reply.ok ? { answer: value.output[0].content[0].text, caller: req.headers.authorization, secret: Boolean(process.env.SYNTHETIC_SESSION_SECRET),
     names: Object.keys(process.env).sort(), _route: { module: 'SYNTHETIC:LESSON', action: 'teach' } } : value);
@@ -182,7 +184,7 @@ export const evaluateSynthetic = ({ profile, rehearsal, summary }) => {
 };
 
 /** All three roles and the synthetic candidate process, in the arrangement that Railway hosts. */
-export async function startRoles(t, { definitions = [lessonDefinition(), scoreDefinition()], profileId = 'synthetic-lesson', candidateSha = CANDIDATE_SHA, apiKey, allowanceMicroUsd, fetchImplementation, controllerPublicKey, ledgerFile = path.join(scratch(t), 'ledger.sqlite') } = {}) {
+export async function startRoles(t, { definitions = [lessonDefinition(), scoreDefinition()], profileId = 'synthetic-lesson', candidateSha = CANDIDATE_SHA, apiKey, allowanceMicroUsd, fetchImplementation, controllerPublicKey, createClient, ledgerFile = path.join(scratch(t), 'ledger.sqlite') } = {}) {
   const keys = createHostedControllerKey(); const publicKey = readHostedPublicKey(controllerPublicKey ?? keys.publicKey);
   const registry = registryOf(...definitions);
   const directory = writeSyntheticCandidate(path.join(scratch(t), 'app')); const state = path.join(scratch(t), 'state');
@@ -206,7 +208,7 @@ export async function startRoles(t, { definitions = [lessonDefinition(), scoreDe
     async candidate() {
       const application = createHostedCandidate({ registry, profileId, publicKey, identity: identity('candidate', { candidateSha, ...changes.candidate }), manifest, directory, state, guardOrigin: origins.guard,
         databaseUrl: 'postgresql://candidate@127.0.0.2:5432/candidate', // The project names it for every profile. These declare none, so their backend must not see it.
-        backendHost: '127.0.0.1', backendPort: ports.backend, onAdmitted: deadlineMs => admissions.push(['candidate', deadlineMs]) });
+        backendHost: '127.0.0.1', backendPort: ports.backend, createClient, onAdmitted: deadlineMs => admissions.push(['candidate', deadlineMs]) });
       const server = await listenHosted(application.handler, { port: ports.control, host: '127.0.0.1' });
       await application.start().catch(async error => { await server.close(); throw error; });
       return async () => { await application.stop(); await server.close(); };

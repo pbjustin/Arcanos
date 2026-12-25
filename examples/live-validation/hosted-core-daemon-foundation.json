@@ -1,7 +1,7 @@
 {
   "contract": "arcanos-hosted-profile/v1",
   "id": "core-daemon-foundation",
-  "version": 1,
+  "version": 2,
   "domain": "core",
   "covers": ["core", "daemon"],
   "defaultForPullRequests": [1637],
@@ -9,6 +9,7 @@
   "modes": ["rehearsal", "paid"],
   "infrastructure": { "postgres": { "major": 18 }, "redis": null, "workers": 0, "nativeWindowsClient": true },
   "driver": "native-windows-daemon",
+  "rehearsalDriver": "railway-python",
   "fixture": {
     "id": "core-daemon-seven-questions",
     "units": [
@@ -131,9 +132,10 @@
   "unsupported": [
     "Production mode of the backend, which requires Redis for provider admission",
     "Durable workers, MCP delivery and any module other than ARCANOS:CORE",
-    "Clients on macOS or Linux"
+    "Interactive clients on macOS or Linux"
   ],
   "limitations": [
+    "The Railway Python fixture tests the transport and error mapping. Windows console display, protected local persistence and recovery require the native driver.",
     "The backend runs with a 60 second route deadline. The default 6 second deadline is characterized separately, without a provider.",
     "Core gives an answer at most 1,000 output tokens, so the guide may end as a correctly named incomplete response.",
     "Rehearsals use synthetic replies. They prove delivery, limits and recovery, and say nothing about reasoning quality.",

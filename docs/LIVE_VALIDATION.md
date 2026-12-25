@@ -291,15 +291,14 @@ and recovery with synthetic provider responses.
 
 ## Isolated hosted validation on Railway
 
-A registered *hosted profile* runs the exact candidate backend, its database and
-a trusted provider guard in one separate Railway project, while a native client
-runs on the operator's Windows computer. The computer never holds a provider
-key. The first profile is `core-daemon-foundation`. It drives the installed
-Windows console through seven questions, and PR #1637 is its first candidate.
-
-> **Status on 2026-12-25:** implemented and rehearsed without a provider, on one
-> computer and in Linux containers. The Railway project does not exist yet.
-> Nothing here has run on Railway, and no paid request has been made.
+A registered *hosted profile* runs the exact candidate backend, its database and a
+trusted provider guard in one separate Railway project. The first profile,
+`core-daemon-foundation`, uses the same seven questions for remote Python
+transport and native Windows acceptance. PR #1637 is its first candidate.
+**Arcanos Universal Validation** already exists. Reuse its private
+`isolated-validation` environment. Verify resource identities and eligibility
+again for every session. Provisioning, container tests and hosted receipts are
+separate kinds of evidence.
 
 Every other Railway request, a misspelled profile, and `--target both` still end
 with `LIVE_VALIDATION_RAILWAY_DEFERRED` before any input or output. The local target,
@@ -314,12 +313,12 @@ of its files names one.
 | Layer | What it owns | Files |
 | --- | --- | --- |
 | Shared infrastructure | Identity, authorization, credentials, limits, accounting, deployment and cleanup | `scripts/start-live-validation-hosted.mjs`, `infra/live-validation/hosted/`, and every `scripts/live-validation-hosted-*.mjs` that the next row does not name |
-| Profile | Questions, backend settings, model stages, prices, limits, client and verdict | The definition in `examples/live-validation/`, and in `scripts/`: `live-validation-hosted-profiles.mjs` with its digest, `-acceptance.mjs` with its driver and evaluator, `-core-daemon.mjs`, `-daemon-driver.mjs` and `-containers.mjs` for the first profile |
+| Profile | Questions, backend settings, model stages, prices, limits, client and verdict | The definition in `examples/live-validation/`, the registry in `scripts/live-validation-hosted-profiles.mjs`, and the profile modules `-acceptance.mjs`, `-core-daemon.mjs`, `-daemon-driver.mjs`, `-python-driver.mjs` and `-containers.mjs` |
 
 ```text
-Windows computer                    Railway project "Arcanos Universal Validation"
+Trusted controller                 Railway project "Arcanos Universal Validation"
 controller ── signed commands ──►  validation-ingress   the only public address, no secret
-native console ── client token ─►        │
+Windows console or Python client ─►       │
                                          ├──► provider-guard      sealed provider key, durable ledger
                                          └──► candidate-backend ──► provider-guard
                                                     └──► candidate-postgres   PostgreSQL 18, no volume
@@ -330,12 +329,12 @@ native console ── client token ─►        │
 | Credential | Where it exists | What it can do |
 | --- | --- | --- |
 | Provider key | A sealed variable of `provider-guard`, entered by the operator on Railway | Paid requests, only through the guard |
-| Controller key (Ed25519) | The operator directory, encrypted with a passphrase. The hosted roles hold the public half | Sign one authorization for running instances, and sign receipts |
+| Controller key (Ed25519) | Encrypted in the operator directory outside the checkout, on the trusted controller. The hosted roles hold the public half | Sign one authorization for running instances, and sign receipts |
 | Railway project token | Typed for each command and kept in memory only. It is scoped to the isolated environment | Connect a source, deploy any commit, restart, stop, and change variables that are not sealed. Railway does not show a sealed value to it, but code that it deploys to `provider-guard` receives that value. Guard it like the key, and delete it after the last run |
-| Client token | Memory of the controller, and the isolated console settings of one run | The routes that the profile lists, until the run ends |
+| Client token | Memory of the controller and the trusted relay for a remote run, or isolated console settings for a Windows run | The routes that the profile lists, until the run ends |
 | Candidate's provider token | Created at boot in the candidate's container | Nothing outside the guard, and nothing after the run |
 
-The candidate's console runs as the operator's own Windows user, so it could read
+In Windows mode the candidate's console runs as the operator's own Windows user, so it could read
 any plain file of that user. That is why the controller key is encrypted and the
 token is never stored. Both are asked for without showing what is typed. The login
 of the Railway CLI is such a plain file. Run `railway logout` after the provisioning
@@ -355,7 +354,87 @@ the shell that runs these commands, for example with
 controller also rejects `--local-key-stdin`, and refuses an answer that looks like a
 provider key. The candidate's build stage has no credential at all.
 
-### Commands
+### Remote Python transport
+
+Use an authorized, disposable Linux controller outside the candidate services.
+For a Railway sandbox choose the verified environment ID, isolated networking,
+no private or public domain, no service imports, no checkpoint, a short idle
+destruction timeout and explicit CPU and memory limits. Use Node 24.18.1 and
+npm 11.16.0. The trusted controller needs Git and no installed project packages.
+Do not use GitHub Actions. Keep all credentials out of the checkout, command
+arguments, build inputs, shell history and logs.
+
+1. Inspect both open PRs, their base and the checked revisions on GitHub. Verify
+   the private project, environment, service and volume IDs, ingress port,
+   resource limits, notification rules, absence of triggers, unrelated variables,
+   staged changes, TCP proxies and active deployments. Use the existing
+   [provisioning checks](#provision-the-project-once). Never create a duplicate.
+2. In the sandbox fetch the exact reviewed controller from
+   `https://github.com/pbjustin/Arcanos.git` and check it out with
+   `git checkout --no-overwrite-ignore --detach "$CONTROLLER"`.
+   Fetch the candidate using `git fetch --no-tags --depth=1 origin "$CANDIDATE"`.
+   Leave those objects unexecuted. Verify the controller HEAD and candidate
+   tree against GitHub and require a clean checkout. The image build fetches
+   the exact candidate separately.
+3. Initialize a fresh operator directory outside the repository with
+   `node scripts/live-validation-hosted-cli.mjs init "$OPERATOR"`. Use protected
+   input for the random passphrase and confirmation. Complete `target.json`
+   from the reviewed resource inventory. Keep the same key and target for all
+   three runs. Bind only its **public** key to the guard, ingress and launcher
+   using `ARCANOS_VALIDATION_CONTROLLER_PUBLIC_KEY` with `skipDeploys: true`.
+   Check the pinned sources, effective Dockerfiles, start commands and restart
+   policies. If the controller changed, connect the reviewed sources as below
+   before starting. Require `--inspect` to report `usableFor: rehearsal`.
+4. Run the controller on the remote host. Replace the variables below with
+   reviewed non-secret values. Use fresh output directories outside the checkout.
+
+```bash
+selection=(--pr "$PR" --commit-sha "$CANDIDATE" --profile core-daemon-foundation
+           --target railway --remote-python --operator-dir "$OPERATOR")
+node scripts/validate-live.mjs "${selection[@]}" --plan-only --evidence-dir "$PLAN_DIR"
+node scripts/validate-live.mjs "${selection[@]}" --authorize-plan "$DIGEST" --evidence-dir "$RUN_DIR"
+```
+
+The execution reads two protected lines, the controller passphrase and then
+the Railway **project token scoped to this exact environment**. Use a secret
+manager feeding stdin or a masked terminal on the isolated host. Never paste
+either value into chat. A trusted Codex session can launch the authorized command
+through [Railway sandbox exec](https://docs.railway.com/sandboxes/http-api)
+with protected stdin and a bounded timeout. The remote session continues when
+the initiating terminal disconnects. The controller rejects ambient credentials
+and executes no candidate code. Use the exact normal, maximum and interrupted
+digests in order, one at a time. Check the signed receipt, revision, ledger,
+and cleanup after each. A failed attempt stays consumed. A separately authorized
+corrective run uses `--attempt 2` for both planning and execution.
+
+The trusted launcher starts the Python process as a separate user before
+dropping privileges. Only a signed, one-use command for an admitted rehearsal
+can start the fixture. The process imports the candidate's transport and error
+mapping from a read-only copy of its original Git tree. It has no management
+credential, signing key, database URL or real ingress bearer. The loopback relay
+checks the exact conversation and same-job read capability, then forwards to
+the private ingress. Its socket checks detect unintended Python calls and do
+not provide OS-level network isolation against malicious native code. Use only
+reviewed candidates. The controller checks the fixture, client, chat module,
+error mapper and CLI policy digests against Git. It compares reads, answer
+hashes, failure states and usage with the ingress, PostgreSQL and guard.
+
+`RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT` covers those checks. Recovery remains
+`NOT_ASSESSED` and persistence covers PostgreSQL only. These receipts cannot
+authorize a paid run or attest console rendering, protected files or Windows
+restart behavior. The optional Linux container preflight uses
+`node scripts/live-validation-hosted-containers.mjs --remote-python --pr "$PR" --candidate-sha "$CANDIDATE" --base-sha "$BASE" --controller-sha "$CONTROLLER" --rehearsal normal --report "$EMPTY_DIR"`
+in an isolated credential-free Docker host. Even on a Railway VM it retains
+the `LOCAL_HOSTED_TOPOLOGY_PROVIDER_FREE` scope. The default container command
+uses the HTTP infrastructure client only.
+
+Export only sanitized receipts, seals, public verification material and deployment
+journals before destroying the sandbox. Verify the absence of running and pending
+deployments, revoke the temporary project token, invalidate short-lived bindings,
+and verify that the sandbox is gone. Preserve the guard volume and reusable
+project. Include sandbox VM time and egress in the hosting estimate.
+
+### Native Windows commands
 
 Run these from a reviewed, committed controller checkout. The first one creates,
 deploys and spends nothing. It resolves the current PR head and prints one digest
@@ -491,8 +570,8 @@ of 4,096. How long real ones are is unknown before the first paid run.
 
 ### Provision the project once
 
-Creating the project, deploying, and creating a provider key each need separate
-approval. The project must be new: do not clone an environment and do not reuse a
+Use the existing validation project. Creation instructions apply only to an
+explicitly authorized first setup. Do not clone an environment or reuse a
 production database, variable or domain. No step below is meant to deploy anything.
 If a deployment appears all the same, stop it on Railway, and find out why before you
 go on.
@@ -555,8 +634,8 @@ go on.
    was ever deployed. Before the first run it has to be empty. If it is not, these steps
    have deployed something, and the list never becomes empty again. Stop it, and look on
    Railway at its commit. If it has none, or the controller commit, you can go on. If it
-   has another one, delete the project **Arcanos Universal Validation** on its own settings
-   page, where you can check its name, and start again.
+   has another one, keep the project, stop owned workloads and resolve the
+   discrepancy before continuing.
 
 Not proven before the first rehearsal: that steps 4 and 7 start nothing, that a service
 gets its address before it was ever deployed, that a project token may connect a

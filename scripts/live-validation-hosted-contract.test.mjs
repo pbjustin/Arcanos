@@ -133,7 +133,7 @@ test('the registered Core profile keeps the approved envelope, questions, prices
 
 test('the shared layer names no domain, no pull request and no question', () => {
   // Layer B files and their tests may. This list is what a new profile must not have to change.
-  const layerB = /hosted-(?:profiles|acceptance|core-daemon|daemon-driver|containers)\.mjs$|\.test\.mjs$/u;
+  const layerB = /hosted-(?:profiles|acceptance|core-daemon|daemon-driver|python-driver|containers)\.mjs$|\.test\.mjs$/u;
   const shared = readdirSync(path.join(ROOT, 'scripts')).filter(name => /^(?:live-validation-hosted-|start-live-validation-hosted)/u.test(name) && !layerB.test(name));
   assert.ok(shared.length >= 14, shared.join());
   const words = /\b(?:1637|gaming|tutor|booker|backstage|trinity|core|daemon|bakery|tides|knife)\b/iu;
