@@ -8,7 +8,6 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { createHostedAuthorization } from './live-validation-hosted-authorization.mjs';
-import { hostedAdmissionTimeoutMs } from './live-validation-hosted-contract.mjs';
 import { openHostedLedger } from './live-validation-hosted-ledger.mjs';
 import { runHostedValidation } from './live-validation-hosted-run.mjs';
 import { ask, CANDIDATE_SHA, createSyntheticDriver, evaluateSynthetic, judged, lessonDefinition, PROVIDER_KEY, scoreDefinition, scratch, startRoles, TREE_SHA } from './live-validation-hosted-testkit.mjs';
@@ -136,10 +135,12 @@ test('the receipt names the exact authorization and questions, and nobody gives 
   const waits = []; const original = AbortSignal.timeout; t.mock.method(AbortSignal, 'timeout', ms => { waits.push(ms); return original.call(AbortSignal, ms); });
   // Other calls can happen to wait as long, so each time has to belong to the first admission. The second one is the replay.
   const admissions = {}; const { fetch: request } = globalThis; t.mock.method(globalThis, 'fetch', (url, init) => { if (String(url).endsWith('/admission')) admissions[String(url)] ??= waits.at(-1); return request(url, init); });
-  const roles = await startRoles(t); const summary = await run(t, roles); const profile = roles.registry.get('synthetic-lesson'); const database = new DatabaseSync(roles.ledgerFile, { readOnly: true });
+  // Two lookups: with one, the controller's time for an admission would happen to be the one that it gives to every other request.
+  const { provider } = lessonDefinition(); const definition = lessonDefinition({ provider: { ...provider, models: [...provider.models, { ...provider.models[0], id: 'model-b' }], credentialChecks: ['model-a', 'model-b'] } });
+  const roles = await startRoles(t, { definitions: [definition] }); const summary = await run(t, roles); const profile = roles.registry.get('synthetic-lesson'); const database = new DatabaseSync(roles.ledgerFile, { readOnly: true });
   try { assert.equal(summary.authorizationSha256, database.prepare('SELECT authorization_sha256 AS value FROM runs WHERE run_id = ?').get(summary.runId).value); } finally { database.close(); }
   assert.deepEqual([summary.profile.fixtureId, summary.profile.fixtureSha256], ['two-lessons', validationHash(profile.fixture)]);
-  assert.deepEqual([admissions[roles.origins.guard + '/admission'], admissions[roles.origins.ingress + '/validation/admission']], [hostedAdmissionTimeoutMs(profile), hostedAdmissionTimeoutMs(profile) + 45_000]); // The entrance waits for the guard, and the controller for both.
+  assert.deepEqual([admissions[roles.origins.guard + '/admission'], admissions[roles.origins.ingress + '/validation/admission']], [60_000, 105_000]); // The entrance waits for the guard and its two lookups, and the controller for both.
 });
 
 test('a backend that stops is reported and never started again', { timeout: 60_000 }, async t => {
@@ -351,8 +352,8 @@ test('two processes of one role are noticed before anything is signed', { timeou
   const { fetch: original } = globalThis;
   for (const role of ['ingress', 'guard', 'candidate']) {
     const roles = await startRoles(t); let reads = 0; const other = randomUUID(); let signed = false;
-    // The platform spreads the requests over both. Some of them reach the other one.
-    const spread = t.mock.method(globalThis, 'fetch', async (url, init) => { const reply = await original(url, init); if (String(url).endsWith('/validation/admission')) signed = true; if (String(url) !== roles.origins.ingress + '/validation/identity' || (reads += 1) % 3) return reply;
+    // The platform spreads the requests over both. Only the last read of all reaches the other one.
+    const spread = t.mock.method(globalThis, 'fetch', async (url, init) => { const reply = await original(url, init); if (String(url).endsWith('/validation/admission')) signed = true; if (String(url) !== roles.origins.ingress + '/validation/identity' || (reads += 1) !== 8) return reply;
       const value = await reply.json(); if (value[role]) value[role].bootId = other; return Response.json(value); });
     const summary = await run(t, roles); spread.mock.restore();
     assert.deepEqual([summary.status, summary.code, summary.runId, signed, summary.cleanup.status], ['BLOCKED', 'LIVE_VALIDATION_HOSTED_REPLICA_FORBIDDEN', undefined, false, 'PASS'], role);

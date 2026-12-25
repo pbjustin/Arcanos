@@ -64,7 +64,22 @@ export function scratch(t) {
   defer(t, () => rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   return directory;
 }
-export const freePort = () => new Promise(resolve => { const probe = createServer().listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); }); });
+/** Listen on a port of loopback, or learn that it is taken. */
+const listenOn = port => new Promise(resolve => { const server = createServer().once('error', () => resolve(null)).listen(port, '127.0.0.1', () => resolve(server)); });
+let block; let turn = 0;
+/**
+ * A port for a server that starts later, often in another process. One that the system picks by itself can be gone by
+ * then, because it also gives it to others. So each test process takes fifty ports below that range, and keeps
+ * listening on the first one to show the other test processes that they are taken.
+ */
+export async function freePort() {
+  for (let first = 20_000; !block; first += 50) { const sign = await listenOn(first); if (sign) { sign.unref(); block = first; } }
+  for (let tries = 1; tries < 50; tries += 1) {
+    turn = turn % 49 + 1; const port = block + turn; const probe = await listenOn(port);
+    if (probe) { await new Promise(resolve => { probe.close(resolve); }); return port; }
+  }
+  throw new Error('Every port of this test process is taken');
+}
 export const lessonBody = (prompt, change = {}) => ({ model: 'model-a', max_output_tokens: 100, reasoning: { effort: 'low' }, input: [{ role: 'user', content: prompt }], ...change });
 
 /** A verdict on the only criterion that the synthetic profiles declare. */
@@ -107,6 +122,15 @@ export function writeSyntheticCandidate(directory) {
 export const roleIdentity = (role, change = {}) => ({ role, bootId: randomUUID(), projectId: randomUUID(), environmentId: randomUUID(), serviceId: randomUUID(),
   deploymentId: randomUUID(), controllerSha: CONTROLLER_SHA, sourceSha256: 'e'.repeat(64), ...change });
 
+/**
+ * What the end of its process does to a guard: nothing more is written, so an open run stays open in the file, and its
+ * deadline never comes. A timer that was left behind would find the ledger gone, and fail a test that passed long ago.
+ */
+async function endGuard(server, guard, ledger) {
+  await server.close(); ledger.dispose();
+  try { guard.close('PROCESS_ENDED'); } catch { /* It could not write this down, just like a process that has gone. */ }
+}
+
 /** A guard on loopback with its own ledger, and a controller that can sign for it. */
 export async function startGuard(t, { definition = lessonDefinition(), definitions = [definition], mode = 'rehearsal', rehearsal = mode === 'paid' ? null : 'normal', apiKey, allowanceMicroUsd = 0,
   fetchImplementation = () => { throw new Error('No provider call is expected.'); }, file = path.join(scratch(t), 'ledger.sqlite'), now, onClose, wrapLedger = value => value } = {}) {
@@ -117,7 +141,7 @@ export async function startGuard(t, { definition = lessonDefinition(), definitio
   const guard = createHostedGuard({ ledger, registry, publicKey, identity, apiKey, allowanceMicroUsd, fetchImplementation, ...(now ? { now } : {}), ...(onClose ? { onClose } : {}) });
   const server = await listenHosted(guard.handler, { port: 0, host: '127.0.0.1' });
   const origin = `http://127.0.0.1:${server.port}`;
-  const stop = async () => { await server.close(); ledger.dispose(); };
+  const stop = () => endGuard(server, guard, ledger);
   defer(t, stop);
   const secrets = { client: hostedSecret(), ingress: hostedSecret(), provider: hostedSecret() };
   const authorization = (change = {}) => ({ ...createHostedAuthorization({ runId: randomUUID(), attempt: 1, mode, rehearsal,
@@ -173,7 +197,7 @@ export async function startRoles(t, { definitions = [lessonDefinition(), scoreDe
       const self = identity('guard', changes.guard); const ledger = openHostedLedger({ file: ledgerFile, bootId: self.bootId });
       const application = createHostedGuard({ ledger, registry, publicKey, identity: self, apiKey, allowanceMicroUsd, fetchImplementation });
       const server = await listenHosted(application.handler, { port: ports.guard, host: '127.0.0.1' });
-      return async () => { await server.close(); ledger.dispose(); };
+      return () => endGuard(server, application, ledger);
     },
     async ingress() {
       const application = createHostedIngress({ registry, publicKey, identity: identity('ingress', changes.ingress), guardOrigin: origins.guard, candidateOrigin: origins.backend, candidateControlOrigin: origins.control, onAdmitted: deadlineMs => admissions.push(['ingress', deadlineMs]) });

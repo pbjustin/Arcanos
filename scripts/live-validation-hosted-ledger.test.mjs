@@ -146,9 +146,10 @@ test('paid runs share a lifetime allowance in which every admitted run counts in
 
 test('the file itself refuses to delete, reopen or rewrite what it holds', t => {
   const { file, ledger } = open(t);
-  ledger.admitRun(run('a')); ledger.reserve('run-a', call('one')); ledger.abandon('run-a', 1, 'LIVE_VALIDATION_PROVIDER_FAILED'); ledger.closeRun('run-a', 'DEADLINE'); ledger.dispose();
+  ledger.admitRun(run('a')); ledger.reserve('run-a', call('one')); ledger.abandon('run-a', 1, 'LIVE_VALIDATION_PROVIDER_FAILED'); ledger.closeRun('run-a', 'DEADLINE');
+  ledger.admitRun(run('b')); ledger.closeRun('run-b', 'DEADLINE'); ledger.dispose(); // It asked nothing, so no other table refers to it.
   const db = new DatabaseSync(file); defer(t, () => db.close());
-  for (const statement of ['DELETE FROM runs', "UPDATE runs SET open = 1, closed_at = NULL, close_reason = NULL", 'UPDATE runs SET max_spend = 9000000', 'DELETE FROM requests', "UPDATE requests SET state = 'settled', cost = 0"]) {
+  for (const statement of ['DELETE FROM runs', "DELETE FROM runs WHERE run_id = 'run-b'", "UPDATE runs SET open = 1, closed_at = NULL, close_reason = NULL", 'UPDATE runs SET max_spend = 9000000', 'DELETE FROM requests', "UPDATE requests SET state = 'settled', cost = 0"]) {
     assert.throws(() => db.exec(statement), statement);
   }
 });

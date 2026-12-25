@@ -359,12 +359,15 @@ test('another profile gets its own limits: two parallel stages of one unit', asy
   assert.deepEqual((await guard.command('usage')).requests.map(item => [item.stage, item.unit]), [['answer', 'final'], ['check', 'final']]);
 });
 
-test('the deadline ends the run while a call is in flight, and its reservation stays', async t => {
+test('the deadline ends the run while a call is in flight, and its reservation stays', { timeout: 20_000 }, async t => {
+  // The time passes only here. On a slow disk, five commits before the call could otherwise use up the whole deadline.
+  let time = Date.now(); let asked; const reached = new Promise(resolve => { asked = resolve; });
   const definition = lessonDefinition({ limits: { ...lessonDefinition().limits, durationMs: 400 } });
-  const guard = await paid(t, { definition, ...provider((_call, signal) => new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }); })) });
-  await guard.admit();
-  const response = await guard.respond(lessonBody('Explain sums.'));
-  assert.equal(response.status, 502);
+  const guard = await paid(t, { definition, now: () => time, ...provider((_call, signal) => new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }); asked(); })) });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await guard.admit(); const response = guard.respond(lessonBody('Explain sums.')); await Promise.race([reached, response]);
+  time += 400; t.mock.timers.tick(400); t.mock.timers.reset();
+  assert.equal((await response).status, 502);
   const state = await guard.command('usage');
   assert.deepEqual([state.open, state.closeReason, state.usage.uncertain, state.usage.inFlight], [false, 'DEADLINE', 1, 0]);
   assert.ok(state.usage.committedMicroUsd > 0);
@@ -390,6 +393,13 @@ test('a client that hangs up cancels its call and still pays the reservation', a
   while (!aborted) await new Promise(resolve => setTimeout(resolve, 5));
   const state = await guard.command('usage');
   assert.deepEqual([state.open, state.usage.uncertain, state.usage.committedMicroUsd > 0], [true, 1, true]);
+});
+
+test('a run that is closed ends the call that is still in flight', async t => {
+  let asked; const reached = new Promise(resolve => { asked = resolve; });
+  const guard = await paid(t, provider((_call, signal) => new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }); asked(signal); }))); await guard.admit();
+  const response = guard.respond(lessonBody('Explain sums.')); const signal = await reached; const state = await guard.command('close');
+  assert.deepEqual([signal.aborted, state.closeReason, state.usage.uncertain, (await response).status], [true, 'CONTROLLER_CLOSED', 1, 502]);
 });
 
 test('an authorization is refused if anything in it is not what this guard runs', async t => {
