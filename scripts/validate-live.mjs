@@ -18,6 +18,7 @@ import { coordinatedLimits, coordinatedStageModels, coordinatedUsageComplete, CO
   LIVE_VALIDATION_SEMANTIC_PROFILE, LIVE_VALIDATION_SEMANTIC_LIMITS, LIVE_VALIDATION_SEMANTIC_CASES, LIVE_VALIDATION_CONVERSATIONAL_CASE,
   gamingClaimSlot, SELECTABLE_GAMING_CASES, VERSION_CASE, semanticGamingCaseLimits, semanticGamingTokenLimits } from './live-validation-budget.mjs';
 import { gamingHostKeyDigest, verifyGamingDelivery } from './live-validation-gaming-delivery.mjs';
+import { selectHostedProfile } from './live-validation-hosted-acceptance.mjs';
 import { readLiveValidationProfiles, scopedLiveValidationSuite } from './live-validation-profiles.mjs';
 import { LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES } from './live-validation-provider.mjs';
 import { selectUniversalValidation, universalOfflineEnvironment, UNIVERSAL_PROFILES } from './live-validation-universal-policy.mjs';
@@ -823,6 +824,15 @@ function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }, w
 }
 
 export async function runUniversalLiveValidation(argv, dependencies = {}) {
+  // Only a registered hosted profile leaves this path. The parser below still blocks every other Railway request.
+  const hostedProfile = selectHostedProfile(argv);
+  if (hostedProfile) {
+    const { runHostedLiveValidation } = await import('./live-validation-hosted-cli.mjs');
+    return runHostedLiveValidation(argv, hostedProfile, { assertCandidateHasNoLocalSettings, claimPaidPlan, evidenceDirectory,
+      inspectUniversalPr, prepareCandidate, publicGitHub, ...dependencies });
+  }
+  // Named first, so that a misspelled profile or an option of the hosted path does not hide what is refused here.
+  requireUniversal(!['railway', 'both'].includes(argv[argv.indexOf('--target') + 1]), 'LIVE_VALIDATION_RAILWAY_DEFERRED');
   const args = parseUniversalLiveArguments(argv);
   const root = dependencies.repositoryRoot ?? ROOT;
   const environment = dependencies.environment ?? process.env;
@@ -1147,6 +1157,16 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   return { report, ...(candidate ? { candidateDirectory: candidate } : {}), ...files };
 }
 
+/** Whether the command has to end with an error code. */
+export function isFailedUniversalReport(report) {
+  return !['LIVE_VALIDATION_PLAN_READY', 'LIVE_VALIDATION_OFFLINE_COMPLETE', 'LIVE_VALIDATION_EXECUTION_COMPLETE', 'LIVE_VALIDATION_DELIVERY_VERIFIED',
+    'LIVE_VALIDATION_HOSTED_CLEANUP_COMPLETE', 'LIVE_VALIDATION_HOSTED_ENVIRONMENT_READY'].includes(report.code)
+    || report.offline.some(gate => ['FAILED', 'BLOCKED'].includes(gate.status))
+    || report.executions.some(job => job.receipt && !['PASS', 'REHEARSED',
+      // Hosted runs only: a person still has to read the answers, or an incomplete answer was reported correctly.
+      'REVIEW_REQUIRED', 'PASS_WITH_REPORTED_INCOMPLETE'].includes(job.status));
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const abort = new AbortController();
   const cancel = () => abort.abort();
@@ -1155,10 +1175,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const { report, jsonFile, markdownFile, candidateDirectory } = await runUniversalLiveValidation(process.argv.slice(2), { signal: abort.signal });
     console.log(JSON.stringify({ code: report.code, commitSha: report.commitSha, baseSha: report.baseSha, planSha256: report.planSha256,
-      envelope: report.envelope, jsonFile, markdownFile, candidateDirectory }));
-    if (!['LIVE_VALIDATION_PLAN_READY', 'LIVE_VALIDATION_OFFLINE_COMPLETE', 'LIVE_VALIDATION_EXECUTION_COMPLETE', 'LIVE_VALIDATION_DELIVERY_VERIFIED'].includes(report.code)
-      || report.offline.some(gate => ['FAILED', 'BLOCKED'].includes(gate.status))
-      || report.executions.some(job => job.receipt && !['PASS', 'REHEARSED'].includes(job.status))) process.exitCode = 1;
+      envelope: report.envelope, jsonFile, markdownFile, candidateDirectory, plans: report.plans, missing: report.missing, inspection: report.inspection, cleanup: report.cleanup,
+      runs: report.plans && report.executions.map(({ mode, rehearsal, status, code, directory }) => ({ mode, rehearsal, status, code, directory })) }));
+    if (isFailedUniversalReport(report)) process.exitCode = 1;
   } catch (error) {
     const code = errorCode(error);
     if (code === 'LIVE_VALIDATION_REPORT_WRITE_FAILED') {
