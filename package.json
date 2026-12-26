@@ -311,7 +311,7 @@
       "hono": "https://registry.npmjs.org/hono/-/hono-4.13.26.tgz"
     },
     "bullmq": {
-      "cron-parser@4.9.0": "file:arcanos-ai-runtime/compat/bullmq-cron-parser",
+      "cron-parser@4.9.0": "file:arcanos-ai-runtime/src/compat/bullmq-cron-parser",
       "semver": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz"
     },
     "cheerio": {

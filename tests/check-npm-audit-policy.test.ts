@@ -347,7 +347,7 @@ describe('npm audit policy', () => {
       [rootPackage, packageLock, 'arcanos-ai-runtime/'],
       [runtimePackage, runtimePackageLock, ''],
     ] as const) {
-      const adapter = `${prefix}compat/bullmq-cron-parser`;
+      const adapter = `${prefix}src/compat/bullmq-cron-parser`;
       expect(manifest.overrides.bullmq).toEqual({
         'cron-parser@4.9.0': `file:${adapter}`,
         semver: semverArtifact.resolved,
