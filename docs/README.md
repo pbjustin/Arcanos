@@ -129,7 +129,7 @@ both be installed as `arcanos`; their guides explain unambiguous invocation.
 | [Backend evaluation](BACKEND_EVALUATION.md) | Companion | Versioned domain rubrics, provider-free baseline comparisons, Authority checkpoints, and holdout governance. |
 | [Behavioral acceptance](BEHAVIORAL_ACCEPTANCE.md) | Companion | Matched behavioral cohorts, stage attribution, measured denominators, and tier-specific release gates. |
 | [Live behavioral acceptance](BEHAVIORAL_ACCEPTANCE_LIVE.md) | Companion | Bounded paired live proposal and operator checklist for installed Gaming. |
-| [Live PR validation](LIVE_VALIDATION.md) | Companion / deployment-gated | Single isolated Railway service, exact-SHA build/readiness proof, versioned Gaming acceptance, bounded paid calls and one-time validation key binding. |
+| [Live PR validation](LIVE_VALIDATION.md) | Companion / deployment-gated | Single isolated Railway service, exact-SHA build/readiness proof, versioned Gaming acceptance, bounded paid calls and one-time validation key binding. Also the shared hosted validation infrastructure, its profile registration and its provisioning runbook. |
 | [PR 1528 simplification audit](LIVE_VALIDATION_PR1528_AUDIT.md) | Audit | Complete original-diff classification, deliberately removed supervisor/mTLS path, preserved controls and redacted historical scanner triage. |
 
 Operational prose does not authorize live probes, deployments, restarts,

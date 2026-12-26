@@ -874,8 +874,11 @@ $env:PYTHON_EXECUTABLE = (Resolve-Path daemon-python\.venv\Scripts\python.exe).P
 node scripts/run-jest.mjs --runTestsByPath tests/daemon-core-client-http.e2e.test.ts --coverage=false --runInBand
 ```
 
-CI runs the transport cases on Linux and skips the console cases, so run those on
-Windows from a checkout without operator `.env` files.
+Linux CI runs the transport cases and skips the Windows console cases.
+The [Windows CI job](../docs/CI_CD.md#native-windows-verification-scope)
+runs both sets on the exact PR revision and records all nine console results
+in `receipts.core.jest`. For a local rerun, use a Windows checkout without
+operator `.env` files.
 
 ## Isolated Windows daemon validation
 
