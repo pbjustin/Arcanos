@@ -1313,12 +1313,22 @@ def main() -> None:
     if args.command == "bridge":
         run_local_bridge(host=args.bridge_host, port=args.bridge_port)
         return
-    if args.command == "context" and args.json:
-        summary = ui_ops.build_execution_context_summary(SimpleNamespace(_daemon_running=False))
-        sys.stdout.write(json.dumps(summary, sort_keys=True))
-        sys.stdout.write("\n")
-        return
+    if args.command == "context":
+        # A local policy summary starts neither registry requests nor background workers.
+        context = SimpleNamespace(_daemon_running=False)
+        if args.json:
+            summary = ui_ops.build_execution_context_summary(context)
+            sys.stdout.write(json.dumps(summary, sort_keys=True))
+            sys.stdout.write("\n")
+            return
+        context.console = Console()
+        ui_ops.handle_context(context)
+        raise SystemExit(0)
 
+    # Bootstrap may contact a configured key server. Check a supplied destination first.
+    # With no address, bootstrap is local and seeds the first-run template before we stop.
+    if Config.BACKEND_URL:
+        validate_core_client_config(exit_on_error=True, conversation=args.command != "status")
     try:
         bootstrap_credentials()
     except CredentialBootstrapError as exc:
@@ -1327,7 +1337,7 @@ def main() -> None:
         sys.exit(1)
 
     validate_required_config(exit_on_error=True)
-    if args.command != "context":
+    if not Config.BACKEND_URL:
         validate_core_client_config(exit_on_error=True, conversation=args.command != "status")
 
     cli = ArcanosCLI()
@@ -1335,10 +1345,6 @@ def main() -> None:
     if args.command == "status":
         succeeded = cli.handle_status()
         sys.exit(0 if succeeded else 1)
-    if args.command == "context":
-        cli.handle_context()
-        sys.exit(0)
-
     cli.run(debug_mode=args.debug_mode)
 
 

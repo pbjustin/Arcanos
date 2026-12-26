@@ -291,14 +291,50 @@ def test_missing_connection_settings_stop_the_launch_and_are_named(core, monkeyp
     assert core.backend.requests == []
 
 
-def test_the_context_command_works_before_a_connection_is_configured(core, monkeypatch, capsys):
+@pytest.mark.parametrize("address", [
+    "https://YOUR-APP.railway.app", "https://your-app.railway.app.:443/v1",
+    "https://your-app.railway.app/api", "https://<YOUR-SERVICE>.up.railway.app:8080",
+    "https:", "https:///api", "https://:443", "https://core.example.test:",
+    "https://core.example.test:nan", "https://core.example.test:65536", "https://core.example.test:0",
+    "https://[::1]extra", "https://[v1.a]", "https://core.example.test\\@another.invalid", "https://bad host",
+    f"https://user:{TOKEN}@core.example.test", f"https://core.example.test?secret={TOKEN}",
+    "https://core.example.test#fragment",
+])
+def test_bad_destination_stops_before_bootstrap_or_transport(core, monkeypatch, capsys, address):
+    monkeypatch.setattr(Config, "BACKEND_URL", address)
+    monkeypatch.setattr(sys, "argv", ["arcanos"])
+    monkeypatch.setattr(cli_module, "bootstrap_credentials", lambda: pytest.fail("Bootstrap must not start."))
+    with pytest.raises(SystemExit) as stopped:
+        cli_module.main()
+    printed = capsys.readouterr().out
+    assert stopped.value.code == 1 and "BACKEND_URL" in printed and TOKEN not in printed
+    with pytest.raises(ValueError):
+        BackendApiClient(address, lambda: TOKEN)
+    assert core.backend.requests == []
+
+
+@pytest.mark.parametrize("address", ["https://core.example.test:443/api", "http://[::1]:8080", "http://localhost:3000"])
+def test_valid_development_and_prefixed_destinations(core, monkeypatch, address):
+    monkeypatch.setattr(Config, "BACKEND_URL", address)
+    assert validate_core_client_config(False)
+
+
+@pytest.mark.parametrize("address", [None, "https://your-app.railway.app", "https://core.example.test"])
+def test_the_context_command_works_without_starting_a_connection(core, monkeypatch, capsys, address):
     """It explains the local execution policy, so it cannot require a working backend."""
-    monkeypatch.setattr(Config, "BACKEND_URL", None)
+    monkeypatch.setattr(Config, "BACKEND_URL", address)
+    monkeypatch.setattr(Config, "DAEMON_ACCESS_TOKEN", "synthetic-daemon-access-token-0123456789abcdef")
+    monkeypatch.setattr(cli_module, "bootstrap_credentials", lambda: pytest.fail("Context is local."))
+    monkeypatch.setattr(cli_module, "ArcanosCLI", lambda: pytest.fail("Context must not start live services."))
+    console = cli_module.Console()
+    monkeypatch.setattr(cli_module, "Console", lambda: console)
     monkeypatch.setattr(sys, "argv", ["arcanos", "context"])
     with pytest.raises(SystemExit) as finished:
         cli_module.main()
     assert finished.value.code == 0
     assert "Invalid configuration" not in capsys.readouterr().out
+    assert "Execution Context" in console.file.getvalue()
+    assert core.backend.requests == []
 
 
 def test_a_status_read_needs_an_address_but_not_the_conversation_credential(core, monkeypatch, capsys):
@@ -310,10 +346,11 @@ def test_a_status_read_needs_an_address_but_not_the_conversation_credential(core
         cli_module.main()
     assert core.backend.count("/system-state") == 1
     assert "Invalid configuration" not in capsys.readouterr().out
-    monkeypatch.setattr(Config, "BACKEND_URL", "https://your-app.railway.app")
-    with pytest.raises(SystemExit) as stopped:
-        cli_module.main()
-    assert stopped.value.code == 1 and core.backend.count("/system-state") == 1
+    for address in ("https://your-app.railway.app", "https://YOUR-APP.railway.app:443", "https://your-app.railway.app/api"):
+        monkeypatch.setattr(Config, "BACKEND_URL", address)
+        with pytest.raises(SystemExit) as stopped:
+            cli_module.main()
+        assert stopped.value.code == 1 and core.backend.count("/system-state") == 1
 
 
 def test_a_local_agent_host_starts_without_the_conversation_credential(core, monkeypatch):

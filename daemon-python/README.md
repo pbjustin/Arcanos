@@ -143,6 +143,10 @@ limit. It ends when the backend restarts, or when its operator raises
 | `hybrid`, `local` | As `backend` while `BACKEND_URL` is set, unless the backend's reported state prefers local. The local model without it. | Yes |
 
 `SERVER_URL` and `ARCANOS_BACKEND_URL` have the same effect as `BACKEND_URL`.
+Use a complete backend address with an optional path prefix. Keep credentials,
+queries and fragments out of the URL. The client rejects example hosts even
+with a different port or path. The standalone `context` and `context --json`
+commands show local policy without contacting a backend.
 
 An existing `.env` that sets `BACKEND_ROUTING_MODE` keeps that mode after an
 update. One that does not set it changes from `hybrid` to `core`, and startup

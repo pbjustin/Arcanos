@@ -249,8 +249,6 @@ _DEBUG_LOG_PATH_OVERRIDE = get_env_path("DEBUG_LOG_PATH")
 # The first-party Core client: every ordinary conversation goes to ARCANOS Core and
 # inference is backend-only. Local inference requires choosing another mode explicitly.
 CORE_ROUTING_MODE = "core"
-# Sample addresses from earlier templates. Sending a credential there would expose it.
-TEMPLATE_BACKEND_URLS = frozenset({"https://your-app.railway.app", "https://<your-service>.up.railway.app"})
 _ROUTING_MODE = (get_env("BACKEND_ROUTING_MODE") or CORE_ROUTING_MODE).strip().lower()
 
 
@@ -627,13 +625,13 @@ def validate_core_client_config(exit_on_error: bool = True, *, conversation: boo
         return True
 
     errors = []
-    if not Config.BACKEND_URL or Config.BACKEND_URL in TEMPLATE_BACKEND_URLS:
+    if not Config.BACKEND_URL:
         errors.append("BACKEND_URL is not set. It is the address of your ARCANOS backend.")
     else:
         try:
             validate_backend_url(Config.BACKEND_URL, Config.BACKEND_ALLOW_HTTP)
         except ValueError:
-            errors.append("BACKEND_URL must be an https:// address. Plain http:// works only on this computer.")
+            errors.append("BACKEND_URL must name your backend with a valid HTTPS address or a local development URL.")
     if conversation and not (Config.BACKEND_TOKEN or Config.BACKEND_ALLOW_GPT_ID_AUTH or Config.LOCAL_AGENT_ENABLED):
         errors.append("BACKEND_TOKEN is not set. It is the credential your backend issued for this client.")
     elif conversation and Config.BACKEND_TOKEN and re.fullmatch(r"[\x20-\x7e]+", Config.BACKEND_TOKEN) is None:
