@@ -75,16 +75,42 @@ test('native metadata requires executable paths and a SHA-256 identity', () => {
     ['EXECUTABLE_IDENTITY_REQUIRED']);
 });
 
+// Use the same nine test titles that Jest emits from the actual native harness.
+const coreConsoleNames = [...readFileSync(new URL('../tests/daemon-core-client-http.e2e.test.ts', import.meta.url), 'utf8')
+  .split("('Core client in the installed Windows console', () => {")[1].matchAll(/^  it\('([^']+)'/gmu)]
+  .map(match => 'Core client in the installed Windows console ' + match[1]);
+
+test('all nine native Core console cases must pass independently of transport coverage', () => {
+  assert.deepEqual(windowsSelections.core, ['tests/daemon-core-client-http.e2e.test.ts']);
+  assert.equal(coreConsoleNames.length, 9);
+  for (const index of coreConsoleNames.keys()) {
+    const summary = summarizeJest(passingJest('core'));
+    const rows = summary.suites[0].assertions;
+    rows[index].status = 'pending';
+    assert.ok(validateWindowsJest('core', summary).includes('JEST_CASES_NOT_PASSED'));
+    rows[index] = rows[9]; // A passing HTTP test cannot stand in for a native one.
+    assert.ok(validateWindowsJest('core', summary).includes('CORE_CONSOLE_REQUIRED_CASES_MISSING'));
+    rows[index] = rows[(index + 1) % 9];
+    assert.ok(validateWindowsJest('core', summary).includes('CORE_CONSOLE_REQUIRED_CASES_MISSING'));
+  }
+});
+
 function passingJest(name = 'yaml') {
   const files = windowsSelections[name];
   const counts = name === 'yaml' ? [110, 17] : files.map(() => 1);
   const numTests = counts.reduce((total, count) => total + count, 0);
-  return { success: true, wasInterrupted: false, numTotalTests: numTests, numPassedTests: numTests,
+  const result = { success: true, wasInterrupted: false, numTotalTests: numTests, numPassedTests: numTests,
     numFailedTests: 0, numPendingTests: 0, numTodoTests: 0, numRuntimeErrorTestSuites: 0,
     numTotalTestSuites: files.length, numPassedTestSuites: files.length, numFailedTestSuites: 0,
     numPendingTestSuites: 0, testResults: files.map((file, index) => ({ name: path.resolve(file), status: 'passed',
       assertionResults: Array.from({ length: counts[index] }, (_, number) => ({
         fullName: `${file} synthetic case ${number}`, status: 'passed' })) })) };
+  if (name === 'core') {
+    result.testResults[0].assertionResults.unshift(...coreConsoleNames.map(fullName => ({ fullName, status: 'passed' })));
+    result.numTotalTests += coreConsoleNames.length;
+    result.numPassedTests += coreConsoleNames.length;
+  }
+  return result;
 }
 
 test('every selection requires all expected suites and YAML requires its complete 127 cases', () => {

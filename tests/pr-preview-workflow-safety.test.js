@@ -583,7 +583,7 @@ describe('native PR workflow safety', () => {
     expect(command('node scripts/ci-windows-verification.mjs run install').if).toBe(gate('windows_metadata'));
     expect(command('node scripts/ci-windows-verification.mjs run type-check').if).toBe(gate('windows_install'));
     expect(command('node scripts/ci-windows-verification.mjs run build').if).toBe(gate('windows_install'));
-    for (const name of ['yaml', 'windows', 'workflows', 'gaming']) {
+    for (const name of ['yaml', 'windows', 'core', 'workflows', 'gaming']) {
       expect(command(`node scripts/ci-windows-verification.mjs run ${name}`).if).toBe(gate('windows_build'));
     }
     expect(command('node scripts/ci-windows-verification.mjs report').if).toBe('always()');

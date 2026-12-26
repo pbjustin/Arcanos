@@ -219,6 +219,13 @@ PowerShell projector stop/ack cases that skip on Linux. The native PowerShell
 and junction selection runs in band with PowerShell telemetry and update checks
 disabled. The four mocked Gaming suites also run in band. The YAML and workflow
 selections use two workers.
+The serial Core selection runs `tests/daemon-core-client-http.e2e.test.ts` with
+synthetic provider responses. The Windows runner launches the Python CLI in
+ConPTY and exercises protected restart recovery. The receipt checks all nine
+native cases by name, in addition to the HTTP tests. A missing, duplicate or
+skipped console case fails this job. Inspect `receipts.core.jest` in the
+native Windows summary for the individual results.
+
 An owned temporary fixture records file-URL/ESM import, junction traversal and
 Windows read-only attribute behavior, then verifies cleanup without requiring
 administrator access. Installed consumer receipts require YAML 4.3.2/3.15.2.
@@ -246,7 +253,7 @@ projector identity, negative validation, stop/ack and cleanup verification with
 its own command exit and exact-source receipts. Both artifacts are required;
 production executable identity pins are unchanged.
 The artifact's `summary.json` describes only its listed commands, native
-metadata and filesystem capabilities. Its `success` field excludes the Python,
+metadata and filesystem capabilities. Its `success` field excludes standalone Python,
 receipt-reporting unit, and receipt/publishing-isolation tests; the workflow job
 conclusion remains authoritative for the overall result. The JSON `scope` and
 step summary state these exclusions explicitly.

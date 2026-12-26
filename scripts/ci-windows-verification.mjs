@@ -11,6 +11,7 @@ export const windowsSelections = {
   yaml: ['tests/yaml-dependency-security.test.js', 'tests/yaml-consumer-compatibility.test.js'],
   windows: ['tests/gate-r1-projector-session.test.js', 'tests/gate-r2-projector-session.test.js',
     'tests/self-heal-preview-artifact.test.js'],
+  core: ['tests/daemon-core-client-http.e2e.test.ts'],
   workflows: ['tests/pr-preview-workflow-safety.test.js', 'tests/railway-auto-deploy-supply-chain.test.js',
     'tests/railway-coordinated-rollout-guard.test.js'],
   gaming: ['tests/gaming-generic-late-source-scope.test.ts', 'tests/gaming-hybrid-lifecycle.integration.test.ts',
@@ -21,6 +22,9 @@ const countNames = ['success', 'numTotalTests', 'numPassedTests', 'numFailedTest
   'numTodoTests', 'numTotalTestSuites', 'numPassedTestSuites', 'numFailedTestSuites', 'numPendingTestSuites',
   'numRuntimeErrorTestSuites', 'wasInterrupted'];
 const stopAckTitle = 'completes a no-network stop/ack session and removes its session directory';
+const coreConsoleSuite = 'Core client in the installed Windows console ';
+const coreConsoleCases = ['C01 C02 C03 C05 C06 C07 C16 C17:', 'C08 C09:', 'C10 C11:', 'C12:', 'C13:',
+  'C14 C15:', 'C14:', 'C11:', 'answers a typed job route with /resume guidance'];
 
 export function validateWindowsSource(record, source) {
   const errors = [];
@@ -65,6 +69,11 @@ export function validateWindowsJest(name, summary) {
   const assertions = summary.suites.flatMap(suite => suite.assertions);
   if (summary.suites.some(suite => suite.status !== 'passed' || suite.assertions.length === 0)
     || assertions.some(assertion => assertion?.status !== 'passed')) errors.push('JEST_CASES_NOT_PASSED');
+  if (name === 'core') {
+    const native = assertions.filter(row => typeof row?.title === 'string' && row.title.startsWith(coreConsoleSuite));
+    if (native.length !== coreConsoleCases.length || !coreConsoleCases.every(id =>
+      native.some(row => row.title.startsWith(coreConsoleSuite + id)))) errors.push('CORE_CONSOLE_REQUIRED_CASES_MISSING');
+  }
   if (summary.numTotalTests !== assertions.length || summary.numPassedTests !== assertions.length
     || summary.numTotalTestSuites !== selected.length || summary.numPassedTestSuites !== selected.length) {
     errors.push('JEST_COUNTS_MISMATCH');
@@ -213,8 +222,8 @@ export function runCommand(directory, name) {
     throw new Error('EXACT_SOURCE_NOT_VERIFIED');
   }
   const selected = windowsSelections[name];
-  // The projector suites start PowerShell subprocesses and compile C# fixtures.
-  const serial = name === 'windows' || name === 'gaming';
+  // Keep the real console processes and the projector fixtures in their own serial selections.
+  const serial = name === 'windows' || name === 'core' || name === 'gaming';
   const resultPath = path.join(directory, `${name}-jest.json`);
   const args = selected ? ['scripts/run-jest.mjs', '--runTestsByPath', ...selected,
     '--coverage=false', ...(serial ? ['--runInBand']
@@ -228,7 +237,7 @@ export function runCommand(directory, name) {
   const receipt = { name, command: [process.execPath, ...args], startedAt, finishedAt: new Date().toISOString(), sourceBefore,
     processExitCode: child.status, exitCode: child.status, validationErrors: [],
     signal: child.signal, errorCode: child.error?.code ?? null,
-    execution: name === 'windows' ? 'serial focused contracts'
+    execution: name === 'windows' || name === 'core' ? 'serial focused contracts'
       : name === 'gaming' ? 'serial focused diagnostic' : selected ? 'two Jest workers' : 'canonical npm script',
     resultAvailable: selected ? existsSync(resultPath) : null };
   // Retain the actual child outcome even if parsing or provenance collection fails.
@@ -282,7 +291,7 @@ function report(directory) {
   const scope = {
     commands: commandNames,
     includes: ['native metadata', 'filesystem capabilities'],
-    excludes: ['Python checks', 'receipt-reporting unit tests', 'receipt and publishing isolation tests'],
+    excludes: ['standalone Python checks', 'receipt-reporting unit tests', 'receipt and publishing isolation tests'],
     jobConclusionIncluded: false
   };
   const summary = { scope, metadata: record, sourceAfter, capabilities: capability, receipts, errors, success: errors.length === 0 };
