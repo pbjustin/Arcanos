@@ -505,9 +505,9 @@ describe('npm audit policy', () => {
     expect(runtimePackageLock.packages['node_modules/express'].version).toBe(
       '4.22.2',
     );
-    expect(runtimePackageLock.packages['node_modules/body-parser'].version).toBe(
-      '1.20.6',
-    );
+    expect(runtimePackageLock.packages['node_modules/express/node_modules/body-parser']
+      ?? runtimePackageLock.packages['node_modules/body-parser'])
+      .toMatchObject(expectedLockIdentities['node_modules/body-parser']);
   });
 
   it('keeps Cheerio selectors and both BullMQ cron schedulers working without a Redis connection', () => {
