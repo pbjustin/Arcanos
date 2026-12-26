@@ -5,6 +5,12 @@ FROM node:24.18.1-alpine@sha256:f70403e87646dc51b45295f4b8b70cdad0b63d2297c4c989
 RUN test "$(node -p process.versions.node)" = "24.18.1" && test "$(npm --version)" = "11.16.0" && \
   apk add --no-cache git openssl python3 py3-jsonschema
 
+# Isolated import dependencies of the console. No candidate scripts, credentials or hardware packages.
+FROM base AS console
+RUN apk add --no-cache py3-pip && \
+  python3 -m pip install --no-cache-dir --only-binary=:all: --target /console-libs \
+    openai==3.76.1 tenacity==9.2.1 rich==15.0.0 python-dotenv==1.2.5 packaging==26.4
+
 FROM base AS source
 ARG ARCANOS_VALIDATION_CANDIDATE_SHA
 RUN test "${#ARCANOS_VALIDATION_CANDIDATE_SHA}" = 40 && \
@@ -54,6 +60,8 @@ RUN mkdir -p /opt/validation && \
 
 FROM node:24.18.1-alpine@sha256:f70403e87646dc51b45295f4b8b70cdad0b63d2297c4c9899119b03f7af7a6b3
 RUN apk add --no-cache openssl python3 py3-jsonschema py3-requests postgresql18-client
+COPY --from=console --chown=root:root /console-libs /opt/console-libs
+RUN python3 -I -B -c "import sys; sys.path.insert(0, '/opt/console-libs'); import openai, rich, tenacity, dotenv, sqlite3, termios, packaging.version; from referencing import Registry, Resource"
 COPY --from=source --chown=root:root /client /client
 COPY --from=build --chown=root:root /app /app
 COPY --from=trusted --chown=root:root /opt /opt

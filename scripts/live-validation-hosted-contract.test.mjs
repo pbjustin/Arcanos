@@ -128,6 +128,7 @@ test('the registered Core profile keeps the approved envelope, questions, prices
     'Write a guide to sharpening kitchen knives with five headed sections, one table and one fenced checklist. End with the line END-OF-GUIDE.',
     'Explain how tides form, in three paragraphs.']);
   assert.equal(profile.candidate.environment.GPT_ROUTE_HARD_TIMEOUT_MS, '60000');
+  assert.equal(profile.candidate.environment.GPT_ROUTE_ASYNC_CORE_DEFAULT, 'true');
   assert.deepEqual([profile.infrastructure.postgres, profile.infrastructure.nativeWindowsClient], [{ major: 18 }, true]);
 });
 

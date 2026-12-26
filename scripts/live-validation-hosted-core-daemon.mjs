@@ -96,6 +96,7 @@ function judge({ profile, mode, rehearsal, summary, privateEvidence, remotePytho
   const admitted = ingress.submissions;
   const jobs = new Map(ingress.jobs.map(job => [job.jobSha256, job]));
   const answered = client.units.filter(unit => unit.state === 'answered');
+  const terminal = remotePython && rehearsal === 'normal';
   const unanswered = client.units.filter(unit => unit.state !== 'answered');
   const isAnswered = index => client.units[index]?.state === 'answered';
   /** The questions that this rehearsal lets fail, each with the state that the console has to name. */
@@ -198,15 +199,18 @@ function judge({ profile, mode, rehearsal, summary, privateEvidence, remotePytho
     recovery: remotePython ? { status: 'NOT_ASSESSED', reason: 'Protected recovery requires native Windows.' }
       : verdict(restart?.shownBefore === 0 && restart.shownAgain === 0 && restart.shownAfter === (last.state === 'answered' ? 1 : 0) && client.protectedPendingObserved === (admitted.length === units.length)
       && (last.state !== 'answered' || jobs.get(last.jobSha256)?.completed >= 1), { ...restart }),
-    persistence: verdict((remotePython || answered.every(unit => unit.persisted === 1 && unit.shown === 1)) && same(candidate.database?.['gpt-jobs'], [...(completed.length ? [['completed', '0', String(completed.length)]] : []),
+    persistence: verdict((terminal ? client.console?.history === units.length && client.console.auditRows === 2 * units.length
+      : remotePython || answered.every(unit => unit.persisted === 1 && unit.shown === 1)) && same(candidate.database?.['gpt-jobs'], [...(completed.length ? [['completed', '0', String(completed.length)]] : []),
       ...(admitted.length > completed.length ? [['failed', '0', String(admitted.length - completed.length)]] : [])]),
-    { ...(remotePython ? { scope: 'POSTGRES_ONLY' } : {}), databaseJobs: candidate.database?.['gpt-jobs'] ?? null, completedWithoutAnswer: completed.filter(item => !answered.some(unit => unit.id === item.unit)).map(item => item.unit) }),
-    'credential-isolation': verdict(client.providerKeyConfigured === false && (remotePython || client.credentialInFiles === false && client.credentialOnScreen === false) && candidate.deniedEgress === 0 && candidate.exited === null
+    { ...(remotePython ? { scope: terminal ? 'POSTGRES_AND_CLI' : 'POSTGRES_ONLY' } : {}), databaseJobs: candidate.database?.['gpt-jobs'] ?? null, completedWithoutAnswer: completed.filter(item => !answered.some(unit => unit.id === item.unit)).map(item => item.unit) }),
+    'credential-isolation': verdict(client.providerKeyConfigured === false && (remotePython && !terminal || client.credentialInFiles === false && client.credentialOnScreen === false) && candidate.deniedEgress === 0 && candidate.exited === null
       && boundaries.beforeAdmission === 401 && boundaries.unknownCredential === 401 && boundaries.unlistedRoute === 404, { candidateDeniedDestinations: candidate.deniedEgress ?? null }),
     'spending-compliance': verdict(within && usage.submissions === admitted.length && spending(), { requests: finalUsage.requests, committedMicroUsd: finalUsage.committedMicroUsd,
       highestReservationMicroUsd: Math.max(0, ...usage.requests.map(item => item.costBound)), closedBy: closeReason })
   };
   if (remotePython) {
+    if (terminal) criteria['interactive-cli'] = verdict(client.console?.terminal === 'linux-pty' && answered.length === units.length
+      && answered.every(unit => unit.shown === 1), { displayed: answered.filter(unit => unit.shown === 1).length });
     const matchingReads = client.units.every((unit, index) => {
       if (index >= admitted.length) return unit.accepted === false && unit.httpStatus === 503 && unit.reads === 0 && unit.state === 'Backend unavailable';
       const job = jobs.get(unit.jobSha256);

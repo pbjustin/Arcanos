@@ -254,6 +254,11 @@ function transportEvidence(kind) {
   });
   s.client = { id: 'railway-python', providerKeyConfigured: false, completed: true, gracefulExit: true, units,
     network: { denied: 0, observed: units.length + s.ingress.jobs.length * 3 } };
+  if (kind === 'normal') {
+    Object.assign(s.client, { console: { terminal: 'linux-pty', history: units.length, auditRows: 2 * units.length },
+      credentialInFiles: false, credentialOnScreen: false });
+    for (const unit of units) unit.shown = 1;
+  }
   return s;
 }
 
@@ -265,11 +270,15 @@ test('remote verdicts require original-job reads and reconciled accounting witho
     };
     const result = assess();
     assert.deepEqual([result.status, failed(result), result.criteria.recovery.status, result.criteria.persistence.scope,
-      result.criteria.completeness.status], ['PASS', [], 'NOT_ASSESSED', 'POSTGRES_ONLY', rehearsal === 'normal' ? 'PASS' : 'STOPPED_ON_PURPOSE']);
+      result.criteria.completeness.status], ['PASS', [], 'NOT_ASSESSED', rehearsal === 'normal' ? 'POSTGRES_AND_CLI' : 'POSTGRES_ONLY',
+      rehearsal === 'normal' ? 'PASS' : 'STOPPED_ON_PURPOSE']);
     const errors = [s => { s.client.units[0].reads -= 1; }, s => { s.client.units[0].publicAnswer = false; },
       s => { s.client.units[0].formKept = false; }, s => { s.client.units[0].contextKept = false; }, s => { s.finalUsage.committedTokens++; },
       s => { s.usage.requests.push(s.usage.requests[0]); }, s => { s.finalUsage.requests++; }, s => { s.runOpenAtEnd = true; },
       s => { s.ingress.jobs[0].answerSha256 = 'wrong'; }, s => { s.candidate.database['gpt-jobs'][0][1] = '1'; }];
+    if (rehearsal === 'normal') errors.push(s => { delete s.client.console; }, s => { s.client.console.history--; },
+      s => { s.client.console.auditRows--; }, s => { s.client.console.terminal = 'pipe'; }, s => { s.client.units[0].shown = 2; },
+      s => { s.client.credentialInFiles = true; }, s => { delete s.client.credentialOnScreen; });
     if (rehearsal === 'maximum') errors.push(s => { s.refusedReservation.costMicroUsd = 10; }, s => { s.usage.requests[0].outputBound++; });
     if (rehearsal !== 'normal') {
       for (const state of ['Authentication rejected', 'Response incomplete', 'Backend unavailable', 'Stopped waiting']) {

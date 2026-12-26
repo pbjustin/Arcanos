@@ -293,8 +293,8 @@ and recovery with synthetic provider responses.
 
 A registered *hosted profile* runs the exact candidate backend, its database and a
 trusted provider guard in one separate Railway project. The first profile,
-`core-daemon-foundation`, uses the same seven questions for remote Python
-transport and native Windows acceptance. PR #1637 is its first candidate.
+`core-daemon-foundation`, uses the same seven questions for the remote Python
+client and native Windows acceptance. PR #1637 is its first candidate.
 **Arcanos Universal Validation** already exists. Reuse its private
 `isolated-validation` environment. Verify resource identities and eligibility
 again for every session. Provisioning, container tests and hosted receipts are
@@ -532,20 +532,31 @@ invalidates the deployment. The project-token path still rejects any index.
 
 The trusted launcher starts the Python process as a separate user before
 dropping privileges. Only a signed, one-use command for an admitted rehearsal
-can start the fixture. The process imports the candidate's transport and error
+can start the client. The process imports the candidate's transport and error
 mapping from a read-only copy of its original Git tree. It has no management
 credential, signing key, database URL or real ingress bearer. The loopback relay
 checks the exact conversation and same-job read capability, then forwards to
 the private ingress. Its socket checks detect unintended Python calls and do
 not provide OS-level network isolation against malicious native code. Use only
-reviewed candidates. The controller checks the fixture, client, chat module,
-error mapper and CLI policy digests against Git. It compares reads, answer
+reviewed candidates. The controller checks the client, terminal entry point,
+runner, memory, transport, fixture and policy files against Git. It compares reads, answer
 hashes, failure states and usage with the ingress, PostgreSQL and guard.
 
-`RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT` covers those checks. Recovery remains
-`NOT_ASSESSED` and persistence covers PostgreSQL only. These receipts cannot
-authorize a paid run or attest console rendering, protected files or Windows
-restart behavior. The optional Linux container preflight uses
+Version 3 keeps the `RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT` receipt scope.
+The normal scenario runs the candidate's public `arcanos.cli` module in a Linux
+pseudo-terminal. It types the seven questions and follows the console's
+`/resume` instructions for the original jobs. The backend uses
+`GPT_ROUTE_ASYNC_CORE_DEFAULT=true`. The relay verifies the CLI's own session,
+messages and route without inserting an execution mode. A pass requires seven
+answers displayed once, seven saved conversations, 14 matching SQLite message
+rows after exit and matching ingress answer digests. Only counts, states and
+hashes leave the candidate service. The transcript and profile are temporary.
+
+Maximum and interrupted use `tests/fixtures/daemon_core_client.py` and
+check PostgreSQL persistence only. All three leave protected restart recovery
+`NOT_ASSESSED`. They cannot authorize a paid run. The Windows CI selection
+separately checks the actual console and protected recovery with synthetic
+responses, independent of Railway. The optional Linux container preflight uses
 `node scripts/live-validation-hosted-containers.mjs --remote-python --pr "$PR" --candidate-sha "$CANDIDATE" --base-sha "$BASE" --controller-sha "$CONTROLLER" --rehearsal normal --report "$EMPTY_DIR"`
 in an isolated credential-free Docker host. Even on a Railway VM it retains
 the `LOCAL_HOSTED_TOPOLOGY_PROVIDER_FREE` scope. The default container command
@@ -653,7 +664,7 @@ closed run.
 
 | Rehearsal | What it shows |
 | --- | --- |
-| `normal` | The complete conversation, durable jobs, a console restart during the last question, exactly one stored answer each |
+| `normal` | The complete conversation, durable jobs and exactly one stored answer each. Linux uses manual retrieval. Native Windows also checks a console restart during the last question. |
 | `maximum` | The longest answers that each stage allows, until the guard refuses a request at a limit |
 | `interrupted` | The guard is replaced during a question. The run ends, keeps its reservation and cannot be continued or replayed |
 | `failures` | One provider error, one missing reply, one refusal, one answer cut at the output limit and one that the backend has to withhold. Not needed for a paid run |
@@ -915,14 +926,15 @@ domains are covered.
   model call. A call of 3.1 seconds was delivered. A call of 3.5 seconds was
   cancelled by the backend, and the console showed `Generation failed`. No command
   in this repository repeats that measurement.
-- The profile sets `GPT_DIRECT_EXECUTION_THRESHOLD_MS` to 250 instead of the default
+- The profile enables the asynchronous Core default and sets
+  `GPT_DIRECT_EXECUTION_THRESHOLD_MS` to 250 instead of the default
   8000, so that every answer becomes a durable job that the console has to recover. With
   the default, a short answer arrives in the first reply. A hosted pass does not cover that.
 - The console is the candidate's own code, and it writes its history and its network
   record itself. Transcripts are observed from outside, and the entrance, the guard
   and the database confirm jobs, answers and spending. A console that lies about
   itself could still hide a part of its behavior on the computer.
-- The console reads each job result in a short helper process and calls a few Windows
+- The native Windows console reads each job result in a short helper process and calls a few Windows
   tools. Its network guard cannot see into them. `childProcesses` counts all of them,
   so it is higher than the number of reads that the entrance counted.
 - If the database fails during a run, its evidence is missing and the run cannot pass.

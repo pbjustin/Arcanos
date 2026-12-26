@@ -58,7 +58,51 @@ def main(root, url):
     print(json.dumps([dict(accepted=True, text=value['result'], tokens=value['tokens'], incomplete=False,
                            presentation='public-answer-v1', unexpected='private')]))
 `;
-function synthetic(t, script = SYNTHETIC) {
+// A terminal contract fixture, never used for acceptance. --candidate-root uses the real module.
+const CONSOLE = `
+import json, os, sqlite3, sys, urllib.request
+from pathlib import Path
+from arcanos import config, cli_runner, schema
+from arcanos.backend_client import chat
+from arcanos.cli import cli, backend_ops, conversation_failures
+assert sys.stdin.isatty() and sys.stdout.isatty()
+url = os.environ["BACKEND_URL"]
+headers = {"Authorization": "Bearer " + os.environ["BACKEND_TOKEN"], "Content-Type": "application/json"}
+identity = "aabbccdd-0000-4000-8000-000000000001"
+history, turns = [], []
+db = sqlite3.connect(os.environ["HISTORY_DB_PATH"])
+db.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, role TEXT, content TEXT)")
+while True:
+    line = input("> ")
+    if line == "/exit":
+        print("See you later!")
+        break
+    if not line.startswith("/resume "):
+        question = line
+        history.append(dict(role="user", content=question))
+        body = dict(prompt=question, action="query", messages=history, sessionId=identity,
+                    metadata=dict(instanceId=identity, source="daemon", client="arcanos-cli"))
+        request = urllib.request.Request(url + "/gpt/arcanos-core", data=json.dumps(body).encode(),
+            headers={**headers, "x-request-id":"daemon-" + identity})
+        job = json.load(urllib.request.urlopen(request))
+        print("Use /resume " + job["jobId"] + " to retrieve this answer once.")
+        continue
+    assert line == "/resume " + job["jobId"]
+    request = urllib.request.Request(url + "/jobs/" + job["jobId"] + "/result",
+        headers={**headers, "x-arcanos-job-read-token":job["jobReadToken"]})
+    answer = json.load(urllib.request.urlopen(request))
+    if answer["status"] == "pending":
+        print("Backend request is still pending.")
+        continue
+    reply = answer["result"]["result"]["result"]
+    print(reply)
+    history.append(dict(role="assistant", content=reply))
+    turns.append(dict(user=question, ai=reply, tokens=144))
+    Path(os.environ["MEMORY_FILE"]).write_text(json.dumps(dict(conversations=turns)))
+    db.executemany("INSERT INTO messages(role,content) VALUES (:role,:content)", history[-2:])
+    db.commit()
+`;
+function synthetic(t, script = SYNTHETIC, consoleScript = CONSOLE) {
   const directory = scratch(t);
   if (user) chmodSync(directory, 0o755);
   const write = (name, value = '') => {
@@ -67,6 +111,8 @@ function synthetic(t, script = SYNTHETIC) {
     writeFileSync(file, value);
   };
   write(fixture, script);
+  write('daemon-python/arcanos/cli/__main__.py', consoleScript);
+  for (const name of ['cli/cli', 'cli_runner', 'cli/backend_ops', 'schema']) write('daemon-python/arcanos/' + name + '.py');
   write('config/cli-policy.json', '{}');
   for (const name of ['__init__', 'backend_client/__init__', 'backend_client/chat', 'cli/__init__', 'cli/conversation_failures']) write('daemon-python/arcanos/' + name + '.py');
   write('daemon-python/arcanos/config.py', `class Config:
@@ -79,7 +125,7 @@ function synthetic(t, script = SYNTHETIC) {
 }
 
 /** One synthetic ingress. Observe the real requests separately from the driver's own report. */
-async function setup(t, directory, failureAt = null, incomplete = false) {
+async function setup(t, directory, failureAt = null, incomplete = false, testTerminal = false) {
   const token = hostedSecret();
   const posts = []; const reads = [];
   let jobId; let jobReadToken;
@@ -104,7 +150,7 @@ async function setup(t, directory, failureAt = null, incomplete = false) {
       result: { result: answer, tokens: 144, activeModel: 'synthetic-authority' } } });
   }, { host: '127.0.0.1', port: 0 });
   defer(t, server.close);
-  const client = startHostedPythonClient({ directory, user, origin: 'http://127.0.0.1:' + server.port });
+  const client = startHostedPythonClient({ directory, user, origin: 'http://127.0.0.1:' + server.port, testTerminal });
   defer(t, client.stop);
   return { run: (change = {}) => client.run({ profile, token, rehearsal: 'normal', ...change }), token, posts, reads };
 }
@@ -144,6 +190,32 @@ for (const [rehearsal, failureAt] of [['normal', null], ['maximum', 6], ['interr
     await assert.rejects(run({ rehearsal }), { code: 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN' });
   });
 }
+
+test('Linux terminal must show and persist the seven answers while resuming only the original jobs', {
+  skip: process.platform !== 'linux', timeout: 60_000
+}, async t => {
+  const directory = candidate ?? synthetic(t);
+  const { run, posts, reads } = await setup(t, directory, null, false, true);
+  const receipt = await run();
+  assert.deepEqual(receipt.console, { terminal: 'linux-pty', history: 7, auditRows: 14 });
+  assert.equal(receipt.credentialInFiles || receipt.credentialOnScreen, false);
+  assert.deepEqual(posts.map(r => r.prompt), units.map(u => u.prompt));
+  assert.equal(new Set(posts.map(r => r.sessionId)).size, 1);
+  assert.equal(new Set(reads).size, 7);
+  for (const [i, entry] of receipt.units.entries()) {
+    assert.deepEqual([entry.shown, entry.reads, entry.state, entry.answerSha256], [1, 2, 'answered',
+      sha256(profile.synthetic.replies.authority.byUnit[units[i].id])]);
+  }
+  if (candidate) return;
+  for (const text of [CONSOLE.replace('print(reply)', 'pass'), CONSOLE.replace('db.commit()', 'db.rollback()'),
+    CONSOLE.replace('print("See you later!")', 'print(reply); print("See you later!")'),
+    CONSOLE.replace('print(reply)', 'print(job["jobReadToken"]); print(reply)'),
+    CONSOLE.replace('print(reply)', 'Path(os.environ["HOME"], "leak").write_text(job["jobReadToken"]); print(reply)'),
+    CONSOLE.replace('print(reply)', 'print(os.environ["BACKEND_TOKEN"]); print(reply)')]) {
+    const bad = await setup(t, synthetic(t, SYNTHETIC, text), null, false, true);
+    await assert.rejects(bad.run(), { code: FAILED });
+  }
+});
 
 test('a missing client cannot produce transport evidence and a public destination cannot receive a credential', async t => {
   const directory = scratch(t);

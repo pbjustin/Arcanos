@@ -45,8 +45,11 @@ uses the private **Arcanos Universal Validation** project and its
 `isolated-validation` environment. Resolve both by verified IDs. It shares no
 service, variable, network or credential with the two paths above. Its
 infrastructure file stays under `infra/live-validation/hosted/`. The trusted
-controller can run in an isolated, temporary Railway sandbox. Only
-`validation-ingress` gets a public domain. Follow the
+controller can run as a temporary private service or in an isolated Railway
+sandbox. For a merged controller, pin the reviewed protected `main` commit
+and match it to the candidate's base using the
+[private controller procedure](LIVE_VALIDATION.md#one-private-railway-controller-for-the-complete-provider-free-set).
+Only `validation-ingress` gets a public domain. Follow the
 [remote transport runbook](LIVE_VALIDATION.md#remote-python-transport) before
 binding sources or launching workloads.
 
