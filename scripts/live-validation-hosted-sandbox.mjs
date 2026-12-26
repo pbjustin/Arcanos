@@ -66,17 +66,19 @@ export async function exchangeSandboxBatch(directory, replies, timeoutMs = 12_00
  * Operator side. No choice of query, source, variables, target, restart or stop can come from the candidate.
  * Deployment ownership comes solely from Railway's answers to our own one-shot deployment requests.
  */
-export function createSandboxOperatorSession({ target: input, workspaceId, sandboxId, controllerSha, pr, profile, profileSha256,
+export function createSandboxOperatorSession({ target: input, workspaceId, sandboxId, controller, controllerSha, pr, profile, profileSha256,
   rehearsal, attempt, planSha256, directory, request }) {
   const target = validateHostedTarget(input);
-  assertHostedSandboxTarget(target, workspaceId, sandboxId);
+  assertHostedSandboxTarget(target, workspaceId, controller?.serviceId ?? sandboxId);
+  requireHosted(!controller || !sandboxId && controller.controllerSha === controllerSha && controller.deploymentId, INVALID);
+  const binding = controller ? { controller } : { sandboxId };
   const { services, projectId, environmentId } = target;
   const key = readHostedPublicKey(target.controllerPublicKey);
   const scope = { projectId, environmentId };
   requireHosted([controllerSha, pr.commitSha, pr.baseSha, pr.treeSha].every(value => sha.test(value))
     && profile.rehearsalDriver === 'railway-python' && HOSTED_REHEARSALS.includes(rehearsal) && [1, 2].includes(attempt) && target.reviewedNotificationRuleIds?.length === 0
     && planSha256 === hostedPlanDigest({ pr, controllerSha, targetSha256: hostedTargetSha256(target), profile, profileSha256, attempt,
-      stage: { mode: 'rehearsal', rehearsal }, clientScope: { clientScope: profile.rehearsalDriver, sandboxId, workspaceId } }), INVALID);
+      stage: { mode: 'rehearsal', rehearsal }, clientScope: { clientScope: profile.rehearsalDriver, ...binding, workspaceId } }), INVALID);
   const file = name => path.join(directory, planSha256 + '.' + name);
   const claim = name => writeFileSync(file(name), '', { flag: 'wx', mode: 0o600 });
   const owned = role => existsSync(file(role + '.id')) && readFileSync(file(role + '.id'), 'utf8');
@@ -86,8 +88,12 @@ export function createSandboxOperatorSession({ target: input, workspaceId, sandb
     requireHosted(ID.test(nonce) && detail.planSha256 === planSha256 && Math.abs(Date.now() - issuedAtMs) < 30_000, INVALID);
     const role = Object.keys(services).find(item => services[item] === variables.serviceId);
     switch (action) {
-      case 'sandboxInventory': requireHosted(equal(variables, { ...scope, sandboxId }), INVALID); break;
-      case 'tcpProxies': requireHosted(role && equal(variables, { serviceId: services[role], environmentId }), INVALID); break;
+      case 'sandboxInventory': requireHosted(sandboxId && equal(variables, { ...scope, sandboxId }), INVALID); break;
+      case 'controllerInventory': requireHosted(controller && equal(variables, scope), INVALID); break;
+      case 'tcpProxies':
+        requireHosted((role || controller && variables.serviceId === controller.serviceId)
+          && equal(variables, { serviceId: variables.serviceId, environmentId }), INVALID);
+        break;
       case 'notificationRules': requireHosted(equal(variables, { workspaceId, projectId }), INVALID); break;
       case 'variables':
         requireHosted(equal(variables, { input: { ...scope, serviceId: services.candidate, skipDeploys: true, replace: false,
@@ -133,7 +139,7 @@ export function filterDeployment(item) {
         env: build.env != null, cache: build.cache != null },
       deploy: deploy && { ...select(deploy, ['restartPolicyType', 'cronSchedule', 'numReplicas', 'multiRegionConfig', 'sleepApplication', 'startCommand', 'preDeployCommand',
         'buildCommand', 'dockerfilePath', 'railwayConfigFile', 'rootDirectory', 'restartPolicyMaxRetries', 'drainingSeconds', 'healthcheckPath', 'healthcheckTimeout']),
-        env: deploy.env != null } } };
+        limitOverride: { containers: select(deploy.limitOverride?.containers, ['cpu', 'memoryBytes']) }, env: deploy.env != null } } };
 }
 
 /** Use the authenticated connection without reading its credentials, changing links or exposing its errors. */
@@ -148,7 +154,9 @@ function railway(args, input) {
     child.stdin.end(JSON.stringify(input));
   });
 }
-async function requestRailway(query, variables) {
+export async function requestRailway(query, variables) {
+  assertRemoteRehearsalEnvironment(process.env);
+  requireHosted(Object.values(HOSTED_RAILWAY_DOCUMENTS).includes(query), INVALID);
   let response;
   for (let attempt = 0; attempt < (query.startsWith('query ') ? 3 : 1); attempt++) {
     if (attempt) await wait(1000 * attempt);
@@ -169,6 +177,7 @@ async function requestRailway(query, variables) {
 /** Process just the pending batch. The VM owns the signing key, claims, journal, client and all run state. */
 async function step(file, inspect) {
   const spec = JSON.parse(readFileSync(file, 'utf8'));
+  requireHosted(!spec.controller, INVALID);
   const { target, sandboxId, profileId, controllerSha, planSha256 } = spec;
   const { readTrustedRunnerGitState } = await import('./live-validation-controller.mjs');
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

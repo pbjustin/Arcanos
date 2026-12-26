@@ -408,6 +408,73 @@ digests in order, one at a time. Check the signed receipt, revision, ledger,
 and cleanup after each. A failed attempt stays consumed. A separately authorized
 corrective run uses `--attempt 2` for both planning and execution.
 
+#### One private Railway controller for the complete provider-free set
+
+Use this option when the management calls must continue after the initiating
+computer disconnects. Codex uses the connected Railway integration for
+bootstrap, readback and final removal. The temporary `validation-controller`
+service handles the Railway API calls during the set. It runs the approved
+checkout on Linux without project dependencies. It has no listener or public
+or private management endpoint. Never put tokens in its service variables.
+
+1. Verify the existing isolated project, environment, four workload IDs,
+   ledger, notification review and absence of running or pending work.
+   Confirm both PR heads and the base. Create one **empty** service named
+   `validation-controller` in that environment only. Require one replica,
+   1 vCPU, 1,000,000,000 bytes of memory, `NEVER` restart, no sleep, zero
+   overlap, ten seconds of draining, no volume, cron, proxy or domain.
+   Set the config file path to the empty string and the Dockerfile to
+   [controller.Dockerfile](../infra/live-validation/hosted/controller.Dockerfile).
+   Leave start, health check and build command overrides empty.
+2. Use only the non-secret variable `ARCANOS_VALIDATION_OPERATOR_SESSION`.
+   Its value is the base64url encoding of a JSON object with the fields
+   below. Set it with deployment skipped. Confirm no other variable is
+   configured for this service.
+
+   | Field | Required value |
+   | --- | --- |
+   | `mode` | First `preflight`. Use `run` only for an authorized new set. |
+   | `serviceId`, `workspaceId` | Verified controller service and workspace identifiers |
+   | `controllerPr`, `controllerSha` | Open draft number and its reviewed, pushed head |
+   | `pr` | Exact candidate `prNumber`, `commitSha`, `baseSha`, `treeSha` |
+   | `profileId`, `profileSha256` | Registered transport profile and its pinned digest |
+   | `target` | The reviewed target object with `controllerPublicKey: null` and an empty reviewed notification list |
+   | `expiresAtMs` | Absolute Unix milliseconds, at most 30 minutes ahead. Expiry prevents further starts and preserves cleanup. |
+
+3. Stage the source at the exact controller commit, without a branch.
+   Inspect the patch, then commit only this service's reviewed changes.
+   Preflight verifies the active revisions, reads the candidate Git objects
+   without checking them out, creates three zero-provider-cost plans, and
+   exits without a login or a deployment of the four roles. Confirm the
+   deployment ID, the `PREFLIGHT` and `DONE` events and zero running replicas.
+4. For the authorized run set a new expiry and `mode` with deployment skipped,
+   then deploy the exact controller SHA with its current settings. Approve
+   [Railway's device sign-in](https://docs.railway.com/cli/login) for this
+   deployment from the owner's phone. The operator displays only the
+   user-facing Railway approval URL. Its private device code, access and
+   refresh tokens and signing key stay in the trusted process or private
+   in-memory home. The CLI grant may have broader account privileges than
+   the validation project. Verify the consent screen and use only a trusted
+   account. Do not forward credentials or enter a provider key.
+5. The same controller deployment signs one plan per scenario and verifies
+   the inventory including itself. A public name derived from its deployment
+   and signing public key identifies its atomic binding even if the reply
+   is lost. The controller releases only its own binding. A failed run halts
+   the set. It does not retry generation or replay a plan.
+6. Collect the `ARCANOS_VALIDATION_EVENT` messages from that deployment by
+   ID. For each receipt digest, join every `RECEIPT` chunk by zero-based
+   index, decode base64 and gunzip the JSON. Verify the original receipt
+   bytes against the SHA-256 digest and Ed25519 seal, then compare the
+   journal and execution identities with the approved inputs and Railway.
+   Protect the evidence outside the public repository.
+7. Check `RELEASED` for the four validation roles, removal of temporary
+   bindings and regeneration of the database credential. Check `DONE` for
+   private home removal. CLI logout erases the local grant copy. Server-side
+   account revocation is separate. Check all five replica counts and pending
+   work independently. Remove only this temporary service by ID, then verify
+   the original four definitions and ledger remain with no compute running.
+   Never treat a successful build or controller exit as proof of cleanup.
+
 #### Railway sandbox with an authenticated Codex connection
 
 When the connection can manage deployments directly, a provider-free run can

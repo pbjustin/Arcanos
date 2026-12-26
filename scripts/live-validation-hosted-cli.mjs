@@ -19,7 +19,7 @@ import { hostedTrustedSourceSha256 } from './live-validation-hosted-build.mjs';
 import { assertRemoteRehearsalEnvironment, hostedPlanDigest, HOSTED_REHEARSAL_KINDS, HOSTED_REHEARSALS, requireHosted } from './live-validation-hosted-contract.mjs';
 import { createLocalHostedTopology } from './live-validation-hosted-local.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
-import { assertHostedSandboxTarget, createHostedRailwayApi, createHostedSandboxOperator, createRailwayHostedTopology, HOSTED_JOURNAL } from './live-validation-hosted-railway.mjs';
+import { assertHostedSandboxTarget, createHostedRailwayApi, createHostedSandboxOperator, createHostedServiceOperator, createRailwayHostedTopology, HOSTED_JOURNAL } from './live-validation-hosted-railway.mjs';
 import { sandboxRequest } from './live-validation-hosted-sandbox.mjs';
 import { runHostedValidation } from './live-validation-hosted-run.mjs';
 import { HOSTED_ENVIRONMENT_NAME, HOSTED_PROJECT_NAME, HOSTED_SERVICE_NAMES, HOSTED_TARGET_VERSION, hostedTargetSha256, validateHostedTarget } from './live-validation-hosted-target.mjs';
@@ -139,10 +139,10 @@ export function unlockControllerKey(text, passphrase) {
   } catch { return requireHosted(false, 'LIVE_VALIDATION_HOSTED_CONTROLLER_KEY_INVALID'); }
 }
 /** The controller's own key and the environment-scoped Railway token. Neither can read or create a provider key. */
-async function readOperatorCredentials(directory, checkouts, target, ask, sandboxId) {
+async function readOperatorCredentials(directory, checkouts, target, ask, separateConnection) {
   const locked = readOperatorFile(directory, 'controller.key', checkouts);
-  const [passphrase, token] = await ask(sandboxId ? [ASK_KEY] : [ASK_KEY, ASK_RAILWAY]);
-  requireHosted(!sandboxId || token === undefined, 'LIVE_VALIDATION_SANDBOX_SCOPE_INVALID');
+  const [passphrase, token] = await ask(separateConnection ? [ASK_KEY] : [ASK_KEY, ASK_RAILWAY]);
+  requireHosted(!separateConnection || token === undefined, 'LIVE_VALIDATION_SANDBOX_SCOPE_INVALID');
   const privateKey = unlockControllerKey(locked, passphrase);
   requireHosted(hostedPublicKeyOf(privateKey) === target.controllerPublicKey, 'LIVE_VALIDATION_HOSTED_CONTROLLER_KEY_INVALID');
   return { privateKey, token };
@@ -205,6 +205,8 @@ function markdownOf(report) {
 /** `dependencies` brings the helpers of the universal controller. Its module waits for this one, so it cannot be imported here. */
 export async function runHostedLiveValidation(argv, profile, dependencies) {
   const args = parseHostedArguments(argv);
+  const service = dependencies.railwayController;
+  requireHosted(!service || args.remotePython && !args.sandboxId && !args.workspaceId, 'LIVE_VALIDATION_CONTROLLER_IDENTITY_INVALID');
   const { repositoryRoot: root = ROOT, environment = process.env, signal, registry = HOSTED_PROFILES, assertCandidateHasNoLocalSettings, claimPaidPlan, evidenceDirectory,
     inspectUniversalPr, prepareCandidate, publicGitHub, askOperator = askSecrets, notify = text => console.error(text) } = dependencies;
   const execution = args.rehearse || args.authorization || args.connect || args.inspect || args.cleanup;
@@ -290,7 +292,14 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
   const checkouts = [root, ...(candidate ? [candidate] : [])];
   const target = args.operatorDirectory ? readTarget(args.operatorDirectory, checkouts) : null;
   const targetSha256 = target ? hostedTargetSha256(target) : null;
-  const { sandboxId, workspaceId } = args;
+  const { sandboxId } = args; const workspaceId = service?.workspaceId ?? args.workspaceId;
+  if (service) {
+    assertHostedSandboxTarget(target, workspaceId, service.controller.serviceId);
+    requireHosted(environment.RAILWAY_PROJECT_ID === target.projectId && environment.RAILWAY_ENVIRONMENT_ID === target.environmentId
+      && environment.RAILWAY_SERVICE_ID === service.controller.serviceId && environment.RAILWAY_DEPLOYMENT_ID === service.controller.deploymentId
+      && environment.RAILWAY_GIT_COMMIT_SHA === trusted?.head && trusted.head === service.controller.controllerSha,
+    'LIVE_VALIDATION_CONTROLLER_IDENTITY_INVALID');
+  }
   if (sandboxId) {
     assertHostedSandboxTarget(target, workspaceId, sandboxId);
     requireHosted(environment.RAILWAY_SANDBOX_ID === sandboxId && environment.RAILWAY_PROJECT_ID === target.projectId
@@ -304,7 +313,8 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
   const stages = [...kinds.map(rehearsal => ({ mode: 'rehearsal', rehearsal })), { mode: 'paid', rehearsal: null }]
     .filter(stage => profile.modes.includes(stage.mode) && (!args.remotePython || HOSTED_REHEARSALS.includes(stage.rehearsal)));
   const missing = [...(trusted ? [] : ['Commit the controller checkout. A plan names one exact controller commit.']), ...(target ? [] : ['Name the operator directory with the target file of the isolated Railway project (--operator-dir).'])];
-  const clientScope = args.remotePython ? { clientScope: profile.rehearsalDriver, ...(sandboxId ? { sandboxId, workspaceId } : {}) } : {};
+  const binding = service ? { controller: service.controller, workspaceId } : sandboxId ? { sandboxId, workspaceId } : {};
+  const clientScope = args.remotePython ? { clientScope: profile.rehearsalDriver, ...binding } : {};
   const plans = stages.map(stage => ({ ...stage, ...clientScope, attempt: args.attempt, maxSpendMicroUsd: stage.mode === 'paid' ? limits.maxSpendMicroUsd : 0,
     planSha256: missing.length ? null : hostedPlanDigest({ pr, controllerSha: trusted.head, targetSha256, profile, profileSha256, attempt: args.attempt, stage, clientScope }) }));
 
@@ -378,16 +388,17 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
       // The files are hashed as Git stores them, because that is what Railway builds.
       const sourceSha256 = hostedTrustedSourceSha256(name => git(root, ['cat-file', 'blob', `${trusted.head}:${name}`], 'buffer'));
       const client = createClient(); const stage = { mode: plan.mode, rehearsal: plan.rehearsal }; const runDirectory = directoryOf('railway', stage);
-      const { privateKey, token } = await readOperatorCredentials(args.operatorDirectory, checkouts, target, askOperator, sandboxId);
+      const { privateKey, token } = await readOperatorCredentials(args.operatorDirectory, checkouts, target, askOperator, service || sandboxId);
       const options = { target, profile, controllerSha: trusted.head, sourceSha256, candidateSha: pr.commitSha, credential: paid ? 'sealed' : 'absent', directory: runDirectory };
-      const topology = sandboxId ? createHostedSandboxOperator({ ...options, sandboxId, workspaceId,
+      const topology = service ? createHostedServiceOperator({ ...options, ...binding,
+        request: service.open({ plan, pr, profile, profileSha256, privateKey }) }) : sandboxId ? createHostedSandboxOperator({ ...options, sandboxId, workspaceId,
         request: sandboxRequest({ directory, privateKey, planSha256: plan.planSha256 }) }) : createRailway({ ...options, api: createApi({ token }) });
       // Reads only. Whatever is wrong with the environment, or with the arguments above, must not use up the authorization.
       await topology.inspect({});
       await assertCurrentHead(signal);
       planSha256 = plan.planSha256;
       claimPaidPlan(planSha256, dependencies.claimDirectory);
-      notify(JSON.stringify({ status: 'DEPLOYING', runDirectory, cleanup: sandboxId ? 'Continue signed operator steps through cleanup. Reconcile any missing replies against the deployment journal.'
+      notify(JSON.stringify({ status: 'DEPLOYING', runDirectory, cleanup: service || sandboxId ? 'Continue signed operator steps through cleanup. Reconcile any missing replies against the deployment journal.'
         : 'If this command is interrupted, repeat it with --cleanup --evidence-dir and this directory.' }));
       const receipt = await execute({ stage, plan: planSha256, topologyKind: 'railway', topology, client, priorRuns, privateKey, controllerSha: trusted.head });
       code = receipt.status === 'BLOCKED' ? receipt.code : 'LIVE_VALIDATION_EXECUTION_COMPLETE';

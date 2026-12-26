@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { validationHash } from './live-validation-bootstrap.mjs';
-import { initializeHostedOperatorDirectory, parseHostedArguments, runHostedLiveValidation } from './live-validation-hosted-cli.mjs';
+import { initializeHostedOperatorDirectory, parseHostedArguments, runHostedLiveValidation, writeHostedReceipt } from './live-validation-hosted-cli.mjs';
 import { hostedPlanDigest } from './live-validation-hosted-contract.mjs';
 import { exchangeSandboxBatch, filterDeployment, sandboxRequest } from './live-validation-hosted-sandbox.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
@@ -90,7 +91,7 @@ function setup(t, { value = target(), paid = false, profile = HOSTED_PROFILES.ge
 const createUntimedTopology = options => { let time = 0; return createRailwayHostedTopology({ ...options, sleep: async ms => { time += ms; }, now: () => time }); };
 
 /** Load a private copy with a random test inventory pin. The real target identifiers stay outside the repository. */
-async function sandboxFixture(t, rehearsal = 'normal') {
+async function sandboxFixture(t, rehearsal = 'normal', service = false) {
   const { privateKey, publicKey } = createHostedControllerKey();
   const value = target({ controllerPublicKey: publicKey });
   const { projectId, environmentId, services, ledgerVolumeId, publicOrigin } = value;
@@ -98,9 +99,11 @@ async function sandboxFixture(t, rehearsal = 'normal') {
   const pin = validationHash({ projectId, environmentId, services, ledgerVolumeId, publicOrigin, workspaceId });
   const railwayModule = new URL('./live-validation-hosted-railway.mjs?' + pin, import.meta.url).href;
   const sandboxModule = new URL('./live-validation-hosted-sandbox.mjs?' + pin, import.meta.url).href;
+  const operatorModule = new URL('./live-validation-hosted-operator.mjs?' + pin, import.meta.url).href;
   const hooks = registerHooks({
     resolve(specifier, context, next) {
-      return next(context.parentURL === sandboxModule && specifier === './live-validation-hosted-railway.mjs' ? railwayModule : specifier, context);
+      if (context.parentURL === operatorModule && specifier === './live-validation-hosted-sandbox.mjs') return next(sandboxModule, context);
+      return next([sandboxModule, operatorModule].includes(context.parentURL) && specifier === './live-validation-hosted-railway.mjs' ? railwayModule : specifier, context);
     },
     load(url, context, next) {
       if (url !== railwayModule) return next(url, context);
@@ -108,34 +111,195 @@ async function sandboxFixture(t, rehearsal = 'normal') {
       return { source, format: 'module', shortCircuit: true };
     }
   });
-  let createTopology; let createSession;
+  let createTopology; let createSession; let operator;
   try {
-    ({ createHostedSandboxOperator: createTopology } = await import(railwayModule));
+    const adapter = await import(railwayModule);
+    createTopology = service ? adapter.createHostedServiceOperator : adapter.createHostedSandboxOperator;
     ({ createSandboxOperatorSession: createSession } = await import(sandboxModule));
+    if (service) operator = await import(operatorModule);
   } finally { hooks.deregister(); }
   const railway = createRailway(value); railway.state.project.workspaceId = workspaceId;
   const sandbox = { id: sandboxId, environmentId, status: 'RUNNING', networkIsolation: 'ISOLATED', privateDomain: null, domains: [], destroyAfterIdleMinutes: 15 };
   const profile = HOSTED_PROFILES.get('core-daemon-foundation'); const profileSha256 = HOSTED_PROFILES.digest(profile.id);
   const pr = { prNumber: 10, commitSha: CANDIDATE_SHA, baseSha: 'b'.repeat(40), treeSha: 'd'.repeat(40) };
-  const spec = { target: value, sandboxId, workspaceId, controllerSha: CONTROLLER_SHA, profile, profileSha256, pr, rehearsal, attempt: 1, directory: scratch(t) };
+  const controller = { serviceId: randomUUID(), deploymentId: randomUUID(), controllerSha: CONTROLLER_SHA };
+  const binding = service ? { controller } : { sandboxId };
+  if (service) {
+    const dockerfilePath = 'infra/live-validation/hosted/controller.Dockerfile';
+    const meta = manifestOf('guard');
+    Object.assign(meta, { repo: value.repository, commitHash: CONTROLLER_SHA });
+    Object.assign(meta.serviceManifest.build, { dockerfilePath });
+    meta.serviceManifest.deploy.limitOverride = { containers: { cpu: 1, memoryBytes: 1_000_000_000 } };
+    const deployment = { id: controller.deploymentId, serviceId: controller.serviceId, projectId, environmentId, status: 'SUCCESS', deploymentStopped: false, meta };
+    railway.state.extraServices.push({ ...structuredClone(railway.state.services.guard), serviceId: controller.serviceId, serviceName: 'validation-controller',
+      dockerfilePath, railwayConfigFile: '', activeDeployments: [deployment], latestDeployment: deployment });
+    railway.state.variables.push({ serviceId: controller.serviceId, name: 'ARCANOS_VALIDATION_OPERATOR_SESSION', isSealed: false });
+  }
+  const spec = { target: value, ...binding, workspaceId, controllerSha: CONTROLLER_SHA, profile, profileSha256, pr, rehearsal, attempt: 1, directory: scratch(t) };
   const planSha256 = hostedPlanDigest({ ...spec, targetSha256: hostedTargetSha256(value), stage: { mode: 'rehearsal', rehearsal },
-    clientScope: { clientScope: profile.rehearsalDriver, sandboxId, workspaceId } });
+    clientScope: { clientScope: profile.rehearsalDriver, ...binding, workspaceId } });
   const sign = (action, variables, now) => sealHostedCommand(readHostedPrivateKey(privateKey), 'railway', { detail: { action, variables, planSha256 }, now });
   const request = async (query, variables) => {
     const name = Object.keys(HOSTED_RAILWAY_DOCUMENTS).find(key => HOSTED_RAILWAY_DOCUMENTS[key] === query);
-    if (name !== 'sandboxInventory') return railway.api.send(name, variables);
+    if (name !== (service ? 'controllerInventory' : 'sandboxInventory')) return railway.api.send(name, variables);
     const { project, environment } = await railway.api.send('inventory', variables);
-    return { project, environment, sandbox };
+    return service ? { project, environment } : { project, environment, sandbox };
   };
   const session = change => createSession({ ...spec, planSha256, request, ...change });
+  const plan = { planSha256, rehearsal, attempt: 1, controller, mode: 'rehearsal', maxSpendMicroUsd: 0 };
   const open = change => createTopology({ ...spec, sourceSha256: SOURCE_SHA256, candidateSha: CANDIDATE_SHA, credential: 'absent',
-    sleep: async () => {}, request: async (action, variables) => {
+    sleep: async () => {}, request: service ? operator.openControllerSession({ ...spec, request, plan, checkActive: () => {}, privateKey: readHostedPrivateKey(privateKey) }) : async (action, variables) => {
       const result = await session()(sign(action, variables));
       if (result.failed) throw Object.assign(new Error(), { code: result.code });
       return result.data;
     }, ...change });
-  return { value, sandbox, railway, open, sign, session, planSha256, privateKey: readHostedPrivateKey(privateKey) };
+  return { value, sandbox, railway, open, sign, session, planSha256, privateKey: readHostedPrivateKey(privateKey), operator, spec, plan, request };
 }
+
+test('a private controller checks itself before deploying, owns only the four roles and cannot restart itself', async t => {
+  const { open, spec, railway, sign, session } = await sandboxFixture(t, 'interrupted', true);
+  const topology = open(); const started = await topology.start();
+  assert.deepEqual(started.environment.controller, spec.controller);
+  assert.equal(railway.calls.filter(c => c.name === 'tcpProxies' && c.variables.serviceId === spec.controller.serviceId).length, 2);
+  for (const op of ['restart', 'stop', 'cancel']) await assert.rejects(session()(sign(op, { id: spec.controller.deploymentId })));
+  await assert.rejects(session()(sign('deploy', { environmentId: spec.target.environmentId, serviceId: spec.controller.serviceId, commitSha: CONTROLLER_SHA })));
+  await topology.restart('guard');
+  assert.deepEqual(await topology.stop(), { status: 'PASS', stopped: ['guard', 'ingress', 'postgres', 'candidate'], failures: [] });
+  assert.ok(railway.state.extraServices[0].activeDeployments[0].deploymentStopped === false);
+  assert.equal(railway.deployments.size, 4);
+});
+
+test('the service-specific inventory keeps every default denial and rejects an extra or exposed controller', async t => {
+  const f = await sandboxFixture(t, 'normal', true); const { spec, railway, open } = f;
+  const service = structuredClone(railway.state.extraServices[0]);
+  const base = structuredClone(railway.state.variables);
+  await assert.rejects(setup(t, { value: f.value, railway }).topology.inspect({}), refused('LIVE_VALIDATION_INVENTORY_SERVICES_INVALID'));
+  for (const change of [
+    item => { item.serviceName = 'other'; }, item => { item.domains.customDomains = [{ domain: 'example.test' }]; },
+    item => { item.startCommand = 'unexpected'; }, item => { item.usesConfigAsCode = true; },
+    item => { item.latestDeployment.id = randomUUID(); }, item => { item.activeDeployments[0].meta.commitHash = CANDIDATE_SHA; },
+    item => { item.activeDeployments[0].meta.serviceManifest.deploy.limitOverride.containers.cpu = 2; },
+    item => { item.activeDeployments.push(item.latestDeployment); }, item => { item.activeDeployments[0].deploymentStopped = true; },
+    item => { item.activeDeployments[0].meta.serviceManifest.build.dockerfilePath = 'Dockerfile'; },
+    item => { railway.state.extraServices.push({ ...item, serviceId: randomUUID() }); },
+    item => { railway.state.variables.push({ serviceId: item.serviceId, name: 'OPENAI_API_KEY', isSealed: true }); },
+    () => { railway.state.rules = null; }, () => { railway.state.tcp = [{ id: randomUUID() }]; },
+    () => { railway.state.triggers = [{ id: randomUUID() }]; }, () => { railway.state.variables.push({ serviceId: null, name: 'shared' }); }
+  ]) {
+    Object.assign(railway.state, { extraServices: [structuredClone(service)], variables: structuredClone(base), rules: [], tcp: [], triggers: [] });
+    change(railway.state.extraServices[0]);
+    await assert.rejects(open().start(), { name: 'HostedContractError' });
+  }
+  assert.throws(() => open({ credential: 'sealed' }));
+  assert.throws(() => open({ controller: { ...spec.controller, serviceId: f.value.services.guard } }));
+  assert.throws(() => f.session({ controller: { ...spec.controller, deploymentId: randomUUID() } }));
+  assert.deepEqual(railway.mutations(), []);
+});
+
+test('a lost bind acknowledgement is reconciled before cleanup, with no replay or adoption of an unrelated binding', async t => {
+  for (const mode of ['success', 'lost', 'foreign', 'expired']) {
+    const { spec, railway, request, operator } = await sandboxFixture(t, 'normal', true);
+    const state = railway.state; const patches = [];
+    state.variables = state.variables.filter(item => !/_CONTROLLER_PUBLIC_KEY$|_CANDIDATE_SHA$|_PROFILE$/u.test(item.name));
+    const baseline = state.variables.map(v => v.serviceId + v.name).sort();
+    const binding = operator.controllerBindings({ ...spec, sleep: async () => {}, checkActive: () => assert.notEqual(mode, 'expired'),
+      request: async (query, variables) => {
+        if (query !== HOSTED_RAILWAY_DOCUMENTS.connect) return request(query, variables);
+        assert.equal(variables.skipDeploys, true);
+        assert.equal(variables.environmentId, spec.target.environmentId);
+        patches.push(variables.patch.services);
+        for (const [serviceId, change] of Object.entries(variables.patch.services)) {
+          if (change.source) assert.deepEqual(change.source, { repo: 'pbjustin/Arcanos', branch: null, commitSha: CONTROLLER_SHA });
+          for (const [name, setting] of Object.entries(change.variables)) {
+            if (mode === 'foreign' && name.startsWith('VALIDATION_BIND_')) continue;
+            state.variables = state.variables.filter(item => !(item.name === name && item.serviceId === serviceId));
+            if (setting) state.variables.push({ name, serviceId, isSealed: false });
+          }
+        }
+        if (patches.length === 1 && mode !== 'success') throw new Error('acknowledgement lost');
+        return { environmentPatchCommit: 'accepted' };
+      } });
+    if (mode === 'success') await binding.bind(); else await assert.rejects(binding.bind());
+    if (mode === 'foreign') {
+      await assert.rejects(binding.release(), refused('LIVE_VALIDATION_CONTROLLER_BINDING_FAILED'));
+      assert.equal(patches.length, 1);
+    } else {
+      assert.equal(await binding.release(), mode !== 'expired');
+      assert.equal(patches.length, mode === 'expired' ? 0 : 3);
+      assert.deepEqual(state.variables.map(v => v.serviceId + v.name).sort(), baseline);
+      if (mode !== 'expired') assert.match(patches[2][spec.target.services.postgres].variables.POSTGRES_PASSWORD.generator, /secret\(48/u);
+    }
+  }
+});
+
+function controllerInput({ spec, value }) {
+  const { controller, pr, workspaceId, profile, profileSha256 } = spec;
+  return { pr, workspaceId, controllerPr: 22, controllerSha: CONTROLLER_SHA, serviceId: controller.serviceId,
+    profileId: profile.id, profileSha256, mode: 'run', expiresAtMs: Date.now() + 300_000, target: { ...value, controllerPublicKey: null } };
+}
+
+test('no pairing or dispatch before a fresh, exact, provider-free session on the private service', async t => {
+  const f = await sandboxFixture(t, 'normal', true);
+  const { operator, spec } = f;
+  const input = controllerInput(f);
+  const read = (change = {}, env = {}) => operator.readControllerSession({ RAILWAY_GIT_COMMIT_SHA: CONTROLLER_SHA,
+    RAILWAY_SERVICE_ID: spec.controller.serviceId, RAILWAY_DEPLOYMENT_ID: spec.controller.deploymentId,
+    RAILWAY_PROJECT_ID: spec.target.projectId, RAILWAY_ENVIRONMENT_ID: spec.target.environmentId, RAILWAY_SERVICE_NAME: 'validation-controller',
+    ARCANOS_VALIDATION_OPERATOR_SESSION: Buffer.from(JSON.stringify({ ...input, ...change })).toString('base64url'), ...env }, CONTROLLER_SHA);
+  assert.deepEqual(read().controller, spec.controller);
+  for (const change of [{ mode: 'paid' }, { expiresAtMs: Date.now() - 1 }, { expiresAtMs: Date.now() + 3_600_000 },
+    { workspaceId: randomUUID() }, { serviceId: spec.target.services.candidate }, { controllerSha: CANDIDATE_SHA },
+    { target: { ...input.target, projectId: LIVE_VALIDATION_PROJECT_ID } }, { profileSha256: '0'.repeat(64) }, { unrecognized: true }]) assert.throws(() => read(change));
+  for (const name of ['GITHUB_ACTIONS', 'DATABASE_URL', 'RAILWAY_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'RAILWAY_SANDBOX_ID',
+    'RAILWAY_VOLUME_ID', 'RAILWAY_PUBLIC_DOMAIN', 'ARCANOS_VALIDATION_CONTROLLER_PUBLIC_KEY']) assert.throws(() => read({}, { [name]: 'present' }));
+  const events = []; const active = new AbortController();
+  const session = read(); const jobs = [];
+  const github = { async get(route) {
+    const guard = route.endsWith('/22'); const repo = { full_name: spec.target.repository };
+    return { state: 'open', draft: true, labels: [], head: { repo, sha: guard ? CONTROLLER_SHA : CANDIDATE_SHA }, base: { ref: 'main', repo, sha: spec.pr.baseSha } };
+  } };
+  const plans = ['normal', 'maximum', 'interrupted'].map((rehearsal, i) => ({ ...f.plan, rehearsal, planSha256: String(i).repeat(64) }));
+  const run = async args => {
+    if (args.includes('--plan-only')) return { report: { plans, code: 'LIVE_VALIDATION_PLAN_READY', controllerRevision: CONTROLLER_SHA,
+      baseSha: spec.pr.baseSha, treeSha: spec.pr.treeSha, commitSha: CANDIDATE_SHA, profile: { sha256: spec.profileSha256 }, missing: [], executions: [] } };
+    const plan = plans.find(item => args.includes(item.planSha256)); jobs.push(plan.rehearsal);
+    const dir = path.join(args.at(-1), 'railway-' + plan.rehearsal + '-1');
+    mkdirSync(dir, { recursive: true });
+    const receipt = { headAfterRun: 'CURRENT', cleanup: { status: 'PASS' }, environment: { controller: spec.controller }, planSha256: plan.planSha256,
+      status: 'PASS', scope: 'RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT', paidProviderRequests: 0 };
+    writeHostedReceipt(dir, receipt, f.privateKey);
+    if (plan.rehearsal === 'normal') active.abort();
+    return { report: { executions: [{ status: 'PASS', receipt }] } };
+  };
+  const actions = []; const opts = { session, github, operatorDirectory: spec.directory, target: spec.target, run, signal: active.signal,
+    emit: value => events.push(value), authenticate: async () => actions.push('login'), bindings: () => ({
+      bind: async () => actions.push('bind'), release: async () => actions.push('release') }) };
+  await operator.runControllerSet({ ...opts, session: { ...session, mode: 'preflight' } });
+  assert.deepEqual(actions, []);
+  await assert.rejects(operator.runControllerSet(opts), refused('LIVE_VALIDATION_CONTROLLER_EXPIRED'));
+  assert.deepEqual(jobs, ['normal']);
+  assert.deepEqual(actions, ['login', 'bind', 'release']);
+  const parts = events.filter(e => e.step === 'RECEIPT');
+  const payload = JSON.parse(gunzipSync(Buffer.from(parts.map(p => p.chunk).join(''), 'base64')));
+  assert.equal(JSON.parse(payload.bytes).planSha256, plans[0].planSha256);
+  assert.equal(payload.seal.message.sha256, parts[0].sha256);
+  const send = operator.openControllerSession({ ...spec, plan: f.plan, request: f.request, privateKey: f.privateKey, checkActive: () => active.signal.throwIfAborted() });
+  for (const op of ['restart', 'variables', 'deploy']) await assert.rejects(send(op, {}), { name: 'AbortError' });
+  assert.equal(f.railway.mutations().length, 0);
+});
+
+test('login output is restricted to the public Railway verification link, and failed logout never reports success', async t => {
+  const { operator } = await sandboxFixture(t, 'normal', true);
+  const url = 'https://railway.com/cli/device?user_code=ABCD-1234';
+  const rendered = link => '  ' + link + '\n  code:\n    ABCD-1234\n signed in as PRIVATE_VALUE';
+  assert.equal(operator.activationUrl(rendered(url)), url);
+  for (const bad of [url + '&access_token=PRIVATE_VALUE', url.replace('railway.com', 'other.test'), url.replace('user_code', 'device_code'),
+    url.replace('ABCD', 'XXXX'), 'https://railway.com.evil.test?code=ABCD-1234']) assert.equal(operator.activationUrl(rendered(bad)), undefined);
+  const removed = [];
+  assert.throws(() => operator.clearControllerHome('temporary', true, () => { throw new Error('not signed out'); }, dir => removed.push(dir)),
+    refused('LIVE_VALIDATION_CONTROLLER_LOGOUT_UNVERIFIED'));
+  assert.deepEqual(removed, ['temporary']);
+});
 
 test('the sandbox adapter deploys through signed steps, restarts its own guard once and stops only its deployments', async t => {
   const { sandbox, railway, open, session, sign } = await sandboxFixture(t, 'interrupted');

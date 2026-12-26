@@ -39,6 +39,7 @@ const INVENTORY = `
 /** Every document that this adapter can send. A test checks each one against a recorded copy of Railway's schema. */
 export const HOSTED_RAILWAY_DOCUMENTS = Object.freeze({
   inventory: `query HostedInventory($projectId:String!,$environmentId:String!){projectToken{projectId environmentId}${INVENTORY}`,
+  controllerInventory: `query HostedController($projectId:String!,$environmentId:String!){${INVENTORY}`,
   sandboxInventory: `query HostedSandbox($projectId:String!,$environmentId:String!,$sandboxId:String!){
     sandbox(id:$sandboxId,environmentId:$environmentId){id environmentId status networkIsolation privateDomain domains{port} destroyAfterIdleMinutes}${INVENTORY}`,
   tcpProxies: 'query HostedTcp($environmentId:String!,$serviceId:String!){tcpProxies(environmentId:$environmentId,serviceId:$serviceId){id deletedAt}}',
@@ -108,6 +109,12 @@ function matchesHostedBuild(declared, item) {
   return ['buildCommand', 'dockerfilePath', 'preDeployCommand', 'railwayConfigFile', 'rootDirectory', 'startCommand'].every(name => given(name) === declared[name]);
 }
 const roles = Object.keys(HOSTED_SERVICE_NAMES);
+export const CONTROLLER_NAME = 'validation-controller';
+export const CONTROLLER_SESSION = 'ARCANOS_VALIDATION_OPERATOR_SESSION';
+// Public proof of the controller's own atomic binding. No variable value is requested.
+export const controllerMarker = (controller, target) =>
+  'VALIDATION_BIND_' + validationHash({ deployment: controller.deploymentId, key: target.controllerPublicKey }).toUpperCase();
+const buildFor = role => role === 'controller' ? { dockerfilePath: 'infra/live-validation/hosted/controller.Dockerfile' } : HOSTED_SERVICE_BUILDS[role];
 const roleOf = (target, id) => roles.find(role => target.services[role] === id);
 /** The repository or the image of a service, which Railway may name with its registry. */
 const matchesHostedSource = (source, target, role) => role === 'postgres' ? [HOSTED_POSTGRES_IMAGE, 'docker.io/library/' + HOSTED_POSTGRES_IMAGE].includes(source?.image) && !source.repo
@@ -127,19 +134,20 @@ const emptyFile = value => record(value) && Object.keys(value).length === 0;
 function inactiveRootIndex(meta, role) {
   const { build, deploy } = meta.serviceManifest ?? {};
   return role !== 'postgres' && isHostedRootIndex(meta.propertyFileMapping) && emptyFile(meta.fileServiceManifest)
-    && meta.rootDirectory === null && build?.builder === 'DOCKERFILE' && build.dockerfilePath === HOSTED_SERVICE_BUILDS[role].dockerfilePath
+    && meta.rootDirectory === null && build?.builder === 'DOCKERFILE' && build.dockerfilePath === buildFor(role).dockerfilePath
     && build.buildCommand === null && !build.env && !build.cache && deploy?.startCommand === null && !deploy.env
     && deploy.restartPolicyType === 'NEVER' && deploy.restartPolicyMaxRetries === null && deploy.drainingSeconds === 10
-    && deploy.healthcheckPath === '/healthz' && deploy.healthcheckTimeout === (role === 'candidate' ? 300 : 120);
+    && (role === 'controller' ? deploy.healthcheckPath === null && deploy.healthcheckTimeout === null
+      : deploy.healthcheckPath === '/healthz' && deploy.healthcheckTimeout === (role === 'candidate' ? 300 : 120));
 }
 /**
  * What one deployment is really built and started with. The settings of its service only say what was asked for. A
  * configuration file in the commit, or a change in between, shows here before the container starts.
  */
-function assertHostedManifest(meta, role, finished, sandboxId) {
+function assertHostedManifest(meta, role, finished, remote) {
   const check = (condition, code) => requireHosted(condition, code, role); const image = role === 'postgres';
   check(!meta?.configFile && (meta?.fileServiceManifest == null || emptyFile(meta.fileServiceManifest))
-    && (Object.keys(meta?.propertyFileMapping ?? {}).length === 0 || sandboxId && inactiveRootIndex(meta, role)),
+    && (Object.keys(meta?.propertyFileMapping ?? {}).length === 0 || remote && inactiveRootIndex(meta, role)),
   'LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE');
   const { source, build, deploy } = meta?.serviceManifest ?? {};
   // Nobody has recorded yet whether Railway shows the image here, so only a different one ends the start. The image that
@@ -148,16 +156,37 @@ function assertHostedManifest(meta, role, finished, sandboxId) {
   check(!finished || [deploy, ...(image ? [] : [build])].every(part => record(part) && Object.keys(part).length > 0), 'LIVE_VALIDATION_DEPLOYMENT_METADATA_INVALID'); // Nothing is built for an image.
   // Nobody knows how much Railway shows early in a build. Until it has finished, a value that is still missing is no
   // deviation, and only one that contradicts ends the start.
-  const missing = finished ? {} : { ...HOSTED_SERVICE_BUILDS[role], builder: 'DOCKERFILE', restartPolicyType: 'NEVER', numReplicas: 1 };
+  const missing = finished ? {} : { ...buildFor(role), builder: 'DOCKERFILE', restartPolicyType: 'NEVER', numReplicas: 1 };
   const actual = { ...missing, ...Object.fromEntries(Object.entries({ ...build, ...deploy, rootDirectory: meta?.rootDirectory }).filter(([, value]) => value !== undefined && value !== null)) };
-  check((image || actual.builder === 'DOCKERFILE') && matchesHostedBuild(HOSTED_SERVICE_BUILDS[role], actual), 'LIVE_VALIDATION_DEPLOYMENT_BUILD_INVALID');
+  check((image || actual.builder === 'DOCKERFILE') && matchesHostedBuild(buildFor(role), actual), 'LIVE_VALIDATION_DEPLOYMENT_BUILD_INVALID');
   const regions = Object.values(actual.multiRegionConfig ?? {}).filter(Boolean); // Railway may count the replicas there only.
   check(matchesHostedPolicy(actual) && (regions.length ? regions.length === 1 && regions[0].numReplicas === 1 : actual.numReplicas === 1), 'LIVE_VALIDATION_RUNTIME_POLICY_INVALID');
 }
-/** The token, the project and the environment have to be the reviewed ones, with exactly the reviewed services. */
-function assertHostedScope({ projectToken, project, environment, sandbox }, target, sandboxId) {
+/** A temporary, non-listening controller must prove its own running deployment before it can manage any role. */
+function assertControllerService(instances, target, controller) {
+  const { serviceId, deploymentId, controllerSha } = controller;
+  const items = instances.filter(item => item.serviceId === serviceId);
+  const item = items[0]; const live = item?.activeDeployments?.filter(d => !d.deploymentStopped);
+  const deployment = live?.[0]; const meta = deployment?.meta;
+  const limits = meta?.serviceManifest?.deploy?.limitOverride?.containers;
+  requireHosted(items.length === 1 && item.serviceName === CONTROLLER_NAME && item.environmentId === target.environmentId
+    && item.usesConfigAsCode === false && item.railwayConfigFile === '' && matchesHostedPolicy(item)
+    && matchesHostedBuild(buildFor('controller'), item) && matchesHostedSource(item.source, target, 'controller') && domainsOf(item).length === 0
+    && live.length === 1 && deployment.id === deploymentId && deployment.status === 'SUCCESS' && deployment.deploymentStopped === false
+    && deployment.projectId === target.projectId && deployment.environmentId === target.environmentId && deployment.serviceId === serviceId
+    && item.latestDeployment?.id === deploymentId && item.latestDeployment.status === 'SUCCESS'
+    && meta?.repo === target.repository && meta.commitHash === controllerSha && limits?.cpu === 1 && limits.memoryBytes === 1_000_000_000,
+  'LIVE_VALIDATION_CONTROLLER_IDENTITY_INVALID');
+  assertHostedManifest(meta, 'controller', true, controller);
+}
+/** The credential, the project and the environment have to be the reviewed ones, with exactly the reviewed services. */
+function assertHostedScope({ projectToken, project, environment, sandbox }, target, remote) {
   const check = requireHosted;
-  if (sandboxId) {
+  if (remote?.controller) {
+    check(projectToken === undefined && sandbox === undefined && !remote.sandboxId, 'LIVE_VALIDATION_CONTROLLER_IDENTITY_INVALID');
+    assertHostedSandboxTarget(target, project?.workspaceId, remote.controller.serviceId);
+  } else if (remote?.sandboxId) {
+    const { sandboxId } = remote;
     // No credential is delegated to this controller. Railway must independently confirm its exact isolated VM.
     check(projectToken === undefined && sandbox?.id === sandboxId && sandbox.environmentId === target.environmentId
       && sandbox.status === 'RUNNING' && sandbox.networkIsolation === 'ISOLATED' && sandbox.privateDomain === null
@@ -166,13 +195,16 @@ function assertHostedScope({ projectToken, project, environment, sandbox }, targ
     assertHostedSandboxTarget(target, project?.workspaceId, sandboxId);
   } else check(projectToken?.projectId === target.projectId && projectToken.environmentId === target.environmentId, 'LIVE_VALIDATION_RAILWAY_TOKEN_SCOPE_INVALID');
   const environments = nodes(project?.environments);
-  if (sandboxId) check(environments.length === 1 && environments[0].id === target.environmentId
+  if (remote) check(environments.length === 1 && environments[0].id === target.environmentId
     && environments[0].name === target.environmentName, 'LIVE_VALIDATION_SANDBOX_SCOPE_INVALID');
   check(project.id === target.projectId && project.name === target.projectName && !project.deletedAt && project.isPublic === false && environment?.id === target.environmentId
     && environment.name === target.environmentName && environment.projectId === target.projectId && !environment.deletedAt && environment.isEphemeral === false
     && environments.every(item => item.name !== 'production' || item.id !== target.environmentId), 'LIVE_VALIDATION_INVENTORY_TARGET_MISMATCH');
-  const instances = nodes(environment.serviceInstances);
-  check(instances.length === roles.length && instances.every(item => roleOf(target, item.serviceId) && item.serviceName === HOSTED_SERVICE_NAMES[roleOf(target, item.serviceId)]
+  const services = nodes(environment.serviceInstances);
+  if (remote?.controller) assertControllerService(services, target, remote.controller);
+  const instances = services.filter(item => !remote?.controller || item.serviceId !== remote.controller.serviceId);
+  check(instances.length === roles.length && new Set(instances.map(item => item.serviceId)).size === roles.length
+    && instances.every(item => roleOf(target, item.serviceId) && item.serviceName === HOSTED_SERVICE_NAMES[roleOf(target, item.serviceId)]
     && item.environmentId === target.environmentId), 'LIVE_VALIDATION_INVENTORY_SERVICES_INVALID');
   return instances;
 }
@@ -186,9 +218,9 @@ function assertHostedDeployments(instances, target, owned = {}) {
   }
 }
 /** Compare the complete environment with the target. Names, states and commands only, never the value of a variable. */
-function assertHostedInventory(data, tcp, { target, required, credential, owned = {}, sandboxId }) {
+function assertHostedInventory(data, tcp, { target, required, credential, owned = {}, remote }) {
   const check = (condition, code, field) => requireHosted(condition, code, field);
-  const instances = assertHostedScope(data, target, sandboxId);
+  const instances = assertHostedScope(data, target, remote);
   const { project, environment } = data;
   check(project.prDeploys === false && project.botPrEnvironments === false && nodes(environment.deploymentTriggers).length === 0, 'LIVE_VALIDATION_AUTODEPLOY_FORBIDDEN');
 
@@ -199,7 +231,15 @@ function assertHostedInventory(data, tcp, { target, required, credential, owned 
 
   const variables = nodes(environment.variables);
   check(variables.every(item => item.serviceId), 'LIVE_VALIDATION_INVENTORY_VARIABLE_FORBIDDEN', 'shared');
+  if (remote?.controller) check(variables.filter(item => item.serviceId === remote.controller.serviceId && item.name === CONTROLLER_SESSION).length === 1,
+    'LIVE_VALIDATION_CONTROLLER_IDENTITY_INVALID');
   for (const item of variables) {
+    if (remote?.controller && item.serviceId === remote.controller.serviceId) {
+      check(!item.isSealed && (item.name === CONTROLLER_SESSION || item.name === controllerMarker(remote.controller, target)
+        || item.name.startsWith('RAILWAY_') && !RAILWAY_SETTING.test(item.name)),
+        'LIVE_VALIDATION_INVENTORY_VARIABLE_FORBIDDEN', 'controller');
+      continue;
+    }
     const role = roleOf(target, item.serviceId);
     check(role && (item.name.startsWith('RAILWAY_') && !RAILWAY_SETTING.test(item.name) || HOSTED_SERVICE_VARIABLES[role].includes(item.name)), 'LIVE_VALIDATION_INVENTORY_VARIABLE_FORBIDDEN', role);
   }
@@ -246,21 +286,33 @@ export function assertHostedSandboxTarget({ projectId, environmentId, services, 
 }
 /** Direct OAuth management on the authenticated operator side. Never a fallback from a refused token. */
 export function createHostedSandboxOperator({ workspaceId, sandboxId, request, ...options }) {
+  return createBoundOperator({ workspaceId, sandboxId, request, ...options }, { sandboxId });
+}
+
+export function createHostedServiceOperator({ controller, ...options }) {
+  requireHosted(controller && Object.keys(controller).sort().join() === 'controllerSha,deploymentId,serviceId' && UUID.test(controller.deploymentId)
+    && !options.sandboxId && controller.controllerSha === options.controllerSha
+    && /^[a-f0-9]{40}$/u.test(controller.controllerSha) && !Object.values(options.target.services).includes(controller.serviceId),
+  'LIVE_VALIDATION_CONTROLLER_IDENTITY_INVALID');
+  return createBoundOperator(options, { controller });
+}
+
+function createBoundOperator({ workspaceId, request, ...options }, remote) {
   const target = validateHostedTarget(options.target);
-  assertHostedSandboxTarget(target, workspaceId, sandboxId);
+  assertHostedSandboxTarget(target, workspaceId, remote.controller?.serviceId ?? remote.sandboxId);
   requireHosted(options.credential === 'absent' && options.profile.rehearsalDriver === 'railway-python' && target.reviewedNotificationRuleIds?.length === 0,
     'LIVE_VALIDATION_SANDBOX_SCOPE_INVALID');
   const api = Object.freeze({ async send(name, variables) {
     requireHosted(['inventory', 'deployment', 'notificationRules', 'tcpProxies', 'variables', 'deploy', 'restart', 'stop', 'cancel'].includes(name),
       'LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN');
-    const action = name === 'inventory' ? 'sandboxInventory' : name;
-    return request(action, name === 'inventory' ? { ...variables, sandboxId } : variables);
+    if (name !== 'inventory') return request(name, variables);
+    return remote.controller ? request('controllerInventory', variables) : request('sandboxInventory', { ...variables, sandboxId: remote.sandboxId });
   } });
-  return railwayTopology({ ...options, target, api }, sandboxId);
+  return railwayTopology({ ...options, target, api }, remote);
 }
 
 export const createRailwayHostedTopology = options => railwayTopology(options);
-function railwayTopology({ api, target, profile, controllerSha, sourceSha256, candidateSha, credential, directory, sleep = delay, now = Date.now }, sandboxId) {
+function railwayTopology({ api, target, profile, controllerSha, sourceSha256, candidateSha, credential, directory, sleep = delay, now = Date.now }, remote) {
   const required = ['guard', 'ingress', 'candidate', ...(profile.infrastructure.postgres ? ['postgres'] : [])];
   const scope = { projectId: target.projectId, environmentId: target.environmentId };
   const file = path.join(directory, HOSTED_JOURNAL);
@@ -273,15 +325,17 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
   const readState = () => {
     const state = journal?.read() ?? JSON.parse(readFileSync(file, 'utf8'));
     requireHosted(state.resourcesSha256 === hostedResourcesSha256(target) && state.controllerSha === controllerSha
-      && (!sandboxId || state.inventory?.sandboxId === sandboxId && state.candidateSha === candidateSha), 'LIVE_VALIDATION_CLEANUP_STATE_INVALID');
+      && (!remote || state.candidateSha === candidateSha && Object.entries(remote).every(([name, value]) =>
+        state.inventory?.[name] && validationHash(state.inventory[name]) === validationHash(value))), 'LIVE_VALIDATION_CLEANUP_STATE_INVALID');
     return state;
   };
   const inspect = async owned => {
     const data = await api.send('inventory', scope);
     if (!journal) earlier = latestOf(data);
-    const tcp = await Promise.all(Object.values(target.services).map(async serviceId =>
+    const checkedServices = [...Object.values(target.services), ...(remote?.controller ? [remote.controller.serviceId] : [])];
+    const tcp = await Promise.all(checkedServices.map(async serviceId =>
       (await api.send('tcpProxies', { environmentId: target.environmentId, serviceId })).tcpProxies));
-    const inventory = assertHostedInventory(data, tcp, { target, required, credential, owned, sandboxId });
+    const inventory = assertHostedInventory(data, tcp, { target, required, credential, owned, remote });
     // Nothing may be deployed while a webhook could report it to somebody else. A rule of this project is refused. One
     // of the whole workspace needs a person who has looked at it: its kind is only in its full settings, next to the
     // address of a webhook, so those are not requested. If Railway does not let an environment token read the rules,
@@ -294,10 +348,10 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
       unreviewedNotificationRuleIds = notificationRules.map(rule => rule.id).filter(id => !reviewed?.includes(id));
       webhooks = unreviewedNotificationRuleIds.length ? 'UNREVIEWED' : reviewed ? 'NONE' : 'UNVERIFIED';
     } catch (error) {
-      if (sandboxId || error.code !== DENIED) throw error;
+      if (remote || error.code !== DENIED) throw error;
       webhooks = reviewed ? 'REVIEWED_BY_OPERATOR' : 'UNVERIFIED';
     }
-    const inspection = { ...inventory, webhooks, unreviewedNotificationRuleIds, ...(sandboxId ? { sandboxId } : {}) };
+    const inspection = { ...inventory, webhooks, unreviewedNotificationRuleIds, ...remote };
     // The refusal carries what was found, because a person has to see which rules to look at.
     if (['UNREVIEWED', 'UNVERIFIED'].includes(webhooks)) throw Object.assign(new HostedContractError('LIVE_VALIDATION_HOSTED_WEBHOOKS_UNVERIFIED'), { inspection });
     return inspection;
@@ -328,7 +382,7 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
     for (const deadline = now() + BUILD_TIMEOUT_MS; ; await sleep(5_000, undefined, { signal })) {
       const deployment = assertOwned((await api.send('deployment', { id })).deployment, role, id);
       const finished = deployment.status === 'SUCCESS' && deployment.deploymentStopped === false;
-      assertHostedManifest(deployment.meta, role, finished, sandboxId); // Also while it is built, so that cleanup can cancel it before it runs.
+      assertHostedManifest(deployment.meta, role, finished, remote); // Also while it is built, so that cleanup can cancel it before it runs.
       if (finished) {
         requireHosted(role === 'postgres' || deployment.meta?.commitHash === controllerSha, 'LIVE_VALIDATION_DEPLOYMENT_SHA_MISMATCH', role);
         return;
@@ -369,7 +423,7 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
     try {
       const data = await api.send('inventory', scope);
       latest = latestOf(data);
-      assertHostedDeployments(assertHostedScope(data, target, sandboxId), target);
+      assertHostedDeployments(assertHostedScope(data, target, remote), target);
     } catch (error) { failures.push(`environment:${hostedCode(error)}`); }
     // A reply that was lost can hide a deployment. It is not adopted, because nothing proves its owner. It can also
     // appear later. So it counts as settled once a newer deployment of its service has ended, for example because the
@@ -391,7 +445,7 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
      * build. Repeat it for a new controller commit.
      */
     async connect() {
-      requireHosted(!sandboxId, 'LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN');
+      requireHosted(!remote, 'LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN');
       const before = await api.send('inventory', scope); const known = latestOf(before);
       assertHostedDeployments(assertHostedScope(before, target), target);
       // With a repository, each pull request would get a copy of this environment.
@@ -419,7 +473,7 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
      * the ingress, and there runs what this run deployed. Nothing else matters, because everything else may have changed.
      */
     async assertOwnEntrance() {
-      const ingress = assertHostedScope(await api.send('inventory', scope), target, sandboxId).find(item => item.serviceId === target.services.ingress);
+      const ingress = assertHostedScope(await api.send('inventory', scope), target, remote).find(item => item.serviceId === target.services.ingress);
       const active = ingress.activeDeployments.filter(deployment => deployment.deploymentStopped !== true);
       requireHosted(hasOnlyReviewedDomain(ingress, target) && active.length === 1 && active[0].id === readState().deployments.ingress, 'LIVE_VALIDATION_HOSTED_ENTRANCE_NOT_OWNED');
     },
@@ -441,8 +495,8 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
     },
     async restart(role) {
       const id = readState().deployments[role];
-      if (sandboxId) {
-        requireHosted(role === 'guard' && readState().inventory.sandboxId === sandboxId, 'LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN');
+      if (remote) {
+        requireHosted(role === 'guard', 'LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN');
         await inspect(readState().deployments);
       }
       assertOwned((await api.send('deployment', { id })).deployment, role, id);
