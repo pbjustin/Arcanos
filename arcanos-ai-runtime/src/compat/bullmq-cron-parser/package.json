@@ -1,0 +1,10 @@
+{
+  "name": "@arcanos/bullmq-cron-parser",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "main": "index.cjs",
+  "dependencies": {
+    "cron-parser": "5.10.1"
+  }
+}

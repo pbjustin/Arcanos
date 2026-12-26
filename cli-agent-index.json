@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T07:48:28.290Z",
+  "generatedAt": "2026-12-26T03:46:45.843Z",
   "scopes": [
     {
       "scope": "clients",
@@ -412,6 +412,9 @@
           "relativePath": "daemon-python/arcanos/ptt_indicator.py"
         },
         {
+          "relativePath": "daemon-python/arcanos/ptt_tray.py"
+        },
+        {
           "relativePath": "daemon-python/arcanos/push_to_talk.py"
         },
         {
@@ -748,6 +751,9 @@
           "relativePath": "daemon-python/tests/test_protocol_runtime_remote_tools.py"
         },
         {
+          "relativePath": "daemon-python/tests/test_ptt_indicator.py"
+        },
+        {
           "relativePath": "daemon-python/tests/test_purpose_bound_credential_isolation.py"
         },
         {
@@ -782,6 +788,9 @@
         },
         {
           "relativePath": "daemon-python/tests/test_telemetry_sanitization.py"
+        },
+        {
+          "relativePath": "daemon-python/tests/test_vision_capture.py"
         },
         {
           "relativePath": "daemon-python/tests/test_voice_boundary.py"
