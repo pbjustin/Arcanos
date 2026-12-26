@@ -17,6 +17,16 @@ def isolate_local_action_storage(monkeypatch, tmp_path):
     monkeypatch.setattr(Config, "PATCH_BACKUP_DIR", tmp_path / "patch_backups")
 
 
+@pytest.fixture(autouse=True)
+def legacy_routing_mode(monkeypatch):
+    """Describe the modes that keep local inference unless a test selects the Core client.
+
+    These suites predate the Core client and relied on `hybrid` being the default.
+    """
+    monkeypatch.setattr(Config, "BACKEND_ROUTING_MODE", "hybrid")
+    monkeypatch.setattr(Config, "AGENTIC_ENABLED", True)
+
+
 @pytest.fixture
 def mock_cli_instance():
     """Create a mock CLI instance with required attributes."""

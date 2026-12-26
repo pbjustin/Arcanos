@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T07:48:28.290Z",
+  "generatedAt": "2026-12-26T08:06:49.943Z",
   "scopes": [
     {
       "scope": "clients",
@@ -214,6 +214,9 @@
           "relativePath": "daemon-python/arcanos/cli/context.py"
         },
         {
+          "relativePath": "daemon-python/arcanos/cli/conversation_failures.py"
+        },
+        {
           "relativePath": "daemon-python/arcanos/cli/conversation_recovery.py"
         },
         {
@@ -410,6 +413,9 @@
         },
         {
           "relativePath": "daemon-python/arcanos/ptt_indicator.py"
+        },
+        {
+          "relativePath": "daemon-python/arcanos/ptt_tray.py"
         },
         {
           "relativePath": "daemon-python/arcanos/push_to_talk.py"
@@ -667,6 +673,12 @@
           "relativePath": "daemon-python/tests/test_conversation_recovery_fixture.py"
         },
         {
+          "relativePath": "daemon-python/tests/test_core_client.py"
+        },
+        {
+          "relativePath": "daemon-python/tests/test_core_request_delivery.py"
+        },
+        {
           "relativePath": "daemon-python/tests/test_credential_bootstrap_backend_auth.py"
         },
         {
@@ -748,6 +760,9 @@
           "relativePath": "daemon-python/tests/test_protocol_runtime_remote_tools.py"
         },
         {
+          "relativePath": "daemon-python/tests/test_ptt_indicator.py"
+        },
+        {
           "relativePath": "daemon-python/tests/test_purpose_bound_credential_isolation.py"
         },
         {
@@ -782,6 +797,9 @@
         },
         {
           "relativePath": "daemon-python/tests/test_telemetry_sanitization.py"
+        },
+        {
+          "relativePath": "daemon-python/tests/test_vision_capture.py"
         },
         {
           "relativePath": "daemon-python/tests/test_voice_boundary.py"
@@ -998,6 +1016,9 @@
         },
         {
           "relativePath": "tests/fixtures/conversation_recovery_multiprocess.py"
+        },
+        {
+          "relativePath": "tests/fixtures/daemon_core_client.py"
         },
         {
           "relativePath": "tests/fixtures/daemon_registry_client.py"

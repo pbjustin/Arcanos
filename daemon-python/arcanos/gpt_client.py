@@ -64,6 +64,28 @@ def _no_network_if_mock(kind: str):
     return decorator
 
 
+class DeferredGPTClient:
+    """Stand in for the provider client where inference belongs to the backend.
+
+    Starting needs no key and builds no provider client. Conversation is refused here, so
+    no code path can answer locally by accident. Explicit media commands still work when an
+    operator has configured a local key.
+    """
+
+    is_mock = False
+
+    def ask(self, *_args: Any, **_kwargs: Any) -> tuple[str, int, float]:
+        raise RuntimeError("Local conversation is disabled because this client uses backend inference only.")
+
+    ask_stream = ask
+
+    def ask_with_vision(self, *args: Any, **kwargs: Any) -> tuple[str, int, float]:
+        return GPTClient().ask_with_vision(*args, **kwargs)
+
+    def transcribe_audio(self, *args: Any, **kwargs: Any) -> str:
+        return GPTClient().transcribe_audio(*args, **kwargs)
+
+
 class GPTClient:
     """OpenAI API client with built-in rate limiting and error handling"""
 

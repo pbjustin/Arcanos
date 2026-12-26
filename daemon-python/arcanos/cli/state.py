@@ -56,6 +56,14 @@ def append_activity(cli: "ArcanosCLI", kind: str, detail: str) -> None:
         )
 
 
+def clear_question_text(cli: "ArcanosCLI") -> None:
+    """Remove what was asked from the activity log, but keep that and when something was asked."""
+    with cli._activity_lock:
+        for entry in cli._activity:
+            if entry["kind"] == "ask":
+                entry["detail"] = ""
+
+
 def set_trust_state(cli: "ArcanosCLI", new_state: TrustState) -> None:
     """
     Purpose: Update trust state and emit audit records on state transitions.
@@ -278,6 +286,7 @@ __all__ = [
     "append_activity",
     "apply_registry_cache",
     "build_system_prompt",
+    "clear_question_text",
     "get_backend_block",
     "get_backend_connection_status",
     "hydrate_session_from_backend_state",

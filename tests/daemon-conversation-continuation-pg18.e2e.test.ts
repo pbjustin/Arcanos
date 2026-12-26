@@ -609,8 +609,19 @@ withDatabase('the real retention cleanup expires and later compacts only eligibl
   } finally { await stop(runtime.server); }
 });
 
-nativeWithDatabase.each(['immediate', 'automatic', 'restart', 'backend_restart'] as const)(
-  'native CLI traverses real app and PostgreSQL with %s delivery', async mode => {
+const deliveries = ['immediate', 'automatic', 'restart', 'backend_restart'] as const;
+nativeWithDatabase.each([
+  ...deliveries.map(mode => [mode, 'backend mode', '/gpt/arcanos-daemon', {}] as const),
+  // The first-party client: shipped routing default and no provider key.
+  ...deliveries.map(mode => [mode, 'the Core client', '/gpt/arcanos-core',
+    { BACKEND_ROUTING_MODE: '', OPENAI_API_KEY: '', OPENAI_BASE_URL: '' }] as const),
+])(
+  'native CLI traverses real app and PostgreSQL with %s delivery in %s', async (mode, _client, conversationPath, clientEnv) => {
+    const label = conversationPath.endsWith('-core') ? mode + '-core' : mode;
+    // A restart case answers only after the first console has exited, which can outlast the default route deadline.
+    const routeDeadline = process.env.GPT_ROUTE_HARD_TIMEOUT_MS;
+    if (mode === 'restart' || mode === 'backend_restart') process.env.GPT_ROUTE_HARD_TIMEOUT_MS = '60000';
+    const extraEnv = { CONVERSATION_RECOVERY_ENABLED: 'true', BACKEND_FALLBACK_TO_LOCAL: 'false', ...clientEnv };
     providerCompletion = mode === 'immediate' ? Promise.resolve() : new Promise<void>(resolve => { releaseProvider = resolve; });
     const runtime = serve({ releaseOnRead: mode !== 'restart' && mode !== 'backend_restart' });
     const sandbox = mkdtempSync(path.join(tmpdir(), 'arcanos-native-pg18-'));
@@ -622,7 +633,7 @@ nativeWithDatabase.each(['immediate', 'automatic', 'restart', 'backend_restart']
       const baseUrl = await listening(runtime.server);
       let receipt;
       if (mode === 'restart' || mode === 'backend_restart') {
-        const pending = await nativeCli(sandbox, baseUrl, mode + '-before', { persistentProfile: 'postgres', steps: [{ input: 'what can u do?' }, { input: '/exit' }] });
+        const pending = await nativeCli(sandbox, baseUrl, label + '-before', { extraEnv, persistentProfile: 'postgres', steps: [{ input: 'what can u do?' }, { input: '/exit' }] });
         expect(pending.history).toHaveLength(0);
         expect(runtime.coordinates).toHaveLength(1);
         expect(containsPlaintextCapability(sandbox, runtime.coordinates[0].capability)).toBe(false);
@@ -665,9 +676,9 @@ nativeWithDatabase.each(['immediate', 'automatic', 'restart', 'backend_restart']
           });
           expect(childPid).not.toBe(process.pid);
         }
-        receipt = await nativeCli(sandbox, baseUrl, mode + '-after', { persistentProfile: 'postgres', steps: [{ input: '/exit', waitForText: answer }] });
+        receipt = await nativeCli(sandbox, baseUrl, label + '-after', { extraEnv, persistentProfile: 'postgres', steps: [{ input: '/exit', waitForText: answer }] });
         const reads = runtime.observed.filter(row => row.path.startsWith('/jobs/')).length;
-        const replay = await nativeCli(sandbox, baseUrl, mode + '-replay', { persistentProfile: 'postgres', steps: [{ input: '/exit' }] });
+        const replay = await nativeCli(sandbox, baseUrl, label + '-replay', { extraEnv, persistentProfile: 'postgres', steps: [{ input: '/exit' }] });
         expect(replay.history).toHaveLength(1);
         expect(runtime.observed.filter(row => row.path.startsWith('/jobs/'))).toHaveLength(reads);
         if (child) {
@@ -680,7 +691,7 @@ nativeWithDatabase.each(['immediate', 'automatic', 'restart', 'backend_restart']
           expect(childCounters).toEqual(expect.objectContaining({ generationRequests: 0, providerCalls: 0, resultReads: 1 }));
         }
       } else {
-        receipt = await nativeCli(sandbox, baseUrl, mode, { persistentProfile: 'postgres', steps: [
+        receipt = await nativeCli(sandbox, baseUrl, label, { extraEnv, persistentProfile: 'postgres', steps: [
           { input: 'what can u do?' }, { input: '/exit', waitForText: answer },
         ] });
       }
@@ -707,7 +718,7 @@ nativeWithDatabase.each(['immediate', 'automatic', 'restart', 'backend_restart']
       expect(receipt.rendered_terminal).toContain(answer);
       expect(receipt.audits.filter((row: { event: string }) => row.event === 'execute_success')).toHaveLength(1);
       expect(runtime.observed.filter(row => row.method === 'POST')).toEqual([
-        expect.objectContaining({ path: '/gpt/arcanos-daemon', status: mode === 'immediate' ? 200 : 202 }),
+        expect.objectContaining({ path: conversationPath, status: mode === 'immediate' ? 200 : 202 }),
       ]);
       expect(responsesCreate).toHaveBeenCalledTimes(1);
       expect(await Promise.all(runtime.visibility)).toEqual(mode === 'immediate' ? [] : [true]);
@@ -721,12 +732,16 @@ nativeWithDatabase.each(['immediate', 'automatic', 'restart', 'backend_restart']
         expect(JSON.stringify(receipt)).not.toContain(handle.capability);
         expect(JSON.stringify(persisted.rows)).not.toContain(handle.capability);
       }
-      writeFileSync(path.resolve('tmp/full-system-postgres', mode + '-counters.json'), JSON.stringify({
+      writeFileSync(path.resolve('tmp/full-system-postgres', label + '-counters.json'), JSON.stringify({
         actualPostgres: true, actualCreateApp: true, migrationAppliedTwice: true,
         generationPosts: runtime.observed.filter(row => row.method === 'POST').length,
         providerCalls: responsesCreate.mock.calls.length, jobRows: persisted.rowCount,
         acceptedCommitVisible: await Promise.all(runtime.visibility), childPid, childCounters, observed: runtime.observed,
       }, null, 2));
-    } finally { releaseProvider(); if (child && child.exitCode === null) child.kill(); if (!serverStopped) await stop(runtime.server); rmSync(sandbox, { recursive: true, force: true }); }
+    } finally {
+      if (routeDeadline === undefined) delete process.env.GPT_ROUTE_HARD_TIMEOUT_MS; else process.env.GPT_ROUTE_HARD_TIMEOUT_MS = routeDeadline;
+      releaseProvider(); if (child && child.exitCode === null) child.kill(); if (!serverStopped) await stop(runtime.server);
+      rmSync(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
   }, 100_000,
 );

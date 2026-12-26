@@ -34,6 +34,10 @@ class BackendRequestError(RuntimeError):
     confirmation_challenge_id: Optional[str] = None
     pending_actions: Optional[list[Mapping[str, Any]]] = None
     continuation: Optional[BackendChatContinuation] = field(default=None, repr=False, compare=False)
+    # Why finished work is not an answer: incomplete, withheld, oversized, unreadable, session_limit,
+    # timed_out, placeholder, diverted or missing. `not_sent` means that no connection was made.
+    reason: Optional[str] = None
+    request_id: Optional[str] = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         # //audit assumption: exception message should be initialized; risk: missing error context; invariant: message stored; strategy: init base class.
@@ -51,6 +55,10 @@ class BackendResponse(Generic[T]):
     ok: bool
     value: Optional[T] = None
     error: Optional[BackendRequestError] = None
+    # The backend's headers say it answered on a reduced path after running short of time.
+    degraded: bool = False
+    # They also say when it chose a durable job for the request, whoever asked for one.
+    job_planned: bool = False
 
 
 @dataclass(frozen=True)
@@ -67,6 +75,8 @@ class BackendChatResult:
     model: str
     presentation: Optional[str] = None
     continuation_expires_at: Optional[float] = None
+    # Approved text that the backend itself marked as shortened or reduced.
+    incomplete: bool = False
 
 
 @dataclass(frozen=True)

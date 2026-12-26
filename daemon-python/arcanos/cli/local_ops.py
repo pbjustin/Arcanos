@@ -5,18 +5,29 @@ Local GPT/vision/audio operations and multimodal command handlers.
 from __future__ import annotations
 
 import uuid
-from dataclasses import asdict
+from dataclasses import replace
 from typing import Optional, TYPE_CHECKING
 
 from ..cli_intents import truncate_for_tts
+from ..cli_midlayer import translate
 from ..config import Config
-from ..gpt_client import GPT4O_MINI_INPUT_COST, GPT4O_MINI_OUTPUT_COST
+from ..gpt_client import DeferredGPTClient, GPT4O_MINI_INPUT_COST, GPT4O_MINI_OUTPUT_COST
 from ..media_routing import parse_vision_route_args, parse_voice_route_args
+from ..openai.unified_client import has_valid_api_key
 from . import backend_ops, ui_ops
 from .context import ConversationResult
+from .conversation_failures import describe_result
 
 if TYPE_CHECKING:
     from .cli import ArcanosCLI
+
+
+def _missing_local_provider(cli: "ArcanosCLI", command: str, backend_setting: str) -> Optional[str]:
+    """Explain why a local media command cannot run, before it captures a screen or a microphone."""
+    if not isinstance(getattr(cli, "gpt_client", None), DeferredGPTClient) or has_valid_api_key(Config):
+        return None
+    alternative = f"Set {backend_setting}=true to use the backend, or OPENAI_API_KEY" if backend_setting else "Set OPENAI_API_KEY"
+    return f"{command} needs a local OpenAI key. {alternative} to use a local model."
 
 
 def perform_local_conversation(cli: "ArcanosCLI", message: str) -> Optional[ConversationResult]:
@@ -110,10 +121,17 @@ def handle_see(cli: "ArcanosCLI", args: list[str], return_result: bool = False) 
     route_decision = parse_vision_route_args(args, Config.BACKEND_VISION_ENABLED)
     result: Optional[ConversationResult] = None
 
+    if not route_decision.use_backend:
+        missing = _missing_local_provider(cli, "/see", "BACKEND_VISION_ENABLED")
+        if missing:
+            if not return_result:
+                cli.console.print(missing, style="yellow", markup=False)
+            return {"ok": False, "error": missing} if return_result else None
+
     if route_decision.use_backend:
         result = backend_ops.perform_backend_vision(cli, route_decision.use_camera)
         if result is None:
-            if Config.BACKEND_FALLBACK_TO_LOCAL:
+            if Config.local_fallback_allowed():
                 if not return_result:
                     cli.console.print("[yellow]Backend unavailable; falling back to local vision.[/yellow]")
             else:
@@ -168,7 +186,11 @@ def handle_see(cli: "ArcanosCLI", args: list[str], return_result: bool = False) 
     backend_ops.send_backend_update(cli, "vision_usage", update_payload)
 
     if return_result:
-        return {"ok": True, **asdict(result)}
+        # A structured caller gets the text that the console would show, or the withheld state.
+        approved, show = translate(
+            " ".join(args), result.response_text, source="backend", presentation=getattr(result, "presentation", None),
+        )
+        return describe_result(replace(result, response_text=approved, withheld=not show and bool(result.response_text.strip())))
 
     if Config.SPEAK_RESPONSES:
         truncated = truncate_for_tts(response_for_user or "")
@@ -194,6 +216,11 @@ def handle_voice(cli: "ArcanosCLI", args: list[str]) -> None:
         return
 
     route_decision = parse_voice_route_args(args, Config.BACKEND_TRANSCRIBE_ENABLED)
+    if not route_decision.use_backend:
+        missing = _missing_local_provider(cli, "/voice", "BACKEND_TRANSCRIBE_ENABLED")
+        if missing:
+            cli.console.print(missing, style="yellow", markup=False)
+            return
     audio = cli.audio.capture_microphone_audio(timeout=5, phrase_time_limit=10)
     if not audio:
         cli.console.print("[yellow]No speech detected.[/yellow]")
@@ -206,7 +233,7 @@ def handle_voice(cli: "ArcanosCLI", args: list[str]) -> None:
     if route_decision.use_backend:
         text = backend_ops.perform_backend_transcription(cli, audio)
         if text is None:
-            if Config.BACKEND_FALLBACK_TO_LOCAL:
+            if Config.local_fallback_allowed():
                 cli.console.print("[yellow]Backend unavailable; falling back to local transcription.[/yellow]")
             else:
                 cli.console.print("[red]Backend transcription unavailable.[/red]")
@@ -246,6 +273,11 @@ def handle_ptt(cli: "ArcanosCLI") -> None:
 
     if not cli.ptt_manager:
         cli.console.print("[red]? PTT manager not initialized[/red]")
+        return
+
+    missing = _missing_local_provider(cli, "Push-to-talk", "")
+    if missing:
+        cli.console.print(missing, style="yellow", markup=False)
         return
 
     cli.console.print("[green]? Starting Push-to-Talk mode...[/green]")

@@ -4,24 +4,12 @@ Screen capture and camera integration with GPT-4o Vision.
 """
 
 import base64
-from io import BytesIO
-from pathlib import Path
+from datetime import datetime
+from sys import platform
 from typing import Optional, Tuple
 
-# `cv2` (OpenCV) is optional — if it's not installed, set to None and
-# provide a helpful error when camera capture is attempted.
-cv2 = None
-try:
-    from PIL import Image
-except ModuleNotFoundError:
-    Image = None
 from .config import Config
 from .error_handler import handle_errors
-
-try:
-    import pyautogui
-except ModuleNotFoundError:
-    pyautogui = None
 
 
 class VisionSystem:
@@ -37,149 +25,71 @@ class VisionSystem:
         self.screenshot_dir = Config.SCREENSHOT_DIR
         self.screenshot_dir.mkdir(parents=True, exist_ok=True)
 
-    def _encode_cv2_image(self, frame_rgb, frame_bgr, save: bool, prefix: str) -> str:
-        max_size = 2000
-        height, width = frame_rgb.shape[:2]
-        if max(width, height) > max_size:
-            ratio = max_size / max(width, height)
-            new_size = (int(width * ratio), int(height * ratio))
-            frame_rgb = cv2.resize(frame_rgb, new_size, interpolation=cv2.INTER_LANCZOS4)
-            frame_bgr = cv2.resize(frame_bgr, new_size, interpolation=cv2.INTER_LANCZOS4)
+    def _encode_cv2_image(self, frame_bgr, save: bool, prefix: str) -> str:
+        """Encode once so the optional saved file matches the pixels sent for analysis."""
+        import cv2
 
-        if save:
-            from datetime import datetime
-            filename = f"{prefix}{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
-            filepath = self.screenshot_dir / filename
-            cv2.imwrite(str(filepath), frame_bgr)
+        height, width = frame_bgr.shape[:2]
+        longest = max(width, height)
+        if longest > 2000:
+            size = tuple(max(1, dim * 2000 // longest) for dim in (width, height))
+            frame_bgr = cv2.resize(frame_bgr, size, interpolation=cv2.INTER_LANCZOS4)
 
-        success, buffer = cv2.imencode(".png", frame_rgb)
-        if not success:
+        success, buffer = cv2.imencode(".png", frame_bgr)
+        if not success or buffer is None or not buffer.size:
             raise RuntimeError("Failed to encode image to PNG.")
 
-        return base64.b64encode(buffer.tobytes()).decode("utf-8")
+        png = buffer.tobytes()
+        if save:
+            filename = f"{prefix}{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
+            (self.screenshot_dir / filename).write_bytes(png)
+        return base64.b64encode(png).decode("ascii")
 
     @handle_errors("capturing screenshot")
     def capture_screenshot(self, save: bool = True) -> Optional[str]:
-        """
-        Capture screenshot and return base64 encoded image
-        Args:
-            save: Whether to save screenshot to disk
-        Returns:
-            Base64 encoded PNG image or None on error
-        """
-        # Take screenshot (prefer pyautogui, fallback to PIL.ImageGrab)
-        screenshot = None
-        if pyautogui is not None:
-            try:
-                screenshot = pyautogui.screenshot()
-            except Exception:
-                screenshot = None
+        """Capture the primary display as a base64 PNG, or return None on error."""
+        try:
+            import cv2
+            import mss
+            import numpy as np
+        except ImportError as exc:
+            raise RuntimeError("Screen capture requires MSS, NumPy and OpenCV.") from exc
 
-        if screenshot is None:
-            try:
-                from PIL import ImageGrab
-            except Exception as exc:
-                raise RuntimeError(
-                    "Screenshot capture requires pyautogui or Pillow ImageGrab."
-                ) from exc
-            try:
-                screenshot = ImageGrab.grab()
-            except Exception as exc:
-                raise RuntimeError(
-                    "Failed to capture screenshot. Install pyautogui or run in a GUI session."
-                ) from exc
+        try:
+            capture = mss.MSS()
+        except (mss.ScreenShotError, OSError) as exc:
+            # Some X11 desktops provide Xlib without the full set of XCB libraries.
+            # Only retry initialization. A denied or failed grab must stay failed.
+            if platform != "linux" or "libxcb" not in str(exc).lower():
+                raise
+            capture = mss.MSS(backend="xlib")
 
-        # Convert to RGB (remove alpha channel if present)
-        if screenshot.mode == 'RGBA':
-            screenshot = screenshot.convert('RGB')
-
-        # Resize if too large (max 2000px on longest side)
-        max_size = 2000
-        if max(screenshot.size) > max_size:
-            ratio = max_size / max(screenshot.size)
-            new_size = tuple(int(dim * ratio) for dim in screenshot.size)
-            screenshot = screenshot.resize(new_size, Image.Resampling.LANCZOS)
-
-        # Save to disk if requested
-        if save:
-            from datetime import datetime
-            filename = f"screenshot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
-            filepath = self.screenshot_dir / filename
-            screenshot.save(filepath)
-
-        # Convert to base64
-        buffer = BytesIO()
-        screenshot.save(buffer, format='PNG')
-        img_bytes = buffer.getvalue()
-        img_base64 = base64.b64encode(img_bytes).decode('utf-8')
-
-        return img_base64
+        with capture as screen:
+            # MSS supplies BGRA. Its alpha byte can be undefined even on opaque displays.
+            pixels = np.asarray(screen.grab(screen.primary_monitor))
+            frame = cv2.cvtColor(pixels, cv2.COLOR_BGRA2BGR)
+        return self._encode_cv2_image(frame, save, "screenshot_")
 
     @handle_errors("capturing from camera")
     def capture_camera(self, camera_index: int = 0, save: bool = True) -> Optional[str]:
-        """
-        Capture image from webcam and return base64 encoded image
-        Args:
-            camera_index: Camera device index (usually 0 for default)
-            save: Whether to save image to disk
-        Returns:
-            Base64 encoded PNG image or None on error
-        """
-        # Require OpenCV for camera capture (lazy import)
-        global cv2
-        if cv2 is None:
-            try:
-                import importlib
-                cv2 = importlib.import_module("cv2")
-            except ModuleNotFoundError:
-                raise RuntimeError(
-                    "OpenCV (cv2) is not installed. Install it with: `pip install opencv-python`. "
-                    "Alternatively, use `see_screen()` to analyze your screen without a webcam."
-                )
+        """Capture one camera frame as a base64 PNG, or return None on error."""
+        try:
+            import cv2
+        except ImportError as exc:
+            raise RuntimeError("Camera capture requires OpenCV.") from exc
 
-        # Open camera
-        cap = cv2.VideoCapture(camera_index)
+        camera = cv2.VideoCapture(camera_index)
+        try:
+            if not camera.isOpened():
+                raise RuntimeError("Could not open camera. Make sure webcam is connected.")
+            captured, frame = camera.read()
+            if not captured or frame is None:
+                raise RuntimeError("Failed to capture image from camera.")
+        finally:
+            camera.release()
 
-        if not cap.isOpened():
-            raise RuntimeError("Could not open camera. Make sure webcam is connected.")
-
-        # Capture frame
-        ret, frame = cap.read()
-        cap.release()
-
-        if not ret:
-            raise RuntimeError("Failed to capture image from camera.")
-
-        # Convert BGR to RGB
-        frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-
-        if Image is None:
-            return self._encode_cv2_image(frame_rgb, frame, save, "camera_")
-
-        # Convert to PIL Image
-        image = Image.fromarray(frame_rgb)
-
-        # Resize if too large
-        max_size = 2000
-        if max(image.size) > max_size:
-            ratio = max_size / max(image.size)
-            new_size = tuple(int(dim * ratio) for dim in image.size)
-            image = image.resize(new_size, Image.Resampling.LANCZOS)
-
-        # Save to disk if requested
-        if save:
-            from datetime import datetime
-            filename = f"camera_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
-            filepath = self.screenshot_dir / filename
-            image.save(filepath)
-
-        # Convert to base64
-        buffer = BytesIO()
-        image.save(buffer, format='PNG')
-        img_bytes = buffer.getvalue()
-        img_base64 = base64.b64encode(img_bytes).decode('utf-8')
-
-        return img_base64
+        # VideoCapture and imencode both use BGR.
+        return self._encode_cv2_image(frame, save, "camera_")
 
     @handle_errors("analyzing image with vision")
     def analyze_image(

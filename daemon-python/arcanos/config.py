@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
+from .backend_auth_client import validate_backend_url
 from .env import (
     bootstrap_runtime_env,
     get_env,
@@ -245,6 +246,11 @@ def get_debug_server_token() -> Optional[str]:
 
 _DEBUG_LOG_PATH_OVERRIDE = get_env_path("DEBUG_LOG_PATH")
 
+# The first-party Core client: every ordinary conversation goes to ARCANOS Core and
+# inference is backend-only. Local inference requires choosing another mode explicitly.
+CORE_ROUTING_MODE = "core"
+_ROUTING_MODE = (get_env("BACKEND_ROUTING_MODE") or CORE_ROUTING_MODE).strip().lower()
+
 
 class Config:
     """Central configuration for ARCANOS daemon"""
@@ -254,7 +260,7 @@ class Config:
     ENV_PATHS: list[Path] = ENV_PATHS
 
     # ============================================
-    # Required Settings
+    # Local Provider (required only by modes that run local inference)
     # ============================================
     OPENAI_API_KEY: str = get_env("OPENAI_API_KEY", "") or ""
 
@@ -277,7 +283,9 @@ class Config:
     # ============================================
     # Agentic Coding Assistant Settings
     # ============================================
-    AGENTIC_ENABLED: bool = get_env_bool("AGENTIC_ENABLED", True)
+    # Unset leaves the coding loop out of Core conversations, where a code example in an
+    # answer must not start approval prompts or follow-up generation by itself.
+    AGENTIC_ENABLED: bool = get_env_bool("AGENTIC_ENABLED", _ROUTING_MODE != CORE_ROUTING_MODE)
     AGENT_MAX_STEPS: int = get_env_int("AGENT_MAX_STEPS", 6)
 
     REPO_INDEX_ENABLED: bool = get_env_bool("REPO_INDEX_ENABLED", True)
@@ -306,7 +314,7 @@ class Config:
     BACKEND_JWT_SECRET: Optional[str] = get_env("BACKEND_JWT_SECRET") or None
     BACKEND_JWT_PUBLIC_KEY: Optional[str] = get_env("BACKEND_JWT_PUBLIC_KEY") or None
     BACKEND_JWT_JWKS_URL: Optional[str] = get_env("BACKEND_JWT_JWKS_URL") or None
-    BACKEND_ROUTING_MODE: str = (get_env("BACKEND_ROUTING_MODE", "hybrid") or "hybrid").lower()
+    BACKEND_ROUTING_MODE: str = _ROUTING_MODE
     # //audit assumption: prefixes are comma-separated; risk: empty tokens; invariant: trimmed list; strategy: strip and filter.
     BACKEND_DEEP_PREFIXES: list[str] = [
         prefix.strip()
@@ -437,7 +445,8 @@ class Config:
     # ============================================
     COLOR_SCHEME: str = get_env("COLOR_SCHEME", "dark") or "dark"
     SHOW_WELCOME: bool = get_env_bool("SHOW_WELCOME", True)
-    SHOW_STATS: bool = get_env_bool("SHOW_STATS", True)
+    # The backend reports no cost, so a table after each Core answer would show an unsupported total.
+    SHOW_STATS: bool = get_env_bool("SHOW_STATS", _ROUTING_MODE != CORE_ROUTING_MODE)
 
     # ============================================
     # Version & Update checker
@@ -486,6 +495,23 @@ class Config:
     OPENAI_BASE_URL: Optional[str] = get_env("OPENAI_BASE_URL") or get_env("OPENAI_API_BASE_URL") or get_env("OPENAI_API_BASE") or None
 
     @classmethod
+    def is_core_client(cls) -> bool:
+        """Report whether ordinary conversation belongs exclusively to ARCANOS Core."""
+        return cls.BACKEND_ROUTING_MODE == CORE_ROUTING_MODE
+
+    @classmethod
+    def local_fallback_allowed(cls) -> bool:
+        """The Core client reports a backend failure; it never substitutes local inference."""
+        return cls.BACKEND_FALLBACK_TO_LOCAL and not cls.is_core_client()
+
+    @classmethod
+    def requires_local_provider(cls) -> bool:
+        """Backend-only modes start without a local OpenAI key. A mistyped mode is reported before any key is asked for."""
+        return cls.BACKEND_ROUTING_MODE in ("local", "hybrid") or (
+            cls.BACKEND_ROUTING_MODE == "backend" and cls.BACKEND_FALLBACK_TO_LOCAL
+        )
+
+    @classmethod
     def validate(cls) -> tuple[bool, list[str]]:
         """
         Validate configuration and return (is_valid, errors)
@@ -493,7 +519,7 @@ class Config:
         errors = []
 
         # Check required settings
-        if not cls.OPENAI_API_KEY or cls.OPENAI_API_KEY == "":
+        if cls.requires_local_provider() and not cls.OPENAI_API_KEY:
             errors.append("OPENAI_API_KEY is required. Get one from https://platform.openai.com/api-keys")
 
         # Validate rate limits
@@ -505,9 +531,9 @@ class Config:
             errors.append("MAX_COST_PER_DAY must be at least 0.01")
 
         # Validate backend settings
-        if cls.BACKEND_ROUTING_MODE not in {"local", "backend", "hybrid"}:
+        if cls.BACKEND_ROUTING_MODE not in {CORE_ROUTING_MODE, "local", "backend", "hybrid"}:
             # //audit assumption: routing mode should be valid; risk: invalid routing; invariant: allowed values; strategy: add error.
-            errors.append("BACKEND_ROUTING_MODE must be one of: local, backend, hybrid")
+            errors.append("BACKEND_ROUTING_MODE must be one of: core, local, backend, hybrid")
         if cls.BACKEND_REQUEST_TIMEOUT < 1:
             # //audit assumption: backend timeout positive; risk: invalid timeout; invariant: >=1; strategy: add error.
             errors.append("BACKEND_REQUEST_TIMEOUT must be at least 1 second")
@@ -586,3 +612,39 @@ def validate_required_config(exit_on_error: bool = True) -> bool:
         return False
     
     return True
+
+
+def validate_core_client_config(exit_on_error: bool = True, *, conversation: bool = True) -> bool:
+    """
+    Purpose: Check what the Core client needs before it can hold a conversation.
+    Inputs/Outputs: exit flag and whether questions follow; returns whether the connection settings are usable.
+    Edge cases: Other modes pass unchecked. Values are never printed, only setting names. A status read and the
+    local agent have credentials of their own, so they start without the one for conversation.
+    """
+    if not Config.is_core_client():
+        return True
+
+    errors = []
+    if not Config.BACKEND_URL:
+        errors.append("BACKEND_URL is not set. It is the address of your ARCANOS backend.")
+    else:
+        try:
+            validate_backend_url(Config.BACKEND_URL, Config.BACKEND_ALLOW_HTTP)
+        except ValueError:
+            errors.append("BACKEND_URL must name your backend with a valid HTTPS address or a local development URL.")
+    if conversation and not (Config.BACKEND_TOKEN or Config.BACKEND_ALLOW_GPT_ID_AUTH or Config.LOCAL_AGENT_ENABLED):
+        errors.append("BACKEND_TOKEN is not set. It is the credential your backend issued for this client.")
+    elif conversation and Config.BACKEND_TOKEN and re.fullmatch(r"[\x20-\x7e]+", Config.BACKEND_TOKEN) is None:
+        errors.append("BACKEND_TOKEN contains a character that cannot be sent, such as a curly quote. Copy it again.")
+    if not errors:
+        return True
+
+    print("Invalid configuration: the ARCANOS Core client cannot start.")
+    for error in errors:
+        print(f"  - {error}")
+    print(f"Edit {Config.ENV_PATH}, then start again.")
+    print("To use a local OpenAI model instead, set OPENAI_API_KEY and BACKEND_ROUTING_MODE=local, "
+          "and leave BACKEND_URL, SERVER_URL and ARCANOS_BACKEND_URL unset.")
+    if exit_on_error:
+        sys.exit(1)
+    return False

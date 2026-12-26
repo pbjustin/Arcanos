@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import io
 import json
 from types import SimpleNamespace
@@ -809,10 +810,10 @@ def test_analysis_envelope_examples_remain_complete_public_code(
     cli.terminal.execute.assert_not_called()
 
 
-def test_programmatic_raw_result_is_preserved_while_its_withheld_text_is_not_stored(
+def test_programmatic_result_reports_the_withheld_state_without_the_withheld_text(
     presentation_cli, monkeypatch
 ):
-    """History filtering must not replace the backend result used by internal callers."""
+    """An internal caller can forward its result, so it gets the state and usage but never the text."""
     cli, output = presentation_cli
     raw = '<vbl severity="3" />\nPRIVATE_HISTORY_FIXTURE'
     result = ConversationResult(raw, 7, 0.0, "backend-fixture", "backend")
@@ -824,8 +825,7 @@ def test_programmatic_raw_result_is_preserved_while_its_withheld_text_is_not_sto
 
     returned = cli.handle_ask("Explain", route_override="backend", return_result=True)
 
-    assert returned is result
-    assert returned.response_text == raw
+    assert returned == replace(result, response_text="", withheld=True)
     assert [call.args[1] for call in cli.memory.add_conversation.call_args_list] == [""]
     assert "PRIVATE_HISTORY_FIXTURE" not in output.getvalue()
     cli.audio.speak.assert_not_called()

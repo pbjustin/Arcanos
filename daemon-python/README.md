@@ -4,9 +4,9 @@
 
 `daemon-python/` is the local companion to the Arcanos backend. It provides an interactive Python CLI that can:
 
-- chat with the backend through canonical `/gpt/:gptId` module-bound traffic
-- detect patch and command proposals and ask for approval before local execution
-- maintain lightweight repository context for backend requests
+- hold ordinary conversations with ARCANOS Core on the backend, without a local OpenAI key
+- recover an accepted answer after an interruption or restart, on Windows
+- when the coding loop is enabled, detect patch and command proposals and ask for approval before local execution
 - keep durable SQLite audit/history data and patch backups for rollback
 - run an optional loopback-only bridge and debug server for local integrations
 
@@ -66,12 +66,127 @@ High-level flow:
 ```text
 You (terminal)
   -> Python CLI shell
-  -> backend /gpt/<gpt-id> request with session and optional repo context
-  -> response translator and proposal parser
+  -> backend /gpt/arcanos-core request with earlier turns and the session id
+  -> disclosure checks and complete display
+```
+
+With `AGENTIC_ENABLED=true`, an answer can continue:
+
+```text
+  -> proposal parser
   -> explicit patch/command review
   -> approved local action
   -> summarized tool result returned to the backend for the next loop step
 ```
+
+## Core conversation
+
+`BACKEND_ROUTING_MODE=core` is the default. Every ordinary question goes to
+`/gpt/arcanos-core`. Its wording, a `deep:` prefix, `/deep`, a voice transcript
+or a caller's route override cannot select another destination, and no local
+model answers in place of the backend. Only push-to-talk with a screenshot, which
+needs an OpenAI key, is answered by the local vision model. The
+file-based `--debug-mode` still reads a leading command word, such as `run` or
+`clear`, as that command.
+
+Each request carries the question unchanged, up to `BACKEND_HISTORY_LIMIT`
+earlier turns, the stable session id, and a request id that starts with
+`daemon-` and appears in the backend's logs. It carries no system prompt, model,
+module or repository listing, because the backend owns those decisions. The
+client accepts a reply only when the backend's own metadata names its model and
+the `ARCANOS:CORE` module. The wording of a reply never decides, so an answer may
+quote an operator notice. The same rule applies to a direct reply, to a job that
+finishes in time and to an answer that is read later. An older job accepted
+before a switch to Core mode can still use its original rules when its stored
+route names a valid, distinct GPT id.
+
+The backend cuts a reply above its public size limit, 32 KiB unless its operator
+sets [`CLIENT_RESPONSE_MAX_BYTES`](../docs/CONFIGURATION.md#selected-environment-variable-reference).
+The limit also counts the metadata that is stored with an answer, so a short
+answer that needed much reasoning can exceed it. The cut removes the model name.
+A direct reply keeps Core's id, so the part that arrived is shown with a notice.
+A reply from a job keeps nothing that tells an answer from an operator notice, so
+none of it is shown. Core also writes at most 1,000 output tokens for one answer.
+A request for a long text can therefore end as `Response incomplete`: ask for one
+section at a time.
+
+On Windows, a console with [automatic recovery](#async-backend-client-flow) asks
+for a durable job, so that a restart can still deliver the answer. The coding
+loop and `/debug/ask` need the answer at once and ask for it in the same reply. A
+question that is still pending is not part of the next request, because Core
+could then answer it twice: name the subject again, or wait for the answer. The
+same holds for a question whose answer was withheld. A late answer joins the
+history when it arrives. It is shown but not spoken.
+
+A message that is only the jobs API route of a job, `GET /jobs/<uuid>/result` with
+or without `GET`, is not a question. It is not sent, and the console names the
+`/resume` command for that job instead. A question that mentions a route goes to
+Core as usual.
+
+Direct questions about ARCANOS's own health are the one exception. They use
+[read-only status evidence](#registry-trust-and-operational-status) in every
+mode, so that a model never assesses itself. "Is your system stable?" is such a
+question. "Is the system stable?" goes to Core, because it is just as often
+about something else.
+
+The backend counts the tokens of each session id for as long as its process
+runs, and refuses an id above 250,000. This client uses one id per installation,
+so steady use can reach that limit. One test with estimated token counts reached
+it after 73 short questions, or 21 that needed several stages. From then on every
+answer is generated and discarded, and the console reports the session's token
+limit. It ends when the backend restarts, or when its operator raises
+`TRINITY_SESSION_TOKEN_LIMIT`.
+
+| Mode | Where an ordinary question goes | Needs `OPENAI_API_KEY` |
+| --- | --- | --- |
+| `core` (default) | ARCANOS Core. Nothing else answers, also after a failure. | No |
+| `backend` | The backend GPT in `BACKEND_GPT_ID`, or a module that a keyword selects. After a failure, the local model answers unless `BACKEND_FALLBACK_TO_LOCAL=false`. | Only while the fallback is on |
+| `hybrid`, `local` | As `backend` while `BACKEND_URL` is set, unless the backend's reported state prefers local. The local model without it. | Yes |
+
+`SERVER_URL` and `ARCANOS_BACKEND_URL` have the same effect as `BACKEND_URL`.
+Use a complete backend address with an optional path prefix. Keep credentials,
+queries and fragments out of the URL. The client rejects example hosts even
+with a different port or path. The standalone `context` and `context --json`
+commands show local policy without contacting a backend.
+
+An existing `.env` that sets `BACKEND_ROUTING_MODE` keeps that mode after an
+update. One that does not set it changes from `hybrid` to `core`, and startup
+stops if it has no `BACKEND_URL` or `BACKEND_TOKEN`; set
+`BACKEND_ROUTING_MODE=hybrid` to keep the earlier behaviour. The welcome screen
+names the active mode. To switch to Core, set `BACKEND_ROUTING_MODE=core` and
+restart. Remove `AGENTIC_ENABLED` and `SHOW_STATS` unless you want them, because
+both default to off in Core mode. Earlier turns stay in history and are sent as
+context.
+
+### What the console reports
+
+A question that is sent and gets no answer ends in one named state. The client
+sends each question once: it does not repeat it, refresh a credential for it, or
+substitute an answer.
+
+| Message | Meaning |
+| --- | --- |
+| `Backend unavailable` | The backend could not be reached, did not reply in time, or cannot serve requests now. The message says that the question was not sent only when no connection was opened or the server's certificate was refused. After any other TLS error, a broken connection, a gateway error or a wait that the backend gave up, the question may already have been accepted, so asking again can generate a second answer. |
+| `Authentication rejected` | The backend, or a gateway in front of it, refused the credential. Core's GPT route does not check `BACKEND_TOKEN` itself, so an answer does not prove that the token is valid. |
+| `Invalid configuration` | An address, credential or backend setting is missing or wrong. |
+| `Request rejected` | The backend refused the question, is limiting requests, or handled the question as a system operation. |
+| `Generation failed` | Core accepted the question but failed, lost it, ran out of time, or reached its token limit for the session. The backend's time limit is [`GPT_ROUTE_HARD_TIMEOUT_MS`](../docs/CONFIGURATION.md#selected-environment-variable-reference), 6 seconds by default, also for a job that its web process answers. A job that a worker answers has `ARCANOS_CORE_BACKGROUND_PIPELINE_TIMEOUT_MS`, 120 seconds by default. |
+| `Response withheld` | The backend rejected its own draft, or the client's output checks blocked the answer. Those checks protect private diagnostics, so they also stop an answer with a line that starts like one, such as `Stack trace:`. |
+| `Response incomplete` | A length limit or a content filter cut the answer off, and the unfinished draft is not shown. An answer that the backend released in reduced form, or shortened in a direct reply, is shown with this notice. The coding loop offers no patch or command from it. |
+| `Result unavailable` | The question expired, or its answer was not retained, was cut by the backend's size limit, or could not be read. |
+| `Backend request is pending` | The backend accepted the question as a job. With [automatic recovery](#async-backend-client-flow) the answer appears in this console when it is ready. Otherwise use the `/resume` command that the message names. |
+| `Recovery paused`, `Recovery resumed` | The original job cannot be read for now, with the cause, and later can be again. It is never generated again. |
+| `Stopped waiting` | You pressed Ctrl+C. The message says whether the question was sent, and the console stays open. On Windows, Ctrl+C cannot shorten the wait for Core's reply, at most 65 seconds by default. The reply is kept, so an answer or an accepted job is not lost. |
+| `Rate limit`, `Pending conversation limit reached` | A limit on this computer, such as `MAX_REQUESTS_PER_HOUR` or `MAX_TOKENS_PER_DAY`. The question was not sent. |
+
+Failure references include the HTTP status and any safe machine code,
+request id or job id. The client omits identifiers that echo a configured
+backend credential and never uses such a job id for recovery. Backend error
+text, prompts and credentials stay out of these references.
+
+The backend still refuses or diverts some ordinary questions because of their
+wording, such as ones that mention a queue or a runtime status. The client
+reports that refusal and leaves the question unchanged.
 
 ## Answer presentation
 
@@ -94,7 +209,7 @@ it. Legacy stored results without this field keep the existing protection.
 
 Disclosure labels, private machine records, and credentials remain protected
 for every presentation format, including debug display mode. Unsafe terminal
-controls withhold the complete answer and show one neutral notice. Safe styling
+controls withhold the complete answer and show one notice. Safe styling
 can be removed; significant code whitespace remains intact. The existing CLI
 redaction policy applies without answer-length truncation.
 Structured backend errors are also inspected after JSON decoding so escaped
@@ -114,10 +229,10 @@ permission; existing confirmation and policy checks still apply.
 
 - Python 3.10+
 - `git` for patch validation and application
-- an OpenAI API key
-- a backend URL and credential for backend-routed operation
-
-The current CLI startup validation requires `OPENAI_API_KEY` even when the selected conversation path routes through the backend. Treat this as a current implementation constraint.
+- the address of an ARCANOS backend and a credential for it
+- an OpenAI API key only for modes that use a local model, for push-to-talk, and for `/see` and `/voice` on this computer.
+  `/see backend` and `/voice backend` let the backend analyze the image or transcribe the speech instead, and
+  `BACKEND_VISION_ENABLED=true` and `BACKEND_TRANSCRIBE_ENABLED=true` make that the default. Spoken answers need no key
 
 ## Install
 
@@ -159,7 +274,27 @@ For daemon development, install `".[dev]"` in place of `.`. On macOS/Linux,
 create the environment with `python3 -m venv .venv` and use `.venv/bin/python`
 for the equivalent commands.
 
+### Screen capture, camera and push-to-talk
+
+MSS captures the primary display, or the first physical display if the desktop
+does not mark a primary one. OpenCV encodes both screenshots and camera frames
+as PNGs with a maximum edge of 2,000 pixels. When saving is enabled the file
+contains the same PNG bytes returned to the caller. A failed capture ends the
+request before analysis. Capture requires desktop or camera permission.
+Linux screen capture requires an accessible X11 display.
+
+Push-to-talk starts a Qt tray process that receives only recording and
+screenshot status flags over a one-way pipe. Idle is gray, recording is red,
+and the yellow outline marks a requested screenshot. Stopping push-to-talk
+closes the pipe and removes the indicator. Desktop support for tray icons
+and tooltips varies. The tray uses PySide6 Essentials and requires a graphical
+desktop with a system tray.
+
 ### Installed package first run
+
+Use the editable install above for conversations. A wheel built from this
+directory does not contain the shared CLI policy, `config/cli-policy.json`, and
+stops at the first question without it.
 
 The installed Python package includes `arcanos/assets/env.example`. On first
 normal CLI launch, credential setup seeds a missing user `.env` from that asset
@@ -169,30 +304,31 @@ when writable. The usual paths are `%LOCALAPPDATA%\ARCANOS\.env` on Windows
 `~/.local/share/ARCANOS/.env` on Linux. Source installs use the project template
 and copy step above.
 
-The CLI prompts for a missing OpenAI key and persists the supplied value. Edit
-the seeded file before the next launch to replace the example backend URL or
-omit it for local-only operation, and supply the applicable backend credentials.
+The seeded file selects Core mode. Set `BACKEND_URL` and `BACKEND_TOKEN` in it
+before the next launch. Startup names whichever is missing and stops. The CLI
+asks for an OpenAI key, and saves the supplied value, only in a mode that can use
+a local model.
 The daemon loads its settings at startup. Process variables take precedence
 over the primary and fallback `.env` files. An existing file named by
 `ARCANOS_ENV_PATH` loads last and can override them.
 
-## Minimal backend-routed configuration
+## Minimal Core configuration
 
 ```env
-OPENAI_API_KEY=your-openai-api-key
 BACKEND_URL=https://<your-service>.up.railway.app
-BACKEND_GPT_ID=arcanos-daemon
 BACKEND_TOKEN=your-backend-token
-ARCANOS_DAEMON_ACCESS_TOKEN=one-distinct-32-plus-character-value
-BACKEND_ALLOW_GPT_ID_AUTH=false
-BACKEND_ROUTING_MODE=backend
-BACKEND_FALLBACK_TO_LOCAL=false
-AGENTIC_ENABLED=false
 ```
 
-Leave `BACKEND_CHAT_MODEL` unset to use the backend's model policy. This profile
-keeps ordinary questions on the backend and leaves explicit local commands
-subject to their usual policy and approvals.
+A Windows console asks the backend to keep each answer until it is delivered. That
+needs a backend with PostgreSQL and `ARCANOS_JOB_READ_CAPABILITY_SECRET`. For one
+without them, such as a simple local backend, also set
+`CONVERSATION_RECOVERY_ENABLED=false`; otherwise it refuses every question. The
+backend also needs a running [worker](../docs/RUN_LOCAL.md#run-locally): without
+one, a question that arrives while another is answered stays pending.
+
+Daemon actions such as heartbeat, commands and confirmations also need
+`ARCANOS_DAEMON_ACCESS_TOKEN`. Conversation does not. Explicit local commands
+keep their usual policy and approvals.
 
 Supply a deployment-issued `BACKEND_TOKEN` for generic backend requests,
 including GPT chat. The client uses the first nonblank value from
@@ -251,7 +387,7 @@ An authorized operator must:
    `DEGRADED`; only authenticated, valid, fresh registry evidence permits `FULL`.
    A GPT response or `/system-state` success cannot replace this verification.
 
-Direct operational questions such as "Is ARCANOS healthy?" and "What is your
+In every mode, direct operational questions such as "Is ARCANOS healthy?" and "What is your
 trust state?" use read-only system-state/status evidence instead of GPT
 self-assessment. The answer separates local registry freshness and daemon trust
 from backend-reported state. `/system-state` is a structured intent/routing
@@ -277,6 +413,10 @@ assignments uses the Python defaults `gpt-4.1-mini` and `2048`. These settings
 apply to local inference. The selected backend service owns its generation policy.
 
 ### Agentic coding features
+
+The coding loop is off in Core mode unless you enable it, so that a code example
+in an answer does not open an approval prompt. The repository index is sent only
+by the other modes.
 
 ```env
 AGENTIC_ENABLED=true
@@ -319,6 +459,7 @@ Keep orchestration and side effects in their existing owners:
 | `arcanos/cli/local_ops.py` | Local GPT, vision, voice, and multimodal flows; backend calls delegate to `backend_ops.py`. |
 | `arcanos/cli/confirmation.py` | Confirmation prompts and approval/rejection flow. |
 | `arcanos/cli/memory_ops.py` | Conversation persistence and summary state. |
+| `arcanos/cli/conversation_failures.py` | One named state for each Core question that has no answer. |
 | `arcanos/cli/conversation_recovery.py` | Bounded original-job reads and idempotent automatic delivery. |
 | `arcanos/continuation_store.py` | User-bound Windows protection and atomic pending recovery records. |
 | `arcanos/interactive_input.py` | Interactive prompt redraw while completed answers arrive. |
@@ -479,6 +620,11 @@ DEBUG_SERVER_TOKEN=your-strong-random-token
 
 Query-string token authentication is disabled by default and should remain disabled. Use `GET /debug/help` for the live endpoint catalog; it includes status, instance/chat/log/audit/crash inspection and the authenticated `/debug/ask`, `/debug/run`, and `/debug/see` operations.
 
+`/debug/ask` and `/debug/see` return only the text that the console would show.
+When the output checks block an answer, the reply has `ok: false`,
+`withheld: true`, an empty `response_text` and the reason in `error`.
+In Core mode, `incomplete: true` marks an answer that the backend shortened or reduced.
+
 Example:
 
 ```bash
@@ -488,7 +634,24 @@ curl -H "X-Debug-Token: $DEBUG_SERVER_TOKEN" http://127.0.0.1:9999/debug/status
 
 ## Audit, history, and multi-step behavior
 
-Audit events contain sanitized metadata. Command output is redacted and truncated before history storage. Patch history stores redacted previews and hashes rather than raw patch text, and audit exports omit command output and raw patches.
+Audit events contain sanitized metadata. Command output is redacted and truncated before history storage. Patch history stores redacted previews and hashes rather than raw patch text. The command and patch records in an audit export omit output and raw patches. Its conversation records are complete, so they can repeat both: the coding loop reports its results to the backend as messages.
+
+In Core mode every question that Core answers is in the history and in `/audit export` once,
+whether it was typed, sent to `/debug/ask`, asked by the coding loop or recovered
+later. A withheld answer is recorded with empty text. The history keeps the last
+100 direct turns. A recovered turn can leave the history and the export after
+eight days, but its audit event stays.
+
+`/clear` removes the text of questions and answers from the saved history, the
+audit database, the activity log, the session summary and spoken replay, and later
+requests no longer carry it. It keeps the records of what this computer did:
+commands, also ones that did not run, patches, snapshots, policy events, feedback,
+usage totals, and when a question or answer was exchanged. If the database is busy
+or damaged, `/clear` reports the error and removes nothing. A question that is
+still pending joins the history when its answer arrives. `/clear` does not reach
+the backend's own record of the session, the input line, which recalls typed lines
+until the console closes, or another open console, which keeps its copy and can
+save it again.
 
 When a response contains proposals, the agent loop:
 
@@ -501,12 +664,14 @@ When a response contains proposals, the agent loop:
 
 Python clients use structured writing and control-plane operations:
 
+- `BackendApiClient.request_core_conversation(...)` for ordinary Core questions
 - `BackendApiClient.request_query(...)`
 - `BackendApiClient.request_query_and_wait(...)`
 - `BackendApiClient.request_gpt_job_status(...)`
 - `BackendApiClient.request_gpt_job_result(...)`
 
-The query methods create writing work through the GPT route. Status and result methods read the job through direct control-plane endpoints. These wrappers normalize fields such as `ok`, `action`, `jobId`, `status`, and `result`/`output` when available. Flat job payloads retain object, scalar, and null outputs exactly; only explicitly identified compatibility envelopes are unwrapped. Requests carrying bearer, GPT-ID, daemon, cookie, or job-read capability headers do not follow redirects.
+The Core and query methods create writing work through the GPT route. A Core
+question requests a durable job only when the console can recover its answer. Status and result methods read the job through direct control-plane endpoints. These wrappers normalize fields such as `ok`, `action`, `jobId`, `status`, and `result`/`output` when available. Flat job payloads retain object, scalar, and null outputs exactly; only explicitly identified compatibility envelopes are unwrapped. Requests carrying bearer, GPT-ID, daemon, cookie, or job-read capability headers do not follow redirects.
 
 This flow reads generic jobs issued with a `jobReadToken`. Private Core MCP
 requests continue through the [principal-bound Core resource](../docs/ARCANOS_MCP_SERVER.md).
@@ -563,8 +728,9 @@ valid protected records and resumes same-job reads. A new process instance ID
 does not invalidate legitimate recovery. Stored session IDs identify the original
 conversation and do not grant server authentication. Missing protected storage
 disables restart recovery; a still-running process retains the existing guarded
-manual fallback. Set `CONVERSATION_RECOVERY_ENABLED=false` to retain manual-only
-operation. No plaintext migration or replacement generation is attempted when
+manual fallback. `CONVERSATION_RECOVERY_ENABLED=false` turns automatic recovery
+off. Core mode then requests no job, so `/resume` normally has nothing to read; the
+other modes keep it. No plaintext migration or replacement generation is attempted when
 old process-only state or protected data is unavailable.
 
 Before display, approved question/answer text, authoritative available usage,
@@ -585,7 +751,8 @@ history callers retain their existing five-second lock wait. A failed connection
 setup closes its native handle before propagating the storage error.
 
 Clearing history removes acknowledged question, answer and session text from the
-active SQLite rows while retaining non-content replay, usage and audit receipts.
+active SQLite rows, including directly answered turns, while retaining non-content
+replay, usage and audit receipts.
 Unacknowledged answers are hidden and remain available until display acknowledgement,
 then their cleared text is removed. This is logical deletion: SQLite pages, WAL
 files, independent backups and prior terminal output can retain earlier bytes.
@@ -646,6 +813,7 @@ for the incident evidence and its limits.
 - `/history` or `/patchlog`: show recent patches and rollback IDs
 - `/rollback <rollback_id>`: restore files from backups
 - `/audit export <path> [--all]`: export audit history as JSON
+- `/clear`: remove conversation text, but keep audit records of actions
 - `/intents`: show the last detected proposals
 - `/resume [jobId]`: optionally list retained conversations or read one accepted result once; automatic Windows recovery runs without it
 - `/dryrun on|off`: proposal-only mode
@@ -692,6 +860,22 @@ confirmation challenges are seeded through the real pending-action store because
 the canonical GPT route does not produce daemon challenges. Authentication,
 confirmation consumption, replay checks, queue mutation, and client trust logic
 remain real. Queued fixture actions are inert, with background polling disabled.
+
+## Core client acceptance
+
+These cases send questions through the daemon's own transport to the real
+router, operator dispatcher, Core and Trinity. On Windows they also drive the
+real console, protected storage, SQLite history and restarts. Provider replies
+and job rows are synthetic, so they prove routing, contracts and delivery, not
+model quality.
+
+```powershell
+$env:PYTHON_EXECUTABLE = (Resolve-Path daemon-python\.venv\Scripts\python.exe).Path
+node scripts/run-jest.mjs --runTestsByPath tests/daemon-core-client-http.e2e.test.ts --coverage=false --runInBand
+```
+
+CI runs the transport cases on Linux and skips the console cases, so run those on
+Windows from a checkout without operator `.env` files.
 
 ## Isolated Windows daemon validation
 
@@ -748,7 +932,7 @@ Prepare a fresh session with these cases in order:
 | Basic question | Ask for a short explanation of why the Moon has phases. Record whether a complete answer appears. |
 | Follow-up | Ask how the preceding explanation accounts for a half-lit Moon. Check that the same conversation supplies the reference. |
 | Reasoning | Give a small decision problem with conflicting constraints and ask for a recommendation, trade-offs, and one uncertainty. Check the answer against all constraints and use backend stage evidence when available. |
-| Long answer and continuation | Ask for a short, multi-section guide on a benign topic with a final marker. Check the terminal text and the marker. In a fresh conversation, the fourth ordinary turn carries eight messages after three complete turns. Record the actual status because the backend controls async admission. |
+| Long answer and continuation | Ask for a short, multi-section guide on a benign topic with a final marker. Check the terminal text and the marker. For an accepted job, use a real Windows terminal, not a pipe, with `BACKEND_TOKEN`, usable protected storage, automatic recovery enabled (`CONVERSATION_RECOVERY_ENABLED=true`, the default) and the coding loop disabled (`AGENTIC_ENABLED=false`, the Core default), and a backend with PostgreSQL, `ARCANOS_JOB_READ_CAPABILITY_SECRET` and a running worker. Apart from `BACKEND_TOKEN`, conversation does not need these conditions; they belong to this test. Then HTTP 200 means that the answer was ready in time, and 202 that it follows automatically. Record the actual HTTP status. |
 | Restart or interruption | Use an accepted job from the preceding case. Interrupt only the isolated client's result reads, restart it, and verify one delivered answer or an explicit terminal error for the original job. Check there was one generation submission and no local fallback. |
 
 Use the provider-free native suite for actual filesystem changes, sandbox
@@ -757,7 +941,8 @@ repositories. Keep those results separate from deployed conversation evidence.
 
 ## Troubleshooting
 
-- Startup rejects configuration: set `OPENAI_API_KEY`; current validation requires it before the CLI starts.
+- Startup reports `Invalid configuration`: set the named `BACKEND_URL` or `BACKEND_TOKEN`. A mode that can use a local model also requires `OPENAI_API_KEY`.
+- A question ends without an answer: see [what the console reports](#what-the-console-reports).
 - Daemon registry/heartbeat/command auth failure: verify the same valid
   `ARCANOS_DAEMON_ACCESS_TOKEN` is configured on the backend and daemon. A 401
   does not refresh `BACKEND_TOKEN`; a backend 503 indicates missing, invalid, or
