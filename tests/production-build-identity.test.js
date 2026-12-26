@@ -74,6 +74,8 @@ describe('production build identity', () => {
     'prisma/schema.prisma',
     'vendor/minimatch-9.0.7/package.json',
     'vendor/minimatch-9.0.7/dist/commonjs/index.js',
+    'vendor/cheerio-domutils/index.js',
+    'arcanos-ai-runtime/src/compat/bullmq-cron-parser/index.cjs',
     'arcanos-ai-runtime/src/worker.ts',
     'arcanos-ai-runtime/package.json',
     'arcanos-ai-runtime/package-lock.json',
