@@ -1,102 +1,123 @@
-"""
-System Tray Indicator for Push-to-Talk
-Shows microphone status in Windows system tray.
-"""
+"""Push-to-talk status in the desktop system tray."""
 
-import threading
-from typing import Optional
-import pystray
-from PIL import Image, ImageDraw
+from multiprocessing import get_context
+from multiprocessing.connection import Connection
+import sys
+
 from .error_handler import handle_errors
 
 
+def _icon(recording: bool, screenshot: bool) -> tuple[bytes, str]:
+    """Return a 64x64 RGB microphone and its matching tooltip."""
+    import numpy as np
+
+    pixels = np.zeros((64, 64, 3), dtype=np.uint8)
+    color = (255, 0, 0) if recording else (128, 128, 128)
+    y, x = np.ogrid[:64, :64]
+    pixels[((x - 32) / 12) ** 2 + ((y - 25) / 10) ** 2 <= 1] = color
+    pixels[35:46, 28:37] = color
+    pixels[45:56, 30:35] = color
+    pixels[55:59, 22:43] = color
+    status = "Recording" if recording else "Idle"
+    if recording and screenshot:
+        pixels[10:21, 48:59] = (255, 255, 0)
+        pixels[12:19, 50:57] = 0
+        status += " + Screenshot"
+    return pixels.tobytes(), f"ARCANOS PTT ({status})"
+
+
+def _run_tray(reader: Connection) -> None:
+    """Run wx on its own main thread. Closing the one-way status pipe ends the loop."""
+    import wx
+    import wx.adv
+
+    class Tray(wx.adv.TaskBarIcon):
+        def CreatePopupMenu(self):
+            menu = wx.Menu()
+            for label in ("ARCANOS Push-to-Talk", "Hold SPACEBAR to talk", "Press F9 for screenshot"):
+                menu.Append(wx.ID_ANY, label).Enable(False)
+            return menu
+
+    app = wx.App(False)
+    app.SetExitOnFrameDelete(False)
+    tray = Tray(wx.adv.TBI_CUSTOM_STATUSITEM if sys.platform == "darwin" else wx.adv.TBI_DEFAULT_TYPE)
+    timer = wx.Timer(app)
+
+    def display(recording: bool, screenshot: bool) -> None:
+        rgb, title = _icon(recording, screenshot)
+        tray.SetIcon(wx.Bitmap.FromBuffer(64, 64, rgb), title)
+
+    def on_timer(_event) -> None:
+        try:
+            while reader.poll():
+                recording, screenshot = reader.recv_bytes(2)
+                display(bool(recording), bool(screenshot))
+        except (EOFError, OSError):
+            app.ExitMainLoop()
+
+    try:
+        display(False, False)
+        app.Bind(wx.EVT_TIMER, on_timer, timer)
+        timer.Start(100)
+        app.MainLoop()
+    finally:
+        timer.Stop()
+        tray.RemoveIcon()
+        tray.Destroy()
+        reader.close()
+
+
 class PTTIndicator:
-    """System tray indicator for PTT status"""
+    """Keep the interactive CLI independent of the native GUI event loop."""
 
     def __init__(self):
-        self.icon: Optional[pystray.Icon] = None
+        self._process = None
+        self._writer: Connection | None = None
         self.is_recording = False
         self.has_screenshot = False
-        self.thread: Optional[threading.Thread] = None
-
-    def _create_icon_image(self, recording: bool, screenshot: bool) -> Image.Image:
-        """Create icon image based on status"""
-        # Create 64x64 image
-        img = Image.new('RGB', (64, 64), color='black')
-        draw = ImageDraw.Draw(img)
-
-        # Draw microphone icon
-        if recording:
-            # Red microphone (recording)
-            color = 'red'
-            # Microphone body
-            draw.ellipse([20, 15, 44, 35], fill=color)
-            draw.rectangle([28, 35, 36, 45], fill=color)
-            # Stand
-            draw.rectangle([30, 45, 34, 55], fill=color)
-            draw.rectangle([22, 55, 42, 58], fill=color)
-
-            # Screenshot indicator
-            if screenshot:
-                draw.rectangle([48, 10, 58, 20], outline='yellow', width=2)
-        else:
-            # Gray microphone (idle)
-            color = 'gray'
-            draw.ellipse([20, 15, 44, 35], fill=color)
-            draw.rectangle([28, 35, 36, 45], fill=color)
-            draw.rectangle([30, 45, 34, 55], fill=color)
-            draw.rectangle([22, 55, 42, 58], fill=color)
-
-        return img
 
     @handle_errors("starting system tray indicator")
     def start(self) -> None:
-        """Start system tray indicator"""
-        if self.icon:
-            return
+        if self._process is not None:
+            if self._process.is_alive():
+                return
+            self.stop()
 
-        # Create icon
-        self.icon = pystray.Icon(
-            "arcanos_ptt",
-            self._create_icon_image(False, False),
-            "ARCANOS PTT (Idle)",
-            menu=pystray.Menu(
-                pystray.MenuItem("ARCANOS Push-to-Talk", lambda: None, enabled=False),
-                pystray.MenuItem("Hold SPACEBAR to talk", lambda: None, enabled=False),
-                pystray.MenuItem("Press F9 for screenshot", lambda: None, enabled=False)
-            )
-        )
-
-        # Run in background thread
-        self.thread = threading.Thread(target=self.icon.run, daemon=True)
-        self.thread.start()
+        context = get_context("spawn")
+        reader, writer = context.Pipe(duplex=False)
+        process = context.Process(target=_run_tray, args=(reader,), daemon=True)
+        try:
+            process.start()
+        except Exception:
+            writer.close()
+            raise
+        finally:
+            reader.close()
+        self._process = process
+        self._writer = writer
 
     @handle_errors("stopping system tray indicator")
     def stop(self) -> None:
-        """Stop system tray indicator"""
-        if self.icon:
-            self.icon.stop()
-            self.icon = None
-            self.thread = None
+        writer, self._writer = self._writer, None
+        process, self._process = self._process, None
+        if writer is not None:
+            writer.close()
+        if process is not None:
+            process.join(timeout=2)
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=1)
+            if not process.is_alive():
+                process.close()
 
     def set_recording(self, recording: bool, screenshot: bool) -> None:
-        """
-        Update recording status
-        Args:
-            recording: Whether currently recording
-            screenshot: Whether screenshot requested
-        """
         self.is_recording = recording
         self.has_screenshot = screenshot
-
-        if self.icon:
-            # Update icon
-            self.icon.icon = self._create_icon_image(recording, screenshot)
-
-            # Update title
-            if recording:
-                status = "Recording" + (" + Screenshot" if screenshot else "")
-            else:
-                status = "Idle"
-            self.icon.title = f"ARCANOS PTT ({status})"
+        writer = self._writer
+        if writer is not None:
+            try:
+                writer.send_bytes(bytes((recording, screenshot)))
+            except OSError:
+                # The desktop may have closed while push-to-talk was still active.
+                writer.close()
 
