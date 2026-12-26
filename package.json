@@ -254,7 +254,7 @@
     "@types/pg": "^8.23.1",
     "ajv": "^8.20.0",
     "async-mutex": "^0.5.0",
-    "axios": "1.21.0",
+    "axios": "1.22.0",
     "busboy": "^1.6.0",
     "cheerio": "^1.2.0",
     "cors": "^2.8.6",
@@ -308,13 +308,16 @@
       "express": {
         "body-parser": "2.4.0"
       },
-      "hono": "https://registry.npmjs.org/hono/-/hono-4.13.16.tgz"
+      "hono": "https://registry.npmjs.org/hono/-/hono-4.13.26.tgz"
     },
     "bullmq": {
+      "cron-parser@4.9.0": "file:arcanos-ai-runtime/compat/bullmq-cron-parser",
       "semver": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz"
     },
     "cheerio": {
-      "css-what": "8.1.0"
+      "css-what": "8.1.0",
+      "domutils@^3": "file:vendor/cheerio-domutils",
+      "parse5": "8.1.1"
     },
     "express-rate-limit": "8.3.0",
     "fast-uri": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.9.tgz",

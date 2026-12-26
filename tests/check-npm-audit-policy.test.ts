@@ -342,11 +342,26 @@ describe('npm audit policy', () => {
       integrity:
         'sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==',
     };
-    // A nested copy takes precedence over the hoisted dependency.
-    for (const [manifest, lock] of [[rootPackage, packageLock], [runtimePackage, runtimePackageLock]]) {
-      expect(manifest.overrides.bullmq).toEqual({ semver: semverArtifact.resolved });
+    // Check the actual parser behind BullMQ's parseExpression adapter in both install layouts.
+    for (const [manifest, lock, prefix] of [
+      [rootPackage, packageLock, 'arcanos-ai-runtime/'],
+      [runtimePackage, runtimePackageLock, ''],
+    ] as const) {
+      const adapter = `${prefix}compat/bullmq-cron-parser`;
+      expect(manifest.overrides.bullmq).toEqual({
+        'cron-parser@4.9.0': `file:${adapter}`,
+        semver: semverArtifact.resolved,
+      });
       expect(lock.packages['node_modules/bullmq/node_modules/semver'] ?? lock.packages['node_modules/semver'])
         .toMatchObject(semverArtifact);
+      expect(lock.packages['node_modules/bullmq/node_modules/cron-parser'] ?? lock.packages['node_modules/cron-parser'])
+        .toMatchObject({ link: true, resolved: adapter });
+      expect(lock.packages[`${adapter}/node_modules/cron-parser`] ?? lock.packages[`${prefix}node_modules/cron-parser`])
+        .toMatchObject({
+          version: '5.10.1',
+          resolved: 'https://registry.npmjs.org/cron-parser/-/cron-parser-5.10.1.tgz',
+          integrity: 'sha512-pKRrRagItwk9rGIStcUyMxFX34x56zoX3KDf9HJ4ttwkXIK1qxK63EvXvEDmlxI9AdPJ+Y7TEKRftRlW5eSS7A==',
+        });
     }
     const fastUriArtifact = {
       version: '3.1.9',
@@ -399,6 +414,26 @@ describe('npm audit policy', () => {
     expect(vendorPackage.dependencies['brace-expansion']).toBe('5.0.12');
 
     const expectedLockIdentities = {
+      'node_modules/axios': {
+        version: '1.22.0',
+        resolved: 'https://registry.npmjs.org/axios/-/axios-1.22.0.tgz',
+        integrity: 'sha512-lVasoE0YvI6ep7jo1dAsukB7lV6VO7uqQZv03ylIc4g7Y2Vamnl0Fim+EBPgp24gUPgqbDXRAMvynAW4KK119g==',
+      },
+      'node_modules/hono': {
+        version: '4.13.26',
+        resolved: 'https://registry.npmjs.org/hono/-/hono-4.13.26.tgz',
+        integrity: 'sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ==',
+      },
+      'node_modules/parse5': {
+        version: '8.1.1',
+        resolved: 'https://registry.npmjs.org/parse5/-/parse5-8.1.1.tgz',
+        integrity: 'sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==',
+      },
+      'node_modules/domutils': {
+        version: '4.1.2',
+        resolved: 'https://registry.npmjs.org/domutils/-/domutils-4.1.2.tgz',
+        integrity: 'sha512-oSgrKh9KaGyxAsJSThQksmgAExC1H+pns6jiR63KYshmOIO96L5mt77RwcjsVT9SyRH/AyjLOVqORK49HQ+XAg==',
+      },
       'node_modules/@modelcontextprotocol/sdk': {
         version: '1.32.2',
         resolved: 'https://registry.npmjs.org/@modelcontextprotocol/sdk/-/sdk-1.32.2.tgz',
@@ -455,6 +490,12 @@ describe('npm audit policy', () => {
 
     expect(packageLock.packages['node_modules/ajv'].version).toBe('8.20.0');
     expect(packageLock.packages['node_modules/cheerio'].version).toBe('1.2.0');
+    expect(rootPackage.overrides['@modelcontextprotocol/sdk'].hono)
+      .toBe(expectedLockIdentities['node_modules/hono'].resolved);
+    for (const parent of ['cheerio', 'cheerio-select', 'css-select', 'htmlparser2']) {
+      expect(packageLock.packages[`node_modules/${parent}/node_modules/domutils`])
+        .toMatchObject({ link: true, resolved: 'vendor/cheerio-domutils' });
+    }
     expect(runtimePackageLock.packages['node_modules/qs']).toMatchObject(
       runtimeQsArtifact,
     );
@@ -467,6 +508,29 @@ describe('npm audit policy', () => {
     expect(runtimePackageLock.packages['node_modules/body-parser'].version).toBe(
       '1.20.6',
     );
+  });
+
+  it('keeps Cheerio selectors and both BullMQ cron schedulers working without a Redis connection', () => {
+    const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+      import assert from 'node:assert/strict';
+      import { createRequire } from 'node:module';
+      import { load } from 'cheerio';
+      const require = createRequire(import.meta.url);
+      const { defaultRepeatStrategy, getNextMillis } = require('bullmq');
+      for (const next of [defaultRepeatStrategy, getNextMillis]) {
+        const now = Date.UTC(2026, 0, 5, 10, 1);
+        assert.equal(next(now, { pattern: '*/15 * * * *', tz: 'UTC' }), Date.UTC(2026, 0, 5, 10, 15));
+      }
+      for (const parse of [load, require('cheerio').load]) {
+        const $ = parse('<section><p>first</p><p>second &amp; last</p></section>', { sourceCodeLocationInfo: true });
+        const match = $('section > p').filter(':last');
+        assert.equal(match.text(), 'second & last');
+        assert.equal(match[0].sourceCodeLocation.startOffset, 21);
+        assert.equal(match.prev().text(), 'first');
+      }
+    `], { cwd: repositoryRoot, encoding: 'utf8', timeout: 15_000 });
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
   });
 
   it('rejects spoofed forwarding trust from short IPv4-mapped IPv6 subnets', () => {
