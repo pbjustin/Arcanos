@@ -1,7 +1,5 @@
-"""Exercise the native tray boundary with synthetic events and no desktop access."""
+"""Exercise push-to-talk status without connecting to the operating system tray."""
 
-import sys
-from types import ModuleType
 from unittest.mock import Mock, call
 
 import numpy as np
@@ -10,59 +8,54 @@ import pytest
 from arcanos import ptt_indicator as ptt
 
 
-def test_tray_renders_status_and_menu_until_parent_disconnects(monkeypatch):
-    wx = ModuleType("wx")
-    wx.adv = ModuleType("wx.adv")
-    wx.adv.TBI_DEFAULT_TYPE = 0
-    wx.adv.TBI_CUSTOM_STATUSITEM = 1
-    wx.ID_ANY = -1
-    wx.EVT_TIMER = object()
-    wx.App, wx.Timer, wx.Menu, wx.Bitmap = Mock(), Mock(), Mock(), Mock()
-    wx.Bitmap.FromBuffer.side_effect = lambda w, h, rgb: np.frombuffer(rgb, np.uint8).reshape(h, w, 3)
-    icons = []
-    tray = Mock()
+def test_microphone_and_screenshot_pixels():
+    def pixels(recording, screenshot):
+        rgb, _ = ptt._icon(recording, screenshot)
+        return np.frombuffer(rgb, np.uint8).reshape(64, 64, 3)
 
-    class FakeTaskBarIcon:
-        def __init__(self, kind):
-            self.CreatePopupMenu()
-            assert kind == (1 if sys.platform == "darwin" else 0)
+    idle = pixels(False, False)
+    recording = pixels(True, False)
+    screenshot = pixels(True, True)
+    assert idle[25, 32].tolist() == [128, 128, 128]
+    assert recording[25, 32].tolist() == [255, 0, 0]
+    assert recording[10, 48].tolist() == [0, 0, 0]
+    assert screenshot[10, 48].tolist() == [255, 255, 0]
+    np.testing.assert_array_equal(idle, pixels(False, True))
 
-        def SetIcon(self, image, title):
-            icons.append((image, title))
-            return True
 
-        RemoveIcon = tray.RemoveIcon
-        Destroy = tray.Destroy
+def test_offscreen_tray_updates_and_exits_on_disconnect(monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtWidgets
 
-    wx.adv.TaskBarIcon = FakeTaskBarIcon
-    monkeypatch.setitem(sys.modules, "wx", wx)
-    monkeypatch.setitem(sys.modules, "wx.adv", wx.adv)
+    titles, labels, hidden = [], [], []
+
+    class OffscreenTray(QtWidgets.QSystemTrayIcon):
+        def show(self):
+            # Keep the real Qt images, tooltip and menu, but never publish a desktop icon.
+            labels.extend((item.text(), item.isEnabled()) for item in self.contextMenu().actions())
+
+        def setToolTip(self, title):
+            super().setToolTip(title)
+            titles.append((self.toolTip(), self.icon().isNull()))
+
+        def hide(self):
+            hidden.append(True)
+
+    monkeypatch.setattr(QtWidgets, "QSystemTrayIcon", OffscreenTray)
     reader = Mock()
     reader.poll.return_value = True
     reader.recv_bytes.side_effect = [bytes((1, 0)), bytes((1, 1)), bytes((0, 0)), EOFError]
-    app = wx.App.return_value
-    app.MainLoop.side_effect = lambda: app.Bind.call_args.args[1](None)
-
     ptt._run_tray(reader)
 
-    assert [title for _, title in icons] == [
-        "ARCANOS PTT (Idle)", "ARCANOS PTT (Recording)",
-        "ARCANOS PTT (Recording + Screenshot)", "ARCANOS PTT (Idle)",
+    assert titles == [
+        ("ARCANOS PTT (Idle)", False), ("ARCANOS PTT (Recording)", False),
+        ("ARCANOS PTT (Recording + Screenshot)", False), ("ARCANOS PTT (Idle)", False),
     ]
-    assert icons[0][0][25, 32].tolist() == [128, 128, 128]
-    assert icons[1][0][25, 32].tolist() == [255, 0, 0]
-    assert icons[1][0][10, 48].tolist() == [0, 0, 0]
-    assert icons[2][0][10, 48].tolist() == [255, 255, 0]
-    np.testing.assert_array_equal(icons[0][0], icons[3][0])
-    menu = wx.Menu.return_value
-    assert [args.args[1] for args in menu.Append.call_args_list] == [
-        "ARCANOS Push-to-Talk", "Hold SPACEBAR to talk", "Press F9 for screenshot",
+    assert labels == [
+        ("ARCANOS Push-to-Talk", False), ("Hold SPACEBAR to talk", False),
+        ("Press F9 for screenshot", False),
     ]
-    assert menu.Append.return_value.Enable.call_args_list == [call(False)] * 3
-    app.ExitMainLoop.assert_called_once()
-    wx.Timer.return_value.Stop.assert_called_once()
-    tray.RemoveIcon.assert_called_once()
-    tray.Destroy.assert_called_once()
+    assert hidden == [True]
     reader.close.assert_called_once()
 
 

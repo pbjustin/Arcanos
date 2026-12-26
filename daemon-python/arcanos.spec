@@ -39,7 +39,7 @@ hiddenimports = [
     'pyaudio',
     'pyttsx3',
     'pynput',
-    'wx.adv',
+    'PySide6.QtWidgets',
     'rich',
     'psycopg2',
     'arcanos.debug_server',

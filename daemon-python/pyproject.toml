@@ -35,7 +35,7 @@ dependencies = [
   "pyttsx3>=2.90",
   "pynput>=1.7.6",
   "webrtcvad>=2.0.10; platform_system != 'Windows'",
-  "wxPython>=4.3.2,<5",
+  "PySide6-Essentials>=6.12.1,<7",
   "rich>=13.7.0",
   "prompt_toolkit>=3.0.51,<4",
   "psycopg2-binary>=2.9.9",

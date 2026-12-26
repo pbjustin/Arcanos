@@ -2,7 +2,7 @@
 
 from multiprocessing import get_context
 from multiprocessing.connection import Connection
-import sys
+from pathlib import Path
 
 from .error_handler import handle_errors
 
@@ -27,43 +27,45 @@ def _icon(recording: bool, screenshot: bool) -> tuple[bytes, str]:
 
 
 def _run_tray(reader: Connection) -> None:
-    """Run wx on its own main thread. Closing the one-way status pipe ends the loop."""
-    import wx
-    import wx.adv
+    """Run Qt on its own main thread. Closing the one-way status pipe ends the loop."""
+    from PySide6.QtCore import QLibraryInfo, QTimer
+    from PySide6.QtGui import QIcon, QImage, QPixmap
+    from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-    class Tray(wx.adv.TaskBarIcon):
-        def CreatePopupMenu(self):
-            menu = wx.Menu()
-            for label in ("ARCANOS Push-to-Talk", "Hold SPACEBAR to talk", "Press F9 for screenshot"):
-                menu.Append(wx.ID_ANY, label).Enable(False)
-            return menu
-
-    app = wx.App(False)
-    app.SetExitOnFrameDelete(False)
-    tray = Tray(wx.adv.TBI_CUSTOM_STATUSITEM if sys.platform == "darwin" else wx.adv.TBI_DEFAULT_TYPE)
-    timer = wx.Timer(app)
+    # OpenCV on Linux can leave the parent's Qt plugin path pointing at a different Qt build.
+    plugins = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath)) / "platforms"
+    app = QApplication(["arcanos-ptt", "-platformpluginpath", str(plugins)])
+    app.setQuitOnLastWindowClosed(False)
+    tray = QSystemTrayIcon()
+    menu = QMenu()
+    for label in ("ARCANOS Push-to-Talk", "Hold SPACEBAR to talk", "Press F9 for screenshot"):
+        menu.addAction(label).setEnabled(False)
+    tray.setContextMenu(menu)
+    timer = QTimer()
 
     def display(recording: bool, screenshot: bool) -> None:
         rgb, title = _icon(recording, screenshot)
-        tray.SetIcon(wx.Bitmap.FromBuffer(64, 64, rgb), title)
+        image = QImage(rgb, 64, 64, 64 * 3, QImage.Format.Format_RGB888)
+        tray.setIcon(QIcon(QPixmap.fromImage(image)))
+        tray.setToolTip(title)
 
-    def on_timer(_event) -> None:
+    def on_timer() -> None:
         try:
             while reader.poll():
                 recording, screenshot = reader.recv_bytes(2)
                 display(bool(recording), bool(screenshot))
         except (EOFError, OSError):
-            app.ExitMainLoop()
+            app.quit()
 
     try:
         display(False, False)
-        app.Bind(wx.EVT_TIMER, on_timer, timer)
-        timer.Start(100)
-        app.MainLoop()
+        tray.show()
+        timer.timeout.connect(on_timer)
+        timer.start(100)
+        app.exec()
     finally:
-        timer.Stop()
-        tray.RemoveIcon()
-        tray.Destroy()
+        timer.stop()
+        tray.hide()
         reader.close()
 
 
@@ -111,12 +113,12 @@ class PTTIndicator:
                 process.close()
 
     def set_recording(self, recording: bool, screenshot: bool) -> None:
-        self.is_recording = recording
-        self.has_screenshot = screenshot
+        self.is_recording = bool(recording)
+        self.has_screenshot = bool(screenshot)
         writer = self._writer
         if writer is not None:
             try:
-                writer.send_bytes(bytes((recording, screenshot)))
+                writer.send_bytes(bytes((self.is_recording, self.has_screenshot)))
             except OSError:
                 # The desktop may have closed while push-to-talk was still active.
                 writer.close()

@@ -168,12 +168,12 @@ contains the same PNG bytes returned to the caller. A failed capture ends the
 request before analysis. Capture requires desktop or camera permission.
 Linux screen capture requires an accessible X11 display.
 
-Push-to-talk starts a wxPython tray process that receives only recording and
+Push-to-talk starts a Qt tray process that receives only recording and
 screenshot status flags over a one-way pipe. Idle is gray, recording is red,
 and the yellow outline marks a requested screenshot. Stopping push-to-talk
 closes the pipe and removes the indicator. Desktop support for tray icons
-and tooltips varies. Linux systems without a compatible wxPython wheel may
-need the wxWidgets and GTK build prerequisites.
+and tooltips varies. The tray uses PySide6 Essentials and requires a graphical
+desktop with a system tray.
 
 ### Installed package first run
 
