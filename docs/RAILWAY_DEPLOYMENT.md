@@ -40,6 +40,16 @@ custom mTLS and a supervisor are unnecessary for this one-service path. No
 Railway-native domain egress filtering is claimed. The service is separate from
 the sealed preview's empty-variable/import contract and production launchers.
 
+[Isolated hosted validation](LIVE_VALIDATION.md#isolated-hosted-validation-on-railway)
+uses the private **Arcanos Universal Validation** project and its
+`isolated-validation` environment. Resolve both by verified IDs. It shares no
+service, variable, network or credential with the two paths above. Its
+infrastructure file stays under `infra/live-validation/hosted/`. The trusted
+controller can run in an isolated, temporary Railway sandbox. Only
+`validation-ingress` gets a public domain. Follow the
+[remote transport runbook](LIVE_VALIDATION.md#remote-python-transport) before
+binding sources or launching workloads.
+
 ## Prerequisites
 - Approved Railway account and project access.
 - A confirmed project, environment, and service target.

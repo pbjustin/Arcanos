@@ -1,102 +1,69 @@
-"""
-System Tray Indicator for Push-to-Talk
-Shows microphone status in Windows system tray.
-"""
+"""Push-to-talk status in the desktop system tray."""
 
-import threading
-from typing import Optional
-import pystray
-from PIL import Image, ImageDraw
+from multiprocessing import get_context
+from multiprocessing.connection import Connection
+from threading import Lock
+
 from .error_handler import handle_errors
+from .ptt_tray import run_tray
 
 
 class PTTIndicator:
-    """System tray indicator for PTT status"""
+    """Keep the interactive CLI independent of the native GUI event loop."""
 
     def __init__(self):
-        self.icon: Optional[pystray.Icon] = None
+        self._process = None
+        self._status_lock = Lock()
+        self._writer: Connection | None = None
         self.is_recording = False
         self.has_screenshot = False
-        self.thread: Optional[threading.Thread] = None
-
-    def _create_icon_image(self, recording: bool, screenshot: bool) -> Image.Image:
-        """Create icon image based on status"""
-        # Create 64x64 image
-        img = Image.new('RGB', (64, 64), color='black')
-        draw = ImageDraw.Draw(img)
-
-        # Draw microphone icon
-        if recording:
-            # Red microphone (recording)
-            color = 'red'
-            # Microphone body
-            draw.ellipse([20, 15, 44, 35], fill=color)
-            draw.rectangle([28, 35, 36, 45], fill=color)
-            # Stand
-            draw.rectangle([30, 45, 34, 55], fill=color)
-            draw.rectangle([22, 55, 42, 58], fill=color)
-
-            # Screenshot indicator
-            if screenshot:
-                draw.rectangle([48, 10, 58, 20], outline='yellow', width=2)
-        else:
-            # Gray microphone (idle)
-            color = 'gray'
-            draw.ellipse([20, 15, 44, 35], fill=color)
-            draw.rectangle([28, 35, 36, 45], fill=color)
-            draw.rectangle([30, 45, 34, 55], fill=color)
-            draw.rectangle([22, 55, 42, 58], fill=color)
-
-        return img
 
     @handle_errors("starting system tray indicator")
     def start(self) -> None:
-        """Start system tray indicator"""
-        if self.icon:
-            return
+        if self._process is not None:
+            if self._process.is_alive():
+                return
+            self.stop()
 
-        # Create icon
-        self.icon = pystray.Icon(
-            "arcanos_ptt",
-            self._create_icon_image(False, False),
-            "ARCANOS PTT (Idle)",
-            menu=pystray.Menu(
-                pystray.MenuItem("ARCANOS Push-to-Talk", lambda: None, enabled=False),
-                pystray.MenuItem("Hold SPACEBAR to talk", lambda: None, enabled=False),
-                pystray.MenuItem("Press F9 for screenshot", lambda: None, enabled=False)
-            )
-        )
-
-        # Run in background thread
-        self.thread = threading.Thread(target=self.icon.run, daemon=True)
-        self.thread.start()
+        context = get_context("spawn")
+        reader, writer = context.Pipe(duplex=False)
+        process = context.Process(target=run_tray, args=(reader,), daemon=True)
+        try:
+            process.start()
+        except Exception:
+            writer.close()
+            raise
+        finally:
+            reader.close()
+        self._process = process
+        with self._status_lock:
+            self._writer = writer
 
     @handle_errors("stopping system tray indicator")
     def stop(self) -> None:
-        """Stop system tray indicator"""
-        if self.icon:
-            self.icon.stop()
-            self.icon = None
-            self.thread = None
+        with self._status_lock:
+            writer, self._writer = self._writer, None
+        process, self._process = self._process, None
+        if writer is not None:
+            writer.close()
+        if process is not None:
+            process.join(timeout=2)
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=1)
+            if not process.is_alive():
+                process.close()
 
     def set_recording(self, recording: bool, screenshot: bool) -> None:
-        """
-        Update recording status
-        Args:
-            recording: Whether currently recording
-            screenshot: Whether screenshot requested
-        """
-        self.is_recording = recording
-        self.has_screenshot = screenshot
-
-        if self.icon:
-            # Update icon
-            self.icon.icon = self._create_icon_image(recording, screenshot)
-
-            # Update title
-            if recording:
-                status = "Recording" + (" + Screenshot" if screenshot else "")
-            else:
-                status = "Idle"
-            self.icon.title = f"ARCANOS PTT ({status})"
+        # Keyboard and audio callbacks share one pipe. Windows disallows overlapping sends.
+        with self._status_lock:
+            self.is_recording = bool(recording)
+            self.has_screenshot = bool(screenshot)
+            if self._writer is not None:
+                try:
+                    self._writer.send_bytes(bytes((self.is_recording, self.has_screenshot)))
+                except (OSError, ValueError):
+                    # Losing the optional tray must not prevent microphone startup.
+                    self._writer.close()
+                    self._writer = None
 

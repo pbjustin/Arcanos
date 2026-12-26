@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T07:48:28.290Z",
+  "generatedAt": "2026-12-26T08:18:46.150Z",
   "scopes": [
     {
       "scope": "clients",
@@ -412,6 +412,9 @@
           "relativePath": "daemon-python/arcanos/ptt_indicator.py"
         },
         {
+          "relativePath": "daemon-python/arcanos/ptt_tray.py"
+        },
+        {
           "relativePath": "daemon-python/arcanos/push_to_talk.py"
         },
         {
@@ -515,6 +518,9 @@
         },
         {
           "relativePath": "daemon-python/scripts/offline_backend_cli_validator.py"
+        },
+        {
+          "relativePath": "daemon-python/scripts/run_hosted_daemon_validation.py"
         },
         {
           "relativePath": "daemon-python/scripts/run_windows_daemon_live_validation.py"
@@ -694,6 +700,9 @@
           "relativePath": "daemon-python/tests/test_history_db_utf8.py"
         },
         {
+          "relativePath": "daemon-python/tests/test_hosted_daemon_validation_driver.py"
+        },
+        {
           "relativePath": "daemon-python/tests/test_interactive_recovery_input.py"
         },
         {
@@ -748,6 +757,9 @@
           "relativePath": "daemon-python/tests/test_protocol_runtime_remote_tools.py"
         },
         {
+          "relativePath": "daemon-python/tests/test_ptt_indicator.py"
+        },
+        {
           "relativePath": "daemon-python/tests/test_purpose_bound_credential_isolation.py"
         },
         {
@@ -782,6 +794,9 @@
         },
         {
           "relativePath": "daemon-python/tests/test_telemetry_sanitization.py"
+        },
+        {
+          "relativePath": "daemon-python/tests/test_vision_capture.py"
         },
         {
           "relativePath": "daemon-python/tests/test_voice_boundary.py"

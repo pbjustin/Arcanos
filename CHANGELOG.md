@@ -8,6 +8,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) where practical
 
 ### Added
 
+- Added shared infrastructure for isolated live validation on Railway with
+  registered profiles, signed one-time authorizations and a durable guard ledger.
+  The Core profile supports remote provider-free Python transport checks and
+  separate native Windows console acceptance. See the
+  [runbook](docs/LIVE_VALIDATION.md#isolated-hosted-validation-on-railway).
 - Added an opt-in private Core ChatGPT MCP resource with OAuth-bound jobs and
   sessions, result-only continuation, confirmation-gated memory writes,
   aggregate diagnostics, and mapped productivity reads. The original Custom
