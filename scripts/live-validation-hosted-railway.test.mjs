@@ -30,10 +30,13 @@ const target = (change = {}) => ({ version: 'arcanos-hosted-target/v1', reposito
   services: { guard: randomUUID(), ingress: randomUUID(), candidate: randomUUID(), postgres: randomUUID() }, ledgerVolumeId: randomUUID(), publicOrigin: 'https://validation-ingress-isolated.up.railway.app',
   controllerPublicKey: controllerKey.publicKey, reviewedNotificationRuleIds: [], ...change });
 
+const limitsOf = role => ({ containers: { cpu: role === 'candidate' ? 2 : 1,
+  memoryBytes: { guard: 512, ingress: 512, candidate: 2048, postgres: 1024 }[role] * 1024 ** 2 } });
 /** What Railway records about one deployment, in the shape that `validatePreviewDeployment` of the pull request previews has seen. An image has no build. */
 const manifestOf = role => ({ configFile: null, propertyFileMapping: {}, rootDirectory: null, serviceManifest: {
   ...(role === 'postgres' ? { source: { image: IMAGE } } : { build: { builder: 'DOCKERFILE', dockerfilePath: '/' + HOSTED_SERVICE_BUILDS[role].dockerfilePath, buildCommand: null, buildEnvironment: 'V3', watchPatterns: [] } }),
-  deploy: { startCommand: HOSTED_SERVICE_BUILDS[role].startCommand ?? null, restartPolicyType: 'NEVER', restartPolicyMaxRetries: null, preDeployCommand: null, cronSchedule: null, runtime: 'V2', numReplicas: 1, multiRegionConfig: { 'us-west2': { numReplicas: 1 } } } } });
+  deploy: { startCommand: HOSTED_SERVICE_BUILDS[role].startCommand ?? null, restartPolicyType: 'NEVER', restartPolicyMaxRetries: null, preDeployCommand: null, cronSchedule: null, runtime: 'V2', numReplicas: 1,
+    limitOverride: limitsOf(role), multiRegionConfig: { 'us-west2': { numReplicas: 1 } } } } });
 const MUTATIONS = ['configFile', 'connect', 'variables', 'deploy', 'restart', 'stop', 'cancel'];
 /** A Railway environment in memory. It records every document that it receives, and a stopped deployment stays stopped. */
 function createRailway(value, { paid = false } = {}) {
@@ -45,6 +48,7 @@ function createRailway(value, { paid = false } = {}) {
     services: Object.fromEntries(Object.entries(value.services).map(([role, serviceId]) => [role, { serviceId, serviceName: HOSTED_SERVICE_NAMES[role], environmentId: value.environmentId, deletedAt: null, restartPolicyType: 'NEVER',
       cronSchedule: null, sleepApplication: false, usesConfigAsCode: false, buildCommand: null, dockerfilePath: null, preDeployCommand: null, railwayConfigFile: null, rootDirectory: null, startCommand: null, ...HOSTED_SERVICE_BUILDS[role], source: role === 'postgres' ? { repo: null, image: IMAGE } : { repo: 'pbjustin/Arcanos', image: null },
       domains: { serviceDomains: role === 'ingress' ? [{ domain: new URL(value.publicOrigin).hostname, deletedAt: null }] : [], customDomains: [] } }])),
+    limits: Object.fromEntries(Object.keys(value.services).map(role => [role, limitsOf(role)])),
     volumes: [{ volumeId: value.ledgerVolumeId, serviceId: value.services.guard, mountPath: '/data', deletedAt: null }],
     variables: [...Object.entries(HOSTED_SERVICE_VARIABLES).flatMap(([role, names]) => names.filter(name => !name.endsWith('_API_KEY')).map(name => ({ name, serviceId: value.services[role], isSealed: false }))),
       { name: 'RAILWAY_PUBLIC_DOMAIN', serviceId: value.services.ingress, isSealed: false }, ...(paid ? [{ name: 'ARCANOS_VALIDATION_OPENAI_API_KEY', serviceId: value.services.guard, isSealed: true }] : [])], outage: 0 };
@@ -61,6 +65,7 @@ function createRailway(value, { paid = false } = {}) {
     inventory: () => { if (state.patch && (state.patch.reads -= 1) < 0) { applyPatch(state.patch); delete state.patch; } return { projectToken: state.token, project: state.project, environment: { ...state.environment, deploymentTriggers: list(state.triggers), volumeInstances: list(state.volumes), variables: list(state.variables),
       serviceInstances: list([...Object.values(state.services).map(service => { const all = [...deployments.values()].filter(item => item.serviceId === service.serviceId); const own = all.filter(item => item !== state.hidden);
         return { ...service, hasEverDeployed: all.length > 0, latestDeployment: own.length ? view(own.at(-1)) : null, activeDeployments: own.filter(item => item.status === 'SUCCESS').map(view) }; }), ...state.extraServices]) } }; },
+    servicePolicy: ({ serviceId }) => ({ tcpProxies: state.tcp, serviceInstanceLimitOverride: state.limits[roleOf(serviceId)] }),
     tcpProxies: () => ({ tcpProxies: state.tcp }), notificationRules: () => state.rules === null ? { errors: [{ message: 'Not Authorized' }] } : { notificationRules: state.rules },
     deployment: ({ id }) => { const item = deployments.get(id); if (!item) return { errors: [{ message: 'not found' }] }; if (item.steps.length) item.status = item.steps.shift(); else if (['BUILDING', 'DEPLOYING', 'QUEUED'].includes(item.status)) item.status = state.outcome?.[item.role] ?? 'SUCCESS'; return { deployment: view(item) }; },
     configFile: ({ serviceId, input }) => { Object.assign(state.services[roleOf(serviceId)], { railwayConfigFile: input.railwayConfigFile, usesConfigAsCode: input.railwayConfigFile !== '' }); return { serviceInstanceUpdate: true }; },
@@ -224,6 +229,8 @@ test('a lost bind acknowledgement is reconciled before cleanup, with no replay o
         return { environmentPatchCommit: 'accepted' };
       } });
     if (mode === 'success') await binding.bind(); else await assert.rejects(binding.bind());
+    // Workload drift must not strand the controller binding or the temporary database password.
+    state.silent.push('servicePolicy');
     if (mode === 'foreign') {
       await assert.rejects(binding.release(), refused('LIVE_VALIDATION_CONTROLLER_BINDING_FAILED'));
       assert.equal(patches.length, 1);
@@ -334,6 +341,12 @@ test('neither the sandbox nor its OAuth operator can select an unreviewed resour
     await assert.rejects(open().inspect({}), refused('LIVE_VALIDATION_SANDBOX_SCOPE_INVALID')); Object.assign(sandbox, prior);
   }
   const deploy = { serviceId: services.guard, environmentId, commitSha: CONTROLLER_SHA };
+  for (const change of [{ serviceId: randomUUID() }, { environmentId: randomUUID() }, { extra: true }]) {
+    await assert.rejects(session()(sign('servicePolicy', { serviceId: services.guard, environmentId, ...change })));
+  }
+  railway.state.limits.guard.containers.extra = 'PRIVATE_VALUE';
+  const policy = await session()(sign('servicePolicy', { serviceId: services.guard, environmentId }));
+  assert.deepEqual(policy.data, { tcpProxies: [], serviceInstanceLimitOverride: limitsOf('guard') });
   for (const message of [sign('deploy', { ...deploy, commitSha: CANDIDATE_SHA }), sign('deploy', { ...deploy, serviceId: randomUUID() }),
     sign('deploy', deploy, Date.now() - 40_000), sign('variables', { input: { variables: { EXTRA: 'x' } } }), sign('connect', {}), sign('restart', { id: randomUUID() })]) {
     await assert.rejects(session()(message));
@@ -540,6 +553,68 @@ test('a deployment is refused while it is still built if its real configuration 
     assert.deepEqual(await topology.stop(), { status: 'PASS', stopped: ['guard', 'ingress', 'postgres'], failures: [] }, name);
     assert.ok([...railway.deployments.values()].every(item => item.status === 'REMOVED') && !railway.calls.some(call => call.name === 'stop'), name + ': each build was cancelled before it could run');
   }
+});
+
+const badLimits = role => refused('LIVE_VALIDATION_HOSTED_RESOURCE_LIMIT_INVALID', role);
+test('every workload needs explicit bounded CPU and memory before a binding or deployment', async t => {
+  for (const role of Object.keys(HOSTED_SERVICE_NAMES)) {
+    const { cpu, memoryBytes } = limitsOf(role).containers;
+    for (const containers of [null, {}, { cpu }, { memoryBytes }, { cpu: 0, memoryBytes }, { cpu: String(cpu), memoryBytes },
+      { cpu: cpu + 0.01, memoryBytes }, { cpu, memoryBytes: memoryBytes + 1 }, { cpu, memoryBytes: 0.5 }, { cpu, memoryBytes: -1 }]) {
+      const { railway, topology } = setup(t);
+      railway.state.limits[role] = containers && { containers };
+      await assert.rejects(topology.start(), badLimits(role));
+      assert.deepEqual(railway.mutations(), []);
+    }
+  }
+  const missing = setup(t, { paid: true });
+  delete missing.railway.state.limits.candidate;
+  await assert.rejects(missing.topology.inspect({}), badLimits('candidate'));
+  assert.deepEqual(missing.railway.mutations(), []);
+  const scoped = await sandboxFixture(t, 'normal', true);
+  scoped.railway.state.limits.postgres = null;
+  const binding = scoped.operator.controllerBindings({ ...scoped.spec, request: scoped.request, checkActive: () => {} });
+  await assert.rejects(binding.bind(), badLimits('postgres'));
+  assert.deepEqual(scoped.railway.mutations(), []);
+});
+
+test('effective workload limits must hold during build and at admission, even with a correct service setting', async t => {
+  for (const role of Object.keys(HOSTED_SERVICE_NAMES)) {
+    const { cpu, memoryBytes } = limitsOf(role).containers;
+    for (const limits of [null, { containers: { cpu } }, { containers: { cpu: cpu + 1, memoryBytes } },
+      { containers: { cpu, memoryBytes: memoryBytes + 1 } }]) {
+      const { topology, railway } = setup(t);
+      railway.state.manifest = item => {
+        const meta = manifestOf(item);
+        if (item === role) meta.serviceManifest.deploy.limitOverride = limits;
+        return meta;
+      };
+      await assert.rejects(topology.start(), badLimits(role));
+      const service = [...railway.deployments.values()].find(item => item.role === role);
+      assert.equal(service.status, limits?.containers.memoryBytes ? 'BUILDING' : 'SUCCESS');
+      assert.equal((await topology.stop()).status, 'PASS');
+      assert.ok([...railway.deployments.values()].every(item => item.deploymentStopped));
+    }
+  }
+});
+
+test('a restart rechecks configured and running limits but cleanup still stops the owned deployments', async t => {
+  const { railway, open } = await sandboxFixture(t, 'interrupted', true);
+  const topology = open();
+  railway.state.limits.guard.containers.cpu = 0.5;
+  await topology.start();
+  railway.state.limits.ingress = null;
+  await assert.rejects(topology.restart('guard'), badLimits('ingress'));
+  railway.state.limits.ingress = limitsOf('ingress');
+  railway.state.manifest = role => {
+    const meta = manifestOf(role);
+    if (role === 'candidate') delete meta.serviceManifest.deploy.limitOverride;
+    return meta;
+  };
+  await assert.rejects(topology.restart('guard'), badLimits('candidate'));
+  assert.equal(railway.calls.some(call => call.name === 'restart'), false);
+  railway.state.silent.push('servicePolicy');
+  assert.equal((await topology.stop()).status, 'PASS');
 });
 
 test('a deployment whose configuration Railway does not show is accepted only while it is not finished', async t => {
@@ -1033,6 +1108,7 @@ test('the infrastructure file, the inventory check and the roles agree on every 
       const { env, deploy, source, build, volumeMounts, domains } = services[serviceName];
       // A service with a source would be deployed as soon as somebody applies the file.
       assert.deepEqual([deploy.restartPolicyType, deploy.numReplicas, deploy.sleepApplication, domains, source], ['NEVER', 1, false, undefined, undefined], role);
+      assert.deepEqual(deploy.limitOverride, limitsOf(role), role);
       // What the file sets, plus what it leaves to the operator and the controller, is exactly what the inventory allows.
       const ignored = variables.ignore.filter(item => item.startsWith(serviceName + '/')).map(item => item.slice(serviceName.length + 1));
       assert.deepEqual([...Object.keys(env), ...ignored, ...(role === 'postgres' ? ['PORT'] : [])].sort(), [...HOSTED_SERVICE_VARIABLES[role]].sort(), role);

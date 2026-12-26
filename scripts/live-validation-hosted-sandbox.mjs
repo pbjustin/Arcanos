@@ -90,8 +90,8 @@ export function createSandboxOperatorSession({ target: input, workspaceId, sandb
     switch (action) {
       case 'sandboxInventory': requireHosted(sandboxId && equal(variables, { ...scope, sandboxId }), INVALID); break;
       case 'controllerInventory': requireHosted(controller && equal(variables, scope), INVALID); break;
-      case 'tcpProxies':
-        requireHosted((role || controller && variables.serviceId === controller.serviceId)
+      case 'servicePolicy': case 'tcpProxies':
+        requireHosted((role || action === 'tcpProxies' && controller && variables.serviceId === controller.serviceId)
           && equal(variables, { serviceId: variables.serviceId, environmentId }), INVALID);
         break;
       case 'notificationRules': requireHosted(equal(variables, { workspaceId, projectId }), INVALID); break;
@@ -115,6 +115,13 @@ export function createSandboxOperatorSession({ target: input, workspaceId, sandb
     claim(nonce);
     try {
       const data = await request(HOSTED_RAILWAY_DOCUMENTS[action], variables);
+      // The limits field is opaque JSON. Return only the two numeric workload bounds.
+      if (action === 'servicePolicy') {
+        const { cpu, memoryBytes } = data.serviceInstanceLimitOverride?.containers ?? {};
+        return { nonce, data: { tcpProxies: data.tcpProxies, serviceInstanceLimitOverride: { containers: {
+          cpu: Number.isFinite(cpu) ? cpu : null, memoryBytes: Number.isSafeInteger(memoryBytes) ? memoryBytes : null
+        } } } };
+      }
       if (action === 'deploy') {
         requireHosted(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u.test(data.serviceInstanceDeployV2), LOST);
         writeFileSync(file(role + '.id'), data.serviceInstanceDeployV2, { flag: 'wx', mode: 0o600 });

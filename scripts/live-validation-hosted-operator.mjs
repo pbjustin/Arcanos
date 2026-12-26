@@ -132,15 +132,15 @@ export function controllerBindings({ target, controller, workspaceId, profile, d
       if (name === 'controllerInventory') latest = data.environment;
       return data;
     } });
-  const inspect = async () => {
-    const inventory = await inspection.inspect({});
+  const inspect = async phase => {
+    const inventory = await inspection.inspect({}, { releasing: phase === 'release' || phase === 'renew' });
     requireHosted(inventory.webhooks === 'NONE' && !inventory.sealedProviderKey && latest.id === environmentId && latest.projectId === projectId, INVALID);
     const deployments = latest.serviceInstances.edges.map(({ node }) => [node.serviceId, node.latestDeployment?.id ?? null]).sort();
     const names = latest.variables.edges.map(({ node }) => node.serviceId + '/' + node.name);
     return { signature: validationHash(deployments), names };
   };
   const patch = async phase => {
-    const before = await inspect();
+    const before = await inspect(phase);
     const services = controllerPatch(target, controller.controllerSha, phase);
     if (phase === 'bind') {
       checkActive();
@@ -162,7 +162,7 @@ export function controllerBindings({ target, controller, workspaceId, profile, d
     requireHosted(result.environmentPatchCommit, BINDING);
     for (let round = 0, seen = 0; round < 15; round++) {
       await sleep(2000);
-      const after = await inspect();
+      const after = await inspect(phase);
       requireHosted(after.signature === before.signature, 'LIVE_VALIDATION_HOSTED_DEPLOYMENT_UNEXPECTED');
       const applied = Object.entries(services).every(([id, change]) => Object.entries(change.variables)
         .every(([key, setting]) => after.names.includes(id + '/' + key) === (setting !== null)));
@@ -175,7 +175,7 @@ export function controllerBindings({ target, controller, workspaceId, profile, d
     if (!attempted) return false;
     // A lost acknowledgement may hide a completed bind. Never resend the mutation or adopt a foreign key.
     for (let i = 0; i < 10; i++) {
-      const state = await inspect().catch(() => null);
+      const state = await inspect('release').catch(() => null);
       if (state && owns(state.names)) {
         await patch('release');
         await patch('renew');

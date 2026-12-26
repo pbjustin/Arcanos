@@ -823,6 +823,14 @@ deadline, and all of them, like the database, after 60 minutes at the latest. Th
 restart policy is `NEVER`. Railway can still move a service to another host, which
 starts a new process. That ends the run like any other restart.
 
+Before binding the controller or deploying, the inventory check reads each
+service's explicit CPU and memory limits. The guard and ingress each have a
+ceiling of 1 vCPU and 512 MiB, PostgreSQL has 1 vCPU and 1 GiB, and the candidate
+has 2 vCPUs and 2 GiB. The controller checks the effective deployment manifests
+during startup and checks both sources again before a restart. Missing or
+excessive limits block admission. They do not prevent stopping an owned
+deployment or removing the controller's temporary bindings.
+
 Estimated, and no limit, from Railway's prices of December 2026, as if each service
 used everything that it may:
 

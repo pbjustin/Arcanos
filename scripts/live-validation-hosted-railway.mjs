@@ -43,6 +43,9 @@ export const HOSTED_RAILWAY_DOCUMENTS = Object.freeze({
   sandboxInventory: `query HostedSandbox($projectId:String!,$environmentId:String!,$sandboxId:String!){
     sandbox(id:$sandboxId,environmentId:$environmentId){id environmentId status networkIsolation privateDomain domains{port} destroyAfterIdleMinutes}${INVENTORY}`,
   tcpProxies: 'query HostedTcp($environmentId:String!,$serviceId:String!){tcpProxies(environmentId:$environmentId,serviceId:$serviceId){id deletedAt}}',
+  servicePolicy: `query HostedServicePolicy($environmentId:String!,$serviceId:String!){
+    tcpProxies(environmentId:$environmentId,serviceId:$serviceId){id deletedAt}
+    serviceInstanceLimitOverride(environmentId:$environmentId,serviceId:$serviceId)}`,
   notificationRules: 'query HostedRules($workspaceId:String!,$projectId:String!){notificationRules(workspaceId:$workspaceId,projectId:$projectId){id projectId}}',
   deployment: `query HostedDeployment($id:String!){deployment(id:$id){${DEPLOYMENT}}}`,
   configFile: 'mutation HostedConfigFile($environmentId:String!,$serviceId:String!,$input:ServiceInstanceUpdateInput!){serviceInstanceUpdate(environmentId:$environmentId,serviceId:$serviceId,input:$input)}',
@@ -121,6 +124,16 @@ const matchesHostedSource = (source, target, role) => role === 'postgres' ? [HOS
   : source?.repo === target.repository && !source.image;
 /** Nobody starts it again, and of two replicas only one would know the run. */
 const matchesHostedPolicy = item => item.restartPolicyType === 'NEVER' && !item.cronSchedule && item.sleepApplication !== true && [undefined, null, 1].includes(item.numReplicas);
+// CPU cores and MiB per replica, checked against the isolated infrastructure declaration in the contract test.
+const ceilings = { guard: [1, 512], ingress: [1, 512], candidate: [2, 2048], postgres: [1, 1024] };
+function assertWorkloadLimits(role, override, finished = true) {
+  const [cores, mebibytes] = ceilings[role];
+  const { cpu, memoryBytes } = override?.containers ?? {};
+  requireHosted((!finished && cpu == null || Number.isFinite(cpu) && cpu > 0 && cpu <= cores)
+    && (!finished && memoryBytes == null || Number.isSafeInteger(memoryBytes) && memoryBytes > 0 && memoryBytes <= mebibytes * 1024 ** 2),
+  'LIVE_VALIDATION_HOSTED_RESOURCE_LIMIT_INVALID', role);
+}
+const deploymentMeta = deployment => typeof deployment.meta === 'string' ? JSON.parse(deployment.meta) : deployment.meta;
 const domainsOf = item => [...item.domains.serviceDomains, ...item.domains.customDomains].filter(domain => !domain.deletedAt).map(domain => domain.domain);
 const hasOnlyReviewedDomain = (item, target) => { const domains = domainsOf(item); return domains.length === 1 && domains[0] === new URL(target.publicOrigin).hostname; };
 // Railway can index the root file even with railwayConfigFile="" and usesConfigAsCode=false. In that case
@@ -161,6 +174,7 @@ function assertHostedManifest(meta, role, finished, remote) {
   check((image || actual.builder === 'DOCKERFILE') && matchesHostedBuild(buildFor(role), actual), 'LIVE_VALIDATION_DEPLOYMENT_BUILD_INVALID');
   const regions = Object.values(actual.multiRegionConfig ?? {}).filter(Boolean); // Railway may count the replicas there only.
   check(matchesHostedPolicy(actual) && (regions.length ? regions.length === 1 && regions[0].numReplicas === 1 : actual.numReplicas === 1), 'LIVE_VALIDATION_RUNTIME_POLICY_INVALID');
+  if (role !== 'controller') assertWorkloadLimits(role, deploy?.limitOverride, finished);
 }
 /** A temporary, non-listening controller must prove its own running deployment before it can manage any role. */
 function assertControllerService(instances, target, controller) {
@@ -256,7 +270,11 @@ function assertHostedInventory(data, tcp, { target, required, credential, owned 
     check(matchesHostedBuild(HOSTED_SERVICE_BUILDS[role], item), 'LIVE_VALIDATION_INVENTORY_BUILD_INVALID', role);
     check(matchesHostedSource(item.source, target, role), 'LIVE_VALIDATION_INVENTORY_SOURCE_INVALID', role);
     check(role === 'ingress' ? hasOnlyReviewedDomain(item, target) : domainsOf(item).length === 0, 'LIVE_VALIDATION_INVENTORY_PUBLIC_ROUTE_FORBIDDEN', role);
-    check(!owned[role] || !required.includes(role) || item.activeDeployments.some(deployment => deployment.id === owned[role] && deployment.deploymentStopped !== true), 'LIVE_VALIDATION_ACTIVE_DEPLOYMENT_MISMATCH', role);
+    if (owned[role] && required.includes(role)) {
+      const active = item.activeDeployments.find(deployment => deployment.id === owned[role] && deployment.deploymentStopped !== true);
+      check(active, 'LIVE_VALIDATION_ACTIVE_DEPLOYMENT_MISMATCH', role);
+      assertWorkloadLimits(role, deploymentMeta(active)?.serviceManifest?.deploy?.limitOverride);
+    }
   }
   assertHostedDeployments(instances, target, owned);
   return { services: roles.length, sealedProviderKey: key !== undefined,
@@ -329,7 +347,7 @@ function createBoundOperator({ workspaceId, request, ...options }, remote) {
   requireHosted(options.credential === 'absent' && options.profile.rehearsalDriver === 'railway-python' && target.reviewedNotificationRuleIds?.length === 0,
     'LIVE_VALIDATION_SANDBOX_SCOPE_INVALID');
   const api = Object.freeze({ async send(name, variables) {
-    requireHosted(['inventory', 'deployment', 'notificationRules', 'tcpProxies', 'variables', 'deploy', 'restart', 'stop', 'cancel'].includes(name),
+    requireHosted(['inventory', 'deployment', 'notificationRules', 'tcpProxies', 'servicePolicy', 'variables', 'deploy', 'restart', 'stop', 'cancel'].includes(name),
       'LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN');
     if (name !== 'inventory') return request(name, variables);
     return remote.controller ? request('controllerInventory', variables) : request('sandboxInventory', { ...variables, sandboxId: remote.sandboxId });
@@ -359,12 +377,17 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
         state.inventory?.[name] && validationHash(state.inventory[name]) === validationHash(value))), INVALID_JOURNAL);
     return state;
   };
-  const inspect = async owned => {
+  const inspect = async (owned, { releasing = false } = {}) => {
     const data = await api.send('inventory', scope);
     if (!journal) earlier = latestOf(data);
     const checkedServices = [...Object.values(target.services), ...(remote?.controller ? [remote.controller.serviceId] : [])];
-    const tcp = await Promise.all(checkedServices.map(async serviceId =>
-      (await api.send('tcpProxies', { environmentId: target.environmentId, serviceId })).tcpProxies));
+    // Releasing an owned binding still checks every network boundary and never starts a workload.
+    const tcp = await Promise.all(checkedServices.map(async serviceId => {
+      const role = roleOf(target, serviceId);
+      const policy = await api.send(role && !releasing ? 'servicePolicy' : 'tcpProxies', { environmentId: target.environmentId, serviceId });
+      if (role && !releasing) assertWorkloadLimits(role, policy.serviceInstanceLimitOverride);
+      return policy.tcpProxies;
+    }));
     const inventory = assertHostedInventory(data, tcp, { target, required, credential, owned, remote });
     // Nothing may be deployed while a webhook could report it to somebody else. A rule of this project is refused. One
     // of the whole workspace needs a person who has looked at it: its kind is only in its full settings, next to the
@@ -389,7 +412,7 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
   function assertOwned(deployment, role, id, { stopping = false } = {}) {
     requireHosted(deployment?.id === id && deployment.projectId === target.projectId && deployment.environmentId === target.environmentId
       && deployment.serviceId === target.services[role], 'LIVE_VALIDATION_DEPLOYMENT_TARGET_MISMATCH', role);
-    const meta = typeof deployment.meta === 'string' ? JSON.parse(deployment.meta) : deployment.meta;
+    const meta = deploymentMeta(deployment);
     // The identifier proves that this run has started it. If it is another commit, it has to be stopped all the more.
     requireHosted(stopping || role === 'postgres' || !meta?.commitHash || meta.commitHash === controllerSha && meta.repo === target.repository, 'LIVE_VALIDATION_DEPLOYMENT_SHA_MISMATCH', role);
     return { ...deployment, meta };
@@ -537,12 +560,11 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
       return { origin: target.publicOrigin, environment: inventory };
     },
     async restart(role) {
-      const id = readState().deployments[role];
-      if (remote) {
-        requireHosted(role === 'guard', 'LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN');
-        await inspect(readState().deployments);
-      }
-      assertOwned((await api.send('deployment', { id })).deployment, role, id);
+      const { deployments } = readState(); const id = deployments[role];
+      if (remote) requireHosted(role === 'guard', 'LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN');
+      const deployment = assertOwned((await api.send('deployment', { id })).deployment, role, id);
+      assertWorkloadLimits(role, deployment.meta?.serviceManifest?.deploy?.limitOverride);
+      await inspect(deployments);
       requireHosted((await api.send('restart', { id })).deploymentRestart === true, 'LIVE_VALIDATION_HOSTED_RESTART_FAILED');
     }
   });
