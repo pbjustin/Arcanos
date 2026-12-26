@@ -7,11 +7,11 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { validationHash } from './live-validation-bootstrap.mjs';
-import { initializeHostedOperatorDirectory, parseHostedArguments, runHostedLiveValidation, writeHostedReceipt } from './live-validation-hosted-cli.mjs';
+import { initializeHostedOperatorDirectory, parseHostedArguments, runHostedLiveValidation, unlockControllerKey, writeHostedReceipt } from './live-validation-hosted-cli.mjs';
 import { hostedPlanDigest } from './live-validation-hosted-contract.mjs';
 import { exchangeSandboxBatch, filterDeployment, sandboxRequest } from './live-validation-hosted-sandbox.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
-import { createHostedRailwayApi, createRailwayHostedTopology, HOSTED_JOURNAL, HOSTED_RAILWAY_DOCUMENTS, HOSTED_SERVICE_VARIABLES } from './live-validation-hosted-railway.mjs';
+import { createHostedRailwayApi, createRailwayHostedTopology, HOSTED_JOURNAL, HOSTED_RAILWAY_DOCUMENTS, HOSTED_SERVICE_VARIABLES, readHostedJournal } from './live-validation-hosted-railway.mjs';
 import { HOSTED_ENVIRONMENT_NAME, HOSTED_LEDGER_PATH, HOSTED_POSTGRES_IMAGE, HOSTED_PROJECT_NAME, HOSTED_SERVICE_BUILDS, HOSTED_SERVICE_NAMES, hostedTargetSha256, validateHostedTarget } from './live-validation-hosted-target.mjs';
 import { CANDIDATE_SHA, CONTROLLER_SHA, lessonDefinition, registryOf, scratch } from './live-validation-hosted-testkit.mjs';
 import { createHostedControllerKey, readHostedPrivateKey, sealHostedCommand } from './live-validation-hosted-wire.mjs';
@@ -23,10 +23,12 @@ const HOSTED = path.join(ROOT, 'infra/live-validation/hosted');
 const SOURCE_SHA256 = 'e'.repeat(64);
 const TOKEN = 'test-project-token-' + 'x'.repeat(30);
 const IMAGE = HOSTED_POSTGRES_IMAGE;
+const controllerKey = createHostedControllerKey();
+const journalKey = readHostedPrivateKey(controllerKey.privateKey);
 const refused = (code, field) => ({ code, ...(field ? { field } : {}) });
 const target = (change = {}) => ({ version: 'arcanos-hosted-target/v1', repository: 'pbjustin/Arcanos', projectId: randomUUID(), projectName: HOSTED_PROJECT_NAME, environmentId: randomUUID(), environmentName: HOSTED_ENVIRONMENT_NAME,
   services: { guard: randomUUID(), ingress: randomUUID(), candidate: randomUUID(), postgres: randomUUID() }, ledgerVolumeId: randomUUID(), publicOrigin: 'https://validation-ingress-isolated.up.railway.app',
-  controllerPublicKey: createHostedControllerKey().publicKey, reviewedNotificationRuleIds: [], ...change });
+  controllerPublicKey: controllerKey.publicKey, reviewedNotificationRuleIds: [], ...change });
 
 /** What Railway records about one deployment, in the shape that `validatePreviewDeployment` of the pull request previews has seen. An image has no build. */
 const manifestOf = role => ({ configFile: null, propertyFileMapping: {}, rootDirectory: null, serviceManifest: {
@@ -84,6 +86,7 @@ function createRailway(value, { paid = false } = {}) {
 function setup(t, { value = target(), paid = false, profile = HOSTED_PROFILES.get('core-daemon-foundation'), directory = scratch(t), railway = createRailway(value, { paid }), ...change } = {}) {
   let time = 0; // Waiting takes no time in a test.
   const topology = createRailwayHostedTopology({ api: railway.api, target: validateHostedTarget(value), profile, controllerSha: CONTROLLER_SHA, sourceSha256: SOURCE_SHA256, candidateSha: CANDIDATE_SHA,
+    privateKey: journalKey, prNumber: 1637,
     credential: paid ? 'sealed' : 'absent', directory, sleep: async (ms, _value, { signal } = {}) => { signal?.throwIfAborted(); time += ms; }, now: () => time, ...change });
   return { value, railway, topology, directory, pass: ms => { time += ms; }, roleOf: id => Object.keys(value.services).find(role => value.services[role] === id) };
 }
@@ -148,6 +151,7 @@ async function sandboxFixture(t, rehearsal = 'normal', service = false) {
   const session = change => createSession({ ...spec, planSha256, request, ...change });
   const plan = { planSha256, rehearsal, attempt: 1, controller, mode: 'rehearsal', maxSpendMicroUsd: 0 };
   const open = change => createTopology({ ...spec, sourceSha256: SOURCE_SHA256, candidateSha: CANDIDATE_SHA, credential: 'absent',
+    privateKey: readHostedPrivateKey(privateKey), prNumber: pr.prNumber,
     sleep: async () => {}, request: service ? operator.openControllerSession({ ...spec, request, plan, checkActive: () => {}, privateKey: readHostedPrivateKey(privateKey) }) : async (action, variables) => {
       const result = await session()(sign(action, variables));
       if (result.failed) throw Object.assign(new Error(), { code: result.code });
@@ -555,9 +559,84 @@ test('a deployment whose configuration Railway does not show is accepted only wh
 });
 
 test('a later cleanup finds the admitted run in the journal', async t => {
-  const { topology, directory } = setup(t); await topology.start(); const runId = randomUUID(); topology.note({ runId });
-  const journal = JSON.parse(readFileSync(path.join(directory, HOSTED_JOURNAL), 'utf8'));
+  const { topology, directory, value } = setup(t); await topology.start(); const runId = randomUUID(); topology.note({ runId });
+  const journal = readHostedJournal(directory, value);
   assert.deepEqual([journal.runId, journal.controllerSha, journal.candidateSha, Object.keys(journal.deployments).sort()], [runId, CONTROLLER_SHA, CANDIDATE_SHA, ['candidate', 'guard', 'ingress', 'postgres']]);
+});
+
+test('standalone recovery rejects altered, unsigned and misplaced journals before any Railway call', async t => {
+  const { value, directory, topology, railway } = setup(t);
+  await topology.start();
+  topology.note({ runId: randomUUID() });
+  const file = path.join(directory, HOSTED_JOURNAL);
+  const original = JSON.parse(readFileSync(file, 'utf8'));
+  const { signature, ...unsigned } = original;
+  const invalid = refused('LIVE_VALIDATION_CLEANUP_STATE_INVALID');
+  const recover = options => setup(t, { value, directory, railway, ...options }).topology;
+  const before = railway.calls.length;
+  for (const altered of [unsigned, { ...unsigned, version: 1 }, { ...original, runId: randomUUID() },
+    { ...original, deployments: { ...original.deployments, guard: randomUUID() } },
+    { ...original, attempts: {} }, { ...original, candidateSha: 'e'.repeat(40) }]) {
+    writeFileSync(file, JSON.stringify(altered));
+    await assert.rejects(recover().assertOwnEntrance(), invalid);
+    await assert.rejects(recover().stop(), invalid);
+  }
+  writeFileSync(file, JSON.stringify(original));
+  const copy = scratch(t);
+  writeFileSync(path.join(copy, HOSTED_JOURNAL), JSON.stringify(original));
+  for (const change of [{ directory: copy }, { prNumber: 44 }, { candidateSha: 'f'.repeat(40) },
+    { value: { ...value, controllerPublicKey: createHostedControllerKey().publicKey } }]) {
+    await assert.rejects(recover(change).stop(), invalid);
+  }
+  assert.equal(railway.calls.length, before);
+  assert.equal((await topology.stop()).status, 'PASS');
+});
+
+test('a mixed journal cannot stop a newer deployment of the same service', async t => {
+  const first = setup(t); await first.topology.start(); await first.topology.stop();
+  const { value, railway, directory } = first;
+  const next = setup(t, { value, railway }); await next.topology.start();
+  const stale = readHostedJournal(directory, value);
+  const current = readHostedJournal(next.directory, value);
+  stale.deployments.guard = current.deployments.guard;
+  writeFileSync(path.join(directory, HOSTED_JOURNAL), JSON.stringify(stale));
+  const before = railway.mutations().length;
+  await assert.rejects(setup(t, { value, railway, directory }).topology.stop(), refused('LIVE_VALIDATION_CLEANUP_STATE_INVALID'));
+  assert.equal(railway.mutations().length, before);
+  assert.equal(railway.deployments.get(current.deployments.guard).deploymentStopped, false);
+  assert.equal((await next.topology.stop()).status, 'PASS');
+});
+
+test('cleanup verifies the journal before credentials and keeps the verified snapshot through close and stop', async t => {
+  const operator = path.join(scratch(t), 'operator'); const passphrase = 'cleanup test passphrase';
+  const { controllerPublicKey } = initializeHostedOperatorDirectory(operator, passphrase);
+  const privateKey = unlockControllerKey(readFileSync(path.join(operator, 'controller.key'), 'utf8'), passphrase);
+  const value = target({ controllerPublicKey });
+  writeFileSync(path.join(operator, 'target.json'), JSON.stringify(value));
+  const { topology, directory, railway } = setup(t, { value, privateKey });
+  await topology.start();
+  const runId = randomUUID(); topology.note({ runId });
+  const file = path.join(directory, HOSTED_JOURNAL); const good = readFileSync(file, 'utf8');
+  const invalid = JSON.parse(good); invalid.runId = randomUUID(); invalid.deployments.guard = randomUUID();
+  const calls = railway.calls.length; let prompts = 0; let closes = 0;
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    closes++;
+    assert.equal(JSON.parse(init.body).message.runId, runId);
+    return Response.json({ usage: { closeReason: 'CONTROLLER_CLOSED', usage: { requests: 2 } } });
+  });
+  const cleanup = () => runHostedLiveValidation(['--pr', '1637', '--target', 'railway', '--cleanup',
+    '--operator-dir', operator, '--evidence-dir', directory], HOSTED_PROFILES.get('core-daemon-foundation'), {
+    environment: {}, github: {}, notify: () => {}, persistence: { attempts: 1 },
+    askOperator: async () => { prompts++; writeFileSync(file, JSON.stringify(invalid)); return [passphrase, TOKEN]; },
+    createApi: () => railway.api, createRailwayTopology: createUntimedTopology, cleanClient: async () => true
+  });
+  writeFileSync(file, JSON.stringify(invalid));
+  await assert.rejects(cleanup(), refused('LIVE_VALIDATION_CLEANUP_STATE_INVALID'));
+  assert.deepEqual([prompts, closes, railway.calls.length], [0, 0, calls]);
+  writeFileSync(file, good);
+  const { report } = await cleanup();
+  assert.deepEqual([report.cleanup.status, report.cleanup.runId, report.cleanup.usage?.requests, prompts, closes], ['PASS', runId, 2, 1, 1]);
+  assert.ok([...railway.deployments.values()].every(item => item.deploymentStopped));
 });
 
 test('a profile without a database deploys none', async t => {
@@ -702,10 +781,11 @@ test('cleanup asks only whether something still runs, whatever else has changed 
 
 test('cleanup sends nothing to a public address that is not shown to be this run\'s own, and stops the services all the same', async t => {
   const operator = path.join(scratch(t), 'operator'); const passphrase = 'test passphrase of the operator'; const { controllerPublicKey } = initializeHostedOperatorDirectory(operator, passphrase);
+  const privateKey = unlockControllerKey(readFileSync(path.join(operator, 'controller.key'), 'utf8'), passphrase);
   const sent = []; t.mock.method(globalThis, 'fetch', async url => { sent.push(String(url)); return Response.json({ usage: { closeReason: 'CONTROLLER_CLOSED', usage: { requests: 3 } } }); });
   /** The controller has disappeared after the admission. Then something changes, and somebody cleans up. */
   const cleanup = async change => {
-    const value = target({ controllerPublicKey }); const run = setup(t, { value }); const { railway, topology, directory } = run; await topology.start(); topology.note({ runId: randomUUID() });
+    const value = target({ controllerPublicKey }); const run = setup(t, { value, privateKey }); const { railway, topology, directory } = run; await topology.start(); topology.note({ runId: randomUUID() });
     await change(railway.state, run); writeFileSync(path.join(operator, 'target.json'), JSON.stringify(value)); sent.length = 0;
     const { report } = await runHostedLiveValidation(['--pr', '1637', '--target', 'railway', '--cleanup', '--operator-dir', operator, '--evidence-dir', directory], HOSTED_PROFILES.get('core-daemon-foundation'), { environment: {}, github: {}, notify: () => {}, persistence: { attempts: 1 },
       askOperator: async () => [passphrase, TOKEN], createApi: () => railway.api, createRailwayTopology: createUntimedTopology, cleanClient: async () => true });
@@ -732,6 +812,25 @@ test('cleanup sends nothing to a public address that is not shown to be this run
     const result = await cleanup(change);
     assert.deepEqual([sent, result.closeNotSent, result.usageReadback, result.usage, result.failures], [[], code, 'unavailable', null, failures], name);
   }
+});
+
+test('an earlier signed snapshot cannot certify cleanup of an unseen deployment', async t => {
+  const value = target(); const railway = createRailway(value); const directory = scratch(t);
+  const file = path.join(directory, HOSTED_JOURNAL);
+  let earlier;
+  const api = { send(name, variables) {
+    if (name === 'variables') earlier = readFileSync(file, 'utf8');
+    return railway.api.send(name, variables);
+  } };
+  railway.state.broken.deploy = 'timeout';
+  await assert.rejects(setup(t, { value, directory, railway, api }).topology.start(), refused('LIVE_VALIDATION_RAILWAY_METADATA_UNAVAILABLE'));
+  [railway.state.hidden] = railway.deployments.values();
+  writeFileSync(file, earlier);
+  const result = await setup(t, { value, directory, railway }).topology.stop();
+  assert.equal(result.status, 'FAIL');
+  assert.ok(result.failures.includes('guard:LIVE_VALIDATION_CLEANUP_DEPLOYMENT_OUTCOME_UNKNOWN'));
+  assert.deepEqual(result.stopped, []);
+  assert.equal(railway.state.hidden.deploymentStopped, false);
 });
 
 test('a deployment whose request got no reply counts as running until it has ended or cannot run any more', async t => {
@@ -830,7 +929,7 @@ test('the environment is compared again once everything runs, and a restart touc
   const changed = setup(t); const { send } = changed.railway.api;
   // Somebody opens the guard to the public while the services are being built.
   const api = { async send(name, variables) { const result = await send(name, variables); if (name === 'deploy' && variables.serviceId === changed.value.services.candidate) changed.railway.state.services.guard.domains.serviceDomains.push({ domain: 'guard.up.railway.app', deletedAt: null }); return result; } };
-  const topology = createRailwayHostedTopology({ api, target: validateHostedTarget(changed.value), profile: HOSTED_PROFILES.get('core-daemon-foundation'), controllerSha: CONTROLLER_SHA, sourceSha256: SOURCE_SHA256, candidateSha: CANDIDATE_SHA, credential: 'absent', directory: changed.directory, sleep: async () => {} });
+  const topology = createRailwayHostedTopology({ api, target: validateHostedTarget(changed.value), profile: HOSTED_PROFILES.get('core-daemon-foundation'), controllerSha: CONTROLLER_SHA, sourceSha256: SOURCE_SHA256, candidateSha: CANDIDATE_SHA, credential: 'absent', directory: changed.directory, privateKey: journalKey, prNumber: 1637, sleep: async () => {} });
   await assert.rejects(topology.start(), refused('LIVE_VALIDATION_INVENTORY_PUBLIC_ROUTE_FORBIDDEN', 'guard'));
 
   const moved = setup(t); await moved.topology.start(); const { deploymentId } = moved.topology.expected.deployments.guard; const own = moved.railway.deployments.get(deploymentId);
@@ -845,7 +944,10 @@ test('another process can finish an interrupted cleanup, but only for the same r
   const first = setup(t); await first.topology.start(); // Then the controller disappears.
   const change = { value: first.value, railway: first.railway, directory: first.directory };
   assert.ok(existsSync(path.join(first.directory, HOSTED_JOURNAL)));
-  await assert.rejects(setup(t, change).topology.start(), refused('LIVE_VALIDATION_RUNTIME_ALREADY_ACTIVE'));
+  const duplicate = setup(t, change).topology;
+  await assert.rejects(duplicate.start(), refused('LIVE_VALIDATION_RUNTIME_ALREADY_ACTIVE'));
+  await assert.rejects(duplicate.stop(), refused('LIVE_VALIDATION_CLEANUP_STATE_INVALID'));
+  assert.ok([...first.railway.deployments.values()].every(item => !item.deploymentStopped));
   await assert.rejects(setup(t, { ...change, controllerSha: '1'.repeat(40) }).topology.stop(), refused('LIVE_VALIDATION_CLEANUP_STATE_INVALID'));
   await assert.rejects(setup(t, { ...change, value: target() }).topology.stop(), refused('LIVE_VALIDATION_CLEANUP_STATE_INVALID'));
   // In the meantime the operator has reviewed a notification rule, as the runbook asks.

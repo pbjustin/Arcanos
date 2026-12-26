@@ -835,6 +835,16 @@ used everything that it may:
 Builds are free. Railway bills the workspace, which also pays for production. A
 workspace spending limit would therefore affect both.
 
+The controller signs each snapshot of `hosted-deployments.json` with its existing
+operator key. Keep the original run directory for `--cleanup`. Recovery verifies the
+signature, directory, target resources, PR and profile before asking for credentials.
+It uses that one snapshot to close the run and stop deployments. If the journal
+is missing, unsigned (including older journals), altered or copied from another
+run, recovery refuses it. A partial snapshot may predate a lost request. Recovery
+still stops the deployments it can prove, but reports unknown outcomes for
+missing roles. Reconcile ownership against independent Railway records before
+any manual cleanup. Never edit or re-sign a journal to resume it.
+
 Cleanup stops only deployments in the run's own journal and then requires that
 nothing is active. Nothing else matters to it, so it also works after the provider key
 was removed. It also removes the isolated console settings from the computer. If the

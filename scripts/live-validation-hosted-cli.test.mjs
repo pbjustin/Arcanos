@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createHostedDriver, createRemoteRehearsalDriver, hostedEvaluator, selectHostedProfile } from './live-validation-hosted-acceptance.mjs';
 import { PYTHON_CLIENT_FILES } from './live-validation-hosted-python-driver.mjs';
-import { sha256 } from './live-validation-hosted-wire.mjs';
+import { validationHash } from './live-validation-bootstrap.mjs';
+import { sealHostedMessage, sha256 } from './live-validation-hosted-wire.mjs';
 import { HOSTED_RECEIPT_FILE, initializeHostedOperatorDirectory, lockControllerKey, parseHostedArguments, runHostedLiveValidation, unlockControllerKey, writeHostedReceipt } from './live-validation-hosted-cli.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
 import { HOSTED_JOURNAL } from './live-validation-hosted-railway.mjs';
 import { CANDIDATE_SHA, CONTROLLER_SHA, createSyntheticDriver, defer, evaluateSynthetic, lessonDefinition, PROVIDER_KEY, registryOf, scoreDefinition, scratch, startRoles, TREE_SHA } from './live-validation-hosted-testkit.mjs';
-import { hostedTargetSha256 } from './live-validation-hosted-target.mjs';
+import { hostedResourcesSha256, hostedTargetSha256 } from './live-validation-hosted-target.mjs';
 import { createHostedControllerKey, hostedPublicKeyOf, openHostedCommand, readHostedPrivateKey, readHostedPublicKey } from './live-validation-hosted-wire.mjs';
 import { inspectUniversalPr, isFailedUniversalReport, parseUniversalLiveArguments, runUniversalLiveValidation } from './validate-live.mjs';
 
@@ -371,7 +372,20 @@ test('cleanup closes the interrupted run first, uses its journal and starts noth
   let entrance = async () => {}; operator.dependencies.createRailwayTopology = options => { made.push(options); return { assertOwnEntrance: () => entrance(), stop: async () => { closed.push('stop'); return { status: 'PASS', stopped: ['guard'], failures: [] }; } }; };
   const cleanup = () => runHostedLiveValidation(['--pr', '11', '--target', 'railway', '--cleanup', '--operator-dir', operator.operator, '--evidence-dir', directory], operator.registry.get('synthetic-lesson'), operator.dependencies);
   await assert.rejects(cleanup(), refused('LIVE_VALIDATION_CLEANUP_STATE_INVALID'));
-  const journal = change => writeFileSync(path.join(directory, HOSTED_JOURNAL), JSON.stringify({ version: 1, controllerSha: CONTROLLER_SHA, candidateSha: CANDIDATE_SHA, inventory: { sealedProviderKey: false }, attempts: { guard: { before: null, atMs: 0 } }, deployments: { guard: randomUUID() }, ...change }));
+  const privateKey = unlockControllerKey(readFileSync(path.join(operator.operator, 'controller.key'), 'utf8'), PASSPHRASE);
+  const journal = change => {
+    const message = { version: 'arcanos-hosted-deployments/v1', controllerSha: CONTROLLER_SHA, candidateSha: CANDIDATE_SHA,
+      prNumber: 11, profileId: 'synthetic-lesson', directorySha256: validationHash(realpathSync.native(directory)),
+      resourcesSha256: hostedResourcesSha256(operator.target), inventory: { sealedProviderKey: false },
+      attempts: { guard: { before: null, atMs: 0 } }, deployments: { guard: randomUUID() }, ...change };
+    const { signature } = sealHostedMessage(privateKey, message);
+    writeFileSync(path.join(directory, HOSTED_JOURNAL), JSON.stringify({ ...message, signature }));
+  };
+  for (const mismatch of [{ prNumber: 12 }, { profileId: 'other' }]) {
+    journal(mismatch);
+    await assert.rejects(cleanup(), refused('LIVE_VALIDATION_CLEANUP_STATE_INVALID'));
+  }
+  assert.deepEqual([made, closed, operator.asked], [[], [], []]);
   journal({});
   const { report } = await cleanup();
   assert.deepEqual([report.code, report.cleanup.stopped, report.cleanup.runId, report.cleanup.usage, made[0].controllerSha, made[0].credential, made[0].directory], ['LIVE_VALIDATION_HOSTED_CLEANUP_COMPLETE', ['guard'], null, null, CONTROLLER_SHA, 'absent', directory]);

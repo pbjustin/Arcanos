@@ -14,7 +14,7 @@ import { readTrustedRunnerGitState } from './live-validation-controller.mjs';
 import { initializeHostedOperatorDirectory } from './live-validation-hosted-cli.mjs';
 import { assertRemoteRehearsalEnvironment, HOSTED_REHEARSALS, requireHosted } from './live-validation-hosted-contract.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
-import { assertHostedSandboxTarget, CONTROLLER_NAME, CONTROLLER_SESSION, controllerMarker, createHostedServiceOperator, HOSTED_JOURNAL,
+import { assertHostedSandboxTarget, CONTROLLER_NAME, CONTROLLER_SESSION, controllerMarker, createHostedServiceOperator, HOSTED_JOURNAL, readHostedJournal,
   HOSTED_RAILWAY_DOCUMENTS } from './live-validation-hosted-railway.mjs';
 import { createSandboxOperatorSession, requestRailway } from './live-validation-hosted-sandbox.mjs';
 import { validateHostedTarget } from './live-validation-hosted-target.mjs';
@@ -193,7 +193,7 @@ export function exportControllerReceipt(directory, target, emit = report) {
   const seal = JSON.parse(readFileSync(path.join(directory, 'hosted-run.seal.json'), 'utf8'));
   const signed = openHostedMessage(readHostedPublicKey(target.controllerPublicKey), seal, 'arcanos-hosted-receipt/v1');
   const file = path.join(directory, HOSTED_JOURNAL);
-  const journal = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+  const journal = existsSync(file) ? readHostedJournal(directory, target) : null;
   const receipt = JSON.parse(bytes);
   requireHosted(signed.sha256 === sha256(bytes) && receipt.scope === 'RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT'
     && receipt.paidProviderRequests === 0 && !credentials(bytes) && !credentials(JSON.stringify(journal)), 'LIVE_VALIDATION_EVIDENCE_SECRET_REJECTED');

@@ -5,12 +5,12 @@
  * exactly what it started. It creates no project, service, volume, domain or credential, and it never requests the
  * value of a variable. Everything is refused if the environment holds anything that the reviewed target does not name.
  */
-import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { HostedContractError, requireHosted } from './live-validation-hosted-contract.mjs';
 import { HOSTED_LEDGER_PATH, HOSTED_POSTGRES_IMAGE, HOSTED_SERVICE_BUILDS, HOSTED_SERVICE_NAMES, hostedResourcesSha256, validateHostedTarget } from './live-validation-hosted-target.mjs';
-import { hostedCode } from './live-validation-hosted-wire.mjs';
+import { hostedCode, hostedPublicKeyOf, openHostedMessage, readHostedPublicKey, sealHostedMessage } from './live-validation-hosted-wire.mjs';
 import { validationHash } from './live-validation-bootstrap.mjs';
 
 const ENDPOINT = 'https://backboard.railway.com/graphql/v2';
@@ -263,19 +263,45 @@ function assertHostedInventory(data, tcp, { target, required, credential, owned 
     everDeployed: roles.filter(role => instances.some(item => item.serviceId === target.services[role] && item.hasEverDeployed !== false)) };
 }
 
-/** Durable note of what this run started. It is written before each request whose reply could be lost. */
-function createJournal(file, base) {
+export const HOSTED_JOURNAL = 'hosted-deployments.json';
+const JOURNAL_VERSION = 'arcanos-hosted-deployments/v1';
+const INVALID_JOURNAL = 'LIVE_VALIDATION_CLEANUP_STATE_INVALID';
+function journalLocation(directory) {
+  requireHosted(lstatSync(directory).isDirectory(), INVALID_JOURNAL);
+  return validationHash(realpathSync.native(directory));
+}
+
+/** Authenticate the entire snapshot, including partial starts. A different run directory cannot adopt it. */
+export function readHostedJournal(directory, target, snapshot) {
+  try {
+    if (!snapshot) {
+      const file = path.join(directory, HOSTED_JOURNAL);
+      const stat = lstatSync(file);
+      requireHosted(stat.isFile() && stat.size > 0 && stat.size <= 65_536, INVALID_JOURNAL);
+      snapshot = JSON.parse(readFileSync(file, 'utf8'));
+    }
+    const { signature, ...message } = snapshot;
+    openHostedMessage(readHostedPublicKey(target.controllerPublicKey), { message, signature }, JOURNAL_VERSION);
+    requireHosted(message.resourcesSha256 === hostedResourcesSha256(target) && message.directorySha256 === journalLocation(directory)
+      && record(message.attempts) && record(message.deployments) && Object.entries(message.deployments).every(([role, id]) =>
+        roles.includes(role) && Object.hasOwn(message.attempts, role) && UUID.test(id)), INVALID_JOURNAL);
+    return snapshot;
+  } catch { throw new HostedContractError(INVALID_JOURNAL); }
+}
+
+/** Sign and persist each snapshot together, before each request whose reply could be lost. */
+function createJournal(file, base, privateKey) {
   let state = base;
   const write = first => {
+    const { signature } = sealHostedMessage(privateKey, state);
     const temporary = first ? file : file + '.tmp';
     const fd = openSync(temporary, 'wx', 0o600);
-    try { writeFileSync(fd, JSON.stringify(state) + '\n'); fsyncSync(fd); } finally { closeSync(fd); }
+    try { writeFileSync(fd, JSON.stringify({ ...state, signature }) + '\n'); fsyncSync(fd); } finally { closeSync(fd); }
     if (!first) renameSync(temporary, file);
   };
   try { write(true); } catch { requireHosted(false, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN'); }
   return { read: () => state, update(change) { state = { ...state, ...change }; write(false); } };
 }
-export const HOSTED_JOURNAL = 'hosted-deployments.json';
 
 // The OAuth operator can manage only the reviewed resources, even if its login can see other projects.
 // Rotate this public resource digest only after independent review of the actual Railway inventory.
@@ -312,21 +338,25 @@ function createBoundOperator({ workspaceId, request, ...options }, remote) {
 }
 
 export const createRailwayHostedTopology = options => railwayTopology(options);
-function railwayTopology({ api, target, profile, controllerSha, sourceSha256, candidateSha, credential, directory, sleep = delay, now = Date.now }, remote) {
+function railwayTopology({ api, target, profile, controllerSha, sourceSha256, candidateSha, credential, directory,
+  privateKey, prNumber, recoveryJournal, sleep = delay, now = Date.now }, remote) {
   const required = ['guard', 'ingress', 'candidate', ...(profile.infrastructure.postgres ? ['postgres'] : [])];
   const scope = { projectId: target.projectId, environmentId: target.environmentId };
   const file = path.join(directory, HOSTED_JOURNAL);
   const expected = { controllerSha, sourceSha256, deployments: undefined };
-  let journal;
+  let journal; let recovered; let starting = false;
   /** The latest deployment of each service, whoever started it. */
   const latestOf = data => new Map(nodes(data.environment.serviceInstances).map(item => [item.serviceId, item.latestDeployment ?? null]));
   let earlier = new Map(); // As it was before this run deployed anything.
   /** What this run started, also if another process wrote it down. */
   const readState = () => {
-    const state = journal?.read() ?? JSON.parse(readFileSync(file, 'utf8'));
-    requireHosted(state.resourcesSha256 === hostedResourcesSha256(target) && state.controllerSha === controllerSha
-      && (!remote || state.candidateSha === candidateSha && Object.entries(remote).every(([name, value]) =>
-        state.inventory?.[name] && validationHash(state.inventory[name]) === validationHash(value))), 'LIVE_VALIDATION_CLEANUP_STATE_INVALID');
+    // A start refused before creating its own journal must never adopt an earlier run.
+    requireHosted(journal || !starting, INVALID_JOURNAL);
+    const state = journal?.read() ?? (recovered ??= readHostedJournal(directory, target, recoveryJournal));
+    requireHosted(state.resourcesSha256 === hostedResourcesSha256(target) && state.controllerSha === controllerSha && state.candidateSha === candidateSha
+      && state.prNumber === prNumber && state.profileId === profile.id
+      && (!remote || Object.entries(remote).every(([name, value]) =>
+        state.inventory?.[name] && validationHash(state.inventory[name]) === validationHash(value))), INVALID_JOURNAL);
     return state;
   };
   const inspect = async owned => {
@@ -413,7 +443,7 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
   }
   /** Stop only journaled deployments, then require that nothing is active. Usable again after an interrupted cleanup. */
   async function stop() {
-    if (!journal && !existsSync(file)) return { status: 'PASS', stopped: [], failures: [] };
+    if (!journal && !recovered && !recoveryJournal && !existsSync(file)) return { status: 'PASS', stopped: [], failures: [] };
     const state = readState(); const failures = []; const stopped = [];
     for (const [role, id] of Object.entries(state.deployments)) {
       try { await terminate(role, id); stopped.push(role); } catch (error) { failures.push(`${role}:${hostedCode(error)}`); }
@@ -425,6 +455,10 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
       latest = latestOf(data);
       assertHostedDeployments(assertHostedScope(data, target, remote), target);
     } catch (error) { failures.push(`environment:${hostedCode(error)}`); }
+    // An earlier signed snapshot can predate a lost request. Only the original process knows it never sent one.
+    if (!journal) for (const role of required) {
+      if (!Object.hasOwn(state.attempts, role)) failures.push(`${role}:LIVE_VALIDATION_CLEANUP_DEPLOYMENT_OUTCOME_UNKNOWN`);
+    }
     // A reply that was lost can hide a deployment. It is not adopted, because nothing proves its owner. It can also
     // appear later. So it counts as settled once a newer deployment of its service has ended, for example because the
     // operator removed it, or once nothing that the request started could still run.
@@ -438,7 +472,10 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
   return Object.freeze({
     kind: 'railway', expected, inspect, stop,
     /** Keep the identifier of an admitted run where a later cleanup finds it. */
-    note: change => journal.update(change),
+    note({ runId }) {
+      requireHosted(UUID.test(runId) && !journal.read().runId, INVALID_JOURNAL);
+      journal.update({ runId });
+    },
     /**
      * Give each service its reviewed source without a deployment. The infrastructure file names none, because Railway
      * deploys whatever has one. No branch means no trigger, and the pinned commit is all that a click on "Deploy" could
@@ -473,13 +510,19 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
      * the ingress, and there runs what this run deployed. Nothing else matters, because everything else may have changed.
      */
     async assertOwnEntrance() {
+      const { deployments } = readState();
       const ingress = assertHostedScope(await api.send('inventory', scope), target, remote).find(item => item.serviceId === target.services.ingress);
       const active = ingress.activeDeployments.filter(deployment => deployment.deploymentStopped !== true);
-      requireHosted(hasOnlyReviewedDomain(ingress, target) && active.length === 1 && active[0].id === readState().deployments.ingress, 'LIVE_VALIDATION_HOSTED_ENTRANCE_NOT_OWNED');
+      requireHosted(hasOnlyReviewedDomain(ingress, target) && active.length === 1 && active[0].id === deployments.ingress, 'LIVE_VALIDATION_HOSTED_ENTRANCE_NOT_OWNED');
     },
     async start({ signal } = {}) {
+      starting = true;
       const inventory = await inspect({});
-      journal = createJournal(file, { version: 1, resourcesSha256: hostedResourcesSha256(target), controllerSha, candidateSha, inventory, attempts: {}, deployments: {} });
+      requireHosted(!recoveryJournal && Number.isSafeInteger(prNumber) && prNumber > 0
+        && privateKey && hostedPublicKeyOf(privateKey) === target.controllerPublicKey, INVALID_JOURNAL);
+      journal = createJournal(file, { version: JOURNAL_VERSION, directorySha256: journalLocation(directory),
+        resourcesSha256: hostedResourcesSha256(target), controllerSha, candidateSha, prNumber, profileId: profile.id,
+        inventory, attempts: {}, deployments: {} }, privateKey);
       const { variableCollectionUpsert } = await api.send('variables', { input: { ...scope, serviceId: target.services.candidate, replace: false, skipDeploys: true,
         variables: { ARCANOS_VALIDATION_CANDIDATE_SHA: candidateSha, ARCANOS_VALIDATION_PROFILE: profile.id } } });
       requireHosted(variableCollectionUpsert === true, 'LIVE_VALIDATION_BINDING_WRITE_FAILED');

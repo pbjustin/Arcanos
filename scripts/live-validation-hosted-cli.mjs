@@ -19,7 +19,8 @@ import { hostedTrustedSourceSha256 } from './live-validation-hosted-build.mjs';
 import { assertRemoteRehearsalEnvironment, hostedPlanDigest, HOSTED_REHEARSAL_KINDS, HOSTED_REHEARSALS, requireHosted } from './live-validation-hosted-contract.mjs';
 import { createLocalHostedTopology } from './live-validation-hosted-local.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
-import { assertHostedSandboxTarget, createHostedRailwayApi, createHostedSandboxOperator, createHostedServiceOperator, createRailwayHostedTopology, HOSTED_JOURNAL } from './live-validation-hosted-railway.mjs';
+import { assertHostedSandboxTarget, createHostedRailwayApi, createHostedSandboxOperator, createHostedServiceOperator, createRailwayHostedTopology,
+  HOSTED_JOURNAL, readHostedJournal } from './live-validation-hosted-railway.mjs';
 import { sandboxRequest } from './live-validation-hosted-sandbox.mjs';
 import { runHostedValidation } from './live-validation-hosted-run.mjs';
 import { HOSTED_ENVIRONMENT_NAME, HOSTED_PROJECT_NAME, HOSTED_SERVICE_NAMES, HOSTED_TARGET_VERSION, hostedTargetSha256, validateHostedTarget } from './live-validation-hosted-target.mjs';
@@ -247,11 +248,16 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
     return operation(inspection.usableFor ? 'LIVE_VALIDATION_HOSTED_ENVIRONMENT_READY' : inspection.code, { inspection: { ...(args.connect ? { connectedCommitSha } : {}), ...inspection } });
   }
   if (args.cleanup) {
-    const file = path.join(args.evidenceDirectory, HOSTED_JOURNAL);
-    requireHosted(existsSync(file), 'LIVE_VALIDATION_CLEANUP_STATE_INVALID');
-    const journal = JSON.parse(readFileSync(file, 'utf8')); const { runId = null } = journal;
-    const target = readTarget(args.operatorDirectory, [root]); const { privateKey, token } = await readOperatorCredentials(args.operatorDirectory, [root], target, askOperator);
+    requireHosted(existsSync(path.join(args.evidenceDirectory, HOSTED_JOURNAL)), 'LIVE_VALIDATION_CLEANUP_STATE_INVALID');
+    const target = readTarget(args.operatorDirectory, [root]);
+    // Pin the same authenticated snapshot for close, stop and reporting, even if the file changes.
+    const journal = readHostedJournal(args.evidenceDirectory, target);
+    requireHosted(journal.prNumber === args.prNumber && journal.profileId === profile.id
+      && (!args.commitSha || args.commitSha === journal.candidateSha), 'LIVE_VALIDATION_CLEANUP_STATE_INVALID');
+    const { runId = null } = journal;
+    const { privateKey, token } = await readOperatorCredentials(args.operatorDirectory, [root], target, askOperator);
     const topology = createRailway({ api: createApi({ token }), target, profile, controllerSha: journal.controllerSha,
+      prNumber: args.prNumber, recoveryJournal: journal,
       candidateSha: journal.candidateSha, credential: journal.inventory?.sealedProviderKey ? 'sealed' : 'absent', directory: args.evidenceDirectory });
     // The address may have moved since the run. Then a stranger would get the signed command, and the answer would be
     // reported as what this run had spent. So nothing is sent before Railway has confirmed that the address is still ours.
@@ -389,7 +395,8 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
       const sourceSha256 = hostedTrustedSourceSha256(name => git(root, ['cat-file', 'blob', `${trusted.head}:${name}`], 'buffer'));
       const client = createClient(); const stage = { mode: plan.mode, rehearsal: plan.rehearsal }; const runDirectory = directoryOf('railway', stage);
       const { privateKey, token } = await readOperatorCredentials(args.operatorDirectory, checkouts, target, askOperator, service || sandboxId);
-      const options = { target, profile, controllerSha: trusted.head, sourceSha256, candidateSha: pr.commitSha, credential: paid ? 'sealed' : 'absent', directory: runDirectory };
+      const options = { target, profile, privateKey, prNumber: pr.prNumber, controllerSha: trusted.head, sourceSha256,
+        candidateSha: pr.commitSha, credential: paid ? 'sealed' : 'absent', directory: runDirectory };
       const topology = service ? createHostedServiceOperator({ ...options, ...binding,
         request: service.open({ plan, pr, profile, profileSha256, privateKey }) }) : sandboxId ? createHostedSandboxOperator({ ...options, sandboxId, workspaceId,
         request: sandboxRequest({ directory, privateKey, planSha256: plan.planSha256 }) }) : createRailway({ ...options, api: createApi({ token }) });
