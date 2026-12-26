@@ -268,6 +268,22 @@ For daemon development, install `".[dev]"` in place of `.`. On macOS/Linux,
 create the environment with `python3 -m venv .venv` and use `.venv/bin/python`
 for the equivalent commands.
 
+### Screen capture, camera and push-to-talk
+
+MSS captures the primary display, or the first physical display if the desktop
+does not mark a primary one. OpenCV encodes both screenshots and camera frames
+as PNGs with a maximum edge of 2,000 pixels. When saving is enabled the file
+contains the same PNG bytes returned to the caller. A failed capture ends the
+request before analysis. Capture requires desktop or camera permission.
+Linux screen capture requires an accessible X11 display.
+
+Push-to-talk starts a Qt tray process that receives only recording and
+screenshot status flags over a one-way pipe. Idle is gray, recording is red,
+and the yellow outline marks a requested screenshot. Stopping push-to-talk
+closes the pipe and removes the indicator. Desktop support for tray icons
+and tooltips varies. The tray uses PySide6 Essentials and requires a graphical
+desktop with a system tray.
+
 ### Installed package first run
 
 Use the editable install above for conversations. A wheel built from this
