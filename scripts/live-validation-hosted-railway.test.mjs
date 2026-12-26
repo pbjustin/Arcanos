@@ -249,14 +249,38 @@ function controllerInput({ spec, value }) {
     profileId: profile.id, profileSha256, mode: 'run', expiresAtMs: Date.now() + 300_000, target: { ...value, controllerPublicKey: null } };
 }
 
+function readSession({ operator, spec }, input, env = {}) {
+  return operator.readControllerSession({ RAILWAY_GIT_COMMIT_SHA: CONTROLLER_SHA,
+    RAILWAY_SERVICE_ID: spec.controller.serviceId, RAILWAY_DEPLOYMENT_ID: spec.controller.deploymentId,
+    RAILWAY_PROJECT_ID: spec.target.projectId, RAILWAY_ENVIRONMENT_ID: spec.target.environmentId, RAILWAY_SERVICE_NAME: 'validation-controller',
+    ARCANOS_VALIDATION_OPERATOR_SESSION: Buffer.from(JSON.stringify(input)).toString('base64url'), ...env }, CONTROLLER_SHA);
+}
+
+/** Exercise the private operator and signed receipt export without invoking any service. */
+function simulatedRuns({ spec, plan, privateKey }, pr, onRun) {
+  const plans = ['normal', 'maximum', 'interrupted'].map(rehearsal => ({ ...plan, rehearsal,
+    planSha256: hostedPlanDigest({ ...spec, pr, targetSha256: hostedTargetSha256(spec.target), stage: { mode: 'rehearsal', rehearsal },
+      clientScope: { clientScope: spec.profile.rehearsalDriver, controller: spec.controller, workspaceId: spec.workspaceId } }) }));
+  const run = async args => {
+    if (args.includes('--plan-only')) return { report: { plans, code: 'LIVE_VALIDATION_PLAN_READY', controllerRevision: CONTROLLER_SHA,
+      baseSha: pr.baseSha, treeSha: pr.treeSha, commitSha: pr.commitSha, profile: { sha256: spec.profileSha256 }, missing: [], executions: [] } };
+    const { rehearsal, planSha256 } = plans.find(item => args.includes(item.planSha256));
+    const dir = path.join(args.at(-1), 'railway-' + rehearsal + '-1');
+    mkdirSync(dir, { recursive: true });
+    const receipt = { headAfterRun: 'CURRENT', cleanup: { status: 'PASS' }, environment: { controller: spec.controller }, planSha256,
+      status: 'PASS', scope: 'RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT', paidProviderRequests: 0 };
+    writeHostedReceipt(dir, receipt, privateKey);
+    onRun(rehearsal);
+    return { report: { executions: [{ status: 'PASS', receipt }] } };
+  };
+  return { plans, run };
+}
+
 test('no pairing or dispatch before a fresh, exact, provider-free session on the private service', async t => {
   const f = await sandboxFixture(t, 'normal', true);
   const { operator, spec } = f;
   const input = controllerInput(f);
-  const read = (change = {}, env = {}) => operator.readControllerSession({ RAILWAY_GIT_COMMIT_SHA: CONTROLLER_SHA,
-    RAILWAY_SERVICE_ID: spec.controller.serviceId, RAILWAY_DEPLOYMENT_ID: spec.controller.deploymentId,
-    RAILWAY_PROJECT_ID: spec.target.projectId, RAILWAY_ENVIRONMENT_ID: spec.target.environmentId, RAILWAY_SERVICE_NAME: 'validation-controller',
-    ARCANOS_VALIDATION_OPERATOR_SESSION: Buffer.from(JSON.stringify({ ...input, ...change })).toString('base64url'), ...env }, CONTROLLER_SHA);
+  const read = (change = {}, env = {}) => readSession(f, { ...input, ...change }, env);
   assert.deepEqual(read().controller, spec.controller);
   for (const change of [{ mode: 'paid' }, { expiresAtMs: Date.now() - 1 }, { expiresAtMs: Date.now() + 3_600_000 },
     { workspaceId: randomUUID() }, { serviceId: spec.target.services.candidate }, { controllerSha: CANDIDATE_SHA },
@@ -269,22 +293,16 @@ test('no pairing or dispatch before a fresh, exact, provider-free session on the
     const guard = route.endsWith('/22'); const repo = { full_name: spec.target.repository };
     return { state: 'open', draft: true, labels: [], head: { repo, sha: guard ? CONTROLLER_SHA : CANDIDATE_SHA }, base: { ref: 'main', repo, sha: spec.pr.baseSha } };
   } };
-  const plans = ['normal', 'maximum', 'interrupted'].map((rehearsal, i) => ({ ...f.plan, rehearsal, planSha256: String(i).repeat(64) }));
-  const run = async args => {
-    if (args.includes('--plan-only')) return { report: { plans, code: 'LIVE_VALIDATION_PLAN_READY', controllerRevision: CONTROLLER_SHA,
-      baseSha: spec.pr.baseSha, treeSha: spec.pr.treeSha, commitSha: CANDIDATE_SHA, profile: { sha256: spec.profileSha256 }, missing: [], executions: [] } };
-    const plan = plans.find(item => args.includes(item.planSha256)); jobs.push(plan.rehearsal);
-    const dir = path.join(args.at(-1), 'railway-' + plan.rehearsal + '-1');
-    mkdirSync(dir, { recursive: true });
-    const receipt = { headAfterRun: 'CURRENT', cleanup: { status: 'PASS' }, environment: { controller: spec.controller }, planSha256: plan.planSha256,
-      status: 'PASS', scope: 'RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT', paidProviderRequests: 0 };
-    writeHostedReceipt(dir, receipt, f.privateKey);
-    if (plan.rehearsal === 'normal') active.abort();
-    return { report: { executions: [{ status: 'PASS', receipt }] } };
-  };
+  const { plans, run } = simulatedRuns(f, spec.pr, rehearsal => { jobs.push(rehearsal); if (rehearsal === 'normal') active.abort(); });
   const actions = []; const opts = { session, github, operatorDirectory: spec.directory, target: spec.target, run, signal: active.signal,
     emit: value => events.push(value), authenticate: async () => actions.push('login'), bindings: () => ({
       bind: async () => actions.push('bind'), release: async () => actions.push('release') }) };
+  for (const change of [{ draft: false }, { state: 'closed' }, { labels: [{ name: 'railway-preview' }] }]) {
+    await assert.rejects(operator.runControllerSet({ ...opts, github: { async get(route) {
+      assert.equal(route, '/repos/pbjustin/Arcanos/pulls/' + input.controllerPr);
+      return { ...await github.get(route), ...change };
+    } } }), refused('LIVE_VALIDATION_PR_HEAD_GATE_FAILED'));
+  }
   await operator.runControllerSet({ ...opts, session: { ...session, mode: 'preflight' } });
   assert.deepEqual(actions, []);
   await assert.rejects(operator.runControllerSet(opts), refused('LIVE_VALIDATION_CONTROLLER_EXPIRED'));
@@ -297,6 +315,56 @@ test('no pairing or dispatch before a fresh, exact, provider-free session on the
   const send = operator.openControllerSession({ ...spec, plan: f.plan, request: f.request, privateKey: f.privateKey, checkActive: () => active.signal.throwIfAborted() });
   for (const op of ['restart', 'variables', 'deploy']) await assert.rejects(send(op, {}), { name: 'AbortError' });
   assert.equal(f.railway.mutations().length, 0);
+});
+
+test('a merged controller must be pinned to protected main and the open candidate base at every gate', async t => {
+  const f = await sandboxFixture(t, 'normal', true);
+  const { operator, spec } = f;
+  const { controllerPr, ...rest } = controllerInput(f);
+  const pr = { ...spec.pr, baseSha: CONTROLLER_SHA };
+  const input = { ...rest, pr, controllerRef: 'refs/heads/main' };
+  const session = readSession(f, input);
+  for (const change of [{ controllerPr }, { controllerRef: undefined }, { controllerRef: null }, { controllerRef: 'main' },
+    { controllerRef: 'refs/heads/feature' }, { pr: spec.pr }, { pr: { ...pr, commitSha: CONTROLLER_SHA } }]) {
+    assert.throws(() => readSession(f, { ...input, ...change }), refused('LIVE_VALIDATION_CONTROLLER_IDENTITY_INVALID'));
+  }
+
+  const repo = { full_name: spec.target.repository };
+  const main = { name: 'main', protected: true, commit: { sha: CONTROLLER_SHA } };
+  const pull = { state: 'open', head: { repo, sha: pr.commitSha }, base: { repo, ref: 'main', sha: pr.baseSha } };
+  const actions = []; let branch = main; let candidate = pull;
+  const github = { async get(route) {
+    if (route === '/repos/pbjustin/Arcanos/branches/main') return branch;
+    assert.equal(route, '/repos/pbjustin/Arcanos/pulls/' + pr.prNumber);
+    return candidate;
+  } };
+  const { run } = simulatedRuns(f, pr, rehearsal => actions.push(rehearsal));
+  const opts = { session, github, operatorDirectory: spec.directory, target: spec.target, run, signal: new AbortController().signal,
+    emit: () => {}, authenticate: async () => actions.push('login'), bindings: () => ({
+      bind: async () => actions.push('bind'), release: async () => actions.push('release') }) };
+  const denied = refused('LIVE_VALIDATION_PR_HEAD_GATE_FAILED');
+  const moved = { ...main, commit: { sha: spec.pr.baseSha } };
+  for (branch of [moved, { ...main, name: 'other' }, { ...main, protected: false }, {}]) {
+    await assert.rejects(operator.runControllerSet(opts), denied);
+  }
+  branch = main;
+  for (candidate of [{ ...pull, state: 'closed' }, { ...pull, base: { ...pull.base, sha: spec.pr.baseSha } },
+    { ...pull, head: { ...pull.head, repo: { full_name: 'someone/Arcanos' } } }, { ...pull, head: { repo, sha: CONTROLLER_SHA } }]) {
+    await assert.rejects(operator.runControllerSet(opts), denied);
+  }
+  candidate = pull;
+  await operator.runControllerSet({ ...opts, session: { ...session, mode: 'preflight' } });
+  assert.deepEqual(actions, []);
+  await assert.rejects(operator.runControllerSet({ ...opts, authenticate: async () => { branch = moved; } }), denied);
+  assert.deepEqual(actions, []);
+  branch = main;
+  const drift = simulatedRuns(f, pr, rehearsal => { actions.push(rehearsal); branch = moved; });
+  await assert.rejects(operator.runControllerSet({ ...opts, run: drift.run }), denied);
+  assert.deepEqual(actions.splice(0), ['login', 'bind', 'normal', 'release']);
+  branch = main;
+  await operator.runControllerSet({ ...opts, operatorDirectory: scratch(t) });
+  assert.deepEqual(actions, ['login', 'bind', 'normal', 'maximum', 'interrupted', 'release']);
+  assert.deepEqual(f.railway.mutations(), []);
 });
 
 test('login output is restricted to the public Railway verification link, and failed logout never reports success', async t => {

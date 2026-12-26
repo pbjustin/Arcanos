@@ -364,7 +364,7 @@ npm 11.16.0. The trusted controller needs Git and no installed project packages.
 Do not use GitHub Actions. Keep all credentials out of the checkout, command
 arguments, build inputs, shell history and logs.
 
-1. Inspect both open PRs, their base and the checked revisions on GitHub. Verify
+1. Inspect the open candidate and the reviewed controller source on GitHub. Verify
    the private project, environment, service and volume IDs, ingress port,
    resource limits, notification rules, absence of triggers, unrelated variables,
    staged changes, TCP proxies and active deployments. Use the existing
@@ -419,7 +419,12 @@ or private management endpoint. Never put tokens in its service variables.
 
 1. Verify the existing isolated project, environment, four workload IDs,
    ledger, notification review and absence of running or pending work.
-   Confirm both PR heads and the base. Create one **empty** service named
+   Confirm the candidate head, its base and the exact controller revision.
+   For a merged controller, pin the current protected `main` commit and use
+   a candidate based on that same revision. For a controller under review,
+   require a separate open draft in the same repository with the same base
+   and no preview label. Never switch from one source to the other on failure.
+   Create one **empty** service named
    `validation-controller` in that environment only. Require one replica,
    1 vCPU, 1,000,000,000 bytes of memory, `NEVER` restart, no sleep, zero
    overlap, ten seconds of draining, no volume, cron, proxy or domain.
@@ -435,14 +440,17 @@ or private management endpoint. Never put tokens in its service variables.
    | --- | --- |
    | `mode` | First `preflight`. Use `run` only for an authorized new set. |
    | `serviceId`, `workspaceId` | Verified controller service and workspace identifiers |
-   | `controllerPr`, `controllerSha` | Open draft number and its reviewed, pushed head |
+   | `controllerSha` | Exact reviewed, pushed controller commit, also checked against the running deployment |
+   | `controllerRef` or `controllerPr` | Use exactly one. Set `controllerRef` to `refs/heads/main` for the merged controller, or `controllerPr` to the numeric draft PR number during review. |
    | `pr` | Exact candidate `prNumber`, `commitSha`, `baseSha`, `treeSha` |
    | `profileId`, `profileSha256` | Registered transport profile and its pinned digest |
    | `target` | The reviewed target object with `controllerPublicKey: null` and an empty reviewed notification list |
    | `expiresAtMs` | Absolute Unix milliseconds, at most 30 minutes ahead. Expiry prevents further starts and preserves cleanup. |
 
-3. Stage the source at the exact controller commit, without a branch.
-   Inspect the patch, then commit only this service's reviewed changes.
+3. Pin the source to the exact controller commit. If the connector needs a
+   branch to resolve that commit, specify the reviewed branch explicitly
+   along with the immutable pin. Reject a branch-only source or an automatic
+   deployment trigger. Inspect the patch and commit only this service's changes.
    Preflight verifies the active revisions, reads the candidate Git objects
    without checking them out, creates three zero-provider-cost plans, and
    exits without a login or a deployment of the four roles. Confirm the
@@ -456,7 +464,9 @@ or private management endpoint. Never put tokens in its service variables.
    in-memory home. The CLI grant may have broader account privileges than
    the validation project. Verify the consent screen and use only a trusted
    account. Do not forward credentials or enter a provider key.
-5. The same controller deployment signs one plan per scenario and verifies
+5. The controller checks GitHub again after login and before each scenario.
+   If either revision moves, it stops starting work and releases its binding.
+   The same controller deployment signs one plan per scenario and verifies
    the inventory including itself. A public name derived from its deployment
    and signing public key identifies its atomic binding even if the reply
    is lost. The controller releases only its own binding. A failed run halts

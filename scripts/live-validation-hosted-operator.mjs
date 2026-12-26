@@ -25,6 +25,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const INVALID = 'LIVE_VALIDATION_CONTROLLER_IDENTITY_INVALID';
 const AUTH = 'LIVE_VALIDATION_CONTROLLER_LOGIN_REQUIRED';
 const BINDING = 'LIVE_VALIDATION_CONTROLLER_BINDING_FAILED';
+const MAIN_REF = 'refs/heads/main';
 const sha = /^[a-f0-9]{40}$/u;
 const report = value => console.log('ARCANOS_VALIDATION_EVENT ' + JSON.stringify(value));
 const credentials = name => /(?:PRIVATE KEY|Bearer [A-Za-z0-9_-]{8}|sk-[a-zA-Z0-9_-]{16}|postgres(?:ql)?:\/\/|"(?:token|password|sessionId|prompt|apiKey|privateKey|accessToken|refreshToken)"\s*:)/iu.test(name);
@@ -35,10 +36,13 @@ export function readControllerSession(env, head, now = Date.now()) {
   const input = JSON.parse(Buffer.from(env[CONTROLLER_SESSION], 'base64url').toString('utf8'));
   const { target, workspaceId, serviceId, controllerPr, controllerSha, pr, profileId, profileSha256, mode, expiresAtMs } = input;
   const profile = HOSTED_PROFILES.get(profileId);
-  requireHosted(Object.keys(input).sort().join() === 'controllerPr,controllerSha,expiresAtMs,mode,pr,profileId,profileSha256,serviceId,target,workspaceId'
+  const fromMain = input.controllerRef === MAIN_REF;
+  const source = fromMain ? 'controllerRef' : 'controllerPr';
+  requireHosted(Object.keys(input).sort().join() === source + ',controllerSha,expiresAtMs,mode,pr,profileId,profileSha256,serviceId,target,workspaceId'
     && Object.keys(pr).sort().join() === 'baseSha,commitSha,prNumber,treeSha' && ['preflight', 'run'].includes(mode)
     && Number.isSafeInteger(expiresAtMs) && now < expiresAtMs && expiresAtMs <= now + 1_800_000
-    && [controllerPr, pr.prNumber].every(n => Number.isSafeInteger(n) && n > 0) && controllerPr !== pr.prNumber
+    && Number.isSafeInteger(pr.prNumber) && pr.prNumber > 0
+    && (fromMain ? controllerSha === pr.baseSha : Number.isSafeInteger(controllerPr) && controllerPr > 0 && controllerPr !== pr.prNumber)
     && [controllerSha, pr.commitSha, pr.treeSha, pr.baseSha].every(id => sha.test(id)) && controllerSha === head && head !== pr.commitSha
     && profile?.rehearsalDriver === 'railway-python' && profileSha256 === HOSTED_PROFILES.digest(profileId)
     && target.controllerPublicKey === null && target.reviewedNotificationRuleIds?.length === 0 && !credentials(JSON.stringify(input))
@@ -203,9 +207,16 @@ export function exportControllerReceipt(directory, target, emit = report) {
   return { status: receipt.status, code: receipt.code, cleanup: receipt.cleanup.status, sha256: signed.sha256 };
 }
 
-/** Inspect both PRs afresh before any privilege is used and before each one-shot plan. */
+/** Check the pinned controller source and candidate afresh before privilege and each one-shot plan. */
 async function assertHeads(session, github) {
-  for (const [number, head] of [[session.controllerPr, session.controllerSha], [session.pr.prNumber, session.pr.commitSha]]) {
+  const pulls = [[session.pr.prNumber, session.pr.commitSha]];
+  if (session.controllerRef === MAIN_REF) {
+    // Never follow a moving branch or switch sources if checking a draft fails.
+    const branch = await github.get('/repos/pbjustin/Arcanos/branches/main');
+    requireHosted(branch?.name === 'main' && branch.protected === true && branch.commit?.sha === session.controllerSha
+      && session.controllerSha === session.pr.baseSha, 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED');
+  } else pulls.unshift([session.controllerPr, session.controllerSha]);
+  for (const [number, head] of pulls) {
     const item = await github.get('/repos/pbjustin/Arcanos/pulls/' + number);
     requireHosted(item.state === 'open' && item.head?.sha === head && item.head.repo?.full_name === session.target.repository
       && item.base?.ref === 'main' && item.base.sha === session.pr.baseSha && item.base.repo?.full_name === session.target.repository
