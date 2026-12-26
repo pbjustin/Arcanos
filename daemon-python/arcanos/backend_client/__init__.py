@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import ssl
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional, Sequence
@@ -13,6 +14,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 import requests
+from urllib3.exceptions import ConnectTimeoutError, NewConnectionError, ProxyError, SSLError
 
 from .continuation_transport import get_response as _get_continuation_response
 from .continuation_transport import MAX_RESPONSE_BYTES as MAX_CONTINUATION_RESPONSE_BYTES
@@ -21,6 +23,7 @@ from ..backend_auth_client import normalize_backend_url
 from .chat import request_ask_with_domain as _request_ask_with_domain
 from .chat import request_chat_completion as _request_chat_completion
 from .chat import request_chat_job_result as _request_chat_job_result
+from .chat import request_core_conversation as _request_core_conversation
 from .chat import read_chat_continuation
 from .chat import request_gpt_job_result as _request_gpt_job_result
 from .chat import request_gpt_job_status as _request_gpt_job_status
@@ -49,6 +52,7 @@ from ..backend_client_models import (
     BackendVisionResult,
 )
 from ..config import Config, is_valid_control_plane_access_token, is_valid_daemon_access_token
+from ..utils.text import sanitize_utf8_text
 from arcanos.debug import log_audit_event
 
 DAEMON_ACCESS_TOKEN_HEADER_NAME = "x-arcanos-daemon-token"
@@ -124,6 +128,21 @@ class BackendRequestContext:
     def audit_url(self) -> str:
         # Read requests carry session identity in the query, never in telemetry.
         return self.url.split("?", 1)[0] if self.is_system_state else self.url
+
+
+def _never_sent(exc: requests.RequestException) -> bool:
+    """Tell a request that was never sent from one whose reply was lost.
+
+    Two causes prove it: the connection never opened, or the server's certificate was refused, which
+    happens before any content is sent. Another TLS or proxy error can also follow a request that the
+    backend has read, and it looks the same, so anything else counts as possibly accepted.
+    """
+    if isinstance(exc, requests.ConnectTimeout):
+        return True
+    cause = getattr(exc.args[0], "reason", None) if exc.args else None
+    while isinstance(cause, (ProxyError, SSLError)) and cause.args:
+        cause = cause.args[-1]  # Both only wrap the error that ended the connection.
+    return isinstance(cause, (NewConnectionError, ConnectTimeoutError, ssl.SSLCertVerificationError))
 
 
 class BackendApiClient:
@@ -378,6 +397,7 @@ class BackendApiClient:
         path: str,
         payload: Optional[Mapping[str, Any]],
         job_read_token: Optional[str] = None,
+        request_id: Optional[str] = None,
     ) -> BackendRequestContext:
         """
         Purpose: Resolve routing, auth headers, and diagnostics for one backend request.
@@ -473,6 +493,9 @@ class BackendApiClient:
             headers["x-gpt-id"] = effective_gpt_id
         if job_read_token is not None:
             headers[JOB_READ_TOKEN_HEADER_NAME] = job_read_token
+        if request_id is not None:
+            # The backend keeps this id in its logs, so a lost reply can still be traced.
+            headers["x-request-id"] = request_id
 
         return BackendRequestContext(
             original_path=normalized_path,
@@ -691,6 +714,17 @@ class BackendApiClient:
         gpt_id: Optional[str] = None,
     ) -> BackendResponse[BackendChatResult]:
         return _request_chat_completion(self, messages, temperature, model, stream, metadata, gpt_id)
+
+    def request_core_conversation(
+        self,
+        messages: Sequence[Mapping[str, str]],
+        metadata: Optional[Mapping[str, Any]] = None,
+        *,
+        job_backed: bool = False,
+        inline: bool = False,
+    ) -> BackendResponse[BackendChatResult]:
+        """Send one conversation turn to ARCANOS Core and accept only a complete answer."""
+        return _request_core_conversation(self, messages, metadata, job_backed=job_backed, inline=inline)
 
     def request_system_state(
         self,
@@ -939,14 +973,21 @@ class BackendApiClient:
         *,
         job_read_token: Optional[str] = None,
         require_completed_chat: bool = False,
+        request_id: Optional[str] = None,
+        reply_timeout_seconds: Optional[int] = None,
     ) -> BackendResponse[dict[str, Any]]:
-        """Send purpose-bound JSON requests and optionally require a completed chat response."""
+        """Send purpose-bound JSON requests and optionally require a completed chat response.
+
+        `reply_timeout_seconds` extends only the wait for a reply; connecting keeps the
+        configured timeout, so an unreachable backend is still reported promptly.
+        """
         try:
             context = self._build_request_context(
                 method,
                 path,
                 payload,
                 job_read_token=job_read_token,
+                request_id=request_id,
             )
         except BackendRequestError as error:
             return BackendResponse(ok=False, error=error)
@@ -957,7 +998,9 @@ class BackendApiClient:
             request_options: dict[str, Any] = {
                 "headers": context.headers,
                 "json": context.payload,
-                "timeout": self._timeout_seconds,
+                "timeout": self._timeout_seconds if reply_timeout_seconds is None else (
+                    self._timeout_seconds, max(self._timeout_seconds, reply_timeout_seconds),
+                ),
             }
             if context.has_sensitive_capability_header:
                 request_options["allow_redirects"] = False
@@ -969,14 +1012,16 @@ class BackendApiClient:
             return self._build_logged_error_response(
                 method,
                 context,
-                BackendRequestError(kind="timeout", message="Backend request timed out", details=None if context.is_system_state else str(exc)),
+                BackendRequestError(kind="timeout", message="Backend request timed out", details=None if context.is_system_state else str(exc),
+                                    reason="not_sent" if _never_sent(exc) else None),
                 error_kind="timeout",
             )
         except requests.RequestException as exc:
             return self._build_logged_error_response(
                 method,
                 context,
-                BackendRequestError(kind="network", message="Backend request failed", details=None if context.is_system_state else str(exc)),
+                BackendRequestError(kind="network", message="Backend request failed", details=None if context.is_system_state else str(exc),
+                                    reason="not_sent" if _never_sent(exc) else None),
                 error_kind="network",
             )
 
@@ -1168,7 +1213,9 @@ class BackendApiClient:
                 BackendRequestError(
                     kind="pending", message="Backend request is pending; no completed answer is available.",
                     status_code=202,
-                    continuation=read_chat_continuation(accepted),
+                    continuation=read_chat_continuation(
+                        accepted, writing_token=context.headers.get("Authorization", "").removeprefix("Bearer "),
+                    ),
                 ),
                 status_code=202,
                 error_kind="pending",
@@ -1209,7 +1256,10 @@ class BackendApiClient:
             status_code=response.status_code,
             response_json=parsed,
         )
-        return BackendResponse(ok=True, value=parsed)
+        reply_headers = getattr(response, "headers", None) or {}
+        return BackendResponse(ok=True, value=parsed, degraded=require_completed_chat and any(
+            isinstance(reply_headers.get(name), str) for name in ("x-ai-degraded-reason", "x-ai-timeout-kind")
+        ), job_planned=reply_headers.get("x-gpt-queue-bypassed") == "false")
 
     def request_confirm_daemon_actions(
         self,
@@ -1273,7 +1323,8 @@ class BackendApiClient:
         return BackendResponse(
             ok=True,
             value=BackendChatResult(
-                response_text=response_text,
+                # The size limit can cut a character in half, and a strict terminal fails on the half that is left.
+                response_text=sanitize_utf8_text(response_text),
                 tokens_used=tokens,
                 cost_usd=float(cost),
                 model=model,

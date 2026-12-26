@@ -8,8 +8,14 @@ import re
 from typing import Optional, Mapping, Tuple, Sequence
 
 
-def is_system_health_query(message: str, deep_prefixes: Sequence[str] = ()) -> bool:
-    """Recognize direct operational questions without capturing general AI discussion."""
+def is_system_health_query(
+    message: str, deep_prefixes: Sequence[str] = (), *, conversation_first: bool = False,
+) -> bool:
+    """Recognize direct operational questions without capturing general AI discussion.
+
+    `conversation_first` leaves out the one phrase that is just as often about something else,
+    such as a control loop or the user's own computer.
+    """
     normalized = (message or "").strip()
     for prefix in deep_prefixes:
         prefix = prefix.strip()
@@ -25,7 +31,7 @@ def is_system_health_query(message: str, deep_prefixes: Sequence[str] = ()) -> b
         r"is (?:arcanos|(?:the|your) (?:daemon|backend)) "
         r"(?:healthy|operational|functioning normally|working (?:normally|correctly)|connected(?: securely)?|securely connected)",
         r"how healthy is (?:the|your) backend",
-        r"is (?:my|your|the) system stable",
+        r"is your system stable" if conversation_first else r"is (?:my|your|the) system stable",
         r"how is arcanos doing operationally",
         r"are you (?:healthy|up and running|functioning normally|working (?:normally|correctly))",
         r"(?:is|are) your (?:backend|memory|backend and memory|memory and backend) (?:healthy|working(?: (?:normally|correctly))?)",

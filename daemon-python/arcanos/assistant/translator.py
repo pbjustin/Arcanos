@@ -33,15 +33,17 @@ def translate_response(
     debug: bool = False,
     suppress_proposals_in_display: bool = False,
     presentation: str | None = None,
+    approved: bool = False,
 ) -> TranslationResult:
     """Filter before proposal extraction, preserving the complete approved answer.
 
     The legacy suppression flag remains accepted for caller compatibility.
     Proposal extraction can represent only part of a shell example, so removing
     the source block would silently discard instructions and qualifications.
+    `approved` text has already passed the filter. A second pass could redact more and cut the rest.
     """
     raw = raw_response_text if isinstance(raw_response_text, str) else ""
-    translated, should_show = _midlayer_translate(
+    translated, should_show = (raw, bool(raw.strip())) if approved else _midlayer_translate(
         user_message=user_message,
         response_text=raw,
         source=source,

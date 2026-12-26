@@ -84,14 +84,18 @@ Write-Host "   ✅ ARCANOS package installed" -ForegroundColor Green
 
 # Create .env file
 Write-Host ""
-if (!(Test-Path ".env")) {
+$configurationCreated = !(Test-Path ".env")
+if ($configurationCreated) {
     Write-Host "⚙️  Creating configuration file..." -ForegroundColor Green
     Copy-Item ".env.example" ".env"
     Write-Host "   ✅ Configuration file created (.env)" -ForegroundColor Green
 
     Write-Host ""
-    Write-Host "🔑 OpenAI API Key Required" -ForegroundColor Yellow
-    Write-Host "   Get your API key from: https://platform.openai.com/api-keys" -ForegroundColor Cyan
+    Write-Host "🔗 Connect ARCANOS to your backend" -ForegroundColor Yellow
+    Write-Host "   Before the first start, set BACKEND_URL and BACKEND_TOKEN in daemon-python\.env" -ForegroundColor Cyan
+    Write-Host ""
+    Write-Host "🔑 OpenAI API key (optional, only for local models)" -ForegroundColor Yellow
+    Write-Host "   Get an API key from: https://platform.openai.com/api-keys" -ForegroundColor Cyan
     Write-Host ""
 
     $apiKey = Read-Host "Enter your OpenAI API key (or press Enter to skip)"
@@ -101,7 +105,7 @@ if (!(Test-Path ".env")) {
         (Get-Content ".env") -replace '^OPENAI_API_KEY=.*$', "OPENAI_API_KEY=$apiKey" | Set-Content ".env"
         Write-Host "   ✅ API key saved" -ForegroundColor Green
     } else {
-        Write-Host "   ⚠️  API key not set. You'll need to add it to .env manually." -ForegroundColor Yellow
+        Write-Host "   No local key set. Conversations use your ARCANOS backend." -ForegroundColor Green
     }
 } else {
     Write-Host "⏭️  Configuration file already exists (.env)" -ForegroundColor Yellow
@@ -168,6 +172,12 @@ Write-Host ""
 Write-Host "📖 For help, visit:" -ForegroundColor Yellow
 Write-Host "   https://github.com/pbjustin/Arcanos" -ForegroundColor Cyan
 Write-Host ""
+
+if ($configurationCreated) {
+    # The new file has no backend address or credential yet, and ARCANOS cannot start without them.
+    Write-Host "🔗 Set BACKEND_URL and BACKEND_TOKEN in daemon-python\.env, then run 'arcanos'." -ForegroundColor Yellow
+    return
+}
 
 # Ask if user wants to start now
 $startNow = Read-Host "Start ARCANOS now? (y/n)"

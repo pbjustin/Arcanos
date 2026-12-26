@@ -19,6 +19,7 @@ from ..cli_midlayer import translate
 from ..voice_boundary import Persona
 from ..cli_intents import truncate_for_tts
 from .context import _UNSET_FILTER
+from .conversation_failures import WITHHELD_ANSWER_NOTICE
 from .trust_state import TrustState
 from .cli_policy import load_cli_policy, resolve_workspace_root
 from . import state
@@ -60,10 +61,18 @@ def speak_to_user(
         cli.console.print(Segments([Segment(filtered)]), soft_wrap=True)
         cli.console.print()
     else:
-        cli.console.print("No displayable response was returned.")
+        report_undisplayed_answer(cli, withheld=isinstance(raw_text, str) and bool(raw_text.strip()))
         return None
 
     return filtered
+
+
+def report_undisplayed_answer(cli: "ArcanosCLI", *, withheld: bool) -> None:
+    """Print the only notice for an answer that is not shown. The other modes keep their neutral sentence."""
+    if withheld and Config.is_core_client():
+        cli.console.print(WITHHELD_ANSWER_NOTICE, style="red", markup=False)
+    else:
+        cli.console.print("No displayable response was returned.")
 
 
 def _reported_boolean(value: Any) -> str:
@@ -372,11 +381,24 @@ def handle_help(cli: "ArcanosCLI") -> None:
 
 def handle_clear(cli: "ArcanosCLI") -> None:
     """
-    Purpose: Clear stored conversation history.
-    Inputs/Outputs: CLI instance; clears memory conversations and prints confirmation.
-    Edge cases: None.
+    Purpose: Clear conversation text from saved history, exports, replay and later requests.
+    Inputs/Outputs: CLI instance; clears saved and in-memory conversation and prints confirmation.
+    Edge cases: A storage failure is raised before anything else is cleared. Audit records of actions stay.
     """
-    cli.memory.clear_conversations()
+    saved = cli.memory.clear_conversations()
+    cli._last_response = None
+    if hasattr(cli, "session"):
+        cli.session.short_term_summary = None
+    if hasattr(cli, "_activity"):
+        state.clear_question_text(cli)
+    if hasattr(getattr(cli, "gpt_client", None), "clear_cache"):
+        cli.gpt_client.clear_cache()  # A local model's recent answers would be replayed for the same question.
+    if saved is False:
+        cli.console.print(
+            "Conversation history is cleared for now, but the memory file could not be written, so its text returns after a restart.",
+            style="red", markup=False,
+        )
+        return
     cli.console.print("[green]? Conversation history cleared[/green]")
 
 
@@ -404,5 +426,6 @@ __all__ = [
     "handle_stats",
     "render_execution_context_summary",
     "render_system_state_table",
+    "report_undisplayed_answer",
     "speak_to_user",
 ]

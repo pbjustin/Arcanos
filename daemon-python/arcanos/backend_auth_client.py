@@ -4,7 +4,11 @@ Backend authentication helpers for daemon URLs.
 
 from __future__ import annotations
 
+import re
 from urllib.parse import urlparse
+
+# Former template destinations must never receive a credential, on any port or path.
+_TEMPLATE_HOSTS = frozenset({"your-app.railway.app", "<your-service>.up.railway.app"})
 
 
 def validate_backend_url(base_url: str, allow_http_dev: bool = False) -> str:
@@ -20,13 +24,30 @@ def validate_backend_url(base_url: str, allow_http_dev: bool = False) -> str:
     if not base_url:
         return ""
     
+    # Every caller appends an endpoint to this base. Reject ambiguous authorities
+    # and credentials in the URL before the HTTP library can reinterpret them.
+    invalid = "Invalid backend address."
+    if re.search(r"[\x00-\x20\x7f\\?#]", base_url):
+        raise ValueError(invalid)
     parsed = urlparse(base_url)
     scheme = parsed.scheme.lower()
     hostname = parsed.hostname or ""
-    hostname_lower = hostname.lower()
+    if not hostname or parsed.username is not None or parsed.netloc.endswith(":") or parsed.port == 0:
+        raise ValueError(invalid)
+    if "[" in parsed.netloc:
+        # urlparse validates the IPv6 literal but can ignore text after the closing bracket.
+        if ":" not in hostname or not re.fullmatch(r"\[[0-9A-Fa-f:.]+\](?::[0-9]+)?", parsed.netloc):
+            raise ValueError(invalid)
+    else:
+        dns_name = hostname.encode("idna").decode("ascii").lower().removesuffix(".")
+        if dns_name in _TEMPLATE_HOSTS or len(dns_name) > 253 or any(
+            not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+            for label in dns_name.split(".")
+        ):
+            raise ValueError(invalid)
     
     # Allow HTTP for localhost/127.0.0.1 or when explicitly allowed for dev
-    is_localhost = hostname_lower in ("localhost", "127.0.0.1", "::1")
+    is_localhost = hostname.lower() in ("localhost", "127.0.0.1", "::1")
     allow_http = is_localhost or allow_http_dev
     
     if scheme == "http" and not allow_http:

@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import sqlite3
 import time
 import uuid
 from dataclasses import dataclass
@@ -32,6 +33,7 @@ from ..credential_bootstrap import CredentialBootstrapError, bootstrap_credentia
 from ..error_handler import logger as error_logger
 from ..cli_midlayer import translate
 from .context import ConversationResult
+from .conversation_failures import describe_failure, report_failure, safe_job_reference, safe_reference
 from . import state
 from arcanos.debug import log_audit_event
 
@@ -185,7 +187,8 @@ def build_backend_metadata(cli: "ArcanosCLI") -> dict[str, Any]:
         "instanceId": cli.instance_id,
     }
 
-    if Config.REPO_INDEX_ENABLED:
+    # The index lists local paths and serves the coding loop, so a Core conversation never sends it.
+    if Config.REPO_INDEX_ENABLED and not Config.is_core_client():
         try:
             from ..agentic.repo_indexer import build_repo_index, to_context_payload
             meta["repoIndex"] = to_context_payload(build_repo_index())
@@ -242,6 +245,15 @@ def refresh_registry_cache(cli: "ArcanosCLI") -> None:
         return
 
     state.recompute_trust_state(cli)
+    if Config.is_core_client() and not cli._registry_cache:
+        # Daemon actions are optional in the Core client. Their registry says nothing about conversation.
+        if Config.DAEMON_ACCESS_TOKEN and not cli._registry_cache_warning_logged:
+            cli.console.print(
+                "Daemon registry unavailable, so actions that need confirmation stay blocked. Core still answers.",
+                style="yellow", markup=False,
+            )
+            cli._registry_cache_warning_logged = True
+        return
     if not cli._registry_cache and not cli._registry_cache_warning_logged:
         # //audit assumption: first registry failure should be visible; risk: silent downgrade to fallback prompt; invariant: warn once; strategy: one-time console warning.
         cli.console.print("[yellow]Backend registry unavailable; using built-in backend prompt.[/yellow]")
@@ -695,8 +707,8 @@ def _emit_backend_failure_telemetry(
     Inputs/Outputs: failure context fields; writes one structured telemetry event.
     Edge cases: Handles missing primary/final errors without raising.
     """
-    primary_error_code = _extract_backend_error_code(primary_error)
-    final_error_code = _extract_backend_error_code(final_error)
+    primary_error_code = safe_reference(_extract_backend_error_code(primary_error))
+    final_error_code = safe_reference(_extract_backend_error_code(final_error))
 
     # //audit assumption: telemetry must remain stable and queryable across releases; risk: schema drift breaks dashboards; invariant: explicit schema version and fixed field names; handling strategy: emit versioned structured envelope.
     log_audit_event(
@@ -726,11 +738,12 @@ def perform_backend_conversation(
     domain: Optional[str] = None,
     from_debug: bool = False,
     *,
-    outcome: Optional[dict[str, bool]] = None,
+    outcome: Optional[dict[str, Any]] = None,
     quota_reservation_id: Optional[str] = None,
+    needs_inline_answer: bool = False,
 ) -> Optional[ConversationResult]:
     """Reserve bounded continuation capacity before accepting more backend work."""
-    if _parse_backend_job_lookup_intent(message) is not None:
+    if not Config.is_core_client() and _parse_backend_job_lookup_intent(message) is not None:
         return _perform_backend_conversation(cli, message, domain, from_debug, outcome=outcome,
                                              quota_reservation_id=quota_reservation_id)
     reserve = getattr(cli, "_reserve_backend_conversation", None)
@@ -741,10 +754,38 @@ def perform_backend_conversation(
         return None
     try:
         return _perform_backend_conversation(cli, message, domain, from_debug, outcome=outcome,
-                                             quota_reservation_id=quota_reservation_id)
+                                             quota_reservation_id=quota_reservation_id,
+                                             needs_inline_answer=needs_inline_answer)
     finally:
         if reserve is not None:
             cli._release_backend_conversation()
+
+
+def _answered_turns(cli: "ArcanosCLI", limit: int) -> list[Mapping[str, Any]]:
+    """Read the earlier turns that a Core question carries."""
+    try:
+        turns = cli.memory.get_recent_conversations(limit=limit)
+    except sqlite3.Error:
+        # A busy or damaged database holds recovered answers only. It must not stop the conversation.
+        turns = cli.memory.data["conversations"][-limit:]
+        cli.console.print("The history database cannot be read, so this question is sent without recovered answers.", markup=False)
+    # A question whose answer was withheld would look unanswered, and Core could answer it again.
+    return [turn for turn in turns if (turn.get("ai") or "").strip()]
+
+
+def _report_core_failure(
+    cli: "ArcanosCLI",
+    error: Optional[BackendRequestError],
+    outcome: Optional[dict[str, Any]],
+) -> None:
+    """Report one truthful state for a Core question and hand it to the caller's audit record."""
+    failure = describe_failure(error)
+    report_failure(cli, failure)
+    if outcome is not None:
+        outcome["failure"] = failure
+        if failure.state == "invalid_configuration" and failure.status_code is None:
+            # Nothing left this computer, so the local admission is returned.
+            outcome["generation_started"] = False
 
 
 def _perform_backend_conversation(
@@ -753,34 +794,52 @@ def _perform_backend_conversation(
     domain: Optional[str] = None,
     from_debug: bool = False,
     *,
-    outcome: Optional[dict[str, bool]] = None,
+    outcome: Optional[dict[str, Any]] = None,
     quota_reservation_id: Optional[str] = None,
+    needs_inline_answer: bool = False,
 ) -> Optional[ConversationResult]:
     """
     Purpose: Execute backend conversation with optional domain routing.
     Inputs/Outputs: message and optional per-call outcome; returns ConversationResult or None.
     Edge cases: Handles confirmation gates and marks pending responses without completing a conversation.
+    A caller that needs the answer inline cannot use one that recovery delivers to the console later.
     """
+    # In the Core client typed text is always conversation. Only slash commands select anything else.
+    core_client = Config.is_core_client()
     if outcome is not None:
         outcome.pop("pending", None)
         outcome.pop("confirmation_handled", None)
+        outcome.pop("failure", None)
     if not cli.backend_client:
+        if core_client:
+            _report_core_failure(cli, BackendRequestError(kind="configuration", message=""), outcome)
+            return None
         # //audit assumption: backend client optional; risk: missing backend path; invariant: explicit warning; strategy: print and return None.
         cli.console.print("[yellow]Backend is not configured.[/yellow]")
         return None
 
     cli._last_confirmation_handled = False
-    job_lookup_intent = _parse_backend_job_lookup_intent(message)
+    job_lookup_intent = None if core_client else _parse_backend_job_lookup_intent(message)
     if job_lookup_intent is not None:
         return _perform_backend_job_lookup(cli, job_lookup_intent)
 
-    refresh_registry_cache_if_stale(cli)
+    try:
+        refresh_registry_cache_if_stale(cli)
+    except KeyboardInterrupt:
+        if not core_client:
+            raise
+        _report_core_failure(cli, BackendRequestError(kind="interrupted", message="", reason="not_sent"), outcome)
+        return None
 
     # //audit assumption: history limit must not be negative; risk: invalid slice behavior; invariant: non-negative history count; strategy: clamp to zero.
     history_limit = max(0, Config.BACKEND_HISTORY_LIMIT)
-    history = cli.memory.get_recent_conversations(limit=history_limit) if history_limit else []
+    if core_client:
+        history = _answered_turns(cli, history_limit) if history_limit else []
+    else:
+        history = cli.memory.get_recent_conversations(limit=history_limit) if history_limit else []
     messages = build_conversation_messages(
-        system_prompt=cli.system_prompt,
+        # Core owns its identity, policy and module choice. It receives the conversation only.
+        system_prompt=None if core_client else cli.system_prompt,
         conversation_history=history,
         user_message=message,
         max_history=history_limit,
@@ -798,7 +857,17 @@ def _perform_backend_conversation(
 
     if outcome is not None:
         outcome["generation_started"] = True
-    if domain:
+    if core_client:
+        primary_payload_mode = _build_payload_mode_label(
+            route="core_conversation", domain=None, includes_metadata=True,
+        )
+        # One question is one generation request. A rejected credential is reported, never replayed.
+        response = request_client.request_core_conversation(
+            messages, metadata,
+            job_backed=getattr(cli, "_conversation_recovery", None) is not None and not needs_inline_answer,
+            inline=needs_inline_answer,
+        )
+    elif domain:
         primary_payload_mode = _build_payload_mode_label(
             route="ask",
             domain=domain,
@@ -843,7 +912,8 @@ def _perform_backend_conversation(
         else ""
     ).lower()
     should_retry_minimal_request = (
-        (not response.ok or not response.value)
+        not core_client
+        and (not response.ok or not response.value)
         and "tools[0].name" in error_details
     )
     # //audit assumption: some backend deployments reject enriched metadata on tool-schema errors; risk: avoidable fallback to local even when backend is healthy; invariant: only one bounded retry is attempted and only for known schema failure signatures; handling strategy: retry with minimal ask payload and no metadata.
@@ -889,14 +959,19 @@ def _perform_backend_conversation(
             model=response.value.model,
             source="backend",
             presentation=getattr(response.value, "presentation", None),
+            incomplete=core_client and response.value.incomplete,
         )
 
     if response.error and response.error.kind == "pending":
         state.recompute_trust_state(cli)
+        handle = response.error.continuation
+        # A reflected credential cannot be offered for /resume, persisted, or used in a URL.
+        if handle is not None and safe_job_reference(handle.job_id) is None:
+            handle = None
         if outcome is not None:
             outcome["pending"] = True
+            outcome["job_id"] = handle.job_id if handle else None
         cli.console.print("Backend request is pending; no completed answer is available.", markup=False)
-        handle = response.error.continuation
         if handle is not None and cli._retain_backend_conversation(
             message, handle, request_client, request_instance_id, request_session_id,
             quota_reservation_id=quota_reservation_id,
@@ -906,6 +981,10 @@ def _perform_backend_conversation(
                 cli.console.print("The original answer will appear automatically when ready. You can keep typing.", markup=False)
             else:
                 cli.console.print(f"Use /resume {handle.job_id} to retrieve this answer once.", markup=False)
+            if core_client:
+                # Sending an unanswered question again as context could make Core answer it twice.
+                cli.console.print("Until then, new questions are sent without this one.", markup=False)
+                cli.console.print(f"Reference: job {handle.job_id}", style="dim", markup=False)
         else:
             cli.console.print("A valid continuation handle was not supplied; the answer cannot be retrieved safely.", markup=False)
         return None
@@ -944,7 +1023,9 @@ def _perform_backend_conversation(
             )
         return handle_confirmation_required(cli, response.error, from_debug=from_debug)
 
-    if response.error:
+    if core_client:
+        _report_core_failure(cli, response.error, outcome)
+    elif response.error:
         report_backend_error(cli, "chat", response.error)
 
     if primary_error is not None or response.error is not None:
@@ -1081,15 +1162,23 @@ def send_backend_update(
         return
 
     metadata = build_backend_metadata(cli)
-    response = request_with_auth_retry(
-        cli,
-        lambda: cli.backend_client.submit_update_event(
-            update_type=update_type,
-            data=data,
-            metadata=metadata,
-        ),
-        "update",
-    )
+    core_client = Config.is_core_client()
+    try:
+        response = request_with_auth_retry(
+            cli,
+            lambda: cli.backend_client.submit_update_event(
+                update_type=update_type,
+                data=data,
+                metadata=metadata,
+            ),
+            "update",
+            # Optional usage telemetry must not look like a failed answer. The transport audit keeps the failure.
+            report_errors=not core_client,
+        )
+    except KeyboardInterrupt:
+        if not core_client:
+            raise
+        return  # The answer is already on the screen, so giving up on telemetry must not close the console.
     if response.ok:
         return
 

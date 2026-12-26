@@ -51,11 +51,11 @@ class Memory:
 
     def record_recovered_conversation(
         self, delivery_id: str, session_id: str, user: str, response: str,
-        tokens: int, cost: float,
+        tokens: int, cost: float, *, incomplete: bool = False,
     ) -> bool:
         """Commit approved same-job history, accounting, and audit once without JSON mirroring."""
         return self._recovery_history(create=True).record_recovered_conversation(
-            delivery_id, session_id, user, response, tokens, cost
+            delivery_id, session_id, user, response, tokens, cost, incomplete=incomplete,
         )
 
     def get_recovered_conversation(self, delivery_id: str) -> Optional[dict[str, Any]]:
@@ -199,13 +199,18 @@ class Memory:
         """Get a system setting"""
         return self.data["settings"].get(key, default)
 
-    def clear_conversations(self) -> None:
-        """Clear saved history, deferring undisplayed recovery payloads until acknowledgement."""
-        recovery_db = self._recovery_history()
-        if recovery_db is not None:
-            recovery_db.clear_recovered_history()
+    def clear_conversations(self) -> bool:
+        """Clear saved history, deferring undisplayed recovery payloads until acknowledgement.
+
+        An existing database is opened even when it predates recovery, because it can hold turns too.
+        Returns whether the memory file was written, since its old text would otherwise come back.
+        """
+        has_database = self._recovery_profile_matches and Config.HISTORY_DB_PATH.is_file()
+        history_db = self._recovery_history(create=has_database)
+        if history_db is not None:
+            history_db.clear_conversation_history()
         self.data["conversations"] = []
-        self.save()
+        return self.save()
 
     def reset_statistics(self) -> None:
         """Reset all statistics"""

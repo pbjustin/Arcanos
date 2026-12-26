@@ -29,6 +29,9 @@ class ConversationResult:
     model: str
     source: str
     presentation: str | None = None
+    incomplete: bool = False
+    # The disclosure checks blocked the answer, so `response_text` is empty.
+    withheld: bool = False
 
 
 _UNSET_FILTER: object = object()

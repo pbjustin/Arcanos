@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import sqlite3
 from typing import Any, Optional
 
 from ..config import Config
@@ -9,6 +10,8 @@ from ..assistant.translator import translate_response
 from ..cli.cli_policy import redact_output
 from ..cli.idempotency import command_fingerprint
 from ..cli import run_ops, ui_ops
+from ..cli.conversation_failures import INCOMPLETE_ANSWER_NOTICE
+from ..error_handler import logger as error_logger
 from ..voice_boundary import Persona
 from .history_db import HistoryDB
 from .patch_orchestrator import PatchOrchestrator
@@ -39,14 +42,36 @@ def _contains_high_risk_shell_tokens(command: str) -> bool:
     return any(token in lowered for token in risky_tokens)
 
 
+def _record_command_not_run(
+    history: HistoryDB, cli: Any, action_id: str, status: str, reason: str, command: Optional[str] = None,
+) -> None:
+    """Keep why a proposed command did not run. `/clear` removes the conversation that is otherwise its only trace.
+
+    `command` is given when nothing else records it. It has its own table, because the detail of a policy
+    event is redacted as a whole, and a command that sets a credential would take the reason with it.
+    """
+    try:
+        if command is not None:
+            history.log_command(cli.instance_id, command, status, None, "", "")
+        history.log_policy_event(cli.instance_id, "command_not_run", {"action_id": action_id, "reason": reason})
+    except (OSError, sqlite3.Error) as error:
+        # It still does not run, and the results of the others have to reach the backend.
+        error_logger.warning("A command that did not run was not recorded: %s", type(error).__name__)
+
+
 def run_agentic_loop(cli: Any, user_message: str, *, domain: Optional[str], from_debug: bool) -> None:
     """Multi-step loop: ask backend -> detect proposals -> request approval -> execute -> send tool results back.
 
     Notes:
-    - We translate raw backend output for a clean, assistant-like UX.
+    - handle_ask has already approved every answer for display. The loop only takes proposals from it.
     - Complete approved answers remain visible alongside approval-gated proposals.
     """
-    history = HistoryDB()
+    try:
+        history = HistoryDB()
+    except (OSError, sqlite3.Error):
+        # The policy checks and the record of every action depend on it.
+        cli.console.print("The coding loop needs the history database, which cannot be read, so this question was not sent.", markup=False)
+        return
     guard = PolicyGuard(history)
     orchestrator = PatchOrchestrator(cli.console, history, guard)
 
@@ -61,39 +86,44 @@ def run_agentic_loop(cli: Any, user_message: str, *, domain: Optional[str], from
             speak_response=False,
             return_result=True,
             from_debug=from_debug,
+            user_text=root_user_message,
         )
         if convo is None:
             return
+        # Already approved for display. A withheld answer arrives without its text.
         response_text = getattr(convo, "response_text", None)
+        withheld = getattr(convo, "withheld", False) is True
+        incomplete = getattr(convo, "incomplete", False) is True
 
-        # Translate and extract proposals.
-        tr = translate_response(
-            root_user_message,
-            response_text,
-            source="backend",
-            debug=from_debug,
-            suppress_proposals_in_display=False,
-            presentation=getattr(convo, "presentation", None),
-        )
-        ui_ops.speak_to_user(
-            cli,
-            response_text,
-            persona=Persona.CALM,
-            user_text=root_user_message,
-            memory=cli.memory,
-            debug_voice=from_debug,
-            filtered_text=tr.message if tr.should_show else None,
-        )
-        if not isinstance(response_text, str) or not response_text:
-            return
+        tr = translate_response(root_user_message, response_text, approved=True)
+        if withheld:
+            ui_ops.report_undisplayed_answer(cli, withheld=True)
+        else:
+            ui_ops.speak_to_user(
+                cli,
+                response_text,
+                persona=Persona.CALM,
+                user_text=root_user_message,
+                memory=cli.memory,
+                debug_voice=from_debug,
+                filtered_text=tr.message if tr.should_show else None,
+            )
+        if tr.should_show and incomplete:
+            cli.console.print(INCOMPLETE_ANSWER_NOTICE, style="yellow", markup=False)
 
-        history.log_message(cli.instance_id, "user", prompt)
-        history.log_message(cli.instance_id, "assistant", tr.message if tr.should_show else "")
+        if not Config.is_core_client():
+            # In Core mode handle_ask records every turn for `/audit export`, whoever asked for it.
+            history.log_message(cli.instance_id, "user", prompt)
+            history.log_message(cli.instance_id, "assistant", tr.message if tr.should_show else "")
 
         patches = tr.patches
         commands = tr.commands
 
         if not patches and not commands:
+            return
+        if incomplete:
+            # The missing part may change what the rest means, and nothing may be asked of Core again unprompted.
+            cli.console.print("Its proposed changes and commands are not offered, because they may be cut short too.", markup=False)
             return
 
         results: list[ToolResult] = []
@@ -125,17 +155,23 @@ def run_agentic_loop(cli: Any, user_message: str, *, domain: Optional[str], from
                 # //audit assumption: agentic commands should be single-step and non-chained; risk: prompt-injected multi-command execution; invariant: high-risk shell token commands are blocked; strategy: deny and require manual rewrite.
                 reason = "High-risk shell chaining token detected in command proposal"
                 cli.console.print(f"[red]Blocked:[/red] {reason}")
+                _record_command_not_run(history, cli, action_id, "blocked", reason, command)
                 results.append(ToolResult("command", False, {"action_id": action_id, "command": display_command, "status": "blocked", "approval_status": "unapproved", "error": reason, "workspace_changed": False}))
                 continue
             is_safe, reason = cli.terminal.is_command_safe(command)
             if not is_safe:
                 cli.console.print(f"Blocked: {redact_output(reason or 'command blocked by terminal policy')}", markup=False)
+                _record_command_not_run(history, cli, action_id, "blocked", reason or "command blocked by terminal policy", command)
                 results.append(ToolResult("command", False, {"action_id": action_id, "command": display_command, "status": "blocked", "approval_status": "unapproved", "error": redact_output(reason or "command blocked by terminal policy"), "workspace_changed": False}))
                 continue
 
             execution = run_ops.handle_run(
                 cli, command, return_result=True, timeout_seconds=Config.REQUEST_TIMEOUT,
             )
+            if execution.get("status") in ("blocked", "proposed"):
+                # handle_run records the command itself, unless trust or dry run ends it before it opens the history.
+                unrecorded = execution["error"] in ("governance_denied", "dry_run")
+                _record_command_not_run(history, cli, action_id, execution["status"], execution["error"], command if unrecorded else None)
             results.append(ToolResult("command", execution["ok"], {"command": display_command, **execution}))
 
         prompt = _format_followup(results)

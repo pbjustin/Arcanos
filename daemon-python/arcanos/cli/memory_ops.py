@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Optional, TYPE_CHECKING
 
 from ..cli_config import SESSION_SUMMARY_PROMPT, SESSION_SUMMARY_SYSTEM_PROMPT
+from ..gpt_client import DeferredGPTClient
 from ..cli_session import (
     SESSION_SUMMARY_HISTORY_LIMIT,
     SESSION_SUMMARY_TURN_INTERVAL,
@@ -25,6 +26,10 @@ def update_short_term_summary(cli: "ArcanosCLI") -> None:
     Inputs/Outputs: CLI instance; mutates session summary fields when refresh criteria pass.
     Edge cases: Skips refresh during init phase and when history/summary is empty.
     """
+    if isinstance(getattr(cli, "gpt_client", None), DeferredGPTClient):
+        # Backend-only conversations never pay for, or wait on, a local model's notes.
+        return
+
     # //audit assumption: summaries should refresh only after enough turns; risk: noisy/churned summaries each turn; invariant: throttled refresh cadence; strategy: guard with interval and phase.
     if (
         cli.session.turn_count - cli.session.last_summary_turn < SESSION_SUMMARY_TURN_INTERVAL

@@ -7,6 +7,7 @@ from __future__ import annotations
 import sys
 import threading
 from typing import Optional, TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from ..cli_debug_helpers import build_debug_marker, resolve_debug_port
 from ..cli_ui import (
@@ -40,6 +41,14 @@ def ensure_startup_sequence(cli: "ArcanosCLI") -> None:
         sys.exit(1)
 
 
+def _conversation_destination() -> str:
+    """Name who answers, because an existing .env can keep an earlier mode after an update."""
+    if Config.is_core_client():
+        return f"Your questions go to ARCANOS Core at {urlsplit(Config.BACKEND_URL or '').hostname or 'no configured address'}."
+    who = "The backend answers" if Config.BACKEND_ROUTING_MODE == "backend" and not Config.local_fallback_allowed() else "A local model can answer"
+    return f"Conversation mode: {Config.BACKEND_ROUTING_MODE}. {who}. For ARCANOS Core only, set BACKEND_ROUTING_MODE=core."
+
+
 def show_welcome(cli: "ArcanosCLI") -> None:
     """
     Purpose: Display welcome panel and run first-time setup prompts.
@@ -60,6 +69,7 @@ def show_welcome(cli: "ArcanosCLI") -> None:
             border_style="cyan",
         )
     )
+    cli.console.print(_conversation_destination(), style="dim", markup=False)
 
     if cli.memory.get_setting("first_run", True):
         first_run_setup(cli)

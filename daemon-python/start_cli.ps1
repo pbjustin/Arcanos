@@ -13,7 +13,7 @@ if (Test-Path $pythonPath) {
     if ($backendUrl) {
         Write-Host "Backend routing configured: $backendUrl" -ForegroundColor Green
     } else {
-        Write-Host "Backend routing: local/default (set BACKEND_URL to enable remote routing)" -ForegroundColor DarkGray
+        Write-Host "Backend address: read from your ARCANOS .env file" -ForegroundColor DarkGray
     }
     Write-Host ""
     

@@ -70,6 +70,8 @@ def main(startup_diagnostics: io.StringIO) -> dict:
         "CONTROL_PLANE_ACCESS_TOKEN": credentials[2], "DAEMON_ACCESS_TOKEN": credentials[1],
         "BACKEND_ALLOW_GPT_ID_AUTH": False, "BACKEND_ALLOW_HTTP": True,
         "BACKEND_FALLBACK_TO_LOCAL": False, "BACKEND_SEND_UPDATES": False,
+        # These faults predate the Core client, whose own cases live in the daemon's Python suites.
+        "BACKEND_ROUTING_MODE": "hybrid",
         "AGENTIC_ENABLED": False, "STREAM_RESPONSES": False, "SPEAK_RESPONSES": False,
         "REPO_INDEX_ENABLED": False, "SHOW_STATS": False, "CONVERSATION_RECOVERY_ENABLED": True,
     }.items():

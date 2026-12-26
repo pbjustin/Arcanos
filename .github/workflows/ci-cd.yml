@@ -663,6 +663,10 @@ jobs:
         if: ${{ !cancelled() && steps.windows_build.outcome == 'success' }}
         run: node scripts/ci-windows-verification.mjs run windows
 
+      - name: Verify the Core client over loopback HTTP and in the Windows console
+        if: ${{ !cancelled() && steps.windows_build.outcome == 'success' }}
+        run: node scripts/ci-windows-verification.mjs run core
+
       - name: Verify workflow authorization and deployment holds on Windows
         if: ${{ !cancelled() && steps.windows_build.outcome == 'success' }}
         run: node scripts/ci-windows-verification.mjs run workflows
