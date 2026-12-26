@@ -1,16 +1,18 @@
 """Exercise push-to-talk status without connecting to the operating system tray."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from unittest.mock import Mock, call
 
 import numpy as np
 import pytest
 
-from arcanos import ptt_indicator as ptt
+from arcanos import ptt_indicator as ptt, ptt_tray
 
 
 def test_microphone_and_screenshot_pixels():
     def pixels(recording, screenshot):
-        rgb, _ = ptt._icon(recording, screenshot)
+        rgb, _ = ptt_tray._icon(recording, screenshot)
         return np.frombuffer(rgb, np.uint8).reshape(64, 64, 3)
 
     idle = pixels(False, False)
@@ -45,7 +47,7 @@ def test_offscreen_tray_updates_and_exits_on_disconnect(monkeypatch):
     reader = Mock()
     reader.poll.return_value = True
     reader.recv_bytes.side_effect = [bytes((1, 0)), bytes((1, 1)), bytes((0, 0)), EOFError]
-    ptt._run_tray(reader)
+    ptt_tray.run_tray(reader)
 
     assert titles == [
         ("ARCANOS PTT (Idle)", False), ("ARCANOS PTT (Recording)", False),
@@ -71,7 +73,7 @@ def test_indicator_owns_one_process_and_only_sends_status(monkeypatch, stuck):
     indicator.start()
     ptt.get_context.assert_called_once_with("spawn")
     ctx.Pipe.assert_called_once_with(duplex=False)
-    ctx.Process.assert_called_once_with(target=ptt._run_tray, args=(reader,), daemon=True)
+    ctx.Process.assert_called_once_with(target=ptt_tray.run_tray, args=(reader,), daemon=True)
     process.start.assert_called_once()
     reader.close.assert_called_once()
     indicator.set_recording(True, False)
@@ -86,10 +88,46 @@ def test_indicator_owns_one_process_and_only_sends_status(monkeypatch, stuck):
     process.close.assert_called_once()
 
 
-def test_closed_tray_does_not_interrupt_push_to_talk():
+def test_keyboard_and_audio_callbacks_cannot_overlap_writes():
     indicator = ptt.PTTIndicator()
     writer = indicator._writer = Mock()
-    writer.send_bytes.side_effect = BrokenPipeError
+    sending, release, pressed = Event(), Event(), Event()
+
+    def send(flags):
+        if flags == bytes((0, 0)):
+            sending.set()
+            assert release.wait(5)
+        elif not release.is_set():
+            raise ValueError("overlapping Windows pipe writes")
+
+    def press():
+        pressed.set()
+        indicator.set_recording(True, True)
+
+    writer.send_bytes.side_effect = send
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        finish = pool.submit(indicator.set_recording, False, False)
+        try:
+            assert sending.wait(5)
+            start = pool.submit(press)
+            assert pressed.wait(5)
+            assert not writer.close.called
+        finally:
+            release.set()
+        finish.result()
+        start.result()
+    writer.close.assert_not_called()
+    assert writer.send_bytes.call_args_list == [call(bytes((0, 0))), call(bytes((1, 1)))]
+    assert indicator.is_recording and indicator.has_screenshot
+
+
+@pytest.mark.parametrize("failure", [BrokenPipeError, ValueError])
+def test_closed_tray_does_not_interrupt_push_to_talk(failure):
+    indicator = ptt.PTTIndicator()
+    writer = indicator._writer = Mock()
+    writer.send_bytes.side_effect = failure
     indicator.set_recording(True, True)
+    indicator.set_recording(True, True)
+    writer.send_bytes.assert_called_once()
     writer.close.assert_called_once()
     assert indicator.is_recording and indicator.has_screenshot

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T03:35:21.754Z",
+  "generatedAt": "2026-12-26T03:46:45.843Z",
   "scopes": [
     {
       "scope": "clients",
@@ -410,6 +410,9 @@
         },
         {
           "relativePath": "daemon-python/arcanos/ptt_indicator.py"
+        },
+        {
+          "relativePath": "daemon-python/arcanos/ptt_tray.py"
         },
         {
           "relativePath": "daemon-python/arcanos/push_to_talk.py"
