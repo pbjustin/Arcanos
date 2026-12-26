@@ -1,0 +1,80 @@
+name: Hosted validation infrastructure
+
+# Builds both images of hosted live validation and rehearses the roles on a private container network. It uses no
+# secret, no provider and no Railway service. The candidate is the backend of the same commit.
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/hosted-validation-check.yml"
+      - "examples/live-validation/hosted-*"
+      - "infra/live-validation/hosted/**"
+      - "scripts/live-validation-bootstrap.mjs"
+      - "scripts/live-validation-budget.mjs"
+      - "scripts/live-validation-core-policy.mjs"
+      - "scripts/live-validation-egress.mjs"
+      - "scripts/live-validation-hosted-*"
+      - "scripts/live-validation-target.mjs"
+      - "scripts/start-live-validation-hosted.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-validation-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # The controller and the client run on Windows. Its small socket buffers also show a reply that is cut off, which
+  # the same test on Linux cannot.
+  windows:
+    name: Test the run and its entrance on Windows
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.18.1"
+
+      - name: Run the tests, which need no package
+        run: node --test scripts/live-validation-hosted-run.test.mjs
+
+  containers:
+    name: Rehearse hosted roles in containers
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.18.1"
+
+      # The controller and both images need nothing from npm. Only the candidate's build stage installs packages.
+      - name: Build both images and rehearse a complete run
+        run: node scripts/live-validation-hosted-containers.mjs --engine docker --candidate-sha "$HEAD_SHA" --rehearsal normal
+
+      - name: Rehearse the largest reservation
+        run: node scripts/live-validation-hosted-containers.mjs --engine docker --candidate-sha "$HEAD_SHA" --no-build --rehearsal maximum
+
+      - name: Rehearse an interrupted guard
+        run: node scripts/live-validation-hosted-containers.mjs --engine docker --candidate-sha "$HEAD_SHA" --no-build --rehearsal interrupted
+
+      - name: Rehearse refused, failed, late, cut and withheld answers
+        run: node scripts/live-validation-hosted-containers.mjs --engine docker --candidate-sha "$HEAD_SHA" --no-build --rehearsal failures
+
+      - name: Rehearse the loss of the database
+        run: node scripts/live-validation-hosted-containers.mjs --engine docker --candidate-sha "$HEAD_SHA" --no-build --rehearsal normal --stop-database

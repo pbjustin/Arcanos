@@ -89,6 +89,14 @@ Core workflows to review first:
 - [Documentation link audit](../.github/workflows/documentation-links.yml)
 - [Release](../.github/workflows/arcanos-release.yml)
 - [Railway automatic deployment](../.github/workflows/railway-auto-deploy.yml)
+- [Hosted validation infrastructure](../.github/workflows/hosted-validation-check.yml):
+  only for pull requests that change those files. It builds both images and
+  rehearses a complete run, a run at its limits, an interrupted guard, failing
+  provider calls and a lost database on a private container network, with the
+  backend of the same commit. It also tests the controller on Windows. Its HTTP
+  client checks infrastructure only. The [remote Python transport](LIVE_VALIDATION.md#remote-python-transport)
+  requires the selected candidate and runs outside GitHub Actions. CI has no
+  Railway or provider credential for these checks.
 - [Railway inspection fixture E2E](../.github/workflows/railway-inspection-fixture-e2e.yml):
   opted-in Railway preview PRs exercise the unchanged inspection command against
   local HTTPS metadata, a fixture Railway executable and real PostgreSQL 17/18
@@ -229,7 +237,7 @@ toolchain, or a tested commit or tree that differs from the exact PR source.
 It verifies source identity and tracked cleanliness before and after commands
 and when assembling the final report. Required selections must contain every
 expected suite, consistent counts, and only passing cases. The YAML selection
-requires all 127 security and consumer cases with zero skips.
+requires all 129 security and consumer cases with zero skips.
 The Windows job explicitly checks out the PR head (or the event SHA for pushes),
 so advancing main does not invalidate this receipt. Other CI jobs retain their
 existing synthetic-merge checkout behavior.
