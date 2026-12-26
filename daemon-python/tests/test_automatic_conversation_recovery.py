@@ -748,6 +748,23 @@ def test_two_pending_questions_remain_isolated_and_secrets_stay_out_of_history(r
     assert CAPABILITY not in cli.console.file.getvalue()
 
 
+def test_a_restored_job_matching_a_credential_is_not_printed_audited_or_read(recovery_profile, monkeypatch, capsys):
+    make_cli, wire = recovery_profile
+    cli = make_cli()
+    cli.handle_ask("original question")
+    assert cli._conversation_recovery.contains(JOB)
+    # An older client may already have retained these coordinates.
+    monkeypatch.setattr(Config, "CONTROL_PLANE_ACCESS_TOKEN", JOB)
+    cli.console.file.seek(0)
+    cli.console.file.truncate(0)
+    capsys.readouterr()
+    cli.handle_resume()
+    cli._conversation_recovery.resume("")
+    cli.handle_resume(JOB)
+    assert JOB not in cli.console.file.getvalue() + capsys.readouterr().out
+    assert wire["gets"] == 0 and wire["posts"] == wire["providers"] == 1
+
+
 @pytest.mark.parametrize("paused", ["identity", "stopped"])
 def test_manual_resume_reports_paused_recovery_without_reading(recovery_profile, paused):
     """A diagnostic command must explain a denied read without revealing credentials."""

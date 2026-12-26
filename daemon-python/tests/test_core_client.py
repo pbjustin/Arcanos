@@ -33,7 +33,7 @@ from urllib3.exceptions import MaxRetryError, NewConnectionError
 
 from arcanos import config as config_module, credential_bootstrap
 from arcanos.agentic.history_db import HistoryDB
-from arcanos.backend_client import BackendApiClient
+from arcanos.backend_client import BackendApiClient, BackendRequestError
 from arcanos.backend_client.chat import read_chat_continuation, undelivered_answer_reason
 from arcanos.cli import bootstrap, cli as cli_module, local_ops, run_ops
 from arcanos.cli.context import ConversationResult
@@ -522,6 +522,27 @@ def test_accepted_work_is_requested_only_when_this_console_can_recover_it(core, 
     assert f"Reference: job {JOB}" in _screen(cli) and CAPABILITY not in _screen(cli)
     outcome = _execution_events(capsys.readouterr().out)[-1]
     assert (outcome["event"], outcome["reason"], outcome["job_id"]) == ("execute_unconfirmed", "backend_pending", JOB)
+
+
+def test_a_credential_echoed_as_a_pending_job_is_not_retained_printed_or_read(core, monkeypatch, capsys):
+    monkeypatch.setattr(Config, "BACKEND_TOKEN", JOB)
+    cli = core.start()
+    core.backend.replies = [ACCEPTED]
+    cli.handle_ask("Explain gravity.")
+    cli.handle_resume()
+    cli.handle_resume(JOB)
+    cli.handle_ask(f"GET /jobs/{JOB}/result")
+    assert JOB not in _screen(cli) + capsys.readouterr().out
+    assert "cannot be retrieved safely" in _screen(cli)
+    assert not cli._pending_backend_conversations and core.backend.count(JOB_PATH) == 0
+    assert len(core.backend.conversations) == 1
+
+
+def test_transport_checks_the_actual_bearer_against_the_pending_job(core):
+    client = BackendApiClient(Config.BACKEND_URL, lambda: JOB)
+    core.backend.replies = [ACCEPTED]
+    reply = client.request_core_conversation([{"role": "user", "content": "Explain gravity."}])
+    assert reply.error.kind == "pending" and reply.error.continuation is None
 
 
 @pytest.mark.parametrize("route", [
@@ -1427,6 +1448,30 @@ def test_a_refused_question_is_never_sent_twice(core, monkeypatch, reply):
     cli.handle_ask("Explain gravity.")
     assert len(core.backend.conversations) == 1
     assert "answer to a replay" not in _screen(cli)
+
+
+def test_echoed_credentials_are_absent_from_references_console_audit_and_telemetry(core, monkeypatch, capsys):
+    code = "SYNTHETIC_REJECTED_CREDENTIAL_0123456789"
+    request_id = "synthetic-control-credential-0123456789"
+    monkeypatch.setattr(Config, "BACKEND_TOKEN", JOB)
+    monkeypatch.setattr(Config, "DAEMON_ACCESS_TOKEN", code)
+    monkeypatch.setattr(Config, "CONTROL_PLANE_ACCESS_TOKEN", request_id)
+    telemetry = Mock()
+    monkeypatch.setattr(cli_module.backend_ops, "log_audit_event", telemetry)
+    monkeypatch.setattr(cli_module.ArcanosCLI, "_start_daemon_threads", lambda self: None)
+    body = {"jobId": JOB, "_route": {"requestId": request_id}, "error": {"code": code}}
+    failure = describe_failure(BackendRequestError(kind="http", message="", status_code=502, details=json.dumps(body)))
+    assert failure.reference == "HTTP 502"
+    cli = core.start()
+    core.backend.replies = [(502, body, {})]
+    cli.handle_ask("Explain gravity.")
+    output = capsys.readouterr().out
+    assert "Backend unavailable" in _screen(cli)
+    # The client's own correlation id remains useful, even if every remote identifier was withheld.
+    assert core.backend.conversations[0].headers["x-request-id"] in _screen(cli)
+    assert telemetry.called
+    for secret in (JOB, code, request_id):
+        assert secret not in _screen(cli) + output + str(telemetry.call_args_list)
 
 
 def test_ctrl_c_stops_waiting_without_closing_the_console_or_claiming_an_outcome(core, capsys):

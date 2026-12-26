@@ -33,7 +33,7 @@ from ..credential_bootstrap import CredentialBootstrapError, bootstrap_credentia
 from ..error_handler import logger as error_logger
 from ..cli_midlayer import translate
 from .context import ConversationResult
-from .conversation_failures import describe_failure, report_failure
+from .conversation_failures import describe_failure, report_failure, safe_job_reference, safe_reference
 from . import state
 from arcanos.debug import log_audit_event
 
@@ -707,8 +707,8 @@ def _emit_backend_failure_telemetry(
     Inputs/Outputs: failure context fields; writes one structured telemetry event.
     Edge cases: Handles missing primary/final errors without raising.
     """
-    primary_error_code = _extract_backend_error_code(primary_error)
-    final_error_code = _extract_backend_error_code(final_error)
+    primary_error_code = safe_reference(_extract_backend_error_code(primary_error))
+    final_error_code = safe_reference(_extract_backend_error_code(final_error))
 
     # //audit assumption: telemetry must remain stable and queryable across releases; risk: schema drift breaks dashboards; invariant: explicit schema version and fixed field names; handling strategy: emit versioned structured envelope.
     log_audit_event(
@@ -964,11 +964,14 @@ def _perform_backend_conversation(
 
     if response.error and response.error.kind == "pending":
         state.recompute_trust_state(cli)
+        handle = response.error.continuation
+        # A reflected credential cannot be offered for /resume, persisted, or used in a URL.
+        if handle is not None and safe_job_reference(handle.job_id) is None:
+            handle = None
         if outcome is not None:
             outcome["pending"] = True
-            outcome["job_id"] = response.error.continuation.job_id if response.error.continuation else None
+            outcome["job_id"] = handle.job_id if handle else None
         cli.console.print("Backend request is pending; no completed answer is available.", markup=False)
-        handle = response.error.continuation
         if handle is not None and cli._retain_backend_conversation(
             message, handle, request_client, request_instance_id, request_session_id,
             quota_reservation_id=quota_reservation_id,

@@ -80,7 +80,7 @@ from . import (
 )
 from .context import ConversationResult, _UNSET_FILTER, get_or_create_instance_id, resolve_persona
 from .conversation_failures import (
-    INCOMPLETE_ANSWER_NOTICE, INCOMPLETE_SPEECH_PREFIX, describe_failure, pause_cause, report_failure,
+    INCOMPLETE_ANSWER_NOTICE, INCOMPLETE_SPEECH_PREFIX, describe_failure, pause_cause, report_failure, safe_job_reference,
 )
 from .local_bridge import DEFAULT_BRIDGE_HOST, DEFAULT_BRIDGE_PORT, run_local_bridge
 from ..cli_midlayer import translate
@@ -521,7 +521,7 @@ class ArcanosCLI:
         with self._conversation_state_lock():
             job_id = args.strip()
             if not job_id:
-                jobs = ", ".join(self._pending_backend_conversations)
+                jobs = ", ".join(safe_job_reference(key) or "[withheld]" for key in self._pending_backend_conversations)
                 self.console.print(f"Pending conversations: {jobs or 'none'}. Use /resume <jobId>.", markup=False)
                 return
             pending = self._pending_backend_conversations.get(job_id)
@@ -547,7 +547,7 @@ class ArcanosCLI:
                              source="backend", reason="continuation_owner_changed")
                 return
             audit_fields["trust"] = self._trust_state.name
-            audit_fields["job_id"] = job_id
+            audit_fields["job_id"] = safe_job_reference(job_id)
             if not response.ok or response.value is None:
                 error = response.error
                 if error and error.kind == "pending":
@@ -562,10 +562,10 @@ class ArcanosCLI:
                         # The accepted answer can still be read, so the user must not ask for a second one.
                         self.console.print(
                             f"Recovery paused: {pause_cause(error)}. The original job is kept. "
-                            f"Use /resume {job_id} to read it again.", markup=False,
+                            f"Use /resume {audit_fields['job_id'] or '<jobId>'} to read it again.", markup=False,
                         )
                     elif Config.is_core_client():
-                        report_failure(self, replace(describe_failure(error), job_id=job_id))
+                        report_failure(self, replace(describe_failure(error), job_id=audit_fields["job_id"]))
                     else:
                         backend_ops.report_backend_error(self, "conversation continuation", error)
                     audit_record("execute_failed", **audit_fields, reason="continuation_read_failed")
@@ -613,7 +613,7 @@ class ArcanosCLI:
             # Core answers questions. A job is read through its own API, with the capability that `/resume` holds.
             self.console.print(
                 "This is a job route, not a question, so it was not sent. "
-                f"Use /resume {route['job_id'].lower()} to read that job's answer.",
+                f"Use /resume {safe_job_reference(route['job_id'].lower()) or '<jobId>'} to read that job's answer.",
                 markup=False, soft_wrap=True,
             )
             return None
@@ -908,7 +908,7 @@ class ArcanosCLI:
         audit_record(
             "execute_unconfirmed" if incomplete else "execute_success" if accepted else "execute_failed",
             command="resume" if continuation_job_id else "ask", trust=self._trust_state.name,
-            source=result.source, **({"job_id": continuation_job_id} if continuation_job_id else {}),
+            source=result.source, **({"job_id": safe_job_reference(continuation_job_id)} if continuation_job_id else {}),
             **({"reason": reason} if reason else {}),
         )
         if delivery_state is not None:

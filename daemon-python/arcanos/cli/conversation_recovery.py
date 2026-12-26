@@ -17,7 +17,7 @@ from .audit import record as audit_record
 from .cli_policy import redact_output
 from .context import resolve_persona
 from .conversation_failures import (
-    INCOMPLETE_ANSWER_NOTICE, INCOMPLETE_SPEECH_PREFIX, describe_failure, pause_cause, report_failure,
+    INCOMPLETE_ANSWER_NOTICE, INCOMPLETE_SPEECH_PREFIX, describe_failure, pause_cause, report_failure, safe_job_reference,
 )
 
 if TYPE_CHECKING:
@@ -30,7 +30,7 @@ _INCOMPLETE = "incomplete"
 
 def _question_label(record: dict) -> str:
     """Name the original question on one short line."""
-    return redact_output(record["question"], apply_truncation=False).replace("\n", " ")[:160]
+    return state.redact_status_text(record["question"]).replace("\n", " ")[:160]
 
 
 def _pause_notice(error: BackendRequestError | None) -> str:
@@ -217,7 +217,7 @@ class ConversationRecovery:
     def resume(self, args: str) -> None:
         """Keep manual diagnostics as a single same-job read serialized with automatic delivery."""
         if not args.strip():
-            jobs = ", ".join(record["job_id"] for record in self.store.load())
+            jobs = ", ".join(safe_job_reference(record["job_id"]) or "[withheld]" for record in self.store.load())
             self.cli.console.print(f"Pending conversations: {jobs or 'none'}.", markup=False)
             return
         self.recover(args.strip(), manual=True)
@@ -323,7 +323,7 @@ class ConversationRecovery:
                 incomplete = accepted and record.get("result") == _INCOMPLETE
                 reason = "response_incomplete" if incomplete else "" if accepted or not Config.is_core_client() else "response_withheld"
                 audit_record("execute_unconfirmed" if incomplete else "execute_success" if accepted else "execute_failed",
-                             command="conversation_recovery", source="backend", job_id=record["job_id"],
+                             command="conversation_recovery", source="backend", job_id=safe_job_reference(record["job_id"]),
                              conversation_id=hashlib.sha256(record["session_id"].encode()).hexdigest(),
                              trust=self.cli._trust_state.name,
                              **({"reason": reason} if reason else {}))
@@ -338,13 +338,13 @@ class ConversationRecovery:
         with self.cli._conversation_state_lock():
             if self.stop_event.is_set() or not self._identity_matches():
                 return
-            failure = replace(describe_failure(error), job_id=record["job_id"])
-            self.cli.console.print(redact_output(error.message), markup=False)
+            failure = replace(describe_failure(error), job_id=safe_job_reference(record["job_id"]))
+            self.cli.console.print(redact_output(state.redact_status_text(error.message)), markup=False)
             self.cli.console.print(f"No answer for: {_question_label(record)}", markup=False)
             report_failure(self.cli, failure)
             state.recompute_trust_state(self.cli)
             audit_record("execute_failed", command="conversation_recovery", source="backend",
-                         job_id=record["job_id"], trust=self.cli._trust_state.name, reason=failure.state)
+                         job_id=failure.job_id, trust=self.cli._trust_state.name, reason=failure.state)
             self.store.remove(record["job_id"])
             self.cli._pending_backend_conversations.pop(record["job_id"], None)
             self.cli.rate_limiter.release_request(self._delivery_id(record["job_id"]))

@@ -1213,7 +1213,9 @@ class BackendApiClient:
                 BackendRequestError(
                     kind="pending", message="Backend request is pending; no completed answer is available.",
                     status_code=202,
-                    continuation=read_chat_continuation(accepted),
+                    continuation=read_chat_continuation(
+                        accepted, writing_token=context.headers.get("Authorization", "").removeprefix("Bearer "),
+                    ),
                 ),
                 status_code=202,
                 error_kind="pending",

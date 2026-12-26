@@ -48,7 +48,7 @@ JOB_READ_TOKEN_HEADER_NAME = "x-arcanos-job-read-token"
 _JOB_READ_TOKEN_PATTERN = re.compile(r"^v1\.[A-Za-z0-9_-]{43}$")
 
 
-def read_chat_continuation(payload: Any) -> Optional[BackendChatContinuation]:
+def read_chat_continuation(payload: Any, *, writing_token: Optional[str] = None) -> Optional[BackendChatContinuation]:
     """Retain only validated same-job coordinates from an accepted chat response.
 
     Server URLs and arbitrary response fields are never retained or followed.
@@ -63,6 +63,10 @@ def read_chat_continuation(payload: Any) -> Optional[BackendChatContinuation]:
         if not isinstance(job_id, str) or str(UUID(job_id)) != job_id:
             return None
     except ValueError:
+        return None
+    # A credential can itself be a UUID. It must never become a job URL or a logged
+    # path, including when validating coordinates restored from an older client.
+    if job_id in (writing_token, Config.BACKEND_TOKEN, Config.CONTROL_PLANE_ACCESS_TOKEN, Config.DAEMON_ACCESS_TOKEN):
         return None
     token = payload.get("jobReadToken")
     if not isinstance(token, str) or _JOB_READ_TOKEN_PATTERN.fullmatch(token) is None:

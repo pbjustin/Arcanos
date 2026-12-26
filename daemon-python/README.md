@@ -178,9 +178,10 @@ substitute an answer.
 | `Stopped waiting` | You pressed Ctrl+C. The message says whether the question was sent, and the console stays open. On Windows, Ctrl+C cannot shorten the wait for Core's reply, at most 65 seconds by default. The reply is kept, so an answer or an accepted job is not lost. |
 | `Rate limit`, `Pending conversation limit reached` | A limit on this computer, such as `MAX_REQUESTS_PER_HOUR` or `MAX_TOKENS_PER_DAY`. The question was not sent. |
 
-Failures end with a reference: the HTTP status, machine code, request id and
-job id where they exist. Backend error text, prompts and credentials are not
-shown.
+Failure references include the HTTP status and any safe machine code,
+request id or job id. The client omits identifiers that echo a configured
+backend credential and never uses such a job id for recovery. Backend error
+text, prompts and credentials stay out of these references.
 
 The backend still refuses or diverts some ordinary questions because of their
 wording, such as ones that mention a queue or a runtime status. The client

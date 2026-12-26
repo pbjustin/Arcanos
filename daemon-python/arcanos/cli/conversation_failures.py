@@ -11,8 +11,8 @@ from uuid import UUID
 from ..backend_client.chat import undelivered_answer_reason
 from ..backend_client_models import BackendRequestError
 from ..config import Config
-from .cli_policy import redact_output
 from .context import ConversationResult
+from .state import redact_status_text
 
 if TYPE_CHECKING:
     from .cli import ArcanosCLI
@@ -90,17 +90,17 @@ def _machine_code(body: Mapping[str, Any]) -> Optional[str]:
     return None
 
 
-def _identifier(value: Any) -> Optional[str]:
-    """Show an identifier only when it is one, so response text cannot pose as a reference."""
+def safe_reference(value: Any) -> Optional[str]:
+    """An echoed credential can look exactly like a request id, machine code or UUID."""
     if not isinstance(value, str) or _IDENTIFIER.fullmatch(value) is None:
         return None
-    return value if redact_output(value, apply_truncation=False) == value else None
+    return value if redact_status_text(value) == value else None
 
 
-def _job_identifier(value: Any) -> Optional[str]:
-    """Job ids are UUIDs. Anything else in that field could be an echoed credential or prose."""
+def safe_job_reference(value: Any) -> Optional[str]:
+    """Only a canonical, non-secret job id may appear in a diagnostic."""
     try:
-        return value if isinstance(value, str) and str(UUID(value)) == value else None
+        return safe_reference(value) if isinstance(value, str) and str(UUID(value)) == value else None
     except ValueError:
         return None
 
@@ -126,8 +126,8 @@ def describe_failure(error: Optional[BackendRequestError]) -> ConversationFailur
         state: str, title: str, explanation: str, guidance: str = "", *, outcome_unknown: bool = False,
     ) -> ConversationFailure:
         return ConversationFailure(
-            state, title, explanation, guidance, status, code,
-            _identifier(request_id), _job_identifier(body.get("jobId")),
+            state, title, explanation, guidance, status, safe_reference(code),
+            safe_reference(request_id), safe_job_reference(body.get("jobId")),
             outcome_unknown or guidance == _MAY_BE_ACCEPTED,
         )
 
@@ -345,5 +345,5 @@ def report_failure(cli: "ArcanosCLI", failure: ConversationFailure) -> None:
 
 __all__ = [
     "INCOMPLETE_ANSWER_NOTICE", "INCOMPLETE_SPEECH_PREFIX", "WITHHELD_ANSWER_NOTICE", "ConversationFailure",
-    "describe_failure", "describe_result", "pause_cause", "report_failure",
+    "describe_failure", "describe_result", "pause_cause", "report_failure", "safe_job_reference", "safe_reference",
 ]
