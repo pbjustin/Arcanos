@@ -96,8 +96,9 @@ module or repository listing, because the backend owns those decisions. The
 client accepts a reply only when the backend's own metadata names its model and
 the `ARCANOS:CORE` module. The wording of a reply never decides, so an answer may
 quote an operator notice. The same rule applies to a direct reply, to a job that
-finishes in time and to an answer that is read later. An older job that was
-accepted for another GPT id, before a switch to Core mode, is still delivered.
+finishes in time and to an answer that is read later. An older job accepted
+before a switch to Core mode can still use its original rules when its stored
+route names a valid, distinct GPT id.
 
 The backend cuts a reply above its public size limit, 32 KiB unless its operator
 sets [`CLIENT_RESPONSE_MAX_BYTES`](../docs/CONFIGURATION.md#selected-environment-variable-reference).

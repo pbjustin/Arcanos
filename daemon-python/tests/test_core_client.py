@@ -1170,6 +1170,15 @@ def test_an_answer_accepted_for_another_gpt_id_is_still_delivered(core, route, f
     assert answer.value.response_text == "Aim for the weak point."
 
 
+@pytest.mark.parametrize("gpt_id", [None, "", " ", False, 0, [], {}, "bad id", "other/id", "x" * 129, "ARCANOS-CORE"])
+def test_invalid_or_core_id_does_not_make_an_unverified_job_a_legacy_answer(core, gpt_id):
+    client = core.start().backend_client
+    core.backend.elsewhere[JOB_PATH] = stored_job(UNRELATED_PROSE, route={"gptId": gpt_id}, activeModel=None)
+    response = client.request_chat_job_result(read_chat_continuation(ACCEPTED[1]))
+    assert not response.ok and response.value is None and response.error.reason == "diverted"
+    assert core.backend.count(JOB_PATH) == 1 and not core.backend.conversations
+
+
 # --- Who wrote it: metadata decides, wording never does -----------------------
 
 

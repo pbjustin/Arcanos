@@ -560,10 +560,14 @@ def _core_origin_problem(reply: Mapping[str, Any], *, cut: bool, stored: bool) -
     if cut:
         generated = isinstance(meta, Mapping) and meta.get("gptId") == CORE_GPT_ID
         return None if generated and module in (None, CORE_MODULE) else "diverted"
-    if stored and route.get("gptId", CORE_GPT_ID) != CORE_GPT_ID:
+    if stored and "gptId" in route:
         # Accepted for another GPT id before a switch to Core mode. The user chose that module then,
-        # and some modules never name a model.
-        return None
+        # and some modules never name a model. Only an explicit, well-formed id establishes that.
+        gpt_id = route["gptId"]
+        if not isinstance(gpt_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", gpt_id):
+            return "diverted"
+        if gpt_id.lower() != CORE_GPT_ID:
+            return None
     if module != CORE_MODULE:
         return "diverted"
     records = [record for record in (reply, reply.get("result")) if isinstance(record, Mapping)]
