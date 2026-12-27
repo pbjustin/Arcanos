@@ -274,6 +274,20 @@ describe('Core conversation contract', () => {
     expect(forgotten.text).toBe('No earlier palette code is available in this conversation.');
   }, 60_000);
 
+  it.each(modes)('delivers suggested names and a reminder complete (%s)', async (_label, jobBacked) => {
+    const suggest = 'My plant is named Fern. Suggest two short names for its watering reminder.';
+    const compose = "Use the second suggestion in a one-sentence reminder, and include my plant's name.";
+    const names = 'Two short names:\n\n1. Fern Sip\n2. Fern Check\n\nWant me to write the reminder text too?';
+    const reminder = 'Fern Check: Time to give Fern some water.';
+    respond = request => reply(request, JSON.stringify(request.input).includes('second suggestion') ? reminder : names);
+    const outcomes = await converse([
+      { messages: ask(suggest), jobBacked },
+      { messages: [...ask(suggest), { role: 'assistant', content: names }, ...ask(compose)], jobBacked },
+    ]);
+    expect(outcomes.map(outcome => outcome.text)).toEqual([names, reminder]);
+    expect(outcomes.every(outcome => outcome.incomplete === false)).toBe(true);
+  }, 60_000);
+
   it.each(modes)('C04: a complex request runs the full Core pipeline with its context (%s)', async (_label, jobBacked) => {
     respond = request => reply(request, 'The second strategy fits this ledger best.');
     const history: Turn[] = [...ask('My ledger is called Quillfeather.'), { role: 'assistant', content: 'Understood.' }];

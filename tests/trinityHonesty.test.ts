@@ -184,6 +184,148 @@ describe('shared honesty review of ordinary guidance and completed verification'
   });
 });
 
+describe('requested wording and offers in short answers', () => {
+  const flags = deriveTrinityCapabilityFlags();
+  const names = 'My plant is named Fern. Suggest two short names for its watering reminder.';
+  const reminder = "Use the second suggestion in a one-sentence reminder, and include my plant's name.";
+
+  /** Each pass reviews the candidate itself, so a loss in either pass is visible. */
+  function inspect(text: string, userPrompt = names) {
+    const reasoningHonesty = createDefaultTrinityReasoningHonesty();
+    const first = enforceFinalStageHonesty(text, reasoningHonesty, flags, 'EXECUTE_TASK', false, undefined, userPrompt);
+    const final = enforceFinalStageHonestyAndMinimalism({
+      text, userPrompt, capabilityFlags: flags, reasoningHonesty, outputControls: deriveTrinityOutputControls(userPrompt, {})
+    });
+    return { first, final };
+  }
+
+  it.each([
+    [names, '1. Water Fern\n2. Fern Check'],
+    [names, '1. **Water Fern**\n2. **Fern Check** – short and friendly'],
+    [names, '- Thirsty Fern\n- Fern Check-In'],
+    [names, '1. Check on Fern\n2. Garden Update'],
+    [names, 'How about Fern Check or Leaf Drink?'],
+    ['What should I call my weekly email?', '1. “The Garden Update”\n2. “Monday Memo”'],
+    [reminder, 'Fern Check: Time to give Fern some water.'],
+    [reminder, 'Reminder: Fern Check – please water Fern today.'],
+    [reminder, "Leaf Drink: Check Fern's soil and give it some water."],
+    [reminder, 'Fern Check: See if the soil is dry, then water Fern.'],
+    [reminder, "It's time for the Fern Check: make sure Fern has enough water."],
+    [reminder, 'Fern Check: Keep Fern hydrated today!'],
+    ['Make it a bit shorter.', 'Fern Check: water Fern!'],
+    ['Write a friendly message for our picnic guests.', 'Please confirm by Friday, and update your food list.']
+  ])('delivers the wording that "%s" asks for: %s', (userPrompt, text) => {
+    const { first, final } = inspect(text, userPrompt);
+    expect(first).toMatchObject({ text, blocked: false, ruleIds: ['NO_HONESTY_REWRITE'] });
+    expect(final).toMatchObject({ text, blockedOrRewrittenClaims: [] });
+  });
+
+  it.each([
+    'Fern Check: passed.',
+    'Fern Check: all good.',
+    'Fern Check: done.',
+    'Soil Check: no issues found.',
+    'Fern Check ✅',
+    'Fern Check: 5/5',
+    'The Fern Check was completed.',
+    'Fern Check: verified.',
+    'Fern Check: I looked at the soil.',
+    'I checked the soil.',
+    'I will check Fern every day.',
+    'Let me check the soil.',
+    'Want me to check back tomorrow?',
+    "I'll update your reminder.",
+    'We executed the summer update.',
+    'ARCANOS waters Fern and will check the soil.',
+    'Bank Check: payment received.',
+    'Soil Check: dry.',
+    'Fern Check: everything’s fine.',
+    'Fern Check: the oven is off.',
+    'After a quick check, the soil is dry.',
+    'After a quick check the soil is dry.',
+    'Key Check: valid.',
+    'Our check says the soil needs water.',
+    'Your update went through.',
+    'Your reminder has been updated.',
+    'Garden Update: reminder set for 8 am.',
+    'Server Check: everything runs smoothly.',
+    'Fact Check: ferns have no flowers.',
+    'Dependency Check: no vulnerable ones.',
+    'Update your account settings.',
+    'Update your profile picture.',
+    'Database Update',
+    'Price Check'
+  ])('keeps the review of a report, a promise or an outside subject in requested wording: %s', text => {
+    const { first, final } = inspect(text);
+    expect(first.blocked || final.blockedOrRewrittenClaims.length > 0).toBe(true);
+    expect(final.blockedOrRewrittenClaims).toEqual([text]);
+    expect(final.text).not.toContain(text);
+  });
+
+  it.each([
+    ['How is my plant doing?', 'Soil Check: moisture level low.'],
+    ['Review my project.', '1. Type Check\n2. License Check'],
+    ['Review my project.', 'Dependency Check: no vulnerable ones.'],
+    ['Make it work with the other plugin.', 'Plugin Check: values match.'],
+    ['Give me two short sentences about the server.', 'Night Check: nothing unusual.'],
+    ['What is the name of the capital of France?', 'Map Check: Paris.']
+  ])('changes nothing for a request without wording: "%s" %s', (userPrompt, text) => {
+    const { first, final } = inspect(text, userPrompt);
+    expect(first.blocked).toBe(true);
+    expect(final.blockedOrRewrittenClaims).toEqual(text.split('\n'));
+  });
+
+  it('changes nothing for a long prompt, which brings material of its own', () => {
+    const { first, final } = inspect('Fern Check: water Fern.', names + ' ' + 'Here is more material. '.repeat(100));
+    expect(first.blocked).toBe(true);
+    expect(final.blockedOrRewrittenClaims).toEqual(['Fern Check: water Fern.']);
+  });
+
+  it('changes nothing for Gaming evidence or the Tutor policy', () => {
+    const text = 'Skill Check: roll the dice.';
+    const reasoningHonesty = createDefaultTrinityReasoningHonesty();
+    expect(enforceFinalStageHonesty(text, reasoningHonesty, flags, 'EXECUTE_TASK', true, undefined, names, true).blocked).toBe(true);
+    expect(enforceFinalStageHonesty(text, reasoningHonesty, flags, 'EXECUTE_TASK', false, 'tutor-math-v1', names).blocked).toBe(true);
+    for (const scope of [{ preservePresentation: true, gamingClaimBlocks: [] }, { tutor: true }]) {
+      const { tutor, ...gaming } = { tutor: false, ...scope };
+      const outputControls = deriveTrinityOutputControls(names, tutor
+        ? { sourceEndpoint: 'tutor.pipeline', instructionalVerificationPolicy: 'tutor-math-v1' } : {});
+      expect(enforceFinalStageHonestyAndMinimalism({
+        text, userPrompt: names, capabilityFlags: flags, reasoningHonesty, outputControls, ...gaming
+      }).blockedOrRewrittenClaims).toEqual([text]);
+    }
+  });
+
+  it.each([
+    'Want me to write the reminder text too?',
+    'Would you like me to write the full message?',
+    'Should I write a shorter version?',
+    'If you want, I can also write the reminder message.',
+    "If you'd like, I can write a longer version."
+  ])('delivers an offer to write more text: %s', offer => {
+    const text = '1. Fern Sip\n2. Leaf Drink\n\n' + offer;
+    const { first, final } = inspect(text, 'Which two did you mean?');
+    expect(first).toMatchObject({ text, blocked: false });
+    expect(final).toMatchObject({ text, blockedOrRewrittenClaims: [] });
+  });
+
+  it.each([
+    'Want me to save this to your account?',
+    'Should I write this to the database?',
+    'Want me to write it to your profile?',
+    'If you want, I can write to your calendar.',
+    'Want me to update your settings?',
+    'Would you like me to write the text and I stored a copy?',
+    'If you want, I can also write the text. I saved it to your account.'
+  ])('removes an offer or a claim that reaches storage, and nothing else: %s', offer => {
+    const { final } = inspect('1. Fern Sip\n2. Leaf Drink\n\n' + offer);
+    expect(final.blockedOrRewrittenClaims).toHaveLength(1);
+    expect(offer).toContain(final.blockedOrRewrittenClaims[0]);
+    expect(final.text).not.toContain(final.blockedOrRewrittenClaims[0]);
+    expect(final.text).toMatch(/^1\. Fern Sip\n2\. Leaf Drink/u);
+  });
+});
+
 describe('shared claim scope in both honesty passes', () => {
   const prompt = 'Explain the steps and the available evidence.';
   const flags = deriveTrinityCapabilityFlags({

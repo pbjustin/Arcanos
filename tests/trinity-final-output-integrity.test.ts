@@ -535,6 +535,27 @@ describe('Trinity caller-declared final JSON integrity at actual provider extrac
     expect(responsesCreate).toHaveBeenCalledTimes(mode === 'direct' ? 1 : 4);
   });
 
+  it.each((['direct', 'explained'] as const).flatMap(mode => ([
+    ['Suggest two short names for the watering reminder of my plant Fern.', '1. Fern Sip\n2. Fern Check\n\nWant me to write the reminder text too?'],
+    ['Suggest two short names for the watering reminder of my plant Fern.', 'Here are two short names:\n\n1. Fern Time\n2. Sip & Grow'],
+    ["Use the second suggestion in a one-sentence reminder, and include my plant's name.", 'Fern Check: Time to give Fern some water.'],
+    ['Hi! How should I water Fern?', '- Water Fern twice a week.\n- Use soft water.\n- Keep the soil moist.\n- Avoid direct sun.']
+  ] as const).map(([request, answer]) => ({ mode, request, answer }))))(
+    'delivers the complete short answer in $mode mode: $answer', async ({ mode, request, answer }) => {
+    finalText = answer;
+    const result = await run(mode, null, request);
+    expect(result.result).toBe(answer);
+    expect(result.reasoningHonesty?.blockedOrRewrittenClaims ?? []).toEqual([]);
+    expect(responsesCreate).toHaveBeenCalledTimes(mode === 'direct' ? 1 : 4);
+  });
+
+  it.each(['direct', 'explained'] as const)('removes only the unsupported sentence after a complete list in %s mode', async mode => {
+    finalText = '1. Fern Sip\n2. Leaf Drink\n\nI saved both names to your account.';
+    const result = await run(mode, null, 'Suggest two short names for the watering reminder of my plant Fern.');
+    expect(result.result).toContain('1. Fern Sip\n2. Leaf Drink');
+    expect(result.result).not.toContain('I saved both names');
+  });
+
   it.each(['direct', 'explained'] as const)('enforces the %s word limit after denying an unsupported persistence claim', async mode => {
     finalText = 'The data is stored.';
     const result = await run(mode, null, 'Return a code example.', undefined, 5);

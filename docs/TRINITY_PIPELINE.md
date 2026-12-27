@@ -276,7 +276,7 @@ For example, `Can you check the equality by cross-multiplying?` and
 `Check your answer by substituting x = 3 into 2x + 3 = 9.` survive both passes.
 `I checked the answer.`, `Check the value of my portfolio.` and
 `Check your equation by updating your password.` do not qualify. Generic ARCANOS
-callers retain their existing honesty rules.
+callers retain their own rules, see [Short answers](#short-answers-and-requested-wording).
 
 Honesty cleanup transforms segments within existing lines. Replacing or removing
 a caveat preserves the remaining numbered lines, bullets and paragraph breaks;
@@ -293,6 +293,29 @@ actual isolated Tutor pipeline with mocked provider/storage dependencies. These
 fixtures demonstrate deterministic post-processing damage before the repair;
 they are not captured production pre-filter provider text or live acceptance.
 Fresh authenticated acceptance remains necessary after an approved deployment.
+
+## Short answers and requested wording
+
+The mid layer (`src/services/midLayerTranslator.ts`) changes the tone of an answer
+and removes system text. The content itself stays complete:
+
+- Paragraphs, headings and list items stay on their own lines.
+- A lead such as `Here is your plan:` is removed only if it consists of plain
+  lowercase words. A name or a recommendation before the colon stays.
+- Only the reply to a message that is nothing but a greeting is shortened. A
+  question after "Hi" gets the whole answer.
+
+Both honesty passes read words such as `check`, `confirm` or `update` as a possible
+claim. If the user asks for a name or a short text, these base forms are requested
+wording instead. `Fern Check: Time to give Fern some water.` is delivered as it is.
+This applies only to a sentence that asserts nothing. A result, a state, a past
+event, an own action, stored data and an outside or technical subject keep the
+normal checks, so `Soil Check: passed.` and `I will check the soil.` are still
+removed. Completed verbs such as `checked` are never exempt. All other requests,
+Gaming evidence and the Tutor policy keep their rules.
+
+An offer to write more text, such as `Want me to write the message too?`, claims no
+stored data either. An offer that names an account, a file or a database does.
 
 ## Tutor caveat admission after PR #1511
 
