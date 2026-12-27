@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { LIVE_VALIDATION_DAEMON_MODELS } from './live-validation-core-policy.mjs';
+import { assertHostedAuthorization, createHostedAuthorization } from './live-validation-hosted-authorization.mjs';
 import { HOSTED_TRUSTED_FILES, hostedTrustedSourceSha256, readHostedSource } from './live-validation-hosted-build.mjs';
-import { createHostedProfileRegistry, defineHostedProfile, HOSTED_CREDENTIAL_CHECK_TIMEOUT_MS, HOSTED_PLATFORM_CAPS, hostedAdmissionTimeoutMs, isHostedEnvironmentNameAllowed } from './live-validation-hosted-contract.mjs';
+import { allowsRemoteClient, createHostedProfileRegistry, defineHostedProfile, HOSTED_CREDENTIAL_CHECK_TIMEOUT_MS, HOSTED_PLATFORM_CAPS, hostedAdmissionTimeoutMs, hostedPlanDigest, hostedRehearsalKindsOf,
+  hostedRehearsalsOf, isHostedEnvironmentNameAllowed, isHostedSubject } from './live-validation-hosted-contract.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
-import { lessonDefinition, registryOf, scoreDefinition } from './live-validation-hosted-testkit.mjs';
+import { CANDIDATE_SHA, CONTROLLER_SHA, lessonDefinition, registryOf, roleIdentity, scoreDefinition, TREE_SHA } from './live-validation-hosted-testkit.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const invalid = { code: 'LIVE_VALIDATION_HOSTED_PROFILE_INVALID' };
@@ -86,11 +89,77 @@ test('nobody gives up on an admission before all of its credential checks could 
   }
 });
 
+/** A pull request, a commit without one, and everything in between. */
+const PULL = { prNumber: 11, baseSha: 'b'.repeat(40) }; const NONE = { prNumber: null, baseSha: null };
+const HALF = [{ prNumber: null }, { baseSha: null }, { ...PULL, prNumber: null }, { ...PULL, baseSha: null }, { ...NONE, prNumber: undefined }, { ...NONE, baseSha: undefined }, { ...PULL, prNumber: 0 }, { ...PULL, prNumber: '11' },
+  { ...PULL, baseSha: '0'.repeat(40) }, { ...PULL, baseSha: 'main' }, {}];
+
+test('a plan of a pull request keeps the digest that it always had, and a commit without one gets its own', () => {
+  const plan = { controllerSha: CONTROLLER_SHA, targetSha256: 'e'.repeat(64), profile: { id: 'synthetic-lesson', version: 1, limits: { maxRequests: 4, maxSpendMicroUsd: 6_000 } }, profileSha256: 'f'.repeat(64), attempt: 1,
+    stage: { mode: 'paid', rehearsal: null }, clientScope: {} };
+  const digest = pr => hostedPlanDigest({ ...plan, pr: { commitSha: CANDIDATE_SHA, treeSha: TREE_SHA, ...pr } });
+  // Computed with the formula of PR 1638. An approval that somebody has already given must not silently mean another plan.
+  assert.equal(digest(PULL), 'f2da8619ff641bfba464394d76fc1fe376bdea04cc7c53d8fde9416ff5028713');
+  assert.match(digest(NONE), /^[a-f0-9]{64}$/u);
+  assert.equal(new Set([digest(PULL), digest(NONE), digest({ ...PULL, prNumber: 12 }), digest({ ...NONE, commitSha: '1'.repeat(40) }), digest({ ...NONE, treeSha: '1'.repeat(40) })]).size, 5);
+  // How the commit was selected is no part of it. A plan for main stays valid under the commit's own name when main moves on.
+  assert.equal(digest({ ...NONE, source: 'main', containedIn: 'main' }), digest({ ...NONE, source: 'commit' }));
+  for (const half of HALF) {
+    assert.equal(isHostedSubject(half), false, JSON.stringify(half));
+    assert.throws(() => digest(half), { code: 'LIVE_VALIDATION_HOSTED_SUBJECT_INVALID' }, JSON.stringify(half));
+  }
+});
+
+test('an authorization names a pull request with its base or a commit without both, and nothing in between', () => {
+  const registry = registryOf(lessonDefinition()); const profile = registry.get('synthetic-lesson');
+  const roles = Object.fromEntries(['guard', 'ingress', 'candidate'].map(role => [role, roleIdentity(role)]));
+  const grant = (pr, change = {}) => ({ ...createHostedAuthorization({ runId: randomUUID(), attempt: 1, mode: 'rehearsal', rehearsal: 'normal', pr: { commitSha: CANDIDATE_SHA, ...pr }, controllerSha: CONTROLLER_SHA, planSha256: '1'.repeat(64), profile,
+    profileSha256: registry.digest(profile.id), targetSha256: '2'.repeat(64), candidateManifestSha256: '3'.repeat(64), roles, credentials: { clientSha256: '4'.repeat(64), ingressSha256: '5'.repeat(64), providerSha256: '6'.repeat(64) } }), ...change });
+  const check = value => assertHostedAuthorization(value, { registry, identity: roles.guard });
+  for (const pr of [PULL, NONE]) assert.equal(check(grant(pr)), profile);
+  assert.deepEqual([grant(NONE).prNumber, grant(NONE).baseSha], [null, null]);
+  for (const half of HALF) assert.throws(() => check(grant(half)), { code: 'LIVE_VALIDATION_HOSTED_AUTHORIZATION_INVALID' }, JSON.stringify(half));
+  // The kinds of a profile decide, and this one declares no failing calls.
+  assert.throws(() => check(grant(NONE, { rehearsal: 'failures' })), { code: 'LIVE_VALIDATION_HOSTED_MODE_UNSUPPORTED' });
+});
+
+/** Existing checks instead of a conversation, as the suite catalog declares them. */
+const suiteDefinition = (change = {}) => { const base = lessonDefinition(); return { ...base, id: 'suite-synthetic', domain: 'synthetic-school', defaultForPullRequests: [], modes: ['rehearsal'], suite: 'synthetic', rehearsalDriver: 'railway-suite', driver: 'railway-suite',
+  fixture: { id: 'suite-synthetic', units: [] }, ingress: { routes: [] }, candidate: { ...base.candidate, generatedSecrets: [] },
+  provider: { models: [], operations: { responses: 'refuse', modelList: 'refuse', modelLookup: 'refuse', embeddings: 'refuse' }, credentialChecks: [], stages: [], requestTimeoutMs: 1_000 },
+  limits: { maxSubmissions: 0, maxRequests: 0, maxSpendMicroUsd: 0, maxTotalTokens: 0, maxInputTokensPerRequest: 0, maxOutputTokensPerRequest: 0, maxConcurrency: 1, durationMs: 60_000 },
+  synthetic: { delayMs: {}, replies: {} }, acceptance: { evaluator: 'repository-suite/v1', criteria: ['checks'], mayReportIncomplete: [] }, ...change }; };
+
+test('a suite can neither ask nor spend, and a conversation cannot declare that it needs no limit', () => {
+  const suite = defineHostedProfile(suiteDefinition()); const lesson = defineHostedProfile(lessonDefinition());
+  assert.deepEqual([hostedRehearsalsOf(suite), hostedRehearsalKindsOf(suite)], [['normal'], ['normal']]);
+  assert.deepEqual([hostedRehearsalsOf(lesson), hostedRehearsalKindsOf(lesson)], [['normal', 'maximum', 'interrupted'], ['normal', 'maximum', 'interrupted']]);
+  const base = lessonDefinition(); const { limits, provider } = suiteDefinition();
+  for (const change of [{ modes: ['rehearsal', 'paid'] }, { fixture: base.fixture }, { ingress: base.ingress }, { provider: { ...provider, models: base.provider.models } }, { provider: { ...provider, operations: { ...provider.operations, modelList: 'local' } } },
+    { provider: { ...provider, operations: { ...provider.operations, responses: 'forward' } } }, { synthetic: base.synthetic }, { rehearsalDriver: 'railway-python' }, { suite: undefined }, { acceptance: { ...base.acceptance, mayReportIncomplete: ['sums'] } },
+    ...['maxSubmissions', 'maxRequests', 'maxSpendMicroUsd', 'maxTotalTokens', 'maxInputTokensPerRequest', 'maxOutputTokensPerRequest'].map(name => ({ limits: { ...limits, [name]: 1 } })), { limits: { ...limits, maxConcurrency: 2 } }]) {
+    assert.throws(() => defineHostedProfile(suiteDefinition(change)), invalid, JSON.stringify(change));
+  }
+});
+
+test('the client next to the candidate may rehearse, and may be paid only if the profile says so', () => {
+  const define = change => defineHostedProfile(lessonDefinition(change));
+  const allowed = profile => ['rehearsal', 'paid'].filter(mode => allowsRemoteClient(profile, mode));
+  assert.deepEqual([allowed(define({})), allowed(define({ rehearsalDriver: 'railway-python' })), allowed(define({ rehearsalDriver: 'railway-python', remoteModes: ['rehearsal', 'paid'] })), allowed(defineHostedProfile(suiteDefinition()))],
+    [[], ['rehearsal'], ['rehearsal', 'paid'], ['rehearsal']]);
+  for (const change of [{ remoteModes: ['rehearsal'] }, { rehearsalDriver: 'railway-python', modes: ['rehearsal'], remoteModes: ['rehearsal', 'paid'] }, { rehearsalDriver: 'railway-python', remoteModes: [] }, { rehearsalDriver: 'railway-suite' }]) {
+    assert.throws(() => define(change), invalid, JSON.stringify(change));
+  }
+});
+
 test('unsupported infrastructure and provider operations fail explicitly', () => {
   const infrastructure = lessonDefinition().infrastructure;
-  for (const change of [{ redis: { major: 8 } }, { workers: 1 }, { postgres: { major: 17 } }]) {
-    assert.throws(() => defineHostedProfile(lessonDefinition({ infrastructure: { ...infrastructure, ...change } })), { code: 'LIVE_VALIDATION_HOSTED_INFRASTRUCTURE_UNSUPPORTED' });
+  const define = change => defineHostedProfile(lessonDefinition({ infrastructure: { ...infrastructure, ...change } }));
+  // A worker without the database that holds its jobs would only look like a tested one.
+  for (const change of [{ redis: { major: 8 } }, { workers: 1 }, { postgres: { major: 18 }, workers: 2 }, { postgres: { major: 17 } }]) {
+    assert.throws(() => define(change), { code: 'LIVE_VALIDATION_HOSTED_INFRASTRUCTURE_UNSUPPORTED' });
   }
+  assert.deepEqual(define({ postgres: { major: 18 }, redis: { major: 7 }, workers: 1 }).infrastructure, { postgres: { major: 18 }, redis: { major: 7 }, workers: 1, nativeWindowsClient: false });
   const { provider } = lessonDefinition();
   for (const operations of [{ ...provider.operations, embeddings: 'forward' }, { ...provider.operations, modelLookup: 'forward' }, { ...provider.operations, files: 'forward' }]) {
     assert.throws(() => defineHostedProfile(lessonDefinition({ provider: { ...provider, operations } })), invalid);
@@ -134,7 +203,7 @@ test('the registered Core profile keeps the approved envelope, questions, prices
 
 test('the shared layer names no domain, no pull request and no question', () => {
   // Layer B files and their tests may. This list is what a new profile must not have to change.
-  const layerB = /hosted-(?:profiles|acceptance|core-daemon|daemon-driver|python-driver|containers)\.mjs$|\.test\.mjs$/u;
+  const layerB = /hosted-(?:profiles|acceptance|core-daemon|daemon-fern|daemon-driver|python-driver|containers)\.mjs$|\.test\.mjs$/u;
   const shared = readdirSync(path.join(ROOT, 'scripts')).filter(name => /^(?:live-validation-hosted-|start-live-validation-hosted)/u.test(name) && !layerB.test(name));
   assert.ok(shared.length >= 14, shared.join());
   const words = /\b(?:1637|gaming|tutor|booker|backstage|trinity|core|daemon|bakery|tides|knife)\b/iu;
@@ -145,7 +214,8 @@ test('the shared layer names no domain, no pull request and no question', () => 
 });
 
 test('the trusted image holds exactly the files that the roles import, and nothing from npm', () => {
-  const found = new Set(); const queue = ['scripts/start-live-validation-hosted.mjs', 'scripts/live-validation-hosted-egress.mjs'];
+  // The preload is named on a command line, and so is the check that the suite "startup" starts as a program.
+  const found = new Set(); const queue = ['scripts/start-live-validation-hosted.mjs', 'scripts/live-validation-hosted-egress.mjs', 'scripts/live-validation-startup.mjs'];
   while (queue.length) {
     const name = queue.pop();
     if (found.has(name)) continue;

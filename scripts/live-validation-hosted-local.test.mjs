@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createLocalHostedTopology } from './live-validation-hosted-local.mjs';
+import { createLocalHostedTopology, startLocalRedis } from './live-validation-hosted-local.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
 import { CANDIDATE_SHA, CONTROLLER_SHA, defer, scratch, TREE_SHA, writeSyntheticCandidate } from './live-validation-hosted-testkit.mjs';
 import { callHosted, createHostedControllerKey, readHostedPrivateKey, sealHostedCommand } from './live-validation-hosted-wire.mjs';
@@ -32,4 +32,27 @@ test('the local topology runs the real entry points, replaces only the guard, an
   const cleanup = await topology.stop(); assert.deepEqual([cleanup.status, cleanup.failures, [...cleanup.stopped].sort()], ['PASS', [], ['candidate', 'candidateControl', 'guard', 'ingress', 'postgres']]);
   assert.deepEqual([readdirSync(directory), readdirSync(path.join(directory, 'guard')).some(name => name.endsWith('.sqlite'))], [['guard'], true]); assert.ok(existsSync(candidateRoot));
   await assert.rejects(callHosted(origin, '/healthz', { method: 'GET' }), { code: 'LIVE_VALIDATION_HOSTED_ROLE_UNREACHABLE' });
+});
+
+/** A program with the name of the Redis server. It serves only what its input tells it, and answers like one that wants a password. */
+function writeRedisProgram(file, { version = '7.4.12', serves = true } = {}) {
+  const server = `let text = ''; process.stdin.on('data', chunk => { text += chunk; }).on('end', () => { const of = name => new RegExp('^' + name + ' (.*)$', 'm').exec(text)?.[1];
+    require('node:fs').writeFileSync('redis-saw.json', JSON.stringify({ arguments: process.argv.slice(1), save: of('save'), appendonly: of('appendonly'), password: of('requirepass'), names: Object.keys(process.env) }));
+    if (${serves}) require('node:net').createServer(socket => { socket.on('error', () => {}); socket.write('-NOAUTH\\r\\n'); }).listen(Number(of('port')), of('bind')); else process.exit(1); });`;
+  writeFileSync(file, `#!/bin/sh\nif [ "$1" = --version ]; then echo "Redis server v=${version} sha=00000000:0 bits=64"; exit 0; fi\nexec '${process.execPath}' -e '${server.replaceAll("'", `'\\''`)}' "$@"\n`, { mode: 0o755 });
+  return file;
+}
+
+test('a local Redis gets its password over its input, keeps nothing on disk, and ends completely', { skip: process.platform === 'win32' && 'Redis publishes no program for Windows.', timeout: 60_000 }, async t => {
+  const directory = scratch(t); const program = writeRedisProgram(path.join(directory, 'redis-server'));
+  const redis = await startLocalRedis({ program, major: 7, directory }); defer(t, redis.stop); const { hostname, port, username, password } = new URL(redis.url);
+  const saw = JSON.parse(readFileSync(path.join(directory, 'redis-saw.json'), 'utf8'));
+  assert.deepEqual([hostname, Number(port), username, saw.password], ['127.0.0.2', redis.port, 'default', password], 'the address of a remote service');
+  assert.deepEqual([saw.arguments, saw.save, saw.appendonly], [['-'], '""', 'no']); assert.ok(password.length >= 40 && !saw.names.some(name => /REDIS|PASSWORD/u.test(name)));
+  await redis.stop(); await assert.rejects(fetch(`http://${hostname}:${port}`), error => error.cause.code === 'ECONNREFUSED');
+  // Another version, a program that ends at once, and none at all.
+  const required = { code: 'LIVE_VALIDATION_HOSTED_REDIS_REQUIRED' };
+  await assert.rejects(startLocalRedis({ program: writeRedisProgram(path.join(directory, 'redis-8'), { version: '8.0.1' }), major: 7, directory }), required);
+  await assert.rejects(startLocalRedis({ program: writeRedisProgram(path.join(directory, 'redis-broken'), { serves: false }), major: 7, directory }), required);
+  for (const missing of [undefined, path.join(directory, 'none')]) await assert.rejects(startLocalRedis({ program: missing, major: 7, directory }), required);
 });

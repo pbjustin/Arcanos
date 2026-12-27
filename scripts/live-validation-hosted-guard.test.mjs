@@ -5,8 +5,10 @@ import { request as httpRequest } from 'node:http';
 import test from 'node:test';
 import { createHostedControllerKey, readHostedPrivateKey } from './live-validation-hosted-wire.mjs';
 import { LIVE_VALIDATION_INPUT_TOKEN_OVERHEAD } from './live-validation-budget.mjs';
-import { HOSTED_CREDENTIAL_CHECK_TIMEOUT_MS } from './live-validation-hosted-contract.mjs';
+import { defineHostedProfile, HOSTED_CREDENTIAL_CHECK_TIMEOUT_MS } from './live-validation-hosted-contract.mjs';
 import { isHostedProviderKey } from './live-validation-hosted-guard.mjs';
+import { HOSTED_SUITE_DEFINITIONS } from './live-validation-hosted-suite.mjs';
+import { createHostedSyntheticReply } from './live-validation-hosted-synthetic.mjs';
 import { lessonBody, lessonDefinition, PROVIDER_KEY, scoreDefinition, startGuard } from './live-validation-hosted-testkit.mjs';
 
 const refused = code => ({ code });
@@ -496,4 +498,27 @@ test('submissions are counted only for the ingress of the run', async t => {
   assert.deepEqual(await (await guard.submit('angles')).json(), { ordinal: 2 });
   assert.equal(await guard.codeOf(await guard.submit('sums')), 'LIVE_VALIDATION_HOSTED_SUBMISSION_LIMIT');
   assert.deepEqual((({ submissions, unit }) => [submissions, unit])(await guard.command('usage')), [2, 'angles']);
+});
+
+test('an interrupted rehearsal holds the middle question and every later one, and never the first of several', async () => {
+  for (const [count, held] of [[1, 1], [2, 2], [3, 2], [7, 4]]) {
+    const ids = Array.from({ length: count }, (_item, index) => 'unit-' + (index + 1)); const base = lessonDefinition();
+    const profile = defineHostedProfile(lessonDefinition({ fixture: { id: 'several', units: ids.map(id => ({ id, prompt: `Explain ${id}.` })) }, limits: { ...base.limits, maxSubmissions: count, maxRequests: 20 },
+      synthetic: { delayMs: {}, replies: { answer: { byUnit: Object.fromEntries(ids.map(id => [id, 'Yes.'])) } } } }));
+    const waits = await Promise.all(ids.map(unit => createHostedSyntheticReply(profile, { stage: profile.provider.stages[0], unit, body: lessonBody('x'), variant: 'interrupted', signal: AbortSignal.timeout(300) }).then(() => false, () => true)));
+    assert.deepEqual(waits, ids.map((_id, index) => index + 1 >= held), `${count} questions`);
+  }
+});
+
+test('a suite asks no provider at all, so its first attempt ends the run', async t => {
+  const definition = HOSTED_SUITE_DEFINITIONS.find(item => item.suite === 'docs');
+  for (const [label, url, method, body] of [['a generation', '/v1/responses', 'POST', lessonBody('Explain sums.')], ['the list of models', '/v1/models', 'GET'], ['one model', '/v1/models/model-a', 'GET'], ['an embedding', '/v1/embeddings', 'POST', { input: 'x' }]]) {
+    const guard = await startGuard(t, { definition }); await guard.admit(undefined, undefined, null);
+    assert.equal((await guard.command('usage')).open, true, label);
+    const reply = await guard.respond(body, { url, method }); assert.ok(reply.status >= 400, label);
+    const code = await guard.codeOf(reply); const usage = await guard.command('usage');
+    assert.deepEqual([/^LIVE_VALIDATION_HOSTED_[A-Z]+_NOT_IN_PROFILE$/u.test(code), usage.open, usage.closeReason, usage.usage.requests, usage.refusals], [true, false, code, 0, { [code]: 1 }], label);
+    // Nothing can be submitted either: a suite has no question, so every one is unknown.
+    assert.equal(await guard.codeOf(await guard.submit('sums')), 'LIVE_VALIDATION_REQUEST_INVALID');
+  }
 });

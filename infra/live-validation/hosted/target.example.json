@@ -5,7 +5,7 @@
   "projectName": "Arcanos Universal Validation",
   "environmentId": null,
   "environmentName": "isolated-validation",
-  "services": { "guard": null, "ingress": null, "candidate": null, "postgres": null },
+  "services": { "guard": null, "ingress": null, "candidate": null, "postgres": null, "redis": null },
   "ledgerVolumeId": null,
   "publicOrigin": null,
   "controllerPublicKey": null,

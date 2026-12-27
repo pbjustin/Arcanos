@@ -41,12 +41,13 @@ FROM node:24.18.1-alpine@sha256:f70403e87646dc51b45295f4b8b70cdad0b63d2297c4c989
 ARG RAILWAY_GIT_COMMIT_SHA
 ARG ARCANOS_VALIDATION_CANDIDATE_SHA
 WORKDIR /opt/arcanos
-COPY examples/live-validation/hosted-core-daemon-foundation.json ./examples/live-validation/
+COPY examples/live-validation/hosted-core-daemon-foundation.json examples/live-validation/hosted-core-daemon-fern.json ./examples/live-validation/
 COPY src/liveValidationCoreHonestyContract.json src/liveValidationDaemonDeliveryContract.json ./src/
-COPY scripts/live-validation-bootstrap.mjs scripts/live-validation-budget.mjs scripts/live-validation-core-policy.mjs \
-  scripts/live-validation-egress.mjs scripts/live-validation-hosted-authorization.mjs scripts/live-validation-hosted-build.mjs \
+COPY scripts/live-validation-bootstrap.mjs scripts/live-validation-budget.mjs scripts/live-validation-checks.mjs scripts/live-validation-core-policy.mjs \
+  scripts/live-validation-egress.mjs scripts/live-validation-startup.mjs scripts/live-validation-suites.mjs scripts/live-validation-hosted-suite.mjs \
+  scripts/live-validation-hosted-authorization.mjs scripts/live-validation-hosted-build.mjs \
   scripts/live-validation-hosted-candidate.mjs scripts/live-validation-hosted-contract.mjs scripts/live-validation-hosted-egress.mjs \
-  scripts/live-validation-hosted-core-daemon.mjs scripts/live-validation-hosted-python-driver.mjs \
+  scripts/live-validation-hosted-core-daemon.mjs scripts/live-validation-hosted-daemon-fern.mjs scripts/live-validation-hosted-python-driver.mjs \
   scripts/live-validation-hosted-guard.mjs scripts/live-validation-hosted-ingress.mjs scripts/live-validation-hosted-ledger.mjs \
   scripts/live-validation-hosted-profiles.mjs scripts/live-validation-hosted-synthetic.mjs scripts/live-validation-hosted-wire.mjs \
   scripts/live-validation-target.mjs scripts/start-live-validation-hosted.mjs ./scripts/
@@ -59,12 +60,16 @@ RUN mkdir -p /opt/validation && \
   chmod -R a-w /opt/arcanos /opt/validation
 
 FROM node:24.18.1-alpine@sha256:f70403e87646dc51b45295f4b8b70cdad0b63d2297c4c9899119b03f7af7a6b3
-RUN apk add --no-cache openssl python3 py3-jsonschema py3-requests postgresql18-client
+# A suite needs Git, to prove which commit it tests, and tini, to collect the processes that its commands leave behind.
+RUN apk add --no-cache git tini openssl python3 py3-jsonschema py3-requests postgresql18-client
 COPY --from=console --chown=root:root /console-libs /opt/console-libs
 RUN python3 -I -B -c "import sys; sys.path.insert(0, '/opt/console-libs'); import openai, rich, tenacity, dotenv, sqlite3, termios, packaging.version; from referencing import Registry, Resource"
 COPY --from=source --chown=root:root /client /client
 COPY --from=build --chown=root:root /app /app
 COPY --from=trusted --chown=root:root /opt /opt
+# The history of that one commit, as the trusted stage fetched it. The candidate's build could not change it, and the
+# backend does not find it in its own directory.
+COPY --from=source --chown=root:root /source/.git /opt/candidate-git
 RUN test ! -e /app/.git && chmod -R a-w /app /client
 ENV NODE_ENV=production TZ=UTC
 WORKDIR /opt/arcanos

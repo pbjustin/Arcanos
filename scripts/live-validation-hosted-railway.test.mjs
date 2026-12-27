@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
@@ -11,10 +12,12 @@ import { initializeHostedOperatorDirectory, parseHostedArguments, runHostedLiveV
 import { hostedPlanDigest } from './live-validation-hosted-contract.mjs';
 import { exchangeSandboxBatch, filterDeployment, sandboxRequest } from './live-validation-hosted-sandbox.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
+import { HOSTED_SUITE_DEFINITIONS } from './live-validation-hosted-suite.mjs';
 import { createHostedRailwayApi, createRailwayHostedTopology, HOSTED_JOURNAL, HOSTED_RAILWAY_DOCUMENTS, HOSTED_SERVICE_VARIABLES, readHostedJournal } from './live-validation-hosted-railway.mjs';
-import { HOSTED_ENVIRONMENT_NAME, HOSTED_LEDGER_PATH, HOSTED_POSTGRES_IMAGE, HOSTED_PROJECT_NAME, HOSTED_SERVICE_BUILDS, HOSTED_SERVICE_NAMES, hostedTargetSha256, validateHostedTarget } from './live-validation-hosted-target.mjs';
-import { CANDIDATE_SHA, CONTROLLER_SHA, lessonDefinition, registryOf, scratch } from './live-validation-hosted-testkit.mjs';
-import { createHostedControllerKey, readHostedPrivateKey, sealHostedCommand } from './live-validation-hosted-wire.mjs';
+import { HOSTED_ENVIRONMENT_NAME, HOSTED_LEDGER_PATH, HOSTED_POSTGRES_IMAGE, HOSTED_PROJECT_NAME, HOSTED_SERVICE_BUILDS, HOSTED_SERVICE_IMAGES, HOSTED_SERVICE_NAMES, hostedTargetSha256, isHostedImage, validateHostedTarget } from './live-validation-hosted-target.mjs';
+import { ask, CANDIDATE_SHA, CONTROLLER_SHA, evaluateSynthetic, lessonDefinition, PROVIDER_KEY, registryOf, scratch, startRoles, TREE_SHA } from './live-validation-hosted-testkit.mjs';
+import { createHostedControllerKey, readHostedPrivateKey, sealHostedCommand, sealHostedMessage } from './live-validation-hosted-wire.mjs';
+import { HOSTED_TRUSTED_FILES, hostedTrustedSourceSha256 } from './live-validation-hosted-build.mjs';
 import { LIVE_VALIDATION_PRODUCTION_ENVIRONMENT_ID, LIVE_VALIDATION_PROJECT_ID, LIVE_VALIDATION_PROTECTED_RESOURCE_IDS } from './live-validation-target.mjs';
 import { HOSTED_ROLE_SETTINGS } from './start-live-validation-hosted.mjs';
 
@@ -23,18 +26,24 @@ const HOSTED = path.join(ROOT, 'infra/live-validation/hosted');
 const SOURCE_SHA256 = 'e'.repeat(64);
 const TOKEN = 'test-project-token-' + 'x'.repeat(30);
 const IMAGE = HOSTED_POSTGRES_IMAGE;
+const HOSTED_ROLES = Object.keys(HOSTED_SERVICE_NAMES);
 const controllerKey = createHostedControllerKey();
 const journalKey = readHostedPrivateKey(controllerKey.privateKey);
 const refused = (code, field) => ({ code, ...(field ? { field } : {}) });
 const target = (change = {}) => ({ version: 'arcanos-hosted-target/v1', repository: 'pbjustin/Arcanos', projectId: randomUUID(), projectName: HOSTED_PROJECT_NAME, environmentId: randomUUID(), environmentName: HOSTED_ENVIRONMENT_NAME,
   services: { guard: randomUUID(), ingress: randomUUID(), candidate: randomUUID(), postgres: randomUUID() }, ledgerVolumeId: randomUUID(), publicOrigin: 'https://validation-ingress-isolated.up.railway.app',
   controllerPublicKey: controllerKey.publicKey, reviewedNotificationRuleIds: [], ...change });
+/** A project that also has the optional service, and a profile that needs it. */
+const targetWithRedis = (change = {}) => target({ services: { ...target().services, redis: randomUUID() }, ...change });
+const redisProfile = registryOf(lessonDefinition({ infrastructure: { postgres: { major: 18 }, redis: { major: 7 }, workers: 1, nativeWindowsClient: false } })).get('synthetic-lesson');
+/** The arguments of `setup` for a project in which this role takes part in the run. */
+const runWith = role => role === 'redis' ? { value: targetWithRedis(), profile: redisProfile } : {};
 
 const limitsOf = role => ({ containers: { cpu: role === 'candidate' ? 2 : 1,
-  memoryBytes: { guard: 512, ingress: 512, candidate: 2048, postgres: 1024 }[role] * 1024 ** 2 } });
+  memoryBytes: { guard: 512, ingress: 512, candidate: 2048, postgres: 1024, redis: 512 }[role] * 1024 ** 2 } });
 /** What Railway records about one deployment, in the shape that `validatePreviewDeployment` of the pull request previews has seen. An image has no build. */
 const manifestOf = role => ({ configFile: null, propertyFileMapping: {}, rootDirectory: null, serviceManifest: {
-  ...(role === 'postgres' ? { source: { image: IMAGE } } : { build: { builder: 'DOCKERFILE', dockerfilePath: '/' + HOSTED_SERVICE_BUILDS[role].dockerfilePath, buildCommand: null, buildEnvironment: 'V3', watchPatterns: [] } }),
+  ...(isHostedImage(role) ? { source: { image: HOSTED_SERVICE_IMAGES[role] } } : { build: { builder: 'DOCKERFILE', dockerfilePath: '/' + HOSTED_SERVICE_BUILDS[role].dockerfilePath, buildCommand: null, buildEnvironment: 'V3', watchPatterns: [] } }),
   deploy: { startCommand: HOSTED_SERVICE_BUILDS[role].startCommand ?? null, restartPolicyType: 'NEVER', restartPolicyMaxRetries: null, preDeployCommand: null, cronSchedule: null, runtime: 'V2', numReplicas: 1,
     limitOverride: limitsOf(role), multiRegionConfig: { 'us-west2': { numReplicas: 1 } } } } });
 const MUTATIONS = ['configFile', 'connect', 'variables', 'deploy', 'restart', 'stop', 'cancel'];
@@ -46,13 +55,13 @@ function createRailway(value, { paid = false } = {}) {
     project: { id: value.projectId, name: value.projectName, workspaceId: randomUUID(), deletedAt: null, isPublic: false, prDeploys: false, botPrEnvironments: false, environments: list([{ id: value.environmentId, name: value.environmentName }]) },
     environment: { id: value.environmentId, name: value.environmentName, projectId: value.projectId, deletedAt: null, isEphemeral: false },
     services: Object.fromEntries(Object.entries(value.services).map(([role, serviceId]) => [role, { serviceId, serviceName: HOSTED_SERVICE_NAMES[role], environmentId: value.environmentId, deletedAt: null, restartPolicyType: 'NEVER',
-      cronSchedule: null, sleepApplication: false, usesConfigAsCode: false, buildCommand: null, dockerfilePath: null, preDeployCommand: null, railwayConfigFile: null, rootDirectory: null, startCommand: null, ...HOSTED_SERVICE_BUILDS[role], source: role === 'postgres' ? { repo: null, image: IMAGE } : { repo: 'pbjustin/Arcanos', image: null },
+      cronSchedule: null, sleepApplication: false, usesConfigAsCode: false, buildCommand: null, dockerfilePath: null, preDeployCommand: null, railwayConfigFile: null, rootDirectory: null, startCommand: null, ...HOSTED_SERVICE_BUILDS[role], source: isHostedImage(role) ? { repo: null, image: HOSTED_SERVICE_IMAGES[role] } : { repo: 'pbjustin/Arcanos', image: null },
       domains: { serviceDomains: role === 'ingress' ? [{ domain: new URL(value.publicOrigin).hostname, deletedAt: null }] : [], customDomains: [] } }])),
     limits: Object.fromEntries(Object.keys(value.services).map(role => [role, limitsOf(role)])),
     volumes: [{ volumeId: value.ledgerVolumeId, serviceId: value.services.guard, mountPath: '/data', deletedAt: null }],
-    variables: [...Object.entries(HOSTED_SERVICE_VARIABLES).flatMap(([role, names]) => names.filter(name => !name.endsWith('_API_KEY')).map(name => ({ name, serviceId: value.services[role], isSealed: false }))),
+    variables: [...Object.entries(HOSTED_SERVICE_VARIABLES).filter(([role]) => value.services[role]).flatMap(([role, names]) => names.filter(name => !name.endsWith('_API_KEY') && (value.services.redis || !name.endsWith('REDIS_URL'))).map(name => ({ name, serviceId: value.services[role], isSealed: false }))),
       { name: 'RAILWAY_PUBLIC_DOMAIN', serviceId: value.services.ingress, isSealed: false }, ...(paid ? [{ name: 'ARCANOS_VALIDATION_OPENAI_API_KEY', serviceId: value.services.guard, isSealed: true }] : [])], outage: 0 };
-  const view = ({ steps: _steps, role, ...deployment }) => ({ ...deployment, meta: { ...(role === 'postgres' ? { image: IMAGE } : deployment.meta), ...state.manifest(role, deployment.status) } });
+  const view = ({ steps: _steps, role, ...deployment }) => ({ ...deployment, meta: { ...(isHostedImage(role) ? { image: HOSTED_SERVICE_IMAGES[role] } : deployment.meta), ...state.manifest(role, deployment.status) } });
   const deploy = (role, commitSha) => { const id = randomUUID();
     deployments.set(id, { id, role, projectId: value.projectId, environmentId: value.environmentId, serviceId: value.services[role], status: 'QUEUED', deploymentStopped: false, steps: [...(state.steps?.[role] ?? state.buildSteps)], meta: { commitHash: commitSha ? state.commit : undefined, repo: 'pbjustin/Arcanos' } });
     return id; };
@@ -98,38 +107,44 @@ function setup(t, { value = target(), paid = false, profile = HOSTED_PROFILES.ge
 /** For the command line, which creates its own topology. Waiting takes no time here either. */
 const createUntimedTopology = options => { let time = 0; return createRailwayHostedTopology({ ...options, sleep: async ms => { time += ms; }, now: () => time }); };
 
-/** Load a private copy with a random test inventory pin. The real target identifiers stay outside the repository. */
-async function sandboxFixture(t, rehearsal = 'normal', service = false) {
+const FOUNDATION = HOSTED_PROFILES.get('core-daemon-foundation');
+/**
+ * Load a private copy with a random test inventory pin. The real target identifiers stay outside the repository. The
+ * pin names the four services that every project has, also for a project with the optional one. `registry` replaces the
+ * registered profiles of the private service, and `fast` lets the adapter wait without spending time.
+ */
+async function sandboxFixture(t, rehearsal = 'normal', service = false, { redis = false, registry, fast = false, profile = FOUNDATION, profileSha256 = (registry ?? HOSTED_PROFILES).digest(profile.id),
+  pr = { prNumber: 10, commitSha: CANDIDATE_SHA, baseSha: 'b'.repeat(40), treeSha: 'd'.repeat(40) } } = {}) {
   const { privateKey, publicKey } = createHostedControllerKey();
-  const value = target({ controllerPublicKey: publicKey });
-  const { projectId, environmentId, services, ledgerVolumeId, publicOrigin } = value;
+  const value = (redis ? targetWithRedis : target)({ controllerPublicKey: publicKey });
+  const { projectId, environmentId, services: { redis: _optional, ...services }, ledgerVolumeId, publicOrigin } = value;
   const sandboxId = randomUUID(); const workspaceId = randomUUID();
   const pin = validationHash({ projectId, environmentId, services, ledgerVolumeId, publicOrigin, workspaceId });
-  const railwayModule = new URL('./live-validation-hosted-railway.mjs?' + pin, import.meta.url).href;
-  const sandboxModule = new URL('./live-validation-hosted-sandbox.mjs?' + pin, import.meta.url).href;
-  const operatorModule = new URL('./live-validation-hosted-operator.mjs?' + pin, import.meta.url).href;
+  const own = Object.fromEntries(['railway', 'sandbox', 'cli', 'operator'].map(name => [`./live-validation-hosted-${name}.mjs`, new URL(`./live-validation-hosted-${name}.mjs?${pin}`, import.meta.url).href]));
+  const [railwayModule, sandboxModule, cliModule, operatorModule] = Object.values(own);
+  if (registry) globalThis[Symbol.for(pin)] = registry;
   const hooks = registerHooks({
     resolve(specifier, context, next) {
-      if (context.parentURL === operatorModule && specifier === './live-validation-hosted-sandbox.mjs') return next(sandboxModule, context);
-      return next([sandboxModule, operatorModule].includes(context.parentURL) && specifier === './live-validation-hosted-railway.mjs' ? railwayModule : specifier, context);
+      if (!Object.values(own).includes(context.parentURL)) return next(specifier, context);
+      if (registry && specifier === './live-validation-hosted-profiles.mjs') return { url: 'data:text/javascript,' + encodeURIComponent(`export const HOSTED_PROFILES = globalThis[Symbol.for('${pin}')];`), shortCircuit: true };
+      return next(own[specifier] ?? specifier, context);
     },
     load(url, context, next) {
       if (url !== railwayModule) return next(url, context);
-      const source = readFileSync(new URL(url), 'utf8').replace(/const SANDBOX_RESOURCES = '[a-f0-9]{64}'/u, "const SANDBOX_RESOURCES = '" + pin + "'");
+      const source = readFileSync(new URL(url), 'utf8').replace(/const SANDBOX_RESOURCES = '[a-f0-9]{64}'/u, "const SANDBOX_RESOURCES = '" + pin + "'")
+        .replace(/import \{ setTimeout as delay \} from 'node:timers\/promises';/u, line => fast ? 'const delay = async (_ms, value, { signal } = {}) => { signal?.throwIfAborted(); return value; };' : line);
       return { source, format: 'module', shortCircuit: true };
     }
   });
-  let createTopology; let createSession; let operator;
+  let createTopology; let createSession; let operator; let cli;
   try {
     const adapter = await import(railwayModule);
     createTopology = service ? adapter.createHostedServiceOperator : adapter.createHostedSandboxOperator;
     ({ createSandboxOperatorSession: createSession } = await import(sandboxModule));
-    if (service) operator = await import(operatorModule);
+    if (service) { operator = await import(operatorModule); cli = await import(cliModule); }
   } finally { hooks.deregister(); }
   const railway = createRailway(value); railway.state.project.workspaceId = workspaceId;
   const sandbox = { id: sandboxId, environmentId, status: 'RUNNING', networkIsolation: 'ISOLATED', privateDomain: null, domains: [], destroyAfterIdleMinutes: 15 };
-  const profile = HOSTED_PROFILES.get('core-daemon-foundation'); const profileSha256 = HOSTED_PROFILES.digest(profile.id);
-  const pr = { prNumber: 10, commitSha: CANDIDATE_SHA, baseSha: 'b'.repeat(40), treeSha: 'd'.repeat(40) };
   const controller = { serviceId: randomUUID(), deploymentId: randomUUID(), controllerSha: CONTROLLER_SHA };
   const binding = service ? { controller } : { sandboxId };
   if (service) {
@@ -162,7 +177,7 @@ async function sandboxFixture(t, rehearsal = 'normal', service = false) {
       if (result.failed) throw Object.assign(new Error(), { code: result.code });
       return result.data;
     }, ...change });
-  return { value, sandbox, railway, open, sign, session, planSha256, privateKey: readHostedPrivateKey(privateKey), operator, spec, plan, request };
+  return { value, sandbox, railway, open, sign, session, planSha256, privateKey: readHostedPrivateKey(privateKey), operator, cli, spec, plan, request };
 }
 
 test('a private controller checks itself before deploying, owns only the four roles and cannot restart itself', async t => {
@@ -367,6 +382,220 @@ test('a merged controller must be pinned to protected main and the open candidat
   assert.deepEqual(f.railway.mutations(), []);
 });
 
+/** A commit without a pull request. It can be the very commit that the controller itself runs. */
+const pinnedSubject = commitSha => ({ prNumber: null, baseSha: null, commitSha, treeSha: TREE_SHA });
+const FERN = HOSTED_PROFILES.get('core-daemon-fern');
+/** The reviewed file of a session of the private service, without its expiry. */
+const sessionInput = ({ spec, value }, change = {}) => ({ mode: 'run', controllerRef: 'refs/heads/main', controllerSha: CONTROLLER_SHA, pr: spec.pr, workspaceId: spec.workspaceId, serviceId: spec.controller.serviceId,
+  profileId: spec.profile.id, profileSha256: spec.profileSha256, target: { ...value, controllerPublicKey: null }, ...change });
+
+test('merged main may be candidate and controller at once, and only under its protected name', async t => {
+  const f = await sandboxFixture(t, 'normal', true, { pr: pinnedSubject(CONTROLLER_SHA), profile: FERN }); const { operator } = f;
+  const encode = change => operator.encodeControllerSession(JSON.stringify(sessionInput(f, change)));
+  const own = encode(); assert.deepEqual([own.mode, own.candidate, own.controllerSha, own.rehearsals, own.variable], ['run', { prNumber: null, commitSha: CONTROLLER_SHA }, CONTROLLER_SHA, ['normal', 'maximum', 'interrupted'], 'ARCANOS_VALIDATION_OPERATOR_SESSION']);
+  assert.ok(Date.parse(own.expiresAt) > Date.now() + 1_700_000 && /^[A-Za-z0-9_-]+$/u.test(own.value));
+  const { controllerRef: _main, ...reviewed } = sessionInput(f); const underReview = change => operator.encodeControllerSession(JSON.stringify({ ...reviewed, controllerPr: 22, ...change }));
+  // Another commit can be tested by merged main, and also by a controller that is still under review.
+  for (const candidate of [encode({ pr: pinnedSubject(CANDIDATE_SHA) }), underReview({ pr: pinnedSubject(CANDIDATE_SHA) })]) assert.equal(candidate.candidate.commitSha, CANDIDATE_SHA);
+  const denied = refused('LIVE_VALIDATION_CONTROLLER_IDENTITY_INVALID');
+  assert.throws(() => underReview({}), denied, 'a controller under review cannot be its own candidate');
+  const { pr } = f.spec;
+  for (const change of [{ pr: { ...pr, prNumber: undefined } }, { pr: { ...pr, prNumber: 10 } }, { pr: { ...pr, baseSha: CONTROLLER_SHA } }, { pr: { ...pr, commitSha: 'main' } }, { pr: { ...pr, extra: true } }, { mode: 'paid' }, { mode: 'free' }, { approval: {} },
+    { controllerRef: 'refs/heads/feature' }, { controllerSha: CANDIDATE_SHA, extra: 1 }, { expiresAtMs: Date.now() + 3_600_000 }, { expiresAtMs: 1 }, { target: f.value }]) assert.throws(() => encode(change), denied, JSON.stringify(change));
+  for (const minutes of [0, 31, 1.5, Number.NaN]) assert.throws(() => operator.encodeControllerSession(JSON.stringify(sessionInput(f)), { minutes }), denied);
+  assert.throws(() => operator.encodeControllerSession('text'), denied); assert.throws(() => encode({ workspaceId: randomUUID() }), refused('LIVE_VALIDATION_SANDBOX_SCOPE_INVALID'));
+});
+
+test('a paid session needs the exact digest, the exact limits and the signed rehearsals of the same subject', async t => {
+  const f = await sandboxFixture(t, 'normal', true, { pr: pinnedSubject(CONTROLLER_SHA), profile: FERN }); const { operator, cli, spec, value } = f; const { limits } = FERN;
+  const { paidPlan } = operator.encodeControllerSession(JSON.stringify(sessionInput(f)));
+  assert.deepEqual([paidPlan.attempt, paidPlan.maxSpendMicroUsd, paidPlan.maxRequests, paidPlan.maxSpendMicroUsd <= 500_000], [1, limits.maxSpendMicroUsd, limits.maxRequests, true]);
+  // The digest is known before anything is deployed: another session key or deployment changes nothing, another resource does.
+  assert.equal(operator.encodeControllerSession(JSON.stringify(sessionInput(f)), { minutes: 5 }).paidPlan.planSha256, paidPlan.planSha256);
+  const key = createHostedControllerKey(); const signer = readHostedPrivateKey(key.privateKey); const set = { pr: spec.pr, controllerSha: CONTROLLER_SHA, profile: FERN, profileSha256: spec.profileSha256, target: value };
+  const receipts = ['normal', 'maximum', 'interrupted'].map(rehearsal => ({ rehearsal, status: 'PASS', runId: randomUUID(), ...(rehearsal === 'maximum' ? { envelopeCoversLongestAnswers: true } : {}) }));
+  const statement = (change = {}) => cli.sealHostedRehearsals(receipts, { privateKey: signer, ...set, ...change });
+  const approval = (change = {}) => ({ ...paidPlan, rehearsals: statement(), rehearsalsPublicKey: key.publicKey, ...change });
+  const encode = (change, session = {}) => operator.encodeControllerSession(JSON.stringify(sessionInput(f, { mode: 'paid', approval: approval(change), ...session })));
+  const accepted = encode({}); assert.deepEqual([accepted.mode, accepted.rehearsals, accepted.paidPlan], ['paid', [], paidPlan]);
+  assert.ok(JSON.stringify(approval()).length < 1_800, 'the approval fits into one log event');
+
+  const invalid = refused('LIVE_VALIDATION_CONTROLLER_IDENTITY_INVALID'); const mismatch = refused('LIVE_VALIDATION_CONTROLLER_PLAN_MISMATCH'); const missing = refused('LIVE_VALIDATION_HOSTED_REHEARSALS_REQUIRED');
+  assert.throws(() => encode({ planSha256: 'f'.repeat(64) }), mismatch);
+  // Another attempt is another plan. The refusal names its digest, so that a person can approve that one.
+  let second; assert.throws(() => encode({ attempt: 2 }), error => { second = error.paidPlan; return error.code === mismatch.code; });
+  assert.deepEqual([second.attempt, second.planSha256 === paidPlan.planSha256, encode(second).paidPlan], [2, false, second]);
+  for (const change of [{ maxSpendMicroUsd: limits.maxSpendMicroUsd + 1 }, { maxSpendMicroUsd: limits.maxSpendMicroUsd - 1 }, { maxRequests: limits.maxRequests + 1 }]) assert.throws(() => encode(change), refused('LIVE_VALIDATION_CONTROLLER_LIMITS_MISMATCH'), JSON.stringify(change));
+  for (const change of [{ planSha256: undefined }, { attempt: 0 }, { extra: true }]) assert.throws(() => encode(change), invalid, JSON.stringify(change));
+  // Without a statement, with one about something else, or with one that somebody has edited or signed with another key.
+  for (const change of [{ rehearsals: null }, { rehearsalsPublicKey: null }]) assert.throws(() => encode(change), missing, JSON.stringify(Object.keys(change)));
+  const foreign = { 'another commit': { pr: pinnedSubject(CANDIDATE_SHA) }, 'a pull request': { pr: { ...pinnedSubject(CONTROLLER_SHA), prNumber: 7, baseSha: 'b'.repeat(40) } }, 'another tree': { pr: { ...spec.pr, treeSha: '1'.repeat(40) } }, 'another controller': { controllerSha: CANDIDATE_SHA },
+    'another profile': { profile: FOUNDATION, profileSha256: HOSTED_PROFILES.digest(FOUNDATION.id) }, 'another version of the profile': { profileSha256: '1'.repeat(64) }, 'other resources': { target: { ...value, ledgerVolumeId: randomUUID() } } };
+  for (const [name, change] of Object.entries(foreign)) assert.throws(() => encode({ rehearsals: statement(change) }), missing, name);
+  const { message } = statement(); const signed = change => sealHostedMessage(signer, { ...message, ...change });
+  for (const change of [{ status: 'FAILED' }, { runs: { normal: message.runs.normal } }, { runs: { ...message.runs, interrupted: message.runs.normal } }, { runs: { ...message.runs, extra: randomUUID() } }, { envelopeCoversLongestAnswers: 'yes' }, { extra: true }]) assert.throws(() => encode({ rehearsals: signed(change) }), missing, JSON.stringify(change));
+  const forged = statement(); forged.message.runs.normal = randomUUID(); const signature = refused('LIVE_VALIDATION_HOSTED_SIGNATURE_INVALID');
+  assert.throws(() => encode({ rehearsals: forged }), signature); assert.throws(() => encode({ rehearsalsPublicKey: createHostedControllerKey().publicKey }), signature); assert.throws(() => encode({ rehearsals: signed({ version: 'arcanos-hosted-receipt/v1' }) }), signature);
+  for (const change of [[receipts[0]], [...receipts].reverse(), receipts.map(receipt => ({ ...receipt, status: 'FAILED' }))]) assert.throws(() => cli.sealHostedRehearsals(change, { privateKey: signer, ...set }), missing);
+
+  // The code that will hold the key has to be merged, and the profile has to allow a paid client on Railway.
+  const { controllerRef: _main, ...reviewed } = sessionInput(f, { mode: 'paid', approval: approval(), pr: pinnedSubject(CANDIDATE_SHA) }); assert.throws(() => operator.encodeControllerSession(JSON.stringify({ ...reviewed, controllerPr: 22 })), invalid);
+  assert.throws(() => encode({}, { profileId: FOUNDATION.id, profileSha256: HOSTED_PROFILES.digest(FOUNDATION.id) }), invalid);
+  // A key on the controller itself contradicts the whole arrangement, in every mode.
+  const env = { RAILWAY_PROJECT_ID: value.projectId, RAILWAY_ENVIRONMENT_ID: value.environmentId, RAILWAY_SERVICE_ID: spec.controller.serviceId, RAILWAY_SERVICE_NAME: 'validation-controller', RAILWAY_GIT_COMMIT_SHA: CONTROLLER_SHA, RAILWAY_DEPLOYMENT_ID: randomUUID(), ARCANOS_VALIDATION_OPERATOR_SESSION: accepted.value };
+  assert.equal(operator.readControllerSession(env, CONTROLLER_SHA).mode, 'paid');
+  for (const name of ['OPENAI_API_KEY', 'ARCANOS_VALIDATION_OPENAI_API_KEY', 'ANTHROPIC_API_KEY']) assert.throws(() => operator.readControllerSession({ ...env, [name]: PROVIDER_KEY }, CONTROLLER_SHA), refused('LIVE_VALIDATION_HOSTED_LOCAL_CREDENTIAL_FORBIDDEN'), name);
+});
+
+test('a pinned commit stays usable while main moves on, and ends the session when main no longer contains it', async t => {
+  const f = await sandboxFixture(t, 'normal', true, { pr: pinnedSubject(CANDIDATE_SHA), profile: FERN }); const { operator, spec } = f; const NEWER = '7'.repeat(40);
+  const main = { name: 'main', protected: true, commit: { sha: CONTROLLER_SHA } }; let branch = main; let contained = [CONTROLLER_SHA, CANDIDATE_SHA]; let heads = []; let treeSha = TREE_SHA; const asked = [];
+  const github = { async get(route) { asked.push(route);
+    if (route === '/repos/pbjustin/Arcanos/branches/main') return branch;
+    const [, kind, sha] = /\/(git\/commits|compare|commits)\/([a-f0-9]{40})/u.exec(route) ?? assert.fail(route);
+    if (kind === 'git/commits') return { sha, tree: { sha: treeSha } };
+    if (kind === 'compare') return contained.includes(sha) ? { status: 'ahead', merge_base_commit: { sha } } : { status: 'diverged', merge_base_commit: { sha: NEWER } };
+    return heads.map(value => ({ commit: { sha: value } })); } };
+  const session = { ...sessionInput(f, { mode: 'preflight' }), expiresAtMs: Date.now() + 300_000, profile: FERN, controller: spec.controller }; const events = [];
+  const plans = ['normal', 'maximum', 'interrupted', null].map(rehearsal => ({ mode: rehearsal ? 'rehearsal' : 'paid', rehearsal, attempt: 1, maxSpendMicroUsd: rehearsal ? 0 : FERN.limits.maxSpendMicroUsd, ...(rehearsal ? { controller: spec.controller } : {}), planSha256: rehearsal ? validationHash(rehearsal) : null }));
+  plans.at(-1).planSha256 = operator.encodeControllerSession(JSON.stringify(sessionInput(f))).paidPlan.planSha256;
+  const run = async args => { assert.deepEqual(args.slice(0, 4), ['--target', 'railway', '--source', CANDIDATE_SHA], 'the commit is named, and never looked up again');
+    return { report: { plans, code: 'LIVE_VALIDATION_PLAN_READY', controllerRevision: CONTROLLER_SHA, baseSha: null, treeSha: TREE_SHA, commitSha: CANDIDATE_SHA, profile: { sha256: spec.profileSha256 }, missing: [], executions: [] } }; };
+  const preflight = () => operator.runControllerSet({ session, github, operatorDirectory: spec.directory, target: spec.target, run, signal: new AbortController().signal, emit: event => events.push(event), authenticate: () => assert.fail('a preflight signs nobody in') });
+  await preflight(); branch = { ...main, commit: { sha: NEWER } }; await preflight();
+  assert.deepEqual(events.map(event => [event.step, event.prNumber, event.candidateSha, event.authorizedMicroUsd, event.paidPlan.planSha256 === plans.at(-1).planSha256]), Array(2).fill(['PREFLIGHT', null, CANDIDATE_SHA, 0, true]));
+  const heading = refused('LIVE_VALIDATION_PR_HEAD_GATE_FAILED'); const foreign = refused('LIVE_VALIDATION_SOURCE_FOREIGN');
+  contained = [CANDIDATE_SHA]; await assert.rejects(preflight(), foreign, 'main was rewritten without this controller');
+  heads = [CONTROLLER_SHA]; await assert.rejects(preflight(), heading, 'a branch is not protected main'); heads = [];
+  contained = [CONTROLLER_SHA]; await assert.rejects(preflight(), foreign, 'the candidate is only on a fork');
+  heads = [CANDIDATE_SHA]; await preflight(); heads = []; contained.push(CANDIDATE_SHA);
+  treeSha = '1'.repeat(40); await assert.rejects(preflight(), refused('LIVE_VALIDATION_CANDIDATE_SHA_MISMATCH')); treeSha = TREE_SHA;
+  for (branch of [{ ...main, protected: false }, { ...main, name: 'other' }, { ...main, commit: {} }]) await assert.rejects(preflight(), heading);
+  assert.ok(!asked.some(route => route.includes('/pulls/')) && events.length === 3);
+});
+
+/**
+ * The private service from its session value to its receipts. The controller, the command, the Railway adapter, the signed
+ * operator session, the run and all three roles are the real ones. Only Railway itself, the sign-in and the provider are
+ * played here: Railway in memory, and the roles in this process under the deployments that the adapter has started.
+ */
+async function startPrivateService(t, { definition = lessonDefinition({ rehearsalDriver: 'railway-python', remoteModes: ['rehearsal', 'paid'], synthetic: { ...lessonDefinition().synthetic, delayMs: { answer: 700 } } }), client, evaluator } = {}) {
+  const registry = registryOf(definition); const profile = registry.get(definition.id); const passphrase = 'x'.repeat(64);
+  const f = await sandboxFixture(t, 'normal', true, { registry, profile, fast: true, pr: pinnedSubject(CONTROLLER_SHA) });
+  const { operator, cli, railway, value, spec } = f; const { state } = railway; state.buildSteps = [];
+  // Nothing is bound yet, as after the last release.
+  state.variables = state.variables.filter(item => !/_CONTROLLER_PUBLIC_KEY$|_CANDIDATE_SHA$|_PROFILE$/u.test(item.name));
+  const service = { ledgerFile: path.join(scratch(t), 'ledger.sqlite'), main: CONTROLLER_SHA, allowanceMicroUsd: 6_000, providerCalls: [], signIns: 0, deployed: () => railway.calls.filter(call => call.name === 'deploy').length };
+  const provider = async (_url, init) => { service.providerCalls.push(init.method); assert.equal(init.headers.authorization, 'Bearer ' + PROVIDER_KEY);
+    return Response.json(init.method === 'GET' ? { id: 'model-a', object: 'model' } : { id: 'r', model: 'model-a', status: 'completed', output: [{ content: [{ text: 'Real words.' }] }], usage: { input_tokens: 20, output_tokens: 5 } }); };
+  // One commit has one content. The files are read once, so that somebody who saves one in the meantime changes nothing here.
+  const committed = new Map(HOSTED_TRUSTED_FILES.map(name => [name, readFileSync(path.join(ROOT, name))]));
+  let roles; let bound; const sourceSha256 = hostedTrustedSourceSha256(name => committed.get(name)); const { fetch: original } = globalThis;
+  t.mock.method(globalThis, 'fetch', (url, init) => original(String(url).replace(value.publicOrigin, roles?.origins.ingress ?? 'http://127.0.0.1:9'), init));
+  /** The containers of the last deployments. The guard has the key only if it is on Railway. */
+  const launch = async () => {
+    const sealed = state.variables.some(item => item.name.endsWith('OPENAI_API_KEY'));
+    roles = await startRoles(t, { definitions: [definition], profileId: definition.id, candidateSha: CONTROLLER_SHA, controllerPublicKey: bound, ledgerFile: service.ledgerFile, ...(sealed ? { apiKey: PROVIDER_KEY, allowanceMicroUsd: service.allowanceMicroUsd, fetchImplementation: provider } : {}),
+      createClient: () => ({ stop() {}, async run({ token }) { if (client) return client(); const units = []; for (const unit of profile.fixture.units) { const reply = await ask(roles.origins.ingress, token, { prompt: unit.prompt }); const { answer = null } = await reply.json(); units.push({ id: unit.id, status: reply.status, answer }); } return { id: 'railway-python', completed: true, units }; } }) });
+    for (const role of ['guard', 'ingress', 'candidate']) roles.changes[role] = { projectId: value.projectId, environmentId: value.environmentId, serviceId: value.services[role], deploymentId: [...railway.deployments.values()].findLast(item => item.role === role).id, sourceSha256 };
+    await roles.topology.start();
+  };
+  const request = async (query, variables) => {
+    const name = Object.keys(HOSTED_RAILWAY_DOCUMENTS).find(key => HOSTED_RAILWAY_DOCUMENTS[key] === query);
+    if (name === 'connect') { applyVariables(state, variables.patch); bound = Object.values(variables.patch.services).find(change => change.variables?.ARCANOS_VALIDATION_CONTROLLER_PUBLIC_KEY)?.variables.ARCANOS_VALIDATION_CONTROLLER_PUBLIC_KEY.value ?? bound; return { environmentPatchCommit: 'accepted' }; }
+    const data = await f.request(query, variables);
+    if (name === 'deploy' && variables.serviceId === value.services.candidate) await launch();
+    if (name === 'restart') await roles.topology.restart('guard');
+    if (name === 'stop') await roles.stop();
+    return data;
+  };
+  const github = { async get(route) {
+    if (route === '/repos/pbjustin/Arcanos/branches/main') return { name: 'main', protected: true, commit: { sha: service.main } };
+    const [, kind, sha] = /\/(git\/commits|compare|commits)\/([a-f0-9]{40})/u.exec(route) ?? assert.fail(route); assert.equal(sha, CONTROLLER_SHA);
+    return kind === 'compare' ? { status: service.main === sha ? 'identical' : 'ahead', merge_base_commit: { sha } } : { sha, tree: { sha: TREE_SHA }, commit: { tree: { sha: TREE_SHA } } }; } };
+  /** One deployment of the controller: another identifier, another private home and another signing key. */
+  service.session = async change => {
+    const deployment = state.extraServices[0].latestDeployment; deployment.id = randomUUID();
+    const { value: encoded } = operator.encodeControllerSession(JSON.stringify(sessionInput(f, change)));
+    const environment = { RAILWAY_PROJECT_ID: value.projectId, RAILWAY_ENVIRONMENT_ID: value.environmentId, RAILWAY_SERVICE_ID: spec.controller.serviceId, RAILWAY_DEPLOYMENT_ID: deployment.id, RAILWAY_GIT_COMMIT_SHA: CONTROLLER_SHA };
+    const session = operator.readControllerSession({ ...environment, RAILWAY_SERVICE_NAME: 'validation-controller', ARCANOS_VALIDATION_OPERATOR_SESSION: encoded }, CONTROLLER_SHA);
+    const operatorDirectory = path.join(scratch(t), 'session'); const { controllerPublicKey } = cli.initializeHostedOperatorDirectory(operatorDirectory, passphrase); const own = validateHostedTarget({ ...session.target, controllerPublicKey }); writeFileSync(path.join(operatorDirectory, 'target.json'), JSON.stringify(own));
+    const claims = new Set(); const events = []; const forbidden = name => () => assert.fail(name + ' must not be used');
+    const run = (argv, dependencies) => cli.runHostedLiveValidation(argv, profile, { registry, environment, readGitState: () => ({ head: CONTROLLER_SHA }), git: (_directory, parameters) => parameters[1] === '-e' ? '' : parameters[0] === 'cat-file' ? committed.get(parameters[2].split(':')[1]) : TREE_SHA + '\n',
+      assertCandidateHasNoLocalSettings: forbidden('a checkout'), inspectUniversalPr: forbidden('a pull request'), prepareCandidate: forbidden('a build'), publicGitHub: forbidden('another client'), createApi: forbidden('a project token'), createRailwayTopology: forbidden('a project token'), createLocalTopology: forbidden('a local topology'),
+      evidenceDirectory: directory => { mkdirSync(directory, { recursive: true }); return directory; }, claimPaidPlan: plan => { assert.ok(!claims.has(plan)); claims.add(plan); }, createRemoteDriver: () => ({ remote: true, readPrivate: () => null, run: ({ runRemote }) => runRemote() }),
+      evaluator: () => evaluator ?? (input => ({ ...evaluateSynthetic(input), ...(input.rehearsal === 'maximum' ? { envelopeCoversLongestAnswers: false } : {}) })), ...dependencies });
+    const code = await operator.runControllerSet({ session, operatorDirectory, target: own, passphrase, signal: new AbortController().signal, github, run, request, emit: event => events.push(event),
+      authenticate: async () => { service.signIns += 1; }, bindings: options => operator.controllerBindings({ ...options, sleep: async () => {} }) }).then(() => null, error => error.code);
+    const receipts = Object.values(Object.groupBy(events.filter(event => event.step === 'RECEIPT'), event => event.sha256)).map(parts => JSON.parse(JSON.parse(gunzipSync(Buffer.from(parts.map(part => part.chunk).join(''), 'base64'))).bytes));
+    assert.ok(![PROVIDER_KEY, passphrase, encoded].some(secret => JSON.stringify([events, receipts]).includes(secret)));
+    return { code, events, receipts, steps: events.map(event => event.step).filter(step => step !== 'RECEIPT'), key: controllerPublicKey };
+  };
+  /** What the operator does on Railway between two sessions, in a browser. */
+  service.setKey = (isSealed = true, allowance = true) => { state.variables = state.variables.filter(item => !/_OPENAI_API_KEY$|ALLOWANCE_MICRO_USD$/u.test(item.name));
+    if (isSealed !== null) state.variables.push({ name: 'ARCANOS_VALIDATION_OPENAI_API_KEY', serviceId: value.services.guard, isSealed }); if (allowance) state.variables.push({ name: 'ARCANOS_VALIDATION_PAID_ALLOWANCE_MICRO_USD', serviceId: value.services.guard, isSealed: false }); };
+  service.setKey(null, false); service.names = () => state.variables.map(item => item.serviceId + item.name).sort();
+  return Object.assign(service, { f, profile });
+}
+
+test('merged main is rehearsed and then paid for by the private service alone, once and only as approved', { timeout: 120_000 }, async t => {
+  const service = await startPrivateService(t); const baseline = service.names();
+  const rehearsed = await service.session({}); const approval = rehearsed.events.find(event => event.step === 'REHEARSED')?.approval;
+  assert.deepEqual([rehearsed.code, rehearsed.steps], [null, ['PREFLIGHT', 'RUN', 'RESULT', 'RUN', 'RESULT', 'RUN', 'RESULT', 'REHEARSED', 'RELEASED']]);
+  assert.deepEqual(rehearsed.receipts.map(receipt => [receipt.rehearsal, receipt.status, receipt.scope, receipt.source, receipt.containedIn, receipt.prNumber, receipt.commitSha === receipt.controllerSha, receipt.headAfterRun, receipt.paidProviderRequests, receipt.environment.sealedProviderKey]),
+    ['normal', 'maximum', 'interrupted'].map(kind => [kind, 'PASS', 'RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT', 'commit', 'main', null, true, 'NO_PR', 0, false]));
+  assert.equal(rehearsed.events[0].authorizedMicroUsd, 0); assert.equal(rehearsed.events[0].paidPlan.planSha256, approval.planSha256, 'the first event already names what a person could approve later');
+  assert.deepEqual([service.names(), service.deployed(), service.providerCalls], [baseline, 9, []]);
+
+  // The person sets the key, and main gets a newer commit. The paid session is another deployment with another signing key.
+  service.setKey(); service.main = '7'.repeat(40); const keyed = service.names(); const paid = await service.session({ mode: 'paid', approval });
+  assert.deepEqual([paid.code, paid.steps], [null, ['PREFLIGHT', 'RUN', 'RESULT', 'RELEASED', 'REMOVE_PROVIDER_KEY']]); assert.notEqual(paid.key, rehearsed.key);
+  const [receipt] = paid.receipts; const result = paid.events.find(event => event.step === 'RESULT'); const remove = paid.events.at(-1);
+  assert.deepEqual([receipt.status, receipt.scope, receipt.mode, receipt.planSha256, receipt.paidProviderRequests, receipt.environment.sealedProviderKey, receipt.cleanup.status], ['PASS', 'RAILWAY_LIVE_OPENAI', 'paid', approval.planSha256, 3, true, 'PASS']);
+  assert.deepEqual([result.paidProviderRequests, result.committedMicroUsd <= 6_000, paid.events[0].authorizedMicroUsd], [3, true, 6_000]);
+  assert.deepEqual([remove.service, remove.variables], ['provider-guard', ['ARCANOS_VALIDATION_OPENAI_API_KEY', 'ARCANOS_VALIDATION_PAID_ALLOWANCE_MICRO_USD']]); assert.match(remove.note, /still on Railway/u);
+  assert.deepEqual([service.providerCalls, service.names()], [['GET', 'POST', 'POST'], keyed], 'the bindings are gone, and the key is the operator\'s to remove');
+
+  // The same approval again, in a new controller that has forgotten everything. The ledger has not, also with more allowance.
+  service.allowanceMicroUsd = 60_000; const again = await service.session({ mode: 'paid', approval });
+  assert.deepEqual([again.code, again.steps, service.providerCalls.length], ['LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN', ['PREFLIGHT', 'RUN', 'RESULT', 'RELEASED', 'REMOVE_PROVIDER_KEY'], 3]);
+  assert.deepEqual([again.receipts[0].status, again.receipts[0].paidProviderRequests, again.receipts[0].cleanup.status], ['BLOCKED', 0, 'PASS']);
+});
+
+test('a paid session of the private service spends nothing without its key, its allowance or the ledger that saw the rehearsals', { timeout: 120_000 }, async t => {
+  const service = await startPrivateService(t); const { approval } = (await service.session({})).events.find(event => event.step === 'REHEARSED'); const baseline = service.deployed();
+  const paid = () => service.session({ mode: 'paid', approval });
+  for (const [name, change, code] of [['no key', () => service.setKey(null), 'LIVE_VALIDATION_PROVIDER_KEY_REQUIRED'], ['a key that everybody can read', () => service.setKey(false), 'LIVE_VALIDATION_RAILWAY_PROVIDER_KEY_MUST_BE_SEALED'], ['no allowance', () => service.setKey(true, false), 'LIVE_VALIDATION_HOSTED_ALLOWANCE_EXCEEDED']]) {
+    change(); const before = service.names(); const blocked = await paid();
+    assert.deepEqual([blocked.code, blocked.steps, service.deployed() - baseline, service.names()], [code, ['PREFLIGHT', 'REMOVE_PROVIDER_KEY'], 0, before], name);
+  }
+  // A rehearsal with the key in place would prove nothing, and it is refused before anything changes.
+  service.setKey(); const dirty = await service.session({}); assert.deepEqual([dirty.code, dirty.steps], ['LIVE_VALIDATION_HOSTED_CREDENTIAL_PRESENT', ['PREFLIGHT']]);
+  // The volume was replaced. Its new ledger knows no rehearsal, and would not know an earlier paid run either.
+  const kept = service.ledgerFile; service.ledgerFile = path.join(scratch(t), 'empty.sqlite'); const forgotten = await paid(); assert.equal(forgotten.code, 'LIVE_VALIDATION_HOSTED_LEDGER_NOT_PERSISTENT'); service.ledgerFile = kept;
+  service.allowanceMicroUsd = 5_999; const poor = await paid(); assert.equal(poor.code, 'LIVE_VALIDATION_HOSTED_ALLOWANCE_EXCEEDED');
+  for (const { steps, receipts } of [forgotten, poor]) assert.deepEqual([steps, receipts[0].paidProviderRequests, receipts[0].cleanup.status], [['PREFLIGHT', 'RUN', 'RESULT', 'RELEASED', 'REMOVE_PROVIDER_KEY'], 0, 'PASS']);
+  assert.deepEqual(service.providerCalls, []);
+  // None of these used the approval up, because the ledger never admitted it.
+  service.allowanceMicroUsd = 6_000; assert.equal((await paid()).code, null); assert.equal(service.providerCalls.length, 3);
+});
+
+test('the private service runs a suite once, and offers no approval for something that cannot be paid', { timeout: 60_000 }, async t => {
+  const definition = HOSTED_SUITE_DEFINITIONS.find(item => item.suite === 'docs'); const criteria = Object.fromEntries(definition.acceptance.criteria.map(id => [id, { status: 'PASS' }]));
+  const service = await startPrivateService(t, { definition, client: async () => ({ id: 'railway-suite', suite: 'docs', completed: true, checks: [] }), evaluator: () => ({ status: 'PASS', code: 'LIVE_VALIDATION_HOSTED_CRITERIA_MET', criteria }) });
+  const { code, steps, events, receipts } = await service.session({});
+  assert.deepEqual([code, steps, events[0].plans.length, events[0].paidPlan], [null, ['PREFLIGHT', 'RUN', 'RESULT', 'RELEASED'], 1, undefined]);
+  assert.deepEqual([receipts[0].scope, receipts[0].clientScope, receipts[0].boundaries.unlistedRoute, receipts[0].finalUsage.requests, receipts[0].paidProviderRequests], ['RAILWAY_PROVIDER_FREE_SUITE', 'railway-suite', 404, 0, 0]);
+});
+
+test('the session command reads one absolute file, contacts nothing and names only the reason of a refusal', async t => {
+  const f = await sandboxFixture(t, 'normal', true, { pr: pinnedSubject(CONTROLLER_SHA), profile: FERN }); const file = path.join(scratch(t), 'session.json'); writeFileSync(file, JSON.stringify(sessionInput(f)));
+  const call = (...args) => { const { status, stdout, stderr } = spawnSync(process.execPath, [path.join(ROOT, 'scripts/live-validation-hosted-operator.mjs'), ...args], { encoding: 'utf8' }); const { message, ...answer } = JSON.parse(stderr); assert.match(message, /^The .*\.$/u); return [status, stdout, answer]; };
+  // Everything about this file is right except that no reviewed inventory pins these random resources.
+  assert.deepEqual(call('session', file), [1, '', { status: 'BLOCKED', code: 'LIVE_VALIDATION_SANDBOX_SCOPE_INVALID' }]);
+  for (const args of [['session', 'session.json'], ['session'], ['encode', file], ['session', file, '45'], ['session', file, '25', 'more']]) assert.deepEqual(call(...args), [1, '', { status: 'BLOCKED', code: 'LIVE_VALIDATION_CONTROLLER_IDENTITY_INVALID' }], args.join(' '));
+});
+
 test('login output is restricted to the public Railway verification link, and failed logout never reports success', async t => {
   const { operator } = await sandboxFixture(t, 'normal', true);
   const url = 'https://railway.com/cli/device?user_code=ABCD-1234';
@@ -527,6 +756,13 @@ test('a run deploys the reviewed commit in order, waits for each service and sto
   assert.equal(readFileSync(path.join(directory, HOSTED_JOURNAL), 'utf8').includes(TOKEN), false);
 });
 
+/** What Railway does with the variables of a committed patch: a value or a generator sets one, and null removes it. */
+function applyVariables(state, { services }) {
+  for (const [serviceId, change] of Object.entries(services)) for (const [name, setting] of Object.entries(change.variables ?? {})) {
+    state.variables = state.variables.filter(item => !(item.name === name && item.serviceId === serviceId));
+    if (setting) state.variables.push({ name, serviceId, isSealed: false });
+  }
+}
 /** The environment after the infrastructure file was applied: no service has a source, and nothing was ever deployed. */
 const emptied = railway => { for (const service of Object.values(railway.state.services)) service.source = null; return railway; };
 
@@ -625,11 +861,11 @@ test('a deployment is refused while it is still built if its real configuration 
 
 const badLimits = role => refused('LIVE_VALIDATION_HOSTED_RESOURCE_LIMIT_INVALID', role);
 test('every workload needs explicit bounded CPU and memory before a binding or deployment', async t => {
-  for (const role of Object.keys(HOSTED_SERVICE_NAMES)) {
+  for (const role of HOSTED_ROLES) {
     const { cpu, memoryBytes } = limitsOf(role).containers;
     for (const containers of [null, {}, { cpu }, { memoryBytes }, { cpu: 0, memoryBytes }, { cpu: String(cpu), memoryBytes },
       { cpu: cpu + 0.01, memoryBytes }, { cpu, memoryBytes: memoryBytes + 1 }, { cpu, memoryBytes: 0.5 }, { cpu, memoryBytes: -1 }]) {
-      const { railway, topology } = setup(t);
+      const { railway, topology } = setup(t, runWith(role));
       railway.state.limits[role] = containers && { containers };
       await assert.rejects(topology.start(), badLimits(role));
       assert.deepEqual(railway.mutations(), []);
@@ -647,11 +883,11 @@ test('every workload needs explicit bounded CPU and memory before a binding or d
 });
 
 test('effective workload limits must hold during build and at admission, even with a correct service setting', async t => {
-  for (const role of Object.keys(HOSTED_SERVICE_NAMES)) {
+  for (const role of HOSTED_ROLES) {
     const { cpu, memoryBytes } = limitsOf(role).containers;
     for (const limits of [null, { containers: { cpu } }, { containers: { cpu: cpu + 1, memoryBytes } },
       { containers: { cpu, memoryBytes: memoryBytes + 1 } }]) {
-      const { topology, railway } = setup(t);
+      const { topology, railway } = setup(t, runWith(role));
       railway.state.manifest = item => {
         const meta = manifestOf(item);
         if (item === role) meta.serviceManifest.deploy.limitOverride = limits;
@@ -705,6 +941,25 @@ test('a later cleanup finds the admitted run in the journal', async t => {
   const { topology, directory, value } = setup(t); await topology.start(); const runId = randomUUID(); topology.note({ runId });
   const journal = readHostedJournal(directory, value);
   assert.deepEqual([journal.runId, journal.controllerSha, journal.candidateSha, Object.keys(journal.deployments).sort()], [runId, CONTROLLER_SHA, CANDIDATE_SHA, ['candidate', 'guard', 'ingress', 'postgres']]);
+});
+
+test('a run without a pull request says so in its journal, and only the same kind of run can clean it up', async t => {
+  const { topology, directory, value, railway } = setup(t, { prNumber: null }); await topology.start(); topology.note({ runId: randomUUID() });
+  assert.equal(readHostedJournal(directory, value).prNumber, null);
+  const recover = prNumber => setup(t, { value, directory, railway, prNumber }).topology.stop();
+  for (const prNumber of [1637, undefined, 0]) await assert.rejects(recover(prNumber), refused('LIVE_VALIDATION_CLEANUP_STATE_INVALID'), String(prNumber));
+  assert.equal((await recover(null)).status, 'PASS');
+  for (const prNumber of [undefined, 0, '1637']) { const wrong = setup(t, { prNumber }); await assert.rejects(wrong.topology.start(), refused('LIVE_VALIDATION_CLEANUP_STATE_INVALID'), String(prNumber)); assert.deepEqual(wrong.railway.mutations(), []); }
+});
+
+test('a sandbox controls a commit without a pull request with the same signed steps, and never a paid run', async t => {
+  const pr = pinnedSubject(CANDIDATE_SHA); const f = await sandboxFixture(t, 'normal', false, { pr }); const topology = f.open();
+  await topology.start(); assert.equal((await topology.stop()).status, 'PASS'); assert.equal(f.railway.deployments.size, 4);
+  for (const change of [{ pr: { ...pr, baseSha: 'b'.repeat(40) } }, { pr: { ...pr, prNumber: 10 } }, { pr: { ...pr, prNumber: undefined } }, { mode: 'paid', rehearsal: null }, { mode: 'free' }]) assert.throws(() => f.session(change), refused('LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN'), JSON.stringify(change));
+  // Also for a profile whose remote client may be paid: a sandbox never deploys next to a key.
+  const paid = await sandboxFixture(t, 'normal', false, { pr, profile: FERN }); assert.equal((await paid.open().inspect({})).services, 4); assert.throws(() => paid.open({ credential: 'sealed' }), refused('LIVE_VALIDATION_SANDBOX_SCOPE_INVALID'));
+  const args = ['--source', CANDIDATE_SHA, '--target', 'railway', '--profile', FERN.id, '--operator-dir', scratch(t), '--controller-sandbox', f.sandbox.id, '--operator-workspace', randomUUID()];
+  assert.equal(parseHostedArguments(args).sandboxId, f.sandbox.id); for (const extra of [['--attempt', '3'], ['--target', 'hybrid'], ['--inspect'], ['--cleanup', '--evidence-dir', scratch(t)], ['--offline-only', '--rehearse']]) assert.throws(() => parseHostedArguments([...args.filter((_item, index) => !(extra[0] === '--target' && [2, 3].includes(index))), ...extra]), refused('LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID'), extra.join(' '));
 });
 
 test('standalone recovery rejects altered, unsigned and misplaced journals before any Railway call', async t => {
@@ -787,6 +1042,95 @@ test('a profile without a database deploys none', async t => {
   await topology.start();
   assert.deepEqual(railway.calls.filter(call => call.name === 'deploy').map(call => roleOf(call.variables.serviceId)), ['guard', 'ingress', 'candidate']);
   assert.equal((await topology.stop()).status, 'PASS');
+});
+
+test('the optional Redis is deployed only for a profile that needs it, before the candidate and with its reviewed image', async t => {
+  const value = targetWithRedis(); const { railway, topology, directory, roleOf } = setup(t, { value, profile: redisProfile });
+  assert.equal((await topology.start()).environment.services, 5);
+  assert.deepEqual(railway.calls.filter(call => call.name === 'deploy').map(call => [roleOf(call.variables.serviceId), call.variables.commitSha]),
+    [['guard', CONTROLLER_SHA], ['ingress', CONTROLLER_SHA], ['postgres', undefined], ['redis', undefined], ['candidate', CONTROLLER_SHA]]);
+  assert.deepEqual(Object.keys(readHostedJournal(directory, value).deployments), ['guard', 'ingress', 'postgres', 'redis', 'candidate']);
+  assert.deepEqual(await topology.stop(), { status: 'PASS', stopped: ['guard', 'ingress', 'postgres', 'redis', 'candidate'], failures: [] });
+  // A profile without it leaves the service alone. It still belongs to the environment, and has to be the reviewed one.
+  const other = setup(t, { value: targetWithRedis() }); await other.topology.start();
+  assert.ok(!other.railway.calls.some(call => call.name === 'deploy' && call.variables.serviceId === other.value.services.redis));
+  assert.equal((await other.topology.stop()).status, 'PASS');
+  const changed = setup(t, { value: targetWithRedis() }); changed.railway.state.services.redis.source.image = 'redis:7-alpine';
+  await assert.rejects(changed.topology.start(), refused('LIVE_VALIDATION_INVENTORY_SOURCE_INVALID', 'redis')); assert.deepEqual(changed.railway.mutations(), []);
+  // Connecting gives it the pinned image without automatic updates, like the database.
+  const fresh = setup(t, { value: targetWithRedis(), profile: redisProfile }); emptied(fresh.railway); await fresh.topology.connect();
+  const { patch } = fresh.railway.calls.find(call => call.name === 'connect').variables; assert.deepEqual(patch.services[fresh.value.services.redis], { source: { image: HOSTED_SERVICE_IMAGES.redis, autoUpdates: { type: 'disabled' } } });
+  assert.deepEqual([(await fresh.topology.inspect({})).everDeployed, fresh.railway.deployments.size], [[], 0]);
+});
+
+test('a missing, unnamed or different Redis is refused before anything is changed', async t => {
+  // The target names none, so nobody even asks Railway.
+  const unnamed = setup(t, { profile: redisProfile }); await assert.rejects(unnamed.topology.start(), refused('LIVE_VALIDATION_HOSTED_REDIS_REQUIRED')); assert.equal(unnamed.railway.calls.length, 0);
+  const variable = (name, value) => ({ name, serviceId: value.services.redis, isSealed: false }); const manifest = change => role => { const meta = manifestOf(role); if (role === 'redis') change(meta); return meta; };
+  const cases = {
+    'the project has none': [state => { delete state.services.redis; state.variables = state.variables.filter(item => !item.name.startsWith('REDIS_')); }, 'LIVE_VALIDATION_INVENTORY_SERVICES_INVALID'],
+    'another name': [state => { state.services.redis.serviceName = 'redis'; }, 'LIVE_VALIDATION_INVENTORY_SERVICES_INVALID'],
+    'an unpinned image': [state => { state.services.redis.source.image = 'redis:7.4.12-alpine'; }, 'LIVE_VALIDATION_INVENTORY_SOURCE_INVALID'],
+    'the image of the database': [state => { state.services.redis.source.image = IMAGE; }, 'LIVE_VALIDATION_INVENTORY_SOURCE_INVALID'],
+    'a repository instead of an image': [state => { state.services.redis.source = { repo: 'pbjustin/Arcanos', image: null }; }, 'LIVE_VALIDATION_INVENTORY_SOURCE_INVALID'],
+    'no password': [state => { state.services.redis.startCommand = '/bin/sh -c "exec timeout -s TERM 3600 docker-entrypoint.sh redis-server --save \'\' --appendonly no"'; }, 'LIVE_VALIDATION_INVENTORY_BUILD_INVALID'],
+    'no timer': [state => { state.services.redis.startCommand = null; }, 'LIVE_VALIDATION_INVENTORY_BUILD_INVALID'],
+    'another shell': [state => { state.services.redis.startCommand = HOSTED_SERVICE_BUILDS.redis.startCommand.slice(1); }, 'LIVE_VALIDATION_INVENTORY_BUILD_INVALID'],
+    'a public address': [state => { state.services.redis.domains.serviceDomains.push({ domain: 'redis.up.railway.app', deletedAt: null }); }, 'LIVE_VALIDATION_INVENTORY_PUBLIC_ROUTE_FORBIDDEN'],
+    'a public port': [state => { state.tcp.push({ id: randomUUID(), deletedAt: null }); }, 'LIVE_VALIDATION_INVENTORY_PUBLIC_ROUTE_FORBIDDEN'],
+    'a volume': [(state, value) => { state.volumes.push({ volumeId: randomUUID(), serviceId: value.services.redis, mountPath: '/data', deletedAt: null }); }, 'LIVE_VALIDATION_INVENTORY_VOLUME_FORBIDDEN'],
+    'an unknown variable': [(state, value) => { state.variables.push(variable('REDIS_URL', value)); }, 'LIVE_VALIDATION_INVENTORY_VARIABLE_FORBIDDEN'],
+    'automatic restarts': [state => { state.services.redis.restartPolicyType = 'ALWAYS'; }, 'LIVE_VALIDATION_RUNTIME_POLICY_INVALID'],
+    'more memory': [state => { state.limits.redis.containers.memoryBytes *= 2; }, 'LIVE_VALIDATION_HOSTED_RESOURCE_LIMIT_INVALID']
+  };
+  for (const [name, [change, code]] of Object.entries(cases)) {
+    const { value, railway, topology } = setup(t, { value: targetWithRedis(), profile: redisProfile }); change(railway.state, value);
+    await assert.rejects(topology.start(), refused(code), name); assert.deepEqual(railway.mutations(), [], name);
+  }
+  const foreign = setup(t, { value: targetWithRedis(), profile: redisProfile }); await foreign.railway.api.send('deploy', { environmentId: foreign.value.environmentId, serviceId: foreign.value.services.redis });
+  await assert.rejects(foreign.topology.start(), refused('LIVE_VALIDATION_RUNTIME_ALREADY_ACTIVE', 'redis')); assert.equal(foreign.railway.mutations().length, 1, 'only the one of somebody else');
+  // The service looks right, and its deployment is started with something else.
+  for (const [name, change, code] of [['another image', ({ serviceManifest }) => { serviceManifest.source.image = 'redis:7.4.12-alpine@sha256:' + 'a'.repeat(64); }, 'LIVE_VALIDATION_INVENTORY_SOURCE_INVALID'],
+    ['another command', ({ serviceManifest }) => { serviceManifest.deploy.startCommand = 'docker-entrypoint.sh redis-server'; }, 'LIVE_VALIDATION_DEPLOYMENT_BUILD_INVALID']]) {
+    const { value, railway, topology } = setup(t, { value: targetWithRedis(), profile: redisProfile }); railway.state.manifest = manifest(change);
+    await assert.rejects(topology.start(), refused(code, 'redis'), name); assert.equal((await topology.stop()).status, 'PASS');
+    assert.ok(!railway.calls.some(call => call.name === 'deploy' && call.variables.serviceId === value.services.candidate), name + ': the candidate was never started');
+  }
+  // A project with the service, but a target file from before it had one.
+  const later = targetWithRedis(); const { redis: _new, ...four } = later.services; const railway = createRailway(later);
+  await assert.rejects(setup(t, { value: { ...later, services: four }, railway }).topology.start(), refused('LIVE_VALIDATION_INVENTORY_SERVICES_INVALID')); assert.deepEqual(railway.mutations(), []);
+});
+
+test('a reviewed project keeps its pinned digest when it gets the optional service, and nothing else may differ', async t => {
+  const f = await sandboxFixture(t, 'normal', true, { redis: true }); const topology = f.open();
+  assert.equal((await topology.inspect({})).services, 5);
+  const { services } = f.value;
+  // The pin says which project this is. What the fifth service is, the inventory has to show.
+  assert.throws(() => f.open({ target: { ...f.value, services: { ...services, guard: randomUUID() } } }), refused('LIVE_VALIDATION_SANDBOX_SCOPE_INVALID'));
+  const other = { ...f.value, services: { ...services, redis: randomUUID() } };
+  // The signed session has its own copy of the target, and its approved digest names every service.
+  await assert.rejects(f.open({ target: other }).inspect({}), refused('LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN')); assert.throws(() => f.session({ target: other }), refused('LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN'));
+  assert.throws(() => f.open({ target: { ...f.value, services: { ...services, redis: f.spec.controller.serviceId } } }), refused('LIVE_VALIDATION_CONTROLLER_IDENTITY_INVALID'));
+  // An older target stays valid as it is, and so does every digest that names it.
+  const four = target(); assert.equal(validateHostedTarget(four).services.redis, undefined); assert.equal(hostedTargetSha256(validateHostedTarget(four)), hostedTargetSha256(four));
+  for (const redis of [null, undefined, 'x', four.services.guard]) assert.throws(() => validateHostedTarget({ ...four, services: { ...four.services, redis } }), refused('LIVE_VALIDATION_TARGET_INVALID'), String(redis));
+});
+
+test('a private session renews the password of every disposable service that it used', async t => {
+  const { spec, railway, request, operator } = await sandboxFixture(t, 'normal', true, { redis: true }); const { state } = railway; const patches = []; const { services } = spec.target;
+  state.variables = state.variables.filter(item => !/_CONTROLLER_PUBLIC_KEY$|_CANDIDATE_SHA$|_PROFILE$/u.test(item.name)); const baseline = state.variables.map(item => item.serviceId + item.name).sort();
+  const apply = change => async (query, variables) => { if (query !== HOSTED_RAILWAY_DOCUMENTS.connect) return request(query, variables); patches.push(variables.patch.services); applyVariables(state, variables.patch); change?.(state); return { environmentPatchCommit: 'accepted' }; };
+  const binding = operator.controllerBindings({ ...spec, sleep: async () => {}, checkActive: () => {}, request: apply() }); await binding.bind(); assert.equal(await binding.release(), true);
+  const [bound, released, renewed] = patches; assert.equal(bound[services.redis], undefined, 'nothing about it changes while the session lasts');
+  assert.deepEqual([released[services.redis].variables, released[services.candidate].variables.ARCANOS_VALIDATION_REDIS_URL], [{ REDIS_PASSWORD: null }, null]);
+  assert.match(renewed[services.redis].variables.REDIS_PASSWORD.generator, /secret\(48/u); assert.match(renewed[services.candidate].variables.ARCANOS_VALIDATION_REDIS_URL.value, /^redis:\/\/default:\$\{\{candidate-redis\.REDIS_PASSWORD\}\}@candidate-redis\.railway\.internal:6379$/u);
+  assert.deepEqual(state.variables.map(item => item.serviceId + item.name).sort(), baseline);
+  // A project whose candidate has no address for it is not ready, and nothing is changed.
+  state.variables = state.variables.filter(item => !item.name.endsWith('REDIS_URL')); patches.length = 0;
+  await assert.rejects(operator.controllerBindings({ ...spec, sleep: async () => {}, checkActive: () => {}, request: apply() }).bind(), refused('LIVE_VALIDATION_CONTROLLER_BINDING_FAILED')); assert.deepEqual(patches, []);
+  // Without the optional service, the patches are the ones that this controller has always sent.
+  const { redis: _none, ...older } = services; const patch = phase => operator.controllerPatch({ ...spec.target, services: older }, CONTROLLER_SHA, phase);
+  assert.deepEqual([Object.keys(patch('release')).length, Object.keys(patch('renew')).length, JSON.stringify([patch('release'), patch('renew')]).includes('REDIS')], [4, 2, false]);
 });
 
 test('every deviation of the environment is refused before anything is changed', async t => {
@@ -1179,9 +1523,9 @@ test('the infrastructure file, the inventory check and the roles agree on every 
       assert.deepEqual(deploy.limitOverride, limitsOf(role), role);
       // What the file sets, plus what it leaves to the operator and the controller, is exactly what the inventory allows.
       const ignored = variables.ignore.filter(item => item.startsWith(serviceName + '/')).map(item => item.slice(serviceName.length + 1));
-      assert.deepEqual([...Object.keys(env), ...ignored, ...(role === 'postgres' ? ['PORT'] : [])].sort(), [...HOSTED_SERVICE_VARIABLES[role]].sort(), role);
+      assert.deepEqual([...Object.keys(env), ...ignored, ...(isHostedImage(role) ? ['PORT'] : [])].sort(), [...HOSTED_SERVICE_VARIABLES[role]].sort(), role);
       assert.deepEqual({ ...(build ? { dockerfilePath: build.dockerfilePath } : {}), ...(services[serviceName].start ? { startCommand: services[serviceName].start } : {}) }, HOSTED_SERVICE_BUILDS[role], role);
-      if (role !== 'postgres') {
+      if (!isHostedImage(role)) {
         assert.ok(HOSTED_SERVICE_VARIABLES[role].every(item => item === 'PORT' || HOSTED_ROLE_SETTINGS[role].includes(item.slice('ARCANOS_VALIDATION_'.length))), role);
         assert.ok(existsSync(path.join(ROOT, build.dockerfilePath)));
       }
@@ -1190,7 +1534,7 @@ test('the infrastructure file, the inventory check and the roles agree on every 
       assert.ok(!Object.entries(env).some(([key, value]) => /KEY|TOKEN|PASSWORD/u.test(key) && key !== name && typeof value === 'string'), role);
     }
     assert.deepEqual([services['provider-guard'].env.ARCANOS_VALIDATION_DATA_DIR, Object.keys(services['provider-guard'].volumeMounts)], [HOSTED_LEDGER_PATH, [HOSTED_LEDGER_PATH]]);
-    assert.match(HOSTED_POSTGRES_IMAGE, /@sha256:[a-f0-9]{64}$/u);
+    for (const image of Object.values(HOSTED_SERVICE_IMAGES)) assert.match(image, /@sha256:[a-f0-9]{64}$/u);
     assert.ok(!existsSync(path.join(ROOT, '.railway')), 'a file at the root could be applied to production');
   } finally { hooks.deregister(); if (earlier === undefined) delete process.env[name]; else process.env[name] = earlier; }
 });

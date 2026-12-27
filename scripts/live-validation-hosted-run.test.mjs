@@ -22,7 +22,7 @@ test('the optional remote client requires an admitted signed command, the bound 
   }) });
   const topology = { ...roles.topology, note: ({ runId }) => { topology.runId = runId; } };
   let checked = false;
-  const driver = { remotePython: true, async run({ token, origin, runRemote }) {
+  const driver = { remote: true, readPrivate: () => null, async run({ token, origin, runRemote }) {
     const call = (key, id, credential) => callHosted(origin, '/validation/client', {
       body: sealHostedCommand(key, 'client', { runId: id, detail: { token: credential } })
     });
@@ -44,11 +44,146 @@ test('the optional remote client requires an admitted signed command, the bound 
 });
 
 const pr = { prNumber: 11, baseSha: 'b'.repeat(40), commitSha: CANDIDATE_SHA, treeSha: TREE_SHA };
+/** Merged main, looked up once. No pull request is involved. */
+const pinned = { source: 'main', containedIn: 'main', prNumber: null, baseSha: null, commitSha: CANDIDATE_SHA, treeSha: TREE_SHA };
 function run(t, roles, change = {}) {
   const { profileId = 'synthetic-lesson', topology = roles.topology, ...rest } = change;
   return runHostedValidation({ topology, registry: roles.registry, profile: roles.registry.get(profileId), privateKey: roles.privateKey, pr, planSha256: sha256(randomUUID()),
     targetSha256: sha256('target'), attempt: 1, mode: 'rehearsal', rehearsal: 'normal', directory: scratch(t), driver: createSyntheticDriver(), evaluate: evaluateSynthetic, connectionAttempts: 3, ...rest });
 }
+const remoteDriver = { remote: true, readPrivate: () => null, run: ({ runRemote }) => runRemote() };
+/**
+ * Roles whose launcher starts a client next to the candidate. It asks the entrance with the credential of the run, like
+ * every client, and `seen` counts how often it was started and stopped.
+ */
+async function startRemoteRoles(t, { change = {}, behave, ...options } = {}) {
+  const seen = { starts: 0, stops: 0, modes: [] }; let origin;
+  const definition = lessonDefinition({ rehearsalDriver: 'railway-python', remoteModes: ['rehearsal', 'paid'], ...change });
+  const roles = await startRoles(t, { definitions: [definition], profileId: definition.id, ...options, createClient: () => ({ stop() { seen.stops += 1; }, async run({ profile, token, mode, signal }) {
+    seen.starts += 1; seen.modes.push(mode); await behave?.(signal); const units = [];
+    for (const unit of profile.fixture.units) { const reply = await ask(origin, token, { prompt: unit.prompt }); units.push({ id: unit.id, status: reply.status, value: await reply.json() }); }
+    return { id: 'railway-python', completed: true, units };
+  } }) });
+  origin = roles.origins.ingress;
+  return { ...roles, seen, definition, railway: { ...roles.topology, kind: 'railway' } };
+}
+const remoteRun = (t, roles, change = {}) => run(t, roles, { profileId: roles.definition.id, topology: roles.railway, driver: remoteDriver, pr: pinned, assertCurrentHead: async () => 'NO_PR', ...change });
+/** A provider that answers every reviewed request, and remembers what it was asked. */
+function fakeProvider(answer = () => undefined) {
+  const calls = [];
+  return { calls, fetchImplementation: async (url, init) => { calls.push(init.method);
+    return answer(init, calls.length) ?? Response.json(init.method === 'GET' ? { id: 'model-a', object: 'model' } : { id: 'r', model: 'model-a', status: 'completed', output: [{ content: [{ text: 'Real words.' }] }], usage: { input_tokens: 20, output_tokens: 5 } }); } };
+}
+
+test('a commit without a pull request runs like one, and its receipt says that none was involved', { timeout: 60_000 }, async t => {
+  const roles = await startRoles(t); let checks = 0;
+  const summary = await run(t, roles, { pr: pinned, assertCurrentHead: async () => { checks += 1; return 'NO_PR'; } });
+  assert.deepEqual([summary.status, summary.source, summary.containedIn, summary.prNumber, summary.baseSha, summary.commitSha, summary.headAfterRun, checks], ['PASS', 'main', 'main', null, null, CANDIDATE_SHA, 'NO_PR', 2]);
+  assert.equal((await run(t, await startRoles(t))).source, 'pr');
+  // Half a subject is admitted by no role, whatever the controller signs.
+  const half = await run(t, await startRoles(t), { pr: { ...pr, baseSha: null } });
+  assert.deepEqual([half.status, half.code, half.cleanup.status, half.paidProviderRequests], ['BLOCKED', 'LIVE_VALIDATION_HOSTED_AUTHORIZATION_INVALID', 'PASS', 0]);
+});
+
+test('a lost reply neither starts the client next to the candidate again nor loses its result', { timeout: 60_000 }, async t => {
+  const { fetch: original } = globalThis; const sent = {};
+  const lose = (arrives, losing) => t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const action = /\/validation\/(client|result)$/u.exec(String(url))?.[1]; if (!action) return original(url, init);
+    sent[action] = (sent[action] ?? 0) + 1;
+    if (sent[action] > losing[action]) return original(url, init);
+    if (arrives) await (await original(url, init)).arrayBuffer();
+    throw new TypeError('fetch failed');
+  });
+  const roles = await startRemoteRoles(t); const answered = lose(true, { client: 1, result: 2 });
+  const summary = await remoteRun(t, roles); answered.mock.restore();
+  assert.deepEqual([summary.status, summary.scope, summary.clientScope, roles.seen.starts, sent.client], ['PASS', 'RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT', 'railway-python', 1, 1]);
+  assert.ok(sent.result >= 3 && summary.client.units.length === 2);
+
+  // The command itself was lost. Nothing says that it will never arrive, so it is not sent a second time either.
+  for (const name of Object.keys(sent)) delete sent[name];
+  const silent = await startRemoteRoles(t); const lost = lose(false, { client: 1, result: 0 });
+  const blocked = await remoteRun(t, silent); lost.mock.restore();
+  assert.deepEqual([blocked.status, blocked.code, silent.seen.starts, sent.client, blocked.closeReason, blocked.cleanup.status], ['BLOCKED', 'LIVE_VALIDATION_HOSTED_CLIENT_NOT_STARTED', 0, 1, 'CONTROLLER_CLOSED', 'PASS']);
+});
+
+test('a client next to the candidate that fails or is cancelled ends its run, and cleanup follows', { timeout: 60_000 }, async t => {
+  const failing = await startRemoteRoles(t, { behave: async () => { throw Object.assign(new Error('private text'), { code: 'LIVE_VALIDATION_HOSTED_PYTHON_FAILED' }); } });
+  const failed = await remoteRun(t, failing);
+  assert.deepEqual([failed.status, failed.code, failed.closeReason, failed.runOpenAtEnd, failed.cleanup.status, failing.seen.starts], ['BLOCKED', 'LIVE_VALIDATION_HOSTED_PYTHON_FAILED', 'CONTROLLER_CLOSED', false, 'PASS', 1]);
+  assert.equal(JSON.stringify(failed).includes('private text'), false);
+  const controller = new AbortController(); const waiting = await startRemoteRoles(t, { behave: signal => { setTimeout(() => controller.abort(), 200); return delay(20_000, undefined, { signal }); } });
+  const startedAt = Date.now(); const cancelled = await remoteRun(t, waiting, { signal: controller.signal });
+  assert.deepEqual([cancelled.status, cancelled.code, cancelled.closeReason, cancelled.cleanup.status, waiting.seen.stops], ['BLOCKED', 'LIVE_VALIDATION_CANCELLED', 'CONTROLLER_CLOSED', 'PASS', 1]);
+  assert.ok(Date.now() - startedAt < 15_000);
+});
+
+test('a suite needs no question and no route, and its entrance still refuses strangers and unlisted paths', { timeout: 60_000 }, async t => {
+  const base = lessonDefinition();
+  const definition = { ...base, id: 'suite-synthetic', modes: ['rehearsal'], suite: 'synthetic', rehearsalDriver: 'railway-suite', driver: 'railway-suite', fixture: { id: 'suite-synthetic', units: [] }, ingress: { routes: [] },
+    provider: { models: [], operations: { responses: 'refuse', modelList: 'refuse', modelLookup: 'refuse', embeddings: 'refuse' }, credentialChecks: [], stages: [], requestTimeoutMs: 1_000 }, synthetic: { delayMs: {}, replies: {} },
+    limits: { maxSubmissions: 0, maxRequests: 0, maxSpendMicroUsd: 0, maxTotalTokens: 0, maxInputTokensPerRequest: 0, maxOutputTokensPerRequest: 0, maxConcurrency: 1, durationMs: 60_000 } };
+  let starts = 0;
+  const roles = await startRoles(t, { definitions: [definition], profileId: definition.id, createClient: profile => ({ stop() {}, async run() { starts += 1; return { id: 'railway-suite', suite: profile.suite, completed: true, checks: [] }; } }) });
+  const summary = await run(t, roles, { profileId: definition.id, topology: { ...roles.topology, kind: 'railway' }, driver: remoteDriver, pr: pinned, assertCurrentHead: async () => 'NO_PR', evaluate: ({ remotePython }) => judged(true, { remotePython }) });
+  assert.deepEqual([summary.status, summary.scope, summary.clientScope, summary.nativeWindowsAcceptance, summary.remotePython, starts], ['PASS', 'RAILWAY_PROVIDER_FREE_SUITE', 'railway-suite', undefined, false, 1]);
+  assert.deepEqual(summary.boundaries, { beforeAdmission: 401, unknownCredential: 401, unlistedRoute: 404, replayedAuthorization: 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN' });
+  assert.deepEqual([summary.finalUsage.requests, summary.finalUsage.committedMicroUsd, summary.usage.submissions, summary.paidProviderRequests, summary.closeReason], [0, 0, 0, 0, 'CONTROLLER_CLOSED']);
+  await assert.rejects(run(t, roles, { profileId: definition.id, driver: remoteDriver, mode: 'paid', rehearsal: null }), { code: 'LIVE_VALIDATION_HOSTED_MODE_UNSUPPORTED' });
+});
+
+test('a paid run with the client next to the candidate needs its rehearsals in the ledger, its allowance and an unused digest', { timeout: 90_000 }, async t => {
+  const ledgerFile = path.join(scratch(t), 'ledger.sqlite'); const rehearsal = await remoteRun(t, await startRemoteRoles(t, { ledgerFile }));
+  assert.deepEqual([rehearsal.status, rehearsal.paidProviderRequests], ['PASS', 0]);
+  const planSha256 = sha256('the approved plan');
+  const attempt = async (change = {}, { allowanceMicroUsd = 12_000, answer } = {}) => { const provider = fakeProvider(answer);
+    const roles = await startRemoteRoles(t, { ledgerFile, apiKey: PROVIDER_KEY, allowanceMicroUsd, fetchImplementation: provider.fetchImplementation });
+    return { roles, provider, summary: await remoteRun(t, roles, { mode: 'paid', rehearsal: null, planSha256, priorRuns: [rehearsal.runId], ...change }) }; };
+  const poor = await attempt({}, { allowanceMicroUsd: 5_999 });
+  assert.deepEqual([poor.summary.status, poor.summary.code, poor.summary.paidProviderRequests, poor.provider.calls, poor.roles.seen.starts], ['BLOCKED', 'LIVE_VALIDATION_HOSTED_ALLOWANCE_EXCEEDED', 0, [], 0]);
+  const unknown = await attempt({ priorRuns: [rehearsal.runId, randomUUID()] });
+  assert.deepEqual([unknown.summary.code, unknown.summary.runId, unknown.provider.calls], ['LIVE_VALIDATION_HOSTED_LEDGER_NOT_PERSISTENT', undefined, []]);
+
+  const { summary, provider, roles } = await attempt();
+  assert.deepEqual([summary.status, summary.scope, summary.clientScope, summary.paidProviderRequests, summary.closeReason, roles.seen.starts, roles.seen.modes], ['PASS', 'RAILWAY_LIVE_OPENAI', 'railway-python', 3, 'CONTROLLER_CLOSED', 1, ['paid']]);
+  assert.deepEqual([provider.calls, summary.client.units.map(unit => unit.value.answer)], [['GET', 'POST', 'POST'], ['Real words.', 'Real words.']]);
+  assert.equal(JSON.stringify(summary).includes(PROVIDER_KEY), false);
+
+  // The digest is used up for good, also with room in the allowance, and a paid run is no rehearsal.
+  const again = await attempt();
+  assert.deepEqual([again.summary.status, again.summary.code, again.summary.paidProviderRequests, again.provider.calls, again.roles.seen.starts], ['BLOCKED', 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN', 0, [], 0]);
+  const swapped = await attempt({ planSha256: sha256('another plan'), priorRuns: [summary.runId] });
+  assert.deepEqual([swapped.summary.code, swapped.provider.calls], ['LIVE_VALIDATION_HOSTED_LEDGER_NOT_PERSISTENT', []]);
+
+  // The admission itself was lost on its way. It could still arrive, so nobody may claim that nothing was spent.
+  const { fetch: original } = globalThis; const lost = t.mock.method(globalThis, 'fetch', (url, init) => String(url).endsWith('/validation/admission') ? Promise.reject(new TypeError('fetch failed')) : original(url, init));
+  const silent = await attempt({ planSha256: sha256('a third plan') }); lost.mock.restore();
+  assert.deepEqual([silent.summary.status, silent.summary.code, silent.summary.paidProviderRequests, silent.summary.usageReadback, silent.provider.calls], ['BLOCKED', 'LIVE_VALIDATION_HOSTED_ROLE_UNREACHABLE', null, 'unavailable', []]);
+});
+
+test('a paid run next to the candidate ends at its limit, before the request that would exceed it leaves', { timeout: 60_000 }, async t => {
+  const provider = fakeProvider(); const roles = await startRemoteRoles(t, { change: { limits: { ...lessonDefinition().limits, maxRequests: 2 } }, apiKey: PROVIDER_KEY, allowanceMicroUsd: 6_000, fetchImplementation: provider.fetchImplementation });
+  const summary = await remoteRun(t, roles, { mode: 'paid', rehearsal: null });
+  assert.deepEqual([summary.status, summary.closeReason, summary.stoppedBy, summary.paidProviderRequests, provider.calls, summary.client.units.map(unit => unit.status)], ['FAILED', 'LIVE_VALIDATION_HOSTED_REQUEST_LIMIT', 'LIVE_VALIDATION_HOSTED_REQUEST_LIMIT', 2, ['GET', 'POST'], [200, 403]]);
+});
+
+test('the controller notices when the guard ends a paid run while the client next to the candidate still works', { timeout: 60_000 }, async t => {
+  const provider = fakeProvider((init, count) => count > 1 ? new Response('{}', { status: 401 }) : undefined);
+  const roles = await startRemoteRoles(t, { apiKey: PROVIDER_KEY, allowanceMicroUsd: 6_000, fetchImplementation: provider.fetchImplementation });
+  const summary = await remoteRun(t, roles, { mode: 'paid', rehearsal: null });
+  assert.deepEqual([summary.status, summary.closeReason, summary.stoppedBy, summary.usage.open, summary.boundaries.furtherSubmission], ['FAILED', 'LIVE_VALIDATION_PROVIDER_HTTP_401', 'LIVE_VALIDATION_PROVIDER_HTTP_401', false, 503]);
+  // One free lookup and the one request that the provider refused. Its reservation stays, and nothing follows it.
+  assert.deepEqual([provider.calls, summary.paidProviderRequests, summary.finalUsage.uncertain, summary.cleanup.status], [['GET', 'POST'], 2, 1, 'PASS']);
+});
+
+test('a pull request that moved on blocks an unattended rehearsal, and is only noted after a paid run', { timeout: 60_000 }, async t => {
+  const moving = () => { let checks = 0; return async () => { if ((checks += 1) === 2) throw Object.assign(new Error('later'), { code: 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED' }); }; };
+  const rehearsal = await remoteRun(t, await startRemoteRoles(t), { pr, assertCurrentHead: moving() });
+  assert.deepEqual([rehearsal.status, rehearsal.code, rehearsal.headAfterRun], ['BLOCKED', 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED', 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED']);
+  const provider = fakeProvider(); const roles = await startRemoteRoles(t, { apiKey: PROVIDER_KEY, allowanceMicroUsd: 6_000, fetchImplementation: provider.fetchImplementation });
+  const paid = await remoteRun(t, roles, { pr, mode: 'paid', rehearsal: null, assertCurrentHead: moving() });
+  assert.deepEqual([paid.status, paid.headAfterRun, paid.commitSha], ['PASS', 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED', CANDIDATE_SHA]);
+});
+
 /** What the ledger holds after every role has stopped. */
 function ledgerOf(t, roles, runId) {
   const ledger = openHostedLedger({ file: roles.ledgerFile, bootId: randomUUID() });
@@ -130,13 +265,14 @@ test('a guard that restarts during a question ends the run, and nothing continue
   const roles = await startRoles(t);
   const summary = await run(t, roles, { rehearsal: 'interrupted' });
   assert.deepEqual([summary.status, summary.closeReason, summary.runOpenAtEnd], ['PASS', 'GUARD_RESTARTED', false]);
-  assert.deepEqual([summary.interruption.guardReplaced, summary.interruption.interruptedRuns, summary.interruption.requestsBefore, summary.interruption.requestsAtRestart], [true, 1, 1, 1]);
+  // The first of the two questions was answered. The guard disappeared while the second one was open.
+  assert.deepEqual([summary.interruption.guardReplaced, summary.interruption.interruptedRuns, summary.interruption.requestsBefore, summary.interruption.requestsAtRestart], [true, 1, 2, 2]);
   assert.equal(summary.interruption.credentialPresent, false);
   assert.equal(summary.candidate.exited, null);
   assert.notEqual(summary.interruption.replacementBootId, summary.identity.guard.bootId);
-  assert.ok(summary.client.units.every(unit => unit.status !== 200), 'the cut question and the later one are both reported as failed');
-  assert.deepEqual([summary.usage.usage.requests, summary.usage.usage.uncertain, summary.usage.submissions], [1, 1, 1]);
-  assert.ok(summary.usage.usage.committedMicroUsd > 0 && summary.usage.usage.settledMicroUsd === 0);
+  assert.deepEqual(summary.client.units.map(unit => unit.status === 200), [true, false], 'the earlier answer stays, and the cut question is reported as failed');
+  assert.deepEqual([summary.usage.usage.requests, summary.usage.usage.uncertain, summary.usage.submissions], [2, 1, 2]);
+  assert.ok(summary.usage.usage.committedMicroUsd > summary.usage.usage.settledMicroUsd && summary.usage.usage.settledMicroUsd > 0, 'the open request keeps its reservation');
   assert.equal(summary.boundaries.furtherSubmission, 503);
   assert.ok(['LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN', 'LIVE_VALIDATION_DEPLOYMENT_MISMATCH'].includes(summary.boundaries.replayedAuthorization));
 });

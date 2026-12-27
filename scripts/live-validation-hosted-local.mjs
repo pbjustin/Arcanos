@@ -1,9 +1,9 @@
 /**
  * The hosted topology as processes on this computer (shared infrastructure).
  *
- * It starts the same entry points, with the same settings, that Railway starts, plus a disposable PostgreSQL.
- * A local rehearsal therefore exercises the real guard, ledger, ingress, launcher and backend. It proves nothing
- * about Railway itself: not its network, its edge, its volumes or its restarts.
+ * It starts the same entry points, with the same settings, that Railway starts, plus the disposable services that the
+ * profile declares. A local rehearsal therefore exercises the real guard, ledger, ingress, launcher, backend and
+ * worker. It proves nothing about Railway itself: not its network, its edge, its volumes or its restarts.
  */
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -34,8 +34,8 @@ export async function removeHostedDirectory(directory) {
 const execute = promisify(execFile);
 const SYSTEM = ['PATH', 'SystemRoot', 'WINDIR', 'PATHEXT', 'COMSPEC', 'SYSTEMDRIVE'];
 const HOST = '127.0.0.1';
-// The backend treats this address as a remote database, exactly as it treats a private name on Railway.
-const DATABASE_HOST = '127.0.0.2';
+// The backend treats this address as a remote service, exactly as it treats a private name on Railway.
+const SERVICE_HOST = '127.0.0.2';
 const system = () => Object.fromEntries(SYSTEM.filter(name => process.env[name]).map(name => [name, process.env[name]]));
 const freePort = (host = HOST) => new Promise((resolve, reject) => {
   const probe = createServer().once('error', reject);
@@ -47,8 +47,32 @@ const refused = (port, host = HOST) => new Promise(resolve => {
   socket.once('connect', () => finish(false)); socket.once('error', () => finish(true)); socket.setTimeout(1_000, () => finish(true));
 });
 
-export function createLocalHostedTopology({ controllerRoot, candidateRoot, controllerSha, candidateSha, treeSha, profile, publicKey, directory, postgresBin }) {
-  const roles = {}; const ports = {}; let cluster; let started = false;
+/**
+ * A disposable Redis on the address that stands for a private service. Redis publishes no program for Windows, so a
+ * profile that needs one runs in containers there. It reads its settings from its input, so the password is on no
+ * command line and in no file, and it writes nothing to disk.
+ */
+export async function startLocalRedis({ program, major, directory }) {
+  const required = 'LIVE_VALIDATION_HOSTED_REDIS_REQUIRED';
+  requireHosted(program && existsSync(program), required);
+  const { stdout } = await execute(program, ['--version'], { env: system(), windowsHide: true, timeout: 15_000 });
+  requireHosted(Number(/ v=(\d+)\./u.exec(stdout)?.[1]) === major, required);
+  const port = await freePort(SERVICE_HOST); const password = hostedSecret();
+  const child = spawn(program, ['-'], { cwd: directory, env: system(), windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+  const exited = new Promise(resolve => { child.once('exit', resolve); child.once('error', resolve); });
+  const stop = async () => { child.kill('SIGKILL'); await exited; };
+  child.stdin.on('error', () => { /* It ended at once. The loop below notices. */ });
+  child.stdin.end(`bind ${SERVICE_HOST}\nport ${port}\nrequirepass ${password}\nsave ""\nappendonly no\n`);
+  for (const deadline = Date.now() + 30_000; await refused(port, SERVICE_HOST); await delay(100)) {
+    if (Date.now() < deadline && child.exitCode === null && child.pid) continue;
+    await stop();
+    requireHosted(false, required);
+  }
+  return { url: `redis://default:${password}@${SERVICE_HOST}:${port}`, port, stop };
+}
+
+export function createLocalHostedTopology({ controllerRoot, candidateRoot, controllerSha, candidateSha, treeSha, profile, publicKey, directory, postgresBin, redisBin }) {
+  const roles = {}; const ports = {}; let cluster; let redis; let started = false;
   const program = name => path.join(postgresBin, process.platform === 'win32' ? name + '.exe' : name);
   const postgres = (name, args, extra = {}) => execute(program(name), args, { env: { ...system(), ...extra }, windowsHide: true, timeout: 60_000 });
   const manifests = path.join(directory, 'manifests');
@@ -57,20 +81,21 @@ export function createLocalHostedTopology({ controllerRoot, candidateRoot, contr
     requireHosted(postgresBin && existsSync(program('initdb')), 'LIVE_VALIDATION_HOSTED_POSTGRES_REQUIRED');
     const { stdout } = await postgres('postgres', ['--version']);
     requireHosted(Number(/ (\d+)\./u.exec(stdout)?.[1]) === profile.infrastructure.postgres.major, 'LIVE_VALIDATION_HOSTED_POSTGRES_REQUIRED');
-    ports.postgres = await freePort(DATABASE_HOST);
+    ports.postgres = await freePort(SERVICE_HOST);
     const data = path.join(directory, 'postgres'); const password = hostedSecret(); const passwordFile = path.join(manifests, 'postgres-password');
     writeFileSync(passwordFile, password, { mode: 0o600 });
     await postgres('initdb', ['-D', data, '-U', 'candidate', '-A', 'scram-sha-256', '--pwfile', passwordFile, '-E', 'UTF8', '--locale=C', '-N']);
     rmSync(passwordFile);
     appendFileSync(path.join(data, 'pg_hba.conf'), '\nhost all all 127.0.0.0/8 scram-sha-256\n');
-    // pg_ctl drops an administrator's rights on Windows. PostgreSQL refuses to run with them.
-    const control = spawn(program('pg_ctl'), ['-D', data, '-o', `-p ${ports.postgres} -h ${DATABASE_HOST}`, '-l', path.join(directory, 'postgres.log'), '-w', 'start'],
+    // pg_ctl drops an administrator's rights on Windows. PostgreSQL refuses to run with them. On Linux an ordinary user
+    // often may not write to the usual folder for its socket, and nobody needs one here.
+    const control = spawn(program('pg_ctl'), ['-D', data, '-o', `-p ${ports.postgres} -h ${SERVICE_HOST} -c unix_socket_directories=`, '-l', path.join(manifests, 'postgres.log'), '-w', 'start'],
       { env: system(), windowsHide: true, stdio: 'ignore' });
     const code = await new Promise((resolve, reject) => { control.once('error', reject); control.once('exit', resolve); });
     cluster = data;
     requireHosted(code === 0, 'LIVE_VALIDATION_HOSTED_POSTGRES_REQUIRED');
-    await postgres('createdb', ['-h', DATABASE_HOST, '-p', String(ports.postgres), '-U', 'candidate', 'candidate'], { PGPASSWORD: password });
-    return `postgresql://candidate:${password}@${DATABASE_HOST}:${ports.postgres}/candidate?sslmode=disable`;
+    await postgres('createdb', ['-h', SERVICE_HOST, '-p', String(ports.postgres), '-U', 'candidate', 'candidate'], { PGPASSWORD: password });
+    return `postgresql://candidate:${password}@${SERVICE_HOST}:${ports.postgres}/candidate?sslmode=disable`;
   }
   function spawnRole(role) {
     const entry = roles[role];
@@ -105,6 +130,7 @@ export function createLocalHostedTopology({ controllerRoot, candidateRoot, contr
     started = true;
     for (const name of ['guard', 'candidate', 'manifests']) mkdirSync(path.join(directory, name), { recursive: true, mode: 0o700 });
     const databaseUrl = profile.infrastructure.postgres ? await startPostgres() : undefined;
+    if (profile.infrastructure.redis) { redis = await startLocalRedis({ program: redisBin, major: profile.infrastructure.redis.major, directory }); ports.redis = redis.port; }
     for (const name of ['guard', 'ingress', 'candidateControl', 'candidate']) ports[name] = await freePort();
     const candidateManifest = createHostedCandidateManifest({ directory: candidateRoot, candidateSha, treeSha, controllerSha });
     writeFileSync(path.join(manifests, 'trusted.json'), JSON.stringify(createHostedTrustedManifest({ root: controllerRoot, controllerSha })));
@@ -121,7 +147,8 @@ export function createLocalHostedTopology({ controllerRoot, candidateRoot, contr
       CANDIDATE_CONTROL_ORIGIN: origin('candidateControl') }) };
     roles.candidate = { env: environment('candidate', ports.candidateControl, { GUARD_ORIGIN: origin('guard'), CANDIDATE_SHA: candidateSha, PROFILE: profile.id,
       BACKEND_PORT: String(ports.candidate), APP_DIR: realpathSync(candidateRoot), STATE_DIR: path.join(directory, 'candidate'),
-      CANDIDATE_MANIFEST: path.join(manifests, 'candidate.json'), ...(databaseUrl ? { DATABASE_URL: databaseUrl, PSQL: program('psql') } : {}) }) };
+      CANDIDATE_MANIFEST: path.join(manifests, 'candidate.json'), ...(databaseUrl ? { DATABASE_URL: databaseUrl, PSQL: program('psql') } : {}),
+      ...(redis ? { REDIS_URL: redis.url } : {}) }) };
     for (const role of Object.keys(roles)) spawnRole(role);
     await Promise.all(Object.values(roles).map(entry => entry.ready));
     return { origin: origin('ingress') };
@@ -137,7 +164,8 @@ export function createLocalHostedTopology({ controllerRoot, candidateRoot, contr
       const failures = [];
       for (const role of ['ingress', 'candidate', 'guard']) await kill(role).catch(() => failures.push(role));
       if (cluster) await postgres('pg_ctl', ['-D', cluster, '-m', 'immediate', '-w', 'stop']).catch(() => { /* It may have ended already. The check below decides. */ });
-      for (const [name, port] of Object.entries(ports)) if (!await refused(port, name === 'postgres' ? DATABASE_HOST : HOST)) failures.push(`${name}-listener`);
+      await redis?.stop();
+      for (const [name, port] of Object.entries(ports)) if (!await refused(port, ['postgres', 'redis'].includes(name) ? SERVICE_HOST : HOST)) failures.push(`${name}-listener`);
       // The ledger stays with the receipts. The database, its content and the backend's state do not.
       for (const name of ['postgres', 'candidate', 'manifests']) {
         if (!await removeHostedDirectory(path.join(directory, name))) failures.push(`${name}-files`);
