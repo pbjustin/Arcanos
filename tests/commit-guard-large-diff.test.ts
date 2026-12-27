@@ -128,6 +128,17 @@ describe('commit guard large staged diff handling', () => {
     expect(result.stderr).not.toContain(literal);
   });
 
+  it('blocks the current shapes of provider keys, GitHub tokens and private keys', () => {
+    const body = 'a1B2c3D4'.repeat(6);
+    for (const literal of [`sk-proj-${body}`, `sk-ant-api03-${body}`, `github_pat_${body}`, ['-----BEGIN', 'PRIVATE KEY-----'].join(' ')]) {
+      const result = runCommitGuard(createTemporaryRepository({ 'settings.ts': `export const value = '${literal}';` }));
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('settings.ts:1');
+      expect(result.stderr).not.toContain(body);
+    }
+  });
+
   it('keeps unquoted sensitive values blocked outside source code', () => {
     const temporaryRepository = createTemporaryRepository({
       'unsafe-reference.txt': 'token: configuration.token',
