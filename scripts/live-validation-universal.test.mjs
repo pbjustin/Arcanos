@@ -865,7 +865,8 @@ test('an evidence directory that is already in use is refused, and nothing in it
   const forbidden = () => assert.fail('a refused directory needs no network and no command');
   for (const [source, name, mode] of [['local', 'candidate', []], ['local', 'snapshot', ['--plan-only']], ['commit', 'candidate', []]]) {
     const directory = path.join(evidence, source + name);
-    mkdirSync(path.join(directory, name), { recursive: true });
+    mkdirSync(directory, { mode: 0o700 }); // Linux refuses a directory that others can read before it looks at anything else.
+    mkdirSync(path.join(directory, name));
     writeFileSync(path.join(directory, name, 'important.txt'), 'kept');
     const run = runUniversalLiveValidation(['--source', source, '--suite', 'docs', '--target', 'local', '--evidence-dir', directory, ...mode],
       { repositoryRoot: repository.directory, environment: { PATH: process.env.PATH }, github: { get: forbidden }, runProcess: forbidden });
