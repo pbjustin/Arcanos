@@ -56,13 +56,13 @@ npm.cmd run validate:live -- --source main --target local --profile core-regress
 npm.cmd run validate:live -- --source <full commit SHA> --target local --profile core-regression --plan-only
 ```
 
-The option needs `--target local` and either `--plan-only` or `--offline-only`,
-with or without `--rehearse`. It is refused with `--pr`, `--commit-sha`, Railway,
-every option of a paid run, and profiles or options that belong to one specific
-PR. Without `--profile` or `--domain` it selects every domain, because there is
-no list of changed files. As with a PR, the commit's code is installed, built
-and run on this computer. GitHub also returns commits of forks by SHA, so name
-only a commit that you trust.
+The option needs `--target local` and either `--plan-only` or `--offline-only`.
+Only `--offline-only` accepts `--rehearse`. `--source` is refused with `--pr`,
+`--commit-sha`, Railway, every option of a paid run, and profiles or options that
+belong to one specific PR. Without `--profile` or `--domain` it selects every
+domain, because there is no list of changed files. As with a PR, the commit's
+code is installed, built and run on this computer. GitHub also returns commits
+of forks by SHA, so name only a commit that you trust.
 
 The report says that no PR was involved. `prNumber`, `baseSha` and `planSha256`
 are `null`, so the plan cannot authorize a paid run or support a merge.
