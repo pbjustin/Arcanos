@@ -45,7 +45,7 @@ you pass the digest of one planned stage. See
 | `--source local` | Your uncommitted work, as a [snapshot](#uncommitted-work) | This computer |
 | `--source commit` | The commit that is checked out here, also one that was never pushed. Uncommitted edits stay out | This computer |
 | `--source main` | The newest commit of `main` on GitHub. It is looked up once and kept for the whole run, also when `main` moves on | Everywhere |
-| `--source <SHA>` | Exactly this commit. `main` or a branch of `pbjustin/Arcanos` has to contain it, because GitHub also answers for commits of forks | Everywhere, once it is pushed |
+| `--source <SHA>` | Exactly this commit. Unless it is already here, it has to be in `main` or the newest commit of a branch of `pbjustin/Arcanos`, because GitHub also answers for commits of forks | Everywhere, once it is pushed |
 | `--pr <number>` | The current head of an open pull request. `--commit-sha` also requires this exact head | Everywhere |
 
 A pull request is needed only for the profiles that were approved for one specific
@@ -58,7 +58,8 @@ be paid for later. Add `--offline-only` to run its free checks, and `--rehearse`
 start the validation runtime with synthetic replies as well.
 
 The candidate gets a directory of its own, which only holds what the selected checks
-need. A documentation check installs nothing. Its code runs on this computer, so
+need. `--evidence-dir` has to name a new or an unused directory. With `--candidate-dir` you
+bring a prepared checkout, whose compiled files have to come from the selected commit. A documentation check installs nothing. Its code runs on this computer, so
 select only code that you trust. The controller proves the commit, a clean checkout
 and the absence of any detour before and after every check, around every rehearsal and
 right before the report is written. If something changed, the affected results become
@@ -73,8 +74,10 @@ branches stay as they are, and nothing is sent anywhere.
 
 Ignored files never get in. Environment files, credential files, databases, archives,
 logs, links and files above 5 MiB stay out as well, and the report names each one with
-the reason. If a changed line looks like a credential, no copy is made, and the message
-names only the file and line. The rule is the one of `npm run guard:commit`.
+the reason. If a changed line looks like a credential or like the address of a reachable
+service with its password, no copy is made, and the message names only the file and line.
+The rule is the one of `npm run guard:commit`. It knows the usual shapes, so it is a safety
+net and no proof.
 
 A snapshot cannot be paid, and it cannot go to Railway, because Railway builds from
 GitHub. Commit and push first.
@@ -525,8 +528,10 @@ commit or an open pull request. The client runs next to the candidate
 | `core-daemon-foundation` | Seven questions with durable jobs and recovery | Linux console, rehearsals only | Windows console | At most USD 0.50, with the client here |
 | `suite-<name>` | One [suite](#what-is-checked) as commands of the candidate | Yes | None | Never |
 
-`--domain daemon` selects the first profile, `--domain core` the second, and `--suite` a
-suite. `--profile` takes the name itself.
+`--domain daemon` selects `core-daemon-fern`, `--domain core` selects
+`core-daemon-foundation`, and `--suite` a suite. `--profile` takes the name itself. Before
+`core-daemon-fern` existed, `--domain daemon` meant the seven questions, also for a pull
+request. A digest that was approved for them needs `--profile core-daemon-foundation` now.
 
 **Arcanos Universal Validation** already exists. Reuse its private
 `isolated-validation` environment. Verify resource identities and eligibility
@@ -736,7 +741,7 @@ or private management endpoint. Never put tokens in its service variables.
    | `pr` | Exact candidate `prNumber`, `commitSha`, `baseSha`, `treeSha`. Without a pull request, `prNumber` and `baseSha` are both `null`. |
    | `profileId`, `profileSha256` | Registered profile with a client on Railway, and its pinned digest |
    | `target` | The reviewed target object with `controllerPublicKey: null` and an empty reviewed notification list |
-   | `expiresAtMs` | Absolute Unix milliseconds, at most 30 minutes ahead. The command above adds it. Expiry prevents further starts and preserves cleanup. A suite that needs longer does not fit into a session. |
+   | `expiresAtMs` | Absolute Unix milliseconds, at most 30 minutes ahead. The command above adds it. Expiry prevents further starts and preserves cleanup. A suite that needs longer does not fit into a session. A paid run is admitted only if its whole duration still fits, which is ten minutes for `core-daemon-fern`. Otherwise nothing is spent, and the same approval works in a new session. |
    | `approval` | Only for `paid`, and copied unchanged from the `REHEARSED` event of the session that rehearsed |
 
 3. Pin the source to the exact controller commit. If the connector needs a
