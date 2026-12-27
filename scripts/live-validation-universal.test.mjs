@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { aggregateLiveLimits, inspectUniversalPr, parseUniversalLiveArguments, runProcess, runUniversalLiveValidation } from './validate-live.mjs';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { LIVE_VALIDATION_HARD_LIMITS, LIVE_VALIDATION_PROJECT_ID } from './live-validation-target.mjs';
+import { UNIVERSAL_DOMAINS } from './live-validation-universal-policy.mjs';
 
 const head = 'a'.repeat(40);
 const base = 'b'.repeat(40);
@@ -27,7 +30,7 @@ function mockGitHub(paths, current = () => head) {
   } };
 }
 
-function fixture(t, changed = ['src/services/gamingDocumentResolution.ts']) {
+function fixture(t, changed = ['src/services/gamingDocumentResolution.ts'], subject = ['--pr', '9910']) {
   const dir = mkdtempSync(path.join(tmpdir(), 'arcanos-universal-fixture-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const candidate = path.join(dir, 'candidate');
@@ -36,7 +39,7 @@ function fixture(t, changed = ['src/services/gamingDocumentResolution.ts']) {
   const seen = [];
   let revision = head;
   let duplicate = false;
-  const args = ['--pr', '9910', '--target', 'local', '--candidate-dir', candidate, '--target-file', targetFile];
+  const args = [...subject, '--target', 'local', '--candidate-dir', candidate, '--target-file', targetFile];
   const dependencies = {
     platform: 'linux',
     environment: { PATH: process.env.PATH, npm_execpath: process.env.npm_execpath,
@@ -536,6 +539,96 @@ test('rehearsal requires a planned local job', async t => {
   assert.equal(report.code, 'LIVE_VALIDATION_OFFLINE_COMPLETE');
   assert.deepEqual(local.seen, ['local-rehearsal']);
   assert.deepEqual(report.executions.map(job => [job.target, job.status]), [['local', 'REHEARSED']]);
+});
+
+test('--source main looks main up once, stays on that commit and reports that no PR was involved', async t => {
+  const f = fixture(t, undefined, ['--source', 'main']);
+  const routes = [];
+  // Main moves on right after the lookup. The run keeps the commit it found.
+  f.dependencies.github = { async get(route) {
+    routes.push(route);
+    return { object: { sha: routes.length === 1 ? head : base } };
+  } };
+  f.dependencies.runLocal = async job => {
+    f.seen.push([job.commitSha, job.prNumber, job.rehearse, job.paidAuthorized, job.readCredential]);
+    return { status: 'PASS', code: 'LIVE_VALIDATION_LOCAL_REHEARSAL_PASS' };
+  };
+  const { report, jsonFile, markdownFile } = await f.run(['--profile', 'core-regression', '--offline-only', '--rehearse']);
+  assert.deepEqual(routes, ['/repos/pbjustin/Arcanos/git/ref/heads/main']);
+  assert.deepEqual(f.seen, [[head, null, true, undefined, undefined]]);
+  assert.equal(report.code, 'LIVE_VALIDATION_OFFLINE_COMPLETE');
+  assert.deepEqual(report.executions.map(job => [job.profile, job.status]), [['core-regression', 'REHEARSED']]);
+  const { source, commitSha, prNumber, baseSha, currentHead, planSha256, mergeRecommendation } = JSON.parse(readFileSync(jsonFile, 'utf8'));
+  assert.deepEqual([source, commitSha, prNumber, baseSha, currentHead, planSha256, mergeRecommendation],
+    ['main', head, null, null, 'NO_PR', null, 'NOT_APPLICABLE_NO_PR']);
+  const markdown = readFileSync(markdownFile, 'utf8');
+  assert.match(markdown, /^No PR was involved\. Commit `a{40}`, selected with `--source main`\.$/mu);
+  assert.doesNotMatch(markdown, /PR #|current PR head/u);
+});
+
+test('--source with a SHA checks exactly that commit', async t => {
+  const f = fixture(t, undefined, ['--source', head]);
+  f.dependencies.github = { get: () => assert.fail('a prepared checkout proves its own commit') };
+  const { report } = await f.run(['--plan-only']);
+  assert.deepEqual([report.code, report.source, report.commitSha, report.planSha256], ['LIVE_VALIDATION_PLAN_READY', head, head, null]);
+  assert.deepEqual(report.domains, UNIVERSAL_DOMAINS, 'without a selection every domain is covered');
+  f.dependencies.readGitState = () => ({ head: base, clean: true });
+  await assert.rejects(f.run(['--plan-only']), { code: 'LIVE_VALIDATION_CANDIDATE_SHA_MISMATCH' });
+
+  // Without a checkout, GitHub has to return the same commit.
+  const plan = get => runUniversalLiveValidation(['--source', head, '--target', 'local', '--profile', 'core-regression', '--plan-only',
+    '--evidence-dir', mkdtempSync(path.join(f.directory, 'receipts-'))], { ...f.dependencies, github: { get } });
+  const { report: found } = await plan(async route => ({ sha: route.replace('/repos/pbjustin/Arcanos/git/commits/', '') }));
+  assert.deepEqual([found.commitSha, found.domains], [head, ['core']]);
+  for (const get of [async () => ({ sha: base }), async () => { throw new Error('HTTP 404'); }]) {
+    await assert.rejects(plan(get), { code: 'LIVE_VALIDATION_SOURCE_UNAVAILABLE', message: /did not return this commit/u });
+  }
+  assert.deepEqual(f.seen, []);
+});
+
+test('--source is refused with a PR, Railway, a paid run or a profile of one PR before any I/O', async () => {
+  const forbidden = () => assert.fail('a refused --source must stop before I/O');
+  const dependencies = { github: { get: forbidden }, readOperatorFile: forbidden, readGitState: forbidden, evidenceDirectory: forbidden,
+    createManifest: forbidden, readCredential: forbidden, claimPaidPlan: forbidden, runProcess: forbidden, runLocal: forbidden };
+  const free = ['--target', 'local', '--offline-only'];
+  const paid = ['--authorize-plan', 'f'.repeat(64), '--max-spend-micro-usd', '810008', '--max-provider-requests', '16', '--local-key-stdin'];
+  const refusals = [
+    ['WITH_PR', /without --pr/u, ['--pr', '9910', ...free]], ['WITH_PR', /without --pr/u, ['--commit-sha', head, ...free]],
+    ['LOCAL_ONLY', /Railway needs an open PR/u, ['--target', 'railway', '--profile', 'core-daemon-foundation', '--plan-only']],
+    ['LOCAL_ONLY', /only with --target local/u, ['--target', 'both', '--offline-only']],
+    ['PAID_FORBIDDEN', /free checks only/u, ['--target', 'local', '--profile', 'core-regression', ...paid]],
+    ['PAID_FORBIDDEN', /free checks only/u, [...free, '--local-key-stdin']],
+    ['MODE_REQUIRED', /--plan-only, or --offline-only/u, ['--target', 'local']],
+    ['PR_BOUND', /--gaming-version/u, [...free, '--profile', 'gaming-semantic-v2', '--gaming-version-supplement', path.resolve('prior.json')]],
+    ...['gaming-coordinated-1631', 'core-context-preservation', 'core-context-diagnostic', 'core-replacement-authority']
+      .map(profile => ['PR_BOUND', new RegExp('need --pr: .*' + profile, 'u'), [...free, '--profile', profile]]),
+  ];
+  for (const [code, message, argv] of refusals) {
+    await assert.rejects(runUniversalLiveValidation(['--source', 'main', ...argv], dependencies),
+      { code: 'LIVE_VALIDATION_SOURCE_' + code, message }, argv.join(' '));
+  }
+  for (const source of ['origin/main', 'HEAD', head.slice(1), '0'.repeat(40)]) {
+    await assert.rejects(runUniversalLiveValidation(['--source', source, ...free], dependencies), { code: 'LIVE_VALIDATION_SOURCE_INVALID' });
+  }
+  const cli = argv => JSON.parse(spawnSync(process.execPath, [fileURLToPath(new URL('./validate-live.mjs', import.meta.url)), ...argv],
+    { encoding: 'utf8' }).stderr);
+  assert.match(cli(['--source', 'main', '--pr', '9910', ...free]).message, /without a PR/u);
+  assert.deepEqual(cli(['--pr', '9910', '--target', 'railway']), { status: 'BLOCKED', code: 'LIVE_VALIDATION_RAILWAY_DEFERRED' });
+});
+
+test('a cancelled --source run never reports complete checks', async t => {
+  const f = fixture(t, undefined, ['--source', head]);
+  const cancel = new AbortController();
+  f.dependencies.signal = cancel.signal;
+  const { runProcess: gate } = f.dependencies;
+  f.dependencies.runProcess = async (...call) => {
+    const result = await gate(...call);
+    cancel.abort();
+    return result;
+  };
+  const { report } = await f.run(['--profile', 'core-regression', '--offline-only']);
+  assert.equal(report.offline[0].status, 'PASS');
+  assert.equal(report.code, 'LIVE_VALIDATION_CANCELLED');
 });
 
 test('a head change after local acceptance invalidates evidence and blocks the next profile', async t => {

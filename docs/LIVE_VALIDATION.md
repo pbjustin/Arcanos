@@ -5,7 +5,8 @@ Use `npm run validate:live` to plan and run local validation for an exact open
 detects affected domains, and writes a provider-free plan. `--commit-sha`
 requires the supplied SHA to match the current head. `--domain` and
 `--profile` accept comma-separated selections. Shared changes also select the
-cross-domain offline evaluation.
+cross-domain offline evaluation. To check a commit without a PR, use
+[`--source`](#check-a-commit-without-a-pr).
 
 ## Operator commands
 
@@ -42,6 +43,29 @@ documentation-only checks. For repeated revision lookups, use an authenticated
 GitHub credential through the operator's `GITHUB_TOKEN` binding. The controller
 checks the current head and base before dispatch and after execution. An
 unavailable lookup leaves current-head acceptance unverified.
+
+### Check a commit without a PR
+
+`--source` runs the free local checks when no PR is open. `--source main` looks
+up the newest commit of `main` on GitHub once and keeps it for the whole run.
+`--source` with a full commit SHA uses exactly that commit. It has to be on
+GitHub, unless `--candidate-dir` names a prepared checkout of it.
+
+```powershell
+npm.cmd run validate:live -- --source main --target local --profile core-regression --offline-only --rehearse
+npm.cmd run validate:live -- --source <full commit SHA> --target local --profile core-regression --plan-only
+```
+
+The option needs `--target local` and either `--plan-only` or `--offline-only`,
+with or without `--rehearse`. It is refused with `--pr`, `--commit-sha`, Railway,
+every option of a paid run, and profiles or options that belong to one specific
+PR. Without `--profile` or `--domain` it selects every domain, because there is
+no list of changed files. As with a PR, the commit's code is installed, built
+and run on this computer. GitHub also returns commits of forks by SHA, so name
+only a commit that you trust.
+
+The report says that no PR was involved. `prNumber`, `baseSha` and `planSha256`
+are `null`, so the plan cannot authorize a paid run or support a merge.
 
 ### Six signed Gaming workflows
 

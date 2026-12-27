@@ -21,7 +21,7 @@ import { gamingHostKeyDigest, verifyGamingDelivery } from './live-validation-gam
 import { selectHostedProfile } from './live-validation-hosted-acceptance.mjs';
 import { readLiveValidationProfiles, scopedLiveValidationSuite } from './live-validation-profiles.mjs';
 import { LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES } from './live-validation-provider.mjs';
-import { selectUniversalValidation, universalOfflineEnvironment, UNIVERSAL_PROFILES } from './live-validation-universal-policy.mjs';
+import { selectUniversalValidation, universalOfflineEnvironment, UNIVERSAL_DOMAINS, UNIVERSAL_PROFILES } from './live-validation-universal-policy.mjs';
 import { readProductionBuildIdentity } from './production-build-identity.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -74,8 +74,23 @@ const VERSION_AFTER_EVIDENCE_INTEGRITY_PR_CEILING = VERSION_AFTER_CITATION_BINDI
 const VERSION_AFTER_OVERVIEW_PR_CEILING = VERSION_AFTER_EVIDENCE_INTEGRITY_PR_CEILING
   + allocationLimit(VERSION_AFTER_OVERVIEW_SLOT);
 
+// Each of these belongs to one named PR, so --source never runs it.
+const PR_BOUND_PROFILES = Object.keys(UNIVERSAL_PROFILES).filter(name =>
+  name === COORDINATED_PROFILE || UNIVERSAL_PROFILES[name].historicalPrNumber !== undefined);
+/** Why --source was refused, in plain words. The CLI prints this next to the code. */
+const SOURCE_REFUSALS = Object.freeze({
+  LIVE_VALIDATION_SOURCE_INVALID: '--source takes main or one full 40-character commit SHA.',
+  LIVE_VALIDATION_SOURCE_WITH_PR: '--source checks one commit without a PR. Use it without --pr and --commit-sha.',
+  LIVE_VALIDATION_SOURCE_LOCAL_ONLY: '--source works only with --target local. Railway needs an open PR.',
+  LIVE_VALIDATION_SOURCE_PAID_FORBIDDEN: '--source is for free checks only. A paid run needs --pr and a plan made for that PR.',
+  LIVE_VALIDATION_SOURCE_MODE_REQUIRED: '--source needs --plan-only, or --offline-only with or without --rehearse.',
+  LIVE_VALIDATION_SOURCE_PR_BOUND: 'These belong to one specific PR and need --pr: ' + PR_BOUND_PROFILES.join(', ')
+    + ' and the --gaming-version options.',
+  LIVE_VALIDATION_SOURCE_UNAVAILABLE: 'GitHub did not return this commit of pbjustin/Arcanos. Check your connection, and that a SHA is complete and pushed.',
+});
+
 function requireUniversal(condition, code) {
-  if (!condition) throw Object.assign(new Error(code), { code });
+  if (!condition) throw Object.assign(new Error(SOURCE_REFUSALS[code] ?? code), { code });
 }
 
 const errorCode = error => SAFE_CODE.test(error?.code ?? '') ? error.code : 'LIVE_VALIDATION_UNIVERSAL_BLOCKED';
@@ -85,9 +100,23 @@ const isPositiveInteger = value => /^[1-9][0-9]*$/u.test(value ?? '') && Number.
 // standalone version case must only ever authorize its one non-transferable share.
 const semanticEnvelope = id => id === VERSION_CASE ? semanticGamingCaseLimits(id) : LIVE_VALIDATION_SEMANTIC_LIMITS;
 
+/** --source names one commit without a PR. It must never lead to Railway, a key or a paid run. */
+function requireFreeSource(argv) {
+  if (!argv.includes('--source')) return;
+  const valueOf = flag => argv[argv.indexOf(flag) + 1];
+  const uses = (...flags) => flags.some(flag => argv.includes(flag));
+  requireUniversal(valueOf('--source') === 'main' || SHA.test(valueOf('--source')), 'LIVE_VALIDATION_SOURCE_INVALID');
+  requireUniversal(!uses('--pr', '--commit-sha'), 'LIVE_VALIDATION_SOURCE_WITH_PR');
+  requireUniversal(valueOf('--target') === 'local', 'LIVE_VALIDATION_SOURCE_LOCAL_ONLY');
+  requireUniversal(!uses('--authorize-plan', '--local-key-stdin', '--max-spend-micro-usd', '--max-provider-requests'),
+    'LIVE_VALIDATION_SOURCE_PAID_FORBIDDEN');
+  requireUniversal(uses('--offline-only', '--plan-only'), 'LIVE_VALIDATION_SOURCE_MODE_REQUIRED');
+}
+
 export function parseUniversalLiveArguments(argv) {
+  requireFreeSource(argv);
   const args = { domains: [], profiles: [] };
-  const fields = { '--pr': 'prNumber', '--commit-sha': 'commitSha', '--target': 'target', '--domain': 'domains',
+  const fields = { '--pr': 'prNumber', '--source': 'source', '--commit-sha': 'commitSha', '--target': 'target', '--domain': 'domains',
     '--profile': 'profiles', '--candidate-dir': 'candidateDirectory', '--evidence-dir': 'evidenceDirectory',
     '--gaming-case': 'gamingCase', '--gaming-host-key': 'gamingHostKey', '--gaming-run-report': 'gamingRunReport', '--verify-gaming-delivery': 'gamingDelivery',
     '--gaming-version-supplement': 'versionSupplement', '--gaming-version-final': 'versionFinal',
@@ -117,16 +146,18 @@ export function parseUniversalLiveArguments(argv) {
     }
   }
   requireUniversal(!['railway', 'both'].includes(args.target), 'LIVE_VALIDATION_RAILWAY_DEFERRED');
-  requireUniversal(isPositiveInteger(args.prNumber) && args.target === 'local'
+  requireUniversal((args.source || isPositiveInteger(args.prNumber)) && args.target === 'local'
     && (!args.commitSha || SHA.test(args.commitSha)) && (!args.authorization || HASH.test(args.authorization))
     && !(args.offlineOnly && args.planOnly) && !(args.authorization && (args.offlineOnly || args.planOnly))
     && (!args.rehearse || args.offlineOnly) && (!args.localKeyStdin || args.authorization), 'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID');
-  args.prNumber = Number(args.prNumber);
+  args.prNumber = args.source ? null : Number(args.prNumber);
   for (const field of ['domains', 'profiles']) {
     if (typeof args[field] === 'string') args[field] = args[field].split(',');
     requireUniversal(args[field].every(value => /^[a-z][a-z0-9-]*$/u.test(value))
       && new Set(args[field]).size === args[field].length, 'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID');
   }
+  requireUniversal(!args.source || !args.versionSupplement && !args.profiles.some(name => PR_BOUND_PROFILES.includes(name)),
+    'LIVE_VALIDATION_SOURCE_PR_BOUND');
   const semantic = args.profiles.includes(LIVE_VALIDATION_SEMANTIC_PROFILE);
   if (args.profiles.includes(COORDINATED_PROFILE)) {
     const limits = coordinatedLimits(args.gamingCase);
@@ -235,6 +266,24 @@ export async function inspectUniversalPr(github, selection, { includeFiles = tru
     && new Set(files.map(file => file.filename)).size === before.changed_files, 'LIVE_VALIDATION_PR_FILES_INCOMPLETE');
   return { ...exact, baseSha: before.base.sha,
     changedFiles: [...new Set(files.flatMap(file => [file.filename, file.previous_filename].filter(Boolean)))].sort() };
+}
+
+/** Look the commit of --source up once. The result has the shape of a PR, without its number, base and changed files. */
+async function inspectUniversalSource(github, { source, candidateDirectory, domains, profiles }, { signal } = {}) {
+  const main = source === 'main';
+  let commitSha = source;
+  // A prepared checkout proves its own commit, even one that is not pushed yet.
+  if (main || !candidateDirectory) {
+    let found;
+    try { found = await github.get(REPO_API + (main ? '/git/ref/heads/main' : '/git/commits/' + source), { signal }); }
+    catch { /* An unknown commit and an unreachable GitHub get the same explanation below. */ }
+    requireUniversal(!signal?.aborted, 'LIVE_VALIDATION_CANCELLED');
+    commitSha = main ? found?.object?.sha : found?.sha;
+    requireUniversal(SHA.test(commitSha ?? '') && (main || commitSha === source), 'LIVE_VALIDATION_SOURCE_UNAVAILABLE');
+  }
+  // No list of changes can narrow the check. Without a selection it covers every domain.
+  return { prNumber: null, commitSha, baseSha: null, changedFiles: [],
+    ...(domains.length || profiles.length ? {} : { domains: UNIVERSAL_DOMAINS }) };
 }
 
 export function aggregateLiveLimits(executions) {
@@ -739,7 +788,9 @@ function reserveReport(directory) {
 }
 
 function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }, write = writeFileSync) {
-  const markdown = ['# ARCANOS live validation', '', `PR #${report.prNumber} at \`${report.commitSha}\`.`, '',
+  const markdown = ['# ARCANOS live validation', '', report.source
+    ? `No PR was involved. Commit \`${report.commitSha}\`, selected with \`--source ${report.source}\`.`
+    : `PR #${report.prNumber} at \`${report.commitSha}\`.`, '',
     `Target **${report.target}**. Recommendation **${report.mergeRecommendation}**.`, '',
     report.planSha256 ? `Plan SHA-256 \`${report.planSha256}\`.` : 'Approval digest withheld.', '',
     `Aggregate ceiling ${report.envelope.maxSpendMicroUsd} microUSD, ${report.envelope.maxRequests} provider requests, ${report.envelope.maxWorkflows} workflows.`, '',
@@ -824,6 +875,7 @@ function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }, w
 }
 
 export async function runUniversalLiveValidation(argv, dependencies = {}) {
+  requireFreeSource(argv); // Before a hosted profile can be selected.
   // Only a registered hosted profile leaves this path. The parser below still blocks every other Railway request.
   const hostedProfile = selectHostedProfile(argv);
   if (hostedProfile) {
@@ -840,9 +892,11 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID');
   const github = dependencies.github ?? (environment.GITHUB_TOKEN
     ? createLiveValidationGitHubApi({ token: environment.GITHUB_TOKEN }) : publicGitHub());
-  const pr = await inspectUniversalPr(github, args, { signal: dependencies.signal });
+  const pr = await (args.source ? inspectUniversalSource : inspectUniversalPr)(github, args, { signal: dependencies.signal });
   let currentHead = 'UNVERIFIED';
   const assertCurrentHead = async (requestSignal = dependencies.signal) => {
+    // A commit from --source stays fixed for the whole run, also when main moves on.
+    if (args.source) return requireUniversal(!requestSignal?.aborted, 'LIVE_VALIDATION_CANCELLED');
     currentHead = 'UNVERIFIED';
     const signal = dependencies.signal && requestSignal !== dependencies.signal
       ? AbortSignal.any([dependencies.signal, requestSignal]) : requestSignal;
@@ -1140,13 +1194,15 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     : 'The six-workflow allocation has been consumed. This rehearsal cannot authorize another run.');
   if (!offlinePassed) remaining.unshift('Complete the applicable offline checks.');
   if (!selection.documentationOnly && !paidPassed) remaining.unshift('Review failed, pending or unsupported profile and target coverage.');
-  if (currentHead !== 'CURRENT') remaining.unshift('Revalidate acceptance against the current PR head.');
-  const report = { version: 'arcanos-universal-live-validation/v1', prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha,
-    controllerRevision, target: args.target, currentHead, code, domains: selection.domains, documentationOnly: selection.documentationOnly,
+  if (args.source) remaining.unshift('No PR was involved. This result cannot authorize a paid run or support a merge.');
+  else if (currentHead !== 'CURRENT') remaining.unshift('Revalidate acceptance against the current PR head.');
+  const report = { version: 'arcanos-universal-live-validation/v1', ...(args.source ? { source: args.source } : {}),
+    prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha,
+    controllerRevision, target: args.target, currentHead: args.source ? 'NO_PR' : currentHead, code, domains: selection.domains, documentationOnly: selection.documentationOnly,
     ...(allocationConsumed ? { allocationConsumed: true } : {}),
-    planSha256: coordinated && (allocationConsumed || !rehearsed || currentHead !== 'CURRENT') ? null : planSha256,
+    planSha256: args.source || coordinated && (allocationConsumed || !rehearsed || currentHead !== 'CURRENT') ? null : planSha256,
     envelope, offline, executions: results, remaining,
-    mergeRecommendation: currentHead !== 'CURRENT' ? 'WITHHOLD_CURRENT_HEAD_ACCEPTANCE'
+    mergeRecommendation: args.source ? 'NOT_APPLICABLE_NO_PR' : currentHead !== 'CURRENT' ? 'WITHHOLD_CURRENT_HEAD_ACCEPTANCE'
       : rehearsalSupported && offlinePassed && (selection.documentationOnly || paidPassed && !semantic && !swtorOnly)
         ? 'READY_FOR_REQUIRED_REVIEW' : 'ACCEPTANCE_INCOMPLETE' };
   const files = publishReport(report, reportFiles, dependencies.writeReportFile);
@@ -1174,7 +1230,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   process.once('SIGTERM', cancel);
   try {
     const { report, jsonFile, markdownFile, candidateDirectory } = await runUniversalLiveValidation(process.argv.slice(2), { signal: abort.signal });
-    console.log(JSON.stringify({ code: report.code, commitSha: report.commitSha, baseSha: report.baseSha, planSha256: report.planSha256,
+    console.log(JSON.stringify({ code: report.code, source: report.source, commitSha: report.commitSha, baseSha: report.baseSha, planSha256: report.planSha256,
       envelope: report.envelope, jsonFile, markdownFile, candidateDirectory, plans: report.plans, missing: report.missing, inspection: report.inspection, cleanup: report.cleanup,
       runs: report.plans && report.executions.map(({ mode, rehearsal, status, code, directory }) => ({ mode, rehearsal, status, code, directory })) }));
     if (isFailedUniversalReport(report)) process.exitCode = 1;
@@ -1184,7 +1240,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       console.error(JSON.stringify({ status: 'BLOCKED', code, jsonFile: error.jsonFile, markdownFile: error.markdownFile,
         failedFiles: error.failedFiles }));
       if (error.recoveryReport) console.log(JSON.stringify({ status: 'BLOCKED', code, recoveryReport: error.recoveryReport }));
-    } else console.error(JSON.stringify({ status: 'BLOCKED', code }));
+    } else console.error(JSON.stringify({ status: 'BLOCKED', code, message: SOURCE_REFUSALS[code] }));
     process.exitCode = 1;
   }
 }
