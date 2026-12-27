@@ -939,7 +939,8 @@ test('an impatient second signal does not end the cleanup', () => {
     signal.addEventListener('abort', () => { setTimeout(() => reject(signal.reason), 300); });
     setImmediate(() => { for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGINT', 'SIGTERM', 'SIGHUP']) if (!process.emit(name)) process.exit(99); });
   });`);
-  const { GITHUB_TOKEN: _token, ...env } = process.env;
+  // A real GitHub job would be refused before the lookup, so the child must not look like one.
+  const { GITHUB_TOKEN: _token, GITHUB_ACTIONS: _actions, ...env } = process.env;
   const { status, stderr } = spawnSync(process.execPath, ['--import', preload, fileURLToPath(new URL('./validate-live.mjs', import.meta.url)), '--source', 'main', '--suite', 'docs', '--target', 'local'], { encoding: 'utf8', env });
   assert.deepEqual([status, JSON.parse(stderr).status], [1, 'CANCELLED']);
 });
