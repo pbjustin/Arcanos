@@ -93,6 +93,7 @@ test('one verdict tells complete, failed, blocked, cancelled and incomplete chec
     notRun: 0, optionalNotRun: [{ id: 'other-system', code: 'LIVE_VALIDATION_NATIVE_WINDOWS_REQUIRED' }] } });
   assert.deepEqual(verdict(pass, { ...skipped, status: 'FAILED' }), ['FAILED', 'OFFLINE_GATE_FAILED']);
   assert.deepEqual(verdict(skipped), ['INCOMPLETE', 'OFFLINE_INCOMPLETE'], 'only skipped checks prove nothing');
+  assert.deepEqual(verdict({ id: 'install', status: 'PASS', support: true }, skipped), ['INCOMPLETE', 'OFFLINE_INCOMPLETE'], 'and neither does a finished installation');
 });
 
 test('a check that ran no test, ran too long or belongs to another system does not pass', async t => {
@@ -142,6 +143,18 @@ test('a check sees an empty home, no credential and only the services that it as
     assert.ok(Object.values(env).every(value => value !== 'filtered'));
   }
   assert.deepEqual([seen.plain.env.TEST_DATABASE_URL, seen.plain.env.SETTING, seen.database.env.TEST_DATABASE_URL, seen.database.env.SETTING], [undefined, undefined, 'loopback', 'on']);
+});
+
+test('a Python check starts the interpreter that was looked at, and otherwise the one that the operator named', async t => {
+  const repository = temporaryRepository(t);
+  const started = [];
+  const guard = createRevisionGuard({ directory: repository.directory, commitSha: repository.head });
+  const start = extra => runChecks({ checks: [check('python-tests', { runner: 'python', needs: ['python-daemon'] })], candidate: repository.directory, root: repository.directory, commitSha: repository.head, guard,
+    environment: { ...process.env, ARCANOS_VALIDATION_PYTHON: 'named' }, run: async program => { started.push(program); return { status: 'PASS' }; }, ...extra });
+  await start({ resourceEnvironment: () => ({ PYTHON_EXECUTABLE: 'looked-at' }), windowsPython: 'option' });
+  await start({ windowsPython: 'option' });
+  await start({});
+  assert.deepEqual(started, ['looked-at', 'option', 'named']);
 });
 
 test('test counts come from what each runner prints', t => {

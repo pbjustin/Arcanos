@@ -161,9 +161,9 @@ async function startRedisProgram({ redisBin, signal, execute, own }) {
 /** What the two kinds of Python tests import, as CI installs it. Without one of these, a test would fail for a reason that is not its own. */
 const HTTP_MODULES = ['requests', 'jsonschema', 'referencing'];
 const PYTHON_MODULES = { python: HTTP_MODULES,
-  // Outside Windows, every daemon test that needs more than those skips itself.
-  'python-daemon': process.platform !== 'win32' ? HTTP_MODULES : ['pytest', 'pytest_mock', 'requests', 'openai', 'rich', 'tenacity', 'dotenv', 'sentry_sdk', 'jsonschema', 'referencing', 'cryptography', 'prompt_toolkit', 'mss', 'numpy', 'cv2', 'PySide6'] };
-const helpFor = need => PYTHON_MODULES[need] === HTTP_MODULES ? 'Install requests, jsonschema and referencing there' : 'Install daemon-python there with its "dev" extra';
+  // Outside Windows, every daemon test that needs more than these skips itself.
+  'python-daemon': process.platform !== 'win32' ? [...HTTP_MODULES, 'pytest', 'openai', 'rich', 'tenacity'] : ['pytest', 'pytest_mock', 'requests', 'openai', 'rich', 'tenacity', 'dotenv', 'sentry_sdk', 'jsonschema', 'referencing', 'cryptography', 'prompt_toolkit', 'mss', 'numpy', 'cv2', 'PySide6'] };
+const helpFor = need => need === 'python-daemon' && process.platform === 'win32' ? 'Install daemon-python there with its "dev" extra' : `Install ${PYTHON_MODULES[need].join(', ')} there`;
 const PYTHON_PROBE = 'import importlib.util, json, sys; print(json.dumps([sys.version.split()[0], [name for name in sys.argv[1:] if importlib.util.find_spec(name) is None]]))';
 /** Nothing is started here. The interpreter only has to exist and to have the packages, because the checks install nothing. */
 async function checkPython(need, { python = process.platform === 'win32' ? 'python' : 'python3', signal, execute }) {

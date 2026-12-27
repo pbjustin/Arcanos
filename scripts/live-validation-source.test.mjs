@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { temporaryRepository } from './live-validation-checks-testkit.mjs';
-import { checkOutCandidate, createLocalSnapshot, isValidationSource, linkCandidate, resolveHostedSubject, resolveLocalSubject,
+import { checkOutCandidate, createLocalSnapshot, isValidationSource, linkCandidate, resolveHostedSubject, resolveLocalSubject, runGit,
   snapshotExclusion } from './live-validation-source.mjs';
 
 const API = '/repos/pbjustin/Arcanos';
@@ -70,7 +70,8 @@ test('credentials, local data and foreign files stay out of a snapshot and are n
     'certificate.pem': 'CREDENTIAL_FILE', 'local.sqlite': 'LOCAL_DATA', 'nested/settings.local.json': 'LOCAL_DATA', 'large.bin': 'LARGER_THAN_5_MIB' });
   assert.ok(excluded.every(item => !existsSync(path.join(candidate, item.path))));
   for (const [name, reason] of [['.npmrc', 'CREDENTIAL_FILE'], ['home/.aws/config', 'CREDENTIAL_FILE'], ['keys/id_ed25519', 'CREDENTIAL_FILE'], ['a/credentials.json', 'CREDENTIAL_FILE'],
-    ['.ENV.PRODUCTION', 'ENVIRONMENT_FILE'], ['dump.log', 'LOCAL_DATA'], ['src/environment.ts', undefined], ['docs/secrets-policy.md', undefined]]) {
+    ['.ENV.PRODUCTION', 'ENVIRONMENT_FILE'], ['prod.env', 'ENVIRONMENT_FILE'], ['config/railway.env', 'ENVIRONMENT_FILE'], ['.env-production', 'ENVIRONMENT_FILE'], ['aws/credentials', 'CREDENTIAL_FILE'], ['service-account-key.json', 'CREDENTIAL_FILE'],
+    ['dump.log', 'LOCAL_DATA'], ['src/environment.ts', undefined], ['docs/secrets-policy.md', undefined], ['config/env/railway.env.example', undefined], ['src/serviceAccountResolver.ts', undefined]]) {
     assert.equal(snapshotExclusion(name, { isFile: () => true, size: 1 }), reason, name);
   }
 });
@@ -92,6 +93,51 @@ test('a snapshot with a credential in its text is refused, names only the place 
     return true;
   });
   assert.equal(existsSync(candidate), false);
+});
+
+test('a credential is found in every encoding, and also in a file that calls itself binary', t => {
+  const secret = ['sk', 'proj', 'a1B2c3D4'.repeat(6)].join('-');
+  const line = `export const value = '${secret}';\n`;
+  for (const [name, files] of Object.entries({
+    'UTF-16, as Windows PowerShell writes it': { 'notes.txt': Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(line, 'utf16le')]) },
+    'one NUL byte': { 'notes.txt': Buffer.from(`\0${line}`) },
+    'marked as binary': { '.gitattributes': 'notes.txt binary\n', 'notes.txt': line },
+    'the address of a database': { 'notes.txt': `postgresql://user:${'a1B2c3D4'}@db.arcanos-production.com/main\n` }
+  })) {
+    const repository = temporaryRepository(t);
+    repository.write(files);
+    assert.throws(snapshotOf(t, repository).take, error => error.code === 'LIVE_VALIDATION_SNAPSHOT_SECRET_FOUND' && error.detail === 'notes.txt:1', name);
+  }
+});
+
+test('files that change while the snapshot is taken make no mixture', t => {
+  const repository = temporaryRepository(t);
+  repository.write({ 'source.txt': 'first', '.gitattributes': 'source.txt filter=moving\n' });
+  // Git runs this filter each time it reads the file, so the second reading finds another content than the first.
+  repository.git('config', 'filter.moving.clean', `"${process.execPath.replaceAll('\\', '/')}" -e "process.stdin.resume();process.stdin.on('end',()=>process.stdout.write(String(process.hrtime.bigint())))"`);
+  const { candidate, take } = snapshotOf(t, repository);
+  assert.throws(take, { code: 'LIVE_VALIDATION_SNAPSHOT_UNSTABLE' });
+  assert.equal(existsSync(candidate), false);
+});
+
+test('a directory that is already there is refused and stays as it is', t => {
+  const repository = temporaryRepository(t);
+  const { candidate, take } = snapshotOf(t, repository);
+  mkdirSync(candidate);
+  writeFileSync(path.join(candidate, 'important.txt'), 'kept');
+  assert.throws(take, { code: 'LIVE_VALIDATION_REPORT_DESTINATION_OCCUPIED' });
+  assert.equal(readFileSync(path.join(candidate, 'important.txt'), 'utf8'), 'kept');
+});
+
+test('no credential of this process reaches Git or a filter that Git starts', t => {
+  const repository = temporaryRepository(t);
+  const names = ['OPENAI_API_KEY', 'GITHUB_TOKEN', 'DATABASE_URL', 'GIT_DIR'];
+  const before = names.map(name => process.env[name]);
+  t.after(() => names.forEach((name, index) => { if (before[index] === undefined) delete process.env[name]; else process.env[name] = before[index]; }));
+  for (const name of names) process.env[name] = 'visible';
+  // An alias that starts with "!" is a shell command, so it shows what Git hands on.
+  const seen = runGit(repository.directory, ['-c', 'alias.show-environment=!env', 'show-environment']);
+  assert.ok(/^PATH=/imu.test(seen) && !/visible/u.test(seen));
 });
 
 test('an unfinished merge has no single content to check', t => {

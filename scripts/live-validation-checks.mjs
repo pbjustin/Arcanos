@@ -220,7 +220,7 @@ export async function runChecks({ checks, candidate, root, commitSha, environmen
       const args = [...check.args, ...(jest.length && check.runner === 'npm' ? ['--'] : []), ...jest];
       const invocation = check.runner === 'node' ? [process.execPath, args]
         : check.runner === 'npm' ? npmInvocation(args, environment)
-          : [check.runner === 'python' ? windowsPython ?? environment.ARCANOS_VALIDATION_PYTHON ?? 'python' : check.runner, args];
+          : [check.runner === 'python' ? env.PYTHON_EXECUTABLE ?? windowsPython ?? environment.ARCANOS_VALIDATION_PYTHON ?? 'python' : check.runner, args];
       const { observation, output, ...result } = await run(...invocation, { cwd, env,
         signal: limit && signal ? AbortSignal.any([signal, limit]) : limit ?? signal,
         captureJson: check.evidence === 'backend-evaluation', ...(check.tests && check.tests !== 'jest' ? { captureOutput: true } : {}) });
@@ -276,14 +276,18 @@ export function summarizeChecks(checks) {
   return { ...count, optionalNotRun };
 }
 
-/** The one verdict on a list of checks. Everything mandatory has to pass, and an optional check only may be absent. */
+/**
+ * The one verdict on a list of checks. Everything mandatory has to pass, and an optional check only may be absent.
+ * `support` marks steps such as an installation, which are necessary and prove nothing by themselves.
+ */
 export function verdictOfChecks(checks) {
   const summary = summarizeChecks(checks);
+  const proven = checks.some(({ status, support }) => status === 'PASS' && !support);
   const [status, code] = checks.some(({ status: state, code: reason }) => state === 'INVALIDATED' || reason === CANDIDATE_CHANGED) ? ['BLOCKED', CANDIDATE_CHANGED]
     : summary.cancelled ? ['CANCELLED', CANCELLED]
       : summary.failed ? ['FAILED', 'LIVE_VALIDATION_OFFLINE_GATE_FAILED']
         : summary.blocked ? ['BLOCKED', 'LIVE_VALIDATION_OFFLINE_GATE_BLOCKED']
-          : summary.notRun || !summary.passed ? ['INCOMPLETE', 'LIVE_VALIDATION_OFFLINE_INCOMPLETE']
+          : summary.notRun || !proven ? ['INCOMPLETE', 'LIVE_VALIDATION_OFFLINE_INCOMPLETE']
             : ['PASS', 'LIVE_VALIDATION_OFFLINE_COMPLETE'];
   return { status, code, checks: summary };
 }

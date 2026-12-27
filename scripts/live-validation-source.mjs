@@ -23,10 +23,10 @@ function requireSource(condition, code, detail) {
 
 /** Files that belong to this computer or could hold a credential. Git already leaves out everything that is ignored. */
 const PRIVATE_PATHS = [
-  [/(?:^|\/)\.env(?:\.(?!example$)[^/]*)?$/iu, 'ENVIRONMENT_FILE'],
+  [/(?:^|\/)(?:\.env(?:[._-][^/]*)?|[^/]+\.env(?:\.[^/]*)?)(?<!\.example)$/iu, 'ENVIRONMENT_FILE'],
   [/(?:^|\/)(?:\.npmrc|\.netrc|\.pgpass|\.pypirc|\.git-credentials|\.envrc)$/iu, 'CREDENTIAL_FILE'],
   [/(?:^|\/)\.(?:aws|ssh|gnupg|azure|kube)\//iu, 'CREDENTIAL_FILE'],
-  [/(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|(?:credentials?|secrets?|service[-_]?account[^/]*)\.(?:json|ya?ml|txt|toml|ini))$/iu, 'CREDENTIAL_FILE'],
+  [/(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|(?:credentials?|secrets?)(?:\.(?:json|ya?ml|txt|toml|ini))?|service[-_]?account[^/]*\.(?:json|ya?ml|txt|toml|ini))$/iu, 'CREDENTIAL_FILE'],
   [/\.(?:pem|key|p12|pfx|jks|keystore|kdbx|ppk|asc|gpg)$/iu, 'CREDENTIAL_FILE'],
   [/\.(?:sqlite3?|db|dump|bak|rdb|aof|log|zip|tar|t?gz|7z|rar|dmp)$/iu, 'LOCAL_DATA'],
   [/(?:^|\/)(?:settings\.local\.json|node_modules\/.*|\.venv\/.*|local_artifacts\/.*)$/iu, 'LOCAL_DATA']
@@ -149,6 +149,8 @@ function changedPaths(root) {
  * refused snapshot leaves nothing behind, because its objects could hold what it was refused for.
  */
 export function createLocalSnapshot({ root, candidate }) {
+  // Whatever is already there belongs to somebody, so it is never cleaned up here.
+  requireSource(!existsSync(candidate), 'LIVE_VALIDATION_REPORT_DESTINATION_OCCUPIED');
   try { return takeSnapshot({ root, candidate }); } catch (error) {
     rmSync(candidate, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     throw error;
@@ -176,7 +178,9 @@ function takeSnapshot({ root, candidate }) {
     return runGit(root, ['write-tree'], { env });
   };
   const treeSha = writeTree();
-  const leaks = parseAddedLines(runGit(root, ['diff', '--cached', '--unified=0', '--no-color', '--no-ext-diff', 'HEAD'], { env })).filter(line => scanLineForSecretLeaks(line).length > 0);
+  // Every file is read as text, whatever it calls itself. PowerShell writes UTF-16, which has a NUL after each ordinary character.
+  const added = runGit(root, ['diff', '--cached', '--text', '--unified=0', '--no-color', '--no-ext-diff', 'HEAD'], { env, encoding: 'buffer' }).toString('utf8').replaceAll('\0', '');
+  const leaks = parseAddedLines(added).filter(line => scanLineForSecretLeaks(line).length > 0);
   // Name the place, never the text.
   requireSource(leaks.length === 0, 'LIVE_VALIDATION_SNAPSHOT_SECRET_FOUND', leaks.slice(0, 5).map(line => `${line.file}:${line.line}`).join(', '));
   // A file that was saved in the meantime would make a mixture that nobody ever had on disk.

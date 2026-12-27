@@ -10,7 +10,8 @@ const EXPLANATIONS = Object.freeze({
   LIVE_VALIDATION_SOURCE_PR_BOUND: 'These belong to one specific PR and need --pr: gaming-coordinated-1631, core-context-preservation, core-context-diagnostic, '
     + 'core-replacement-authority and the --gaming-version options.',
   LIVE_VALIDATION_SOURCE_UNAVAILABLE: 'GitHub did not return this commit of pbjustin/Arcanos. Check your connection, and that a SHA is complete and pushed.',
-  LIVE_VALIDATION_SOURCE_FOREIGN: 'GitHub knows this commit, but neither main nor a branch of pbjustin/Arcanos contains it. It can come from a fork, so it is not run.',
+  LIVE_VALIDATION_SOURCE_FOREIGN: 'GitHub knows this commit, but it is neither in main nor the newest one of a branch of pbjustin/Arcanos. It can come from a fork, so it is not run. '
+    + 'If it is an older commit of a branch, check it out here and use --source commit.',
   LIVE_VALIDATION_SOURCE_NOT_ON_GITHUB: 'Railway builds a commit from GitHub, so uncommitted or unpushed work stays on this computer. Use --target local, or commit and push first.',
   LIVE_VALIDATION_SNAPSHOT_CONFLICTED: 'The checkout has an unfinished merge. Resolve it first, because its files have no single content.',
   LIVE_VALIDATION_SNAPSHOT_SECRET_FOUND: 'A changed file contains what looks like a credential, so no copy was made. Remove it, or mark it as an example.',
@@ -30,7 +31,9 @@ const EXPLANATIONS = Object.freeze({
   LIVE_VALIDATION_OFFLINE_INCOMPLETE: 'At least one mandatory check did not run, so the result is incomplete.',
   LIVE_VALIDATION_REHEARSAL_FAILED: 'The checks passed, but a rehearsal did not.',
   LIVE_VALIDATION_EXECUTION_FAILED: 'The paid run ended, but at least one profile did not pass.',
-  LIVE_VALIDATION_EXECUTION_INCOMPLETE: 'A profile that you selected cannot run here. The report names the reason.',
+  LIVE_VALIDATION_EXECUTION_INCOMPLETE: 'A domain or profile that you selected did not run. The report names the reason.',
+  LIVE_VALIDATION_LOCAL_BUILD_MISMATCH: 'The files of --candidate-dir are not exactly the selected commit and its own build. Check it out with core.autocrlf=false and build it with RAILWAY_GIT_COMMIT_SHA set to its commit, or leave the option out.',
+  LIVE_VALIDATION_REPORT_DESTINATION_OCCUPIED: 'The evidence directory already contains a result or a candidate. Nothing in it was changed. Name another one with --evidence-dir.',
   LIVE_VALIDATION_RESOURCE_CLEANUP_FAILED: 'A disposable service could not be proven stopped. The report names it.',
   LIVE_VALIDATION_CANCELLED: 'The run was cancelled.'
 });

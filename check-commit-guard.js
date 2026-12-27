@@ -47,6 +47,8 @@ const SECRET_LITERAL_PATTERNS = [
   { label: 'OpenAI key', regex: /\bsk-[a-zA-Z0-9]{20,}\b/ },
   // Current keys name their kind first, such as sk-proj- or sk-ant-api03-, and may contain more dashes.
   { label: 'provider key', regex: /\bsk-(?:proj|svcacct|admin|ant)-[a-zA-Z0-9_-]{20,}/ },
+  // The address of a service with its password. Hosts that only one computer or one private network knows are left out.
+  { label: 'address with a password', regex: /\b(?:postgres(?:ql)?|rediss?|mysql|mariadb|mongodb(?:\+srv)?|amqps?):\/\/[^\s:@/'"`$<{]*:[^\s@/'"`$<{]{8,}@(?!localhost|127\.|10\.|\[|[^\s:/'"`]*\.(?:internal|invalid|example|test|local|localhost)\b)[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/i },
   { label: 'private key', regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
   { label: 'Bearer token', regex: /\bBearer\s+[a-zA-Z0-9._-]{20,}\b/i },
   { label: 'JWT token', regex: /\beyJ[a-zA-Z0-9_-]{8,}\.[a-zA-Z0-9_-]{8,}\.[a-zA-Z0-9_-]{8,}\b/ },

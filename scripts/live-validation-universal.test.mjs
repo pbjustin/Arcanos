@@ -841,6 +841,67 @@ test('the guide describes every suite as the catalog has it', async () => {
   }
 });
 
+test('a prepared checkout has to prove that its compiled files belong to the selected commit', async t => {
+  const f = fixture(t, undefined, ['--source', head]);
+  f.dependencies.createManifest = () => { throw Object.assign(new Error('another build'), { code: 'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH' }); };
+  const ran = [];
+  const { runProcess: gate } = f.dependencies;
+  f.dependencies.runProcess = async (...call) => { ran.push(call[1]); return gate(...call); };
+  for (const selection of [['--suite', 'startup-fast'], ['--domain', 'tutor'], ['--profile', 'core-regression']]) {
+    const stale = await f.run(selection);
+    assertOneVerdict(stale, 'BLOCKED', 'LOCAL_BUILD_MISMATCH');
+    assert.equal(stale.report.offline.find(check => check.id === 'candidate-build-receipt').status, 'BLOCKED');
+  }
+  assert.deepEqual(ran, [], 'nothing runs with the output of another commit');
+  // A check that needs no compiled file, and a suite that builds by itself, do not depend on it.
+  assertOneVerdict(await f.run(['--suite', 'docs']), 'PASS', 'OFFLINE_COMPLETE');
+  assertOneVerdict(await f.run(['--suite', 'build']), 'PASS', 'OFFLINE_COMPLETE');
+});
+
+test('an evidence directory that is already in use is refused, and nothing in it is touched', async t => {
+  const repository = temporaryRepository(t, { 'docs/guide.md': 'text', 'package.json': '{}' });
+  const evidence = mkdtempSync(path.join(tmpdir(), 'arcanos-universal-fixture-'));
+  t.after(() => rmSync(evidence, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const forbidden = () => assert.fail('a refused directory needs no network and no command');
+  for (const [source, name, mode] of [['local', 'candidate', []], ['local', 'snapshot', ['--plan-only']], ['commit', 'candidate', []]]) {
+    const directory = path.join(evidence, source + name);
+    mkdirSync(path.join(directory, name), { recursive: true });
+    writeFileSync(path.join(directory, name, 'important.txt'), 'kept');
+    const run = runUniversalLiveValidation(['--source', source, '--suite', 'docs', '--target', 'local', '--evidence-dir', directory, ...mode],
+      { repositoryRoot: repository.directory, environment: { PATH: process.env.PATH }, github: { get: forbidden }, runProcess: forbidden });
+    if (source === 'local') await assert.rejects(run, { code: 'LIVE_VALIDATION_REPORT_DESTINATION_OCCUPIED' });
+    else assertOneVerdict(await run, 'FAILED', 'REPORT_DESTINATION_OCCUPIED');
+    assert.equal(readFileSync(path.join(directory, name, 'important.txt'), 'utf8'), 'kept');
+  }
+});
+
+test('a named module that a documentation PR leaves out is missing from the result', async t => {
+  const f = fixture(t, ['docs/API.md']);
+  assertOneVerdict(await f.run(['--offline-only']), 'PASS', 'OFFLINE_COMPLETE');
+  const named = await f.run(['--offline-only', '--domain', 'tutor']);
+  assertOneVerdict(named, 'INCOMPLETE', 'EXECUTION_INCOMPLETE');
+  assert.equal(named.report.mergeRecommendation, 'ACCEPTANCE_INCOMPLETE');
+  assert.ok(named.report.remaining.some(item => /named domains and profiles did not run/u.test(item)));
+  assertOneVerdict(await f.run(['--plan-only', '--domain', 'tutor']), 'PLANNED', 'PLAN_READY');
+});
+
+test('the production start is compared with the tracked settings, and a broken file costs only the comparison', async t => {
+  const f = fixture(t, undefined, ['--source', head]);
+  const candidate = path.join(f.directory, 'candidate');
+  const railway = readFileSync(new URL('../railway.json', import.meta.url), 'utf8');
+  writeFileSync(path.join(candidate, 'package.json'), JSON.stringify({ engines: { node: process.versions.node } }));
+  writeFileSync(path.join(candidate, 'railway.json'), railway);
+  const compared = await f.run(['--suite', 'startup']);
+  assertOneVerdict(compared, 'PASS', 'OFFLINE_COMPLETE');
+  const statusOf = Object.fromEntries(compared.report.parity.rows.map(row => [row.setting, row.status]));
+  assert.deepEqual([statusOf['deploy.startCommand'], statusOf.DATABASE_URL, statusOf['build.command'], compared.report.parity.productionRead], ['SAME', 'NOT_VERIFIED', 'NOT_VERIFIED', false]);
+  assert.match(readFileSync(compared.markdownFile, 'utf8'), /^## Compared with production$[\s\S]*That is no proof of parity\./mu);
+  writeFileSync(path.join(candidate, 'railway.json'), railway + ',');
+  const broken = await f.run(['--suite', 'startup']);
+  assertOneVerdict(broken, 'PASS', 'OFFLINE_COMPLETE');
+  assert.equal(broken.report.parity, undefined);
+});
+
 test('checks that need a service get a disposable one, and it is stopped after success, failure and cancellation', async t => {
   const f = fixture(t, undefined, ['--source', head]);
   const events = [];
@@ -869,6 +930,17 @@ test('checks that need a service get a disposable one, and it is stopped after s
   const missing = await run();
   assertOneVerdict(missing, 'INCOMPLETE', 'OFFLINE_INCOMPLETE');
   assert.match(readFileSync(missing.markdownFile, 'utf8'), /\*\*UNAVAILABLE\*\*\. It needs a disposable PostgreSQL 18\./u);
+});
+
+test('an impatient second signal does not end the cleanup', () => {
+  // The lookup never ends by itself. Once it has begun, every signal arrives twice, and the end of the run takes a moment.
+  const preload = 'data:text/javascript,' + encodeURIComponent(`globalThis.fetch = (_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => { setTimeout(() => reject(signal.reason), 300); });
+    setImmediate(() => { for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGINT', 'SIGTERM', 'SIGHUP']) if (!process.emit(name)) process.exit(99); });
+  });`);
+  const { GITHUB_TOKEN: _token, ...env } = process.env;
+  const { status, stderr } = spawnSync(process.execPath, ['--import', preload, fileURLToPath(new URL('./validate-live.mjs', import.meta.url)), '--source', 'main', '--suite', 'docs', '--target', 'local'], { encoding: 'utf8', env });
+  assert.deepEqual([status, JSON.parse(stderr).status], [1, 'CANCELLED']);
 });
 
 test('a cancelled --source run never reports complete checks', async t => {

@@ -343,6 +343,7 @@ async function prepareCandidate({ pr, directory, environment, signal, documentat
     ['-C', candidate, 'fetch', '--depth=1', '--no-tags', 'origin', pr.commitSha],
     ['-C', candidate, '-c', 'core.autocrlf=false', 'checkout', '--no-overwrite-ignore', '--detach', pr.commitSha],
   ];
+  requireUniversal(pr.snapshot || !existsSync(candidate), 'LIVE_VALIDATION_REPORT_DESTINATION_OCCUPIED');
   if (pr.local && !pr.snapshot) {
     try { linkCandidate({ root, candidate }); checkOutCandidate(candidate, pr.commitSha); }
     catch { requireUniversal(false, 'LIVE_VALIDATION_CANDIDATE_PREPARATION_FAILED'); }
@@ -369,7 +370,7 @@ async function prepareCandidate({ pr, directory, environment, signal, documentat
       for (const [id, args] of steps) {
         const result = await run(...npmInvocation(args, environment), { cwd: candidate, env: npmEnv, signal });
         const changed = guard && !guard.unchanged();
-        evidence.push({ id, ...result, ...(changed ? { status: 'INVALIDATED', code: CANDIDATE_CHANGED } : result.cancelled ? { status: 'CANCELLED' } : {}) });
+        evidence.push({ id, support: true, ...result, ...(changed ? { status: 'INVALIDATED', code: CANDIDATE_CHANGED } : result.cancelled ? { status: 'CANCELLED' } : {}) });
         retainScratch = result.code === PROCESS_TREE_STOP_FAILED;
         const code = retainScratch ? PROCESS_TREE_STOP_FAILED : changed ? CANDIDATE_CHANGED : result.cancelled ? CANCELLED : 'LIVE_VALIDATION_CANDIDATE_PREPARATION_FAILED';
         // The failed step is the evidence that somebody needs who has changed a dependency or the build.
@@ -425,16 +426,21 @@ async function runSelectedChecks({ gates, candidate, root, commitSha, environmen
   }
   if (groups.length) {
     const clean = services.every(service => !service.cleanupFailures);
-    offline.push({ id: 'services-cleanup', status: clean ? 'PASS' : 'BLOCKED', ...(clean ? {} : { code: 'LIVE_VALIDATION_RESOURCE_CLEANUP_FAILED' }) });
+    offline.push({ id: 'services-cleanup', support: true, status: clean ? 'PASS' : 'BLOCKED', ...(clean ? {} : { code: 'LIVE_VALIDATION_RESOURCE_CLEANUP_FAILED' }) });
   }
   return { offline, services };
 }
 
 /** Only the check of the production start runs both roles here. Its settings are compared with the tracked ones of the same commit. */
 function compareStartup(candidate, offline) {
+  const passed = id => offline.some(check => check.id === id && check.status === 'PASS');
   if (!candidate || !offline.some(check => check.id === STARTUP_CHECK && check.status !== 'NOT_RUN')) return undefined;
   const read = name => readFileSync(path.join(candidate, name), 'utf8');
-  return compareWithProduction(readProductionExpectations(read), startupCheckSettings(read, { buildCommand: 'npm ci --include=dev --no-audit --no-fund && npm run build' }));
+  // A prepared checkout was built by somebody else, so nothing is known about its command.
+  const built = passed('candidate-install') && (passed('candidate-build') || passed('build'));
+  try {
+    return compareWithProduction(readProductionExpectations(read), startupCheckSettings(read, built ? { buildCommand: 'npm ci --include=dev --no-audit --no-fund && npm run build' } : {}));
+  } catch { return undefined; } // The commit has an unreadable railway.json. Its own checks have already said so.
 }
 
 /** The Node.js that ran everything here, and the one that the repository asks for. Another version can change a result. */
@@ -816,12 +822,13 @@ function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }, w
  * The one verdict that the JSON report, the Markdown report, the console line and the exit code share. A run that was
  * stopped, changed or left incomplete never reads like a finished one.
  */
-function verdictOfRun({ mode, rehearse, integrity, stopCode, offlineVerdict, jobs, cancelled }) {
+function verdictOfRun({ mode, rehearse, integrity, stopCode, offlineVerdict, jobs, cancelled, leftOut }) {
   const verdict = (status, code) => ({ status, code });
   if (integrity === 'CHANGED') return verdict('BLOCKED', CANDIDATE_CHANGED);
   if (stopCode) return verdict(cancelled || stopCode === CANCELLED ? 'CANCELLED' : offlineVerdict.checks.failed ? 'FAILED' : 'BLOCKED', stopCode);
   if (mode === 'plan') return verdict('PLANNED', 'LIVE_VALIDATION_PLAN_READY');
   if (offlineVerdict.status !== 'PASS') return verdict(offlineVerdict.status, offlineVerdict.code);
+  if (leftOut) return verdict('INCOMPLETE', 'LIVE_VALIDATION_EXECUTION_INCOMPLETE');
   if (mode === 'paid' || rehearse) {
     const open = jobs.filter(job => job.planned && job.status !== (mode === 'paid' ? 'PASS' : 'REHEARSED'));
     if (open.length) {
@@ -930,6 +937,15 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   }
   const selection = select();
   if (candidate && !guard) protect(candidate);
+  const createManifest = dependencies.createManifest ?? readLocalArtifact;
+  // Git ignores compiled output, so a prepared checkout has to prove with its build receipt that it was built from this commit.
+  if (args.candidateDirectory && (args.offlineOnly || args.authorization) && needsOf(selection).includes('build')) {
+    try { createManifest(candidate, pr.commitSha); } catch (error) {
+      preparationCode = checkCode(error, 'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH');
+      preparation.push({ id: 'candidate-build-receipt', status: 'BLOCKED', code: preparationCode });
+      candidate = undefined;
+    }
+  }
   if (guard?.treeSha) pr.treeSha = guard.treeSha;
   const readLocalFile = process.platform === 'win32'
     ? (file, checkout) => {
@@ -949,7 +965,6 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   requireUniversal(args.captureGamingFailures === baseTarget?.captureGamingFailures,
     'LIVE_VALIDATION_GAMING_FAILURE_CAPTURE_NOT_AUTHORIZED');
   const offlineRequested = args.offlineOnly || !!args.authorization;
-  const createManifest = dependencies.createManifest ?? readLocalArtifact;
   const { offline, services } = offlineRequested
     ? await runSelectedChecks({ gates: selection.offlineGates, candidate, root, commitSha: pr.commitSha, environment, guard, args, directory,
       signal: dependencies.signal, run: dependencies.runProcess, startResources: dependencies.startResources })
@@ -1183,7 +1198,9 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   const integrity = !guard ? 'NOT_CHECKED_OUT' : guard.unchanged() ? 'UNCHANGED' : 'CHANGED';
   const chosen = results.map((job, index) => ({ status: job.status, reason: job.reason, planned: isPlanned[index],
     named: args.profiles.includes(job.profile) || args.domains.includes(job.domain) }));
-  const { status, code } = verdictOfRun({ mode, rehearse: args.rehearse, integrity, stopCode, offlineVerdict, jobs: chosen, cancelled: dependencies.signal?.aborted });
+  // A PR that changes documentation only gets the checks for that, also if somebody has named a module.
+  const leftOut = selection.documentationOnly && args.domains.length + args.profiles.length > 0;
+  const { status, code } = verdictOfRun({ mode, rehearse: args.rehearse, integrity, stopCode, offlineVerdict, jobs: chosen, cancelled: dependencies.signal?.aborted, leftOut });
   const offlinePassed = offlineRequested && offlineVerdict.status === 'PASS' && integrity !== 'CHANGED';
   const paidPassed = results.some(job => job.receipt) && results.every(job => job.status === 'PASS'
     || job.status === 'NOT_SUPPORTED' && job.reason === 'PROVIDER_FREE_PROFILE_ONLY');
@@ -1203,7 +1220,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     ? 'The SWTOR Ventures allocation has been consumed. This rehearsal cannot authorize another run.'
     : 'The six-workflow allocation has been consumed. This rehearsal cannot authorize another run.');
   if (!offlinePassed) remaining.unshift('Complete the applicable offline checks.');
-  if (selection.documentationOnly && (args.domains.length || args.profiles.length)) {
+  if (leftOut) {
     remaining.unshift('This PR changes documentation only, so the named domains and profiles did not run. Name a suite to run one anyway.');
   }
   if (selection.suites) remaining.unshift('Only the named suites ran. They are provider-free, so they are not live acceptance of any AI module.');
@@ -1238,7 +1255,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     executions: results, remaining,
     mergeRecommendation: args.source ? 'NOT_APPLICABLE_NO_PR' : currentHead !== 'CURRENT' ? 'WITHHOLD_CURRENT_HEAD_ACCEPTANCE'
       : selection.suites ? 'NOT_APPLICABLE_SUITES_ONLY'
-        : rehearsalSupported && offlinePassed && (selection.documentationOnly || paidPassed && !semantic && !swtorOnly)
+        : rehearsalSupported && offlinePassed && !leftOut && (selection.documentationOnly || paidPassed && !semantic && !swtorOnly)
           ? 'READY_FOR_REQUIRED_REVIEW' : 'ACCEPTANCE_INCOMPLETE' };
   const files = publishReport(report, reportFiles, dependencies.writeReportFile);
   if (semantic && hostKeyDigest && paidPassed && offlinePassed && currentHead === 'CURRENT' && code === 'LIVE_VALIDATION_EXECUTION_COMPLETE') {
@@ -1267,7 +1284,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const abort = new AbortController();
   const cancel = () => abort.abort();
   // The last one is a closed terminal window. Windows then leaves a few seconds, which is enough to stop the services.
-  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(name, cancel);
+  // Each signal is caught every time, because an impatient second one would otherwise end the cleanup.
+  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, cancel);
   try {
     const result = await runUniversalLiveValidation(process.argv.slice(2), { signal: abort.signal });
     console.log(JSON.stringify(universalSummary(result)));

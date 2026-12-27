@@ -51,6 +51,8 @@ test('only the needed services start, on loopback, from pinned images, and stop(
   }
   assert.deepEqual(services.describe.map(({ id, via, address }) => [id, via, address]), [['postgres', 'container', '127.0.0.1'], ['postgres-sessions', 'container', '127.0.0.1'], ['redis', 'container', '127.0.0.1']]);
   const starts = engine.calls.filter(call => call.args[0] === 'run');
+  // Nobody may be left to stop a container, so each one ends by itself.
+  assert.ok(starts.length > 0 && starts.every(call => call.args.join(' ').includes(' timeout -s INT 7200 ')));
   assert.equal(starts.length, 3);
   for (const { args, env } of starts) {
     assert.match(args[args.indexOf('--publish') + 1], /^127\.0\.0\.1::\d+$/u);
@@ -174,12 +176,12 @@ test('a need that cannot be met says why, and names the way out', () => withDire
 
   assert.match(await reasonFor({ needs: ['python'], python: 'some-python', execute: say('["3.11.7", ["pytest", "requests"]]') }), /Python 3\.11\.7 \(some-python\) lacks pytest, requests\..*--windows-python/u);
   assert.match(await reasonFor({ needs: ['python'], python: path.join(directory, 'no-python') }), /is no working Python/u);
-  // The HTTP tests need three packages. Only the daemon's own tests on Windows need its desktop packages as well.
+  // The HTTP tests need three packages. The daemon's own tests need more, and on Windows its desktop packages as well.
   const asked = []; const interpreter = async (program, args) => { asked.push(args.slice(2)); return { stdout: '["3.12.1", []]' }; };
   const usable = await startValidationResources({ needs: ['python', 'python-daemon'], directory, python: 'some-python', execute: interpreter });
   assert.deepEqual(asked[0], ['requests', 'jsonschema', 'referencing']);
-  if (process.platform === 'win32') for (const name of ['pytest', 'openai', 'PySide6', ...asked[0]]) assert.ok(asked[1].includes(name), name);
-  else assert.deepEqual(asked[1], asked[0]);
+  for (const name of ['pytest', 'openai', 'rich', 'tenacity', ...asked[0]]) assert.ok(asked[1].includes(name), name);
+  assert.equal(asked[1].includes('PySide6'), process.platform === 'win32');
   assert.deepEqual(usable.describe, ['python', 'python-daemon'].map(id => ({ id, via: 'interpreter', version: '3.12.1' })));
   for (const need of ['python', 'python-daemon']) assert.deepEqual(usable.environmentFor({ needs: [need] }), { PYTHON_EXECUTABLE: 'some-python', PYTHON: 'some-python' });
   assert.match(await reasonFor({ needs: ['python-daemon'], python: 'some-python', execute: say('["3.12.1", ["PySide6"]]') }), process.platform === 'win32' ? /lacks PySide6\. Install daemon-python there with its "dev" extra/u : /lacks PySide6\. Install requests/u);
