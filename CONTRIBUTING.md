@@ -116,6 +116,11 @@ every integration test offline.
   build/coverage output and omits daemon pytest, standalone runtime tests, and
   many standalone script-test families. `npm run test:all:stacks` adds daemon
   pytest to root Jest but still omits the standalone runtime and script families.
+- `npm run validate:live -- --suite <name> --source local --target local` runs the
+  existing checks of one area on an isolated snapshot of uncommitted work, with the
+  disposable PostgreSQL and Redis that they need, and writes one report. See
+  [suites](docs/LIVE_VALIDATION.md#what-is-checked). It adds no check of its own to
+  this matrix, and it replaces none of the required CI checks.
 - PostgreSQL/real Redis tests require explicitly disposable targets and can
   create/drop schemas or clear data. Consult `.github/workflows/ci-cd.yml`,
   `jest.phase2e-pg18.config.js`, and `tests/postgres-ci-truth-contract.test.js` for
