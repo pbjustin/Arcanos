@@ -88,17 +88,21 @@ const HUMAN_CONTENT_MARKERS = [
   '### Narrative Output',
 ];
 
-// Preamble patterns: remove "Understood. Here is your..." style intros
+// Preamble patterns: remove "Understood. Here is your..." style intros.
+// Only plain lowercase words form a removable lead. A name, a quotation or another
+// clause before the delimiter belongs to the answer. "One-sentence" and "10:30" hold no delimiter.
+const PLAIN_LEAD = String.raw`(?:\s+[\p{Ll}\d][\p{Ll}\d:'’-]*(?<!:)){0,8}\s*(?::(?=\s)|—|\s[-–](?=\s))\s*`;
 const PREAMBLE_PATTERNS: RegExp[] = [
-  /^understood\.?\s*/i,
-  /^here is (?:your|the|my)\b.*?(?::|—|-)\s*/i,
+  /^understood(?:[.!]\s*|\s*[,;:—–-]\s*)/i,
+  new RegExp('^[Hh]ere is (?:your|the|my)' + PLAIN_LEAD, 'u'),
 ];
-const BASED_ON_PREAMBLE = /^based on\b.*?(?::|—|-)\s*/i;
+const BASED_ON_PREAMBLE = new RegExp('^[Bb]ased on' + PLAIN_LEAD, 'u');
 
 // Intent detection keywords
 const INTENT_KEYWORDS: Record<Intent, RegExp[]> = {
+  // Only a message that is nothing but a greeting. A request after "Hi" is a request.
   greeting: [
-    /^(hi|hello|hey|sup|yo|what'?s up|howdy|good (morning|afternoon|evening))\b/i,
+    /^(?:hi|hello|hey|sup|yo|what['’]?s up|howdy|good (?:morning|afternoon|evening))(?:[\s,]{1,5}[\p{L}'’-]{1,30})?[\s\p{P}\p{S}]{0,20}$/iu,
   ],
   fact: [
     /\b(what is|who is|when did|where is|how many|how much|define|what are)\b/i,
@@ -127,7 +131,8 @@ export class MidLayerTranslator {
   static translate(output: SystemOutput, intent?: Intent, { preserveCoreResponse = false } = {}): string {
     const resolvedIntent = intent ?? this.detectIntent(output.raw);
     let text = this.stripSystemContent(output.raw, preserveCoreResponse);
-    text = this.stripPreamble(text, preserveCoreResponse);
+    // An answer that is only a lead, such as "Understood.", is still the answer.
+    text = this.stripPreamble(text, preserveCoreResponse) || text;
 
     // Step 5: If stripping removed everything, the output was pure system junk.
     // Return a natural fallback rather than an empty string.
@@ -303,11 +308,13 @@ export class MidLayerTranslator {
       .replace(/\byou are\b/g, "you're")
       .replace(/\bThey are\b/g, "They're")
       .replace(/\bthey are\b/g, "they're")
+      // Remove a filler with its punctuation, and only where its sentence goes on.
       .replace(
-        /\b(certainly,?|it is important to note that|in conclusion,?|as an ai,?|as a language model,?)\b/gi,
+        /^certainly!\s+|\b(?:certainly|it is important to note that|in conclusion|as an ai|as a language model)\b,?(?=[^.!?\n\p{L}\p{N}]*[\p{L}\p{N}])/gimu,
         ''
       )
-      .replace(/\s{2,}/g, ' ')
+      // Line breaks separate list items and paragraphs. Never join them.
+      .replace(/[^\S\r\n]{2,}/g, ' ')
       .trim();
   }
 
@@ -316,11 +323,6 @@ export class MidLayerTranslator {
    */
   private static finalize(text: string, intent: Intent): string {
     if (!text) return '';
-
-    if (intent === 'fact' && text.length >= 200) {
-      const paragraphs = text.split('\n\n').filter(p => p.trim().length > 0);
-      return this.capitalize(paragraphs[0] ?? text);
-    }
 
     if (intent === 'code') {
       return text; // preserve formatting exactly
