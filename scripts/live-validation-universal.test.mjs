@@ -6,8 +6,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { aggregateLiveLimits, inspectUniversalPr, parseUniversalLiveArguments, runProcess, runUniversalLiveValidation } from './validate-live.mjs';
+import { aggregateLiveLimits, inspectUniversalPr, isFailedUniversalReport, parseUniversalLiveArguments, runProcess, runUniversalLiveValidation,
+  universalSummary } from './validate-live.mjs';
 import { validationHash } from './live-validation-bootstrap.mjs';
+import { completedCheck, temporaryRepository } from './live-validation-checks-testkit.mjs';
+import { explainValidationCode } from './live-validation-messages.mjs';
 import { LIVE_VALIDATION_HARD_LIMITS, LIVE_VALIDATION_PROJECT_ID } from './live-validation-target.mjs';
 import { UNIVERSAL_DOMAINS } from './live-validation-universal-policy.mjs';
 
@@ -56,11 +59,11 @@ function fixture(t, changed = ['src/services/gamingDocumentResolution.ts'], subj
       seen.push('claim'); duplicate = true;
     },
     readCredential() { seen.push('credential'); return Buffer.from('validation-fixture-secret'); },
-    async runProcess(_exe, _argv, options) {
+    async runProcess(_exe, argv, options) {
       assert.equal(Object.keys(options.env).some(key => /TOKEN|SECRET|API_KEY|DATABASE_URL/u.test(key)), false);
-      return { status: 'PASS', ...(options.captureJson ? { observation: { revision: head, evidenceMode: 'provider-free', acceptance: 'incomplete',
-        runner: { status: 'completed', selectedTests: 1, observedTests: 1, failedTests: 0 } } } : {}) };
+      return completedCheck(argv, options, { revision: head });
     },
+    startResources: async ({ needs }) => ({ describe: needs.map(id => ({ id, via: 'fixture' })), environmentFor: () => ({}), stop: async () => ({ status: 'PASS', failures: [] }) }),
     async runLocal(job) {
       assert.equal(job.paidAuthorized, true);
       assert.equal((await job.readCredential()).toString(), 'validation-fixture-secret');
@@ -189,6 +192,30 @@ test('auto-preparation uses a single private npm home and cleans it after succes
   }
 });
 
+test('a checkout that is switched while its dependencies or its build are prepared proves nothing, even if it is switched back', async t => {
+  const f = fixture(t, undefined, ['--source', head]);
+  const { runProcess: gate } = f.dependencies;
+  for (const step of ['ci', 'run']) {
+    const directory = path.join(f.directory, 'switched-' + step);
+    const candidate = path.join(directory, 'candidate');
+    let moves = 'none';
+    f.dependencies.readGitState = target => ({ head: target === candidate ? head : base, clean: true, moves });
+    f.dependencies.github = { get: async route => route.includes('/compare/') ? { status: 'ahead', merge_base_commit: { sha: head } } : { sha: head, tree: { sha: base } } };
+    const started = [];
+    f.dependencies.runProcess = async (program, argv, options) => {
+      if (program === 'git') { if (argv[0] === 'clone') mkdirSync(candidate); return { status: 'PASS' }; }
+      started.push(argv[1]);
+      if (argv[1] === step) moves = 'there and back';
+      return gate(program, argv, options);
+    };
+    const result = await runUniversalLiveValidation(['--source', head, '--target', 'local', '--profile', 'core-regression', '--evidence-dir', directory], f.dependencies);
+    assertOneVerdict(result, 'BLOCKED', 'CANDIDATE_CHANGED');
+    assert.deepEqual(started, step === 'ci' ? ['ci'] : ['ci', 'run'], 'nothing is built or tested after it');
+    assert.equal(result.report.offline[started.length - 1].status, 'INVALIDATED');
+    assert.equal(result.report.candidate.integrity, 'CHANGED');
+  }
+});
+
 test('cancelling an offline gate stops its descendants before removing the gate scratch', { timeout: 10_000 }, async t => {
   const f = fixture(t, ['src/liveValidationCoreAdapter.ts']);
   const abort = new AbortController();
@@ -229,9 +256,10 @@ test('cancelling an offline gate stops its descendants before removing the gate 
     const { report } = await pending;
     const [gate] = report.offline;
     assert.equal(gate.id, 'backend-evaluation');
-    assert.equal(gate.status, 'FAILED');
+    assert.equal(gate.status, 'CANCELLED');
     assert.equal(gate.cancelled, true);
     assert.equal(gate.code, undefined);
+    assert.deepEqual([report.status, report.code], ['CANCELLED', 'LIVE_VALIDATION_CANCELLED']);
     assert.equal(existsSync(scratch), false);
     writeFileSync(release, 'release');
     await delay(200);
@@ -578,42 +606,269 @@ test('--source with a SHA checks exactly that commit', async t => {
   // Without a checkout, GitHub has to return the same commit.
   const plan = get => runUniversalLiveValidation(['--source', head, '--target', 'local', '--profile', 'core-regression', '--plan-only',
     '--evidence-dir', mkdtempSync(path.join(f.directory, 'receipts-'))], { ...f.dependencies, github: { get } });
-  const { report: found } = await plan(async route => ({ sha: route.replace('/repos/pbjustin/Arcanos/git/commits/', '') }));
+  const answer = status => async route => route.includes('/compare/') ? { status, merge_base_commit: { sha: head } }
+    : route.endsWith('/branches-where-head') ? [] : { sha: head, tree: { sha: base } };
+  const { report: found } = await plan(answer('ahead'));
   assert.deepEqual([found.commitSha, found.domains], [head, ['core']]);
   for (const get of [async () => ({ sha: base }), async () => { throw new Error('HTTP 404'); }]) {
-    await assert.rejects(plan(get), { code: 'LIVE_VALIDATION_SOURCE_UNAVAILABLE', message: /did not return this commit/u });
+    await assert.rejects(plan(get), { code: 'LIVE_VALIDATION_SOURCE_UNAVAILABLE' });
   }
+  await assert.rejects(plan(answer('diverged')), { code: 'LIVE_VALIDATION_SOURCE_FOREIGN' });
   assert.deepEqual(f.seen, []);
 });
 
-test('--source is refused with a PR, Railway, a paid run or a profile of one PR before any I/O', async () => {
+test('--source and --suite are refused with a PR, a paid run, another selection or a profile of one PR before any I/O', async () => {
   const forbidden = () => assert.fail('a refused --source must stop before I/O');
   const dependencies = { github: { get: forbidden }, readOperatorFile: forbidden, readGitState: forbidden, evidenceDirectory: forbidden,
     createManifest: forbidden, readCredential: forbidden, claimPaidPlan: forbidden, runProcess: forbidden, runLocal: forbidden };
   const free = ['--target', 'local', '--offline-only'];
   const paid = ['--authorize-plan', 'f'.repeat(64), '--max-spend-micro-usd', '810008', '--max-provider-requests', '16', '--local-key-stdin'];
+  const local = ['--target', 'local'];
   const refusals = [
-    ['WITH_PR', /without --pr/u, ['--pr', '9910', ...free]], ['WITH_PR', /without --pr/u, ['--commit-sha', head, ...free]],
-    ['LOCAL_ONLY', /Railway needs an open PR/u, ['--target', 'railway', '--profile', 'core-daemon-foundation', '--plan-only']],
-    ['LOCAL_ONLY', /only with --target local/u, ['--target', 'both', '--offline-only']],
-    ['PAID_FORBIDDEN', /free checks only/u, ['--target', 'local', '--profile', 'core-regression', ...paid]],
-    ['PAID_FORBIDDEN', /free checks only/u, [...free, '--local-key-stdin']],
-    ['MODE_REQUIRED', /--plan-only, or --offline-only/u, ['--target', 'local']],
-    ['PR_BOUND', /--gaming-version/u, [...free, '--profile', 'gaming-semantic-v2', '--gaming-version-supplement', path.resolve('prior.json')]],
+    ['SOURCE_WITH_PR', /without --pr/u, ['--source', 'main', '--pr', '9910', ...free]],
+    ['SOURCE_WITH_PR', /without --pr/u, ['--source', 'main', '--commit-sha', head, ...free]],
+    ['SOURCE_PAID_FORBIDDEN', /--target railway/u, ['--source', 'main', ...local, '--profile', 'core-regression', ...paid]],
+    ['SOURCE_PAID_FORBIDDEN', /never paid/u, ['--source', 'local', ...free, '--local-key-stdin']],
+    ['SNAPSHOT_CANDIDATE_CONFLICT', /own copy/u, ['--source', 'local', ...local, '--candidate-dir', path.resolve('candidate')]],
+    ['SOURCE_PR_BOUND', /--gaming-version/u, ['--source', 'main', ...free, '--profile', 'gaming-semantic-v2', '--gaming-version-supplement', path.resolve('prior.json')]],
     ...['gaming-coordinated-1631', 'core-context-preservation', 'core-context-diagnostic', 'core-replacement-authority']
-      .map(profile => ['PR_BOUND', new RegExp('need --pr: .*' + profile, 'u'), [...free, '--profile', profile]]),
+      .map(profile => ['SOURCE_PR_BOUND', new RegExp('need --pr: .*' + profile, 'u'), ['--source', 'main', ...free, '--profile', profile]]),
+    ...['--source', '--pr'].map(flag => ['SUITE_PROVIDER_FREE', /nothing to authorize/u, [flag, flag === '--pr' ? '9910' : 'main', ...local, '--suite', 'docs', ...(flag === '--pr' ? paid : ['--rehearse'])]]),
+    ['SUITE_SELECTION_CONFLICT', /--suite alone/u, ['--source', 'main', ...local, '--suite', 'docs', '--domain', 'tutor']],
+    ['SUITE_UNKNOWN', /describes the suites that exist/u, ['--source', 'main', ...local, '--suite', 'no-such-suite']],
+    ['RAILWAY_DEFERRED', /exactly one registered hosted profile or suite/u, ['--source', 'main', '--target', 'both', '--offline-only']],
   ];
   for (const [code, message, argv] of refusals) {
-    await assert.rejects(runUniversalLiveValidation(['--source', 'main', ...argv], dependencies),
-      { code: 'LIVE_VALIDATION_SOURCE_' + code, message }, argv.join(' '));
+    await assert.rejects(runUniversalLiveValidation(argv, dependencies), { code: 'LIVE_VALIDATION_' + code }, argv.join(' '));
+    assert.match(explainValidationCode('LIVE_VALIDATION_' + code), message);
   }
   for (const source of ['origin/main', 'HEAD', head.slice(1), '0'.repeat(40)]) {
     await assert.rejects(runUniversalLiveValidation(['--source', source, ...free], dependencies), { code: 'LIVE_VALIDATION_SOURCE_INVALID' });
   }
+  await assert.rejects(runUniversalLiveValidation(['--source', 'main', ...local, '--suite', 'no-such-suite'], dependencies), { detail: /^docs, / });
+  await assert.rejects(runUniversalLiveValidation(['--source', 'main', ...local, '--no-such-option'], dependencies), { message: /\(--no-such-option\)$/u });
   const cli = argv => JSON.parse(spawnSync(process.execPath, [fileURLToPath(new URL('./validate-live.mjs', import.meta.url)), ...argv],
     { encoding: 'utf8' }).stderr);
-  assert.match(cli(['--source', 'main', '--pr', '9910', ...free]).message, /without a PR/u);
-  assert.deepEqual(cli(['--pr', '9910', '--target', 'railway']), { status: 'BLOCKED', code: 'LIVE_VALIDATION_RAILWAY_DEFERRED' });
+  assert.match(cli(['--source', 'main', '--pr', '9910', ...free]).message, /Choose one source/u);
+  assert.deepEqual([cli(['--pr', '9910', '--target', 'both'])].map(({ status, code }) => [status, code]), [['BLOCKED', 'LIVE_VALIDATION_RAILWAY_DEFERRED']]);
+});
+
+test('a source without a PR and a suite run at once, while a PR still starts with a plan', () => {
+  const mode = argv => { const { offlineOnly, planOnly, prNumber } = parseUniversalLiveArguments([...argv, '--target', 'local']); return [!!offlineOnly, !!planOnly, prNumber]; };
+  assert.deepEqual(mode(['--source', 'main']), [true, false, null]);
+  assert.deepEqual(mode(['--source', 'local', '--suite', 'docs']), [true, false, null]);
+  assert.deepEqual(mode(['--source', 'commit', '--plan-only']), [false, true, null]);
+  assert.deepEqual(mode(['--pr', '1640', '--suite', 'docs,types']), [true, false, 1640]);
+  assert.deepEqual(mode(['--pr', '1640']), [false, false, 1640]);
+});
+
+/** Every place that states the result has to state the same one. */
+function assertOneVerdict({ report, jsonFile, markdownFile }, status, code) {
+  assert.deepEqual([report.status, report.code], [status, 'LIVE_VALIDATION_' + code]);
+  const written = JSON.parse(readFileSync(jsonFile, 'utf8'));
+  assert.deepEqual([written.status, written.code, written.checks], [report.status, report.code, report.checks]);
+  assert.match(readFileSync(markdownFile, 'utf8'), new RegExp(`^Result \\*\\*${status}\\*\\* \\(LIVE_VALIDATION_${code}\\)\\.$`, 'mu'));
+  const line = universalSummary({ report, jsonFile, markdownFile });
+  assert.deepEqual([line.status, line.code, line.checks], [report.status, report.code, report.checks]);
+  const succeeded = ['PASS', 'PLANNED'].includes(status);
+  assert.equal(isFailedUniversalReport(report), !succeeded, 'the exit code');
+  assert.equal(line.message === undefined, succeeded, 'only a run that needs attention is explained');
+}
+
+test('a mandatory failure, a missing result and a failed rehearsal can never read like a finished run', async t => {
+  const f = fixture(t, undefined, ['--source', head]);
+  const free = ['--profile', 'core-regression', '--offline-only'];
+  const { runProcess: passing } = f.dependencies;
+  const answers = {};
+  f.dependencies.runProcess = async (program, argv, options) => {
+    const done = await passing(program, argv, options);
+    return options.captureJson ? { ...done, ...answers.evaluation } : { ...done, ...answers.runtime };
+  };
+  assertOneVerdict(await f.run(free), 'PASS', 'OFFLINE_COMPLETE');
+  answers.runtime = { status: 'FAILED', exitCode: 1 };
+  const mixed = await f.run(free);
+  assertOneVerdict(mixed, 'FAILED', 'OFFLINE_GATE_FAILED');
+  assert.deepEqual([mixed.report.checks.passed, mixed.report.checks.failed], [1, 1]);
+  answers.runtime = { output: '\u2139 pass 0\n' };
+  assertOneVerdict(await f.run(free), 'BLOCKED', 'OFFLINE_GATE_BLOCKED');
+  answers.runtime = {};
+
+  f.dependencies.platform = 'win32';
+  const optional = await f.run(free);
+  assertOneVerdict(optional, 'PASS', 'OFFLINE_COMPLETE');
+  assert.deepEqual(optional.report.checks.optionalNotRun, [{ id: 'live-validation-posix-regressions', code: 'LIVE_VALIDATION_POSIX_RUNNER_REQUIRED' }]);
+  assert.match(readFileSync(optional.markdownFile, 'utf8'), /^- live-validation-posix-regressions \*\*NOT_RUN\*\* \(optional\) \(LIVE_VALIDATION_POSIX_RUNNER_REQUIRED\)$/mu);
+  f.dependencies.platform = 'linux';
+
+  for (const [status, verdict] of [['FAILED', 'FAILED'], ['BLOCKED', 'BLOCKED']]) {
+    f.dependencies.runLocal = async () => ({ status, code: 'LIVE_VALIDATION_PROFILE_FAILED' });
+    const rehearsal = await f.run([...free, '--rehearse']);
+    assertOneVerdict(rehearsal, verdict, 'REHEARSAL_FAILED');
+    assert.equal(rehearsal.report.checks.failed, 0, 'the checks themselves passed');
+  }
+  f.dependencies.runLocal = async () => ({ status: 'PASS', code: 'LIVE_VALIDATION_LOCAL_REHEARSAL_PASS' });
+  assertOneVerdict(await f.run([...free, '--rehearse']), 'PASS', 'OFFLINE_COMPLETE');
+  // A profile that was asked for and cannot run on this system is missing, not skipped.
+  assertOneVerdict(await f.run(['--profile', 'core-regression,daemon-windows', '--offline-only', '--rehearse']), 'INCOMPLETE', 'EXECUTION_INCOMPLETE');
+});
+
+test('a failed paid profile is reported as failed everywhere', async t => {
+  const f = fixture(t);
+  f.dependencies.runLocal = async () => ({ status: 'FAILED', code: 'LIVE_VALIDATION_PROFILE_FAILED' });
+  const { report } = await f.run(await f.authorize());
+  assert.deepEqual([report.status, report.code, report.spending], ['FAILED', 'LIVE_VALIDATION_EXECUTION_FAILED',
+    { mode: 'PAID', authorizedMicroUsd: 2_000_000, authorizedRequests: 32 }]);
+  assert.equal(isFailedUniversalReport(report), true);
+});
+
+test('a candidate that changes during the run invalidates it, and the report keeps the selected commit', async t => {
+  const f = fixture(t);
+  const selection = ['--profile', 'core-regression'];
+  const { runProcess: gate, github, runLocal } = f.dependencies;
+  let revision = head;
+  f.dependencies.readGitState = directory => ({ head: directory.endsWith('candidate') ? revision : base, clean: true });
+  const changedWhile = async (options, install) => {
+    revision = head;
+    Object.assign(f.dependencies, { runProcess: gate, github, runLocal }, install(() => { revision = 'e'.repeat(40); }));
+    const result = await f.run([...selection, ...options]);
+    assertOneVerdict(result, 'BLOCKED', 'CANDIDATE_CHANGED');
+    const { report } = result;
+    assert.deepEqual([report.commitSha, report.planSha256, report.candidate.integrity, report.mergeRecommendation], [head, null, 'CHANGED', 'ACCEPTANCE_INCOMPLETE']);
+    assert.match(report.remaining[0], /proves nothing about the selected commit/u);
+    return report;
+  };
+  const authorization = await f.authorize({ selection });
+
+  const between = await changedWhile(['--offline-only'], change => ({ runProcess: async (...call) => { const done = await gate(...call); change(); return done; } }));
+  assert.deepEqual(between.offline.map(({ status, code }) => [status, code]), [['INVALIDATED', 'LIVE_VALIDATION_CANDIDATE_CHANGED'], ['NOT_RUN', 'LIVE_VALIDATION_CANDIDATE_CHANGED']]);
+
+  // The last thing that happens before the report is written. Every check has passed by then.
+  let lookups = 0;
+  const last = await changedWhile(['--offline-only'], change => ({ github: { get: async (...call) => { if (++lookups === 6) change(); return github.get(...call); } } }));
+  assert.ok(last.offline.every(check => check.status === 'PASS'));
+
+  const rehearsed = await changedWhile(['--offline-only', '--rehearse'], change => ({ runLocal: async () => { change(); return { status: 'PASS', code: 'LIVE_VALIDATION_LOCAL_REHEARSAL_PASS' }; } }));
+  assert.deepEqual(rehearsed.executions.map(job => job.status), ['INVALIDATED']);
+
+  const paid = await changedWhile(authorization, change => ({ runLocal: async job => { const receipt = await runLocal(job); change(); return { ...receipt, actualUsage: { requests: 3 } }; } }));
+  assert.deepEqual([paid.executions[0].status, paid.executions[0].receipt.actualUsage.requests], ['INVALIDATED', 3], 'what was spent stays visible');
+});
+
+test('a provider-free run authorizes nothing and asks for nothing that only a paid run needs', async t => {
+  const paidOnly = /paid|credential|key|pr-head/u;
+  const nothing = { mode: 'PROVIDER_FREE', authorizedMicroUsd: 0, authorizedRequests: 0 };
+  const main = fixture(t, undefined, ['--source', head]);
+  main.dependencies.runLocal = async () => ({ status: 'PASS', code: 'LIVE_VALIDATION_LOCAL_REHEARSAL_PASS' });
+  for (const mode of [['--plan-only'], ['--offline-only'], ['--offline-only', '--rehearse']]) {
+    const { report, markdownFile } = await main.run(['--profile', 'core-regression', ...mode]);
+    assert.deepEqual([report.spending, report.envelope, report.futurePaidRun, report.planSha256], [nothing, null, null, null]);
+    assert.ok(report.executions.every(job => job.requirements[0] === 'exact-commit' && !job.requirements.some(name => paidOnly.test(name)) && !job.limits), mode.join(' '));
+    assert.equal(report.executions[0].rehearsalLimits !== undefined, mode.includes('--rehearse'));
+    const markdown = readFileSync(markdownFile, 'utf8');
+    assert.match(markdown, /^Authorized spending: 0 microUSD\. /mu);
+    assert.doesNotMatch(markdown, /ceiling|later paid run/u);
+  }
+
+  // The plan of a PR can be paid later. Its report says so, apart from what this run may do.
+  const pr = fixture(t);
+  const { report, markdownFile } = await pr.run(['--plan-only']);
+  assert.deepEqual(report.spending, nothing);
+  assert.deepEqual(report.executions[0].requirements, ['exact-pr-head', 'reviewed-profile']);
+  assert.deepEqual([report.futurePaidRun.authorized, report.futurePaidRun.ceiling], [false, report.envelope]);
+  assert.deepEqual(report.futurePaidRun.requirements, ['exact-pr-head', 'reviewed-profile', 'verified-artifact', 'dedicated-validation-provider-credential',
+    'aggregate-paid-authorization', 'clean-candidate-build', 'dedicated-key-stdin']);
+  assert.match(readFileSync(markdownFile, 'utf8'), /^Authorized spending: 0 microUSD\. [^\n]*\n\nFor information only: a later paid run would need its own authorization\./mu);
+  assert.deepEqual(pr.seen, []);
+  const paid = await pr.run(await pr.authorize());
+  assert.ok(['dedicated-validation-provider-credential', 'aggregate-paid-authorization', 'dedicated-key-stdin'].every(name => paid.report.executions[0].requirements.includes(name)));
+  assert.deepEqual([paid.report.spending, paid.report.futurePaidRun], [{ mode: 'PAID', authorizedMicroUsd: 2_000_000, authorizedRequests: 32 }, null]);
+});
+
+test('the digest of a PR plan still covers exactly what it covered before, including what a paid run needs', async t => {
+  const { report } = await fixture(t).run(['--plan-only']);
+  const [{ profileHash, artifactSha256, targetHash }] = report.executions;
+  assert.equal(report.planSha256, validationHash({ prNumber: 9910, commitSha: head, baseSha: base, controllerRevision: base, target: 'local', domains: ['gaming'],
+    executions: [{ domain: 'gaming', profile: 'gaming-guide', target: 'local', status: 'PLANNED', limits: LIVE_VALIDATION_HARD_LIMITS,
+      requirements: ['exact-pr-head', 'reviewed-profile', 'verified-artifact', 'dedicated-validation-provider-credential', 'aggregate-paid-authorization',
+        'clean-candidate-build', 'dedicated-key-stdin'],
+      profileHash, artifactSha256, targetHash, modelIds: target.models.map(model => model.id) }],
+    envelope: LIVE_VALIDATION_HARD_LIMITS }));
+});
+
+test('uncommitted work is checked as a snapshot that never becomes a paid plan', async t => {
+  const repository = temporaryRepository(t, { 'docs/guide.md': 'old', 'package.json': '{}', '.gitignore': '.env\n' });
+  repository.write({ 'docs/guide.md': 'new', 'notes.md': 'added', 'private.pem': 'text', '.env': 'NAME=value' });
+  const evidence = mkdtempSync(path.join(tmpdir(), 'arcanos-universal-fixture-'));
+  t.after(() => rmSync(evidence, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const forbidden = () => assert.fail('a local snapshot needs no network, credential or claim');
+  const ran = [];
+  const dependencies = { repositoryRoot: repository.directory, environment: { PATH: process.env.PATH, npm_execpath: process.env.npm_execpath },
+    github: { get: forbidden }, readCredential: forbidden, claimPaidPlan: forbidden, runLocal: forbidden,
+    runProcess: async (_program, argv, options) => {
+      ran.push([argv.at(-1), readFileSync(path.join(options.cwd, 'docs/guide.md'), 'utf8'), existsSync(path.join(options.cwd, 'private.pem')), existsSync(path.join(options.cwd, '.env'))]);
+      return completedCheck(argv, options);
+    } };
+  const run = (directory, ...extra) => runUniversalLiveValidation(['--source', 'local', '--target', 'local', '--evidence-dir', path.join(evidence, directory), ...extra], dependencies);
+  const result = await run('suite', '--suite', 'docs');
+  assertOneVerdict(result, 'PASS', 'OFFLINE_COMPLETE');
+  assert.deepEqual(ran, [['docs:check', 'new', false, false], ['--local-only', 'new', false, false]]);
+  const { report } = result;
+  assert.deepEqual([report.source, report.suites, report.level, report.planSha256, report.envelope, report.executions], ['local', ['docs'], 1, null, null, []]);
+  assert.deepEqual(report.snapshot, { baseCommitSha: repository.head, changed: ['docs/guide.md', 'notes.md'], excluded: [{ path: 'private.pem', reason: 'CREDENTIAL_FILE' }] });
+  assert.notEqual(report.commitSha, repository.head);
+  assert.equal(repository.git('rev-parse', 'HEAD'), repository.head);
+  assert.match(readFileSync(result.markdownFile, 'utf8'), /snapshot of the uncommitted work on top of .*2 changed files, and it stays on this computer/u);
+  // The result also says which Node.js produced it, and whether the repository asks for another one.
+  assert.deepEqual(report.toolchain, { node: process.versions.node, expectedNode: null, platform: process.platform });
+  repository.write({ 'package.json': JSON.stringify({ engines: { node: '1.2.3' } }) });
+  const other = await run('toolchain', '--suite', 'docs');
+  assert.ok(other.report.remaining.some(item => item.startsWith('Repeat the run with Node 1.2.3.')));
+  repository.write({ 'package.json': '{}' });
+  // A plan names the same commit and leaves no copy behind.
+  const planned = await run('plan', '--suite', 'docs', '--plan-only');
+  assertOneVerdict(planned, 'PLANNED', 'PLAN_READY');
+  assert.equal(planned.report.commitSha, report.commitSha);
+  assert.equal(existsSync(path.join(evidence, 'plan', 'snapshot')), false);
+});
+
+test('the guide describes every suite as the catalog has it', async () => {
+  const { SUITES, SUITE_CHECKS } = await import('./live-validation-suites.mjs');
+  const guide = readFileSync(new URL('../docs/LIVE_VALIDATION.md', import.meta.url), 'utf8');
+  for (const { id, level, title, checks, hosted } of Object.values(SUITES)) {
+    const needs = checks.flatMap(name => SUITE_CHECKS[name].needs).join();
+    const services = [...(needs.includes('postgres') ? ['PostgreSQL'] : []), ...(needs.includes('redis') ? ['Redis'] : [])].join(', ') || 'None';
+    assert.ok(guide.includes(`| \`${id}\` | ${level} | ${title} | ${services} | ${hosted ? 'Yes' : 'No'} |`), id);
+  }
+});
+
+test('checks that need a service get a disposable one, and it is stopped after success, failure and cancellation', async t => {
+  const f = fixture(t, undefined, ['--source', head]);
+  const events = [];
+  const { runProcess: gate } = f.dependencies;
+  const suites = await import('./live-validation-suites.mjs');
+  const database = Object.values(suites.SUITES).find(suite => suite.checks.some(id => suites.SUITE_CHECKS[id].needs.includes('postgres')));
+  const start = { status: 'PASS', failures: [] };
+  f.dependencies.startResources = async ({ needs }) => {
+    events.push('start ' + needs.join());
+    return { describe: [{ id: needs[0], via: 'container', engine: 'podman' }], environmentFor: () => ({ DISPOSABLE_SERVICE: 'loopback' }), stop: async () => { events.push('stop'); return start; } };
+  };
+  const run = () => f.run(['--suite', database.id]);
+  assertOneVerdict(await run(), 'PASS', 'OFFLINE_COMPLETE');
+  f.dependencies.runProcess = async (...call) => ({ ...await gate(...call), status: 'FAILED', exitCode: 1 });
+  assertOneVerdict(await run(), 'FAILED', 'OFFLINE_GATE_FAILED');
+  const cancel = new AbortController();
+  f.dependencies.signal = cancel.signal;
+  f.dependencies.runProcess = async (...call) => { cancel.abort(); return { ...await gate(...call), status: 'FAILED', cancelled: true }; };
+  assertOneVerdict(await run(), 'CANCELLED', 'CANCELLED');
+  assert.equal(events.filter(event => event === 'stop').length, events.filter(event => event.startsWith('start')).length);
+  Object.assign(f.dependencies, { signal: undefined, runProcess: gate });
+  Object.assign(start, { status: 'FAIL', failures: ['postgres:container'] });
+  assertOneVerdict(await run(), 'BLOCKED', 'OFFLINE_GATE_BLOCKED');
+  // Without the service its checks do not run, and the report says why.
+  f.dependencies.startResources = async () => { throw Object.assign(new Error('unavailable'), { code: 'LIVE_VALIDATION_RESOURCE_UNAVAILABLE', reason: 'It needs a disposable PostgreSQL 18.' }); };
+  const missing = await run();
+  assertOneVerdict(missing, 'INCOMPLETE', 'OFFLINE_INCOMPLETE');
+  assert.match(readFileSync(missing.markdownFile, 'utf8'), /\*\*UNAVAILABLE\*\*\. It needs a disposable PostgreSQL 18\./u);
 });
 
 test('a cancelled --source run never reports complete checks', async t => {
@@ -626,9 +881,9 @@ test('a cancelled --source run never reports complete checks', async t => {
     cancel.abort();
     return result;
   };
-  const { report } = await f.run(['--profile', 'core-regression', '--offline-only']);
-  assert.equal(report.offline[0].status, 'PASS');
-  assert.equal(report.code, 'LIVE_VALIDATION_CANCELLED');
+  const cancelled = await f.run(['--profile', 'core-regression', '--offline-only']);
+  assert.equal(cancelled.report.offline[0].status, 'PASS');
+  assertOneVerdict(cancelled, 'CANCELLED', 'CANCELLED');
 });
 
 test('a head change after local acceptance invalidates evidence and blocks the next profile', async t => {

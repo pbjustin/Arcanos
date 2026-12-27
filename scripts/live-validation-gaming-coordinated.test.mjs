@@ -9,6 +9,7 @@ import path from 'node:path';
 import test, { mock } from 'node:test';
 import { LIVE_VALIDATION_CORE_REGRESSION_MODELS } from './live-validation-core-policy.mjs';
 import { validationHash } from './live-validation-bootstrap.mjs';
+import { completedCheck } from './live-validation-checks-testkit.mjs';
 import { COORDINATED_CASES as ids, COORDINATED_LIMITS as limits, COORDINATED_PROFILE as profile,
   COORDINATED_SLOT as slot, COORDINATED_SWTOR_CASE as swtor, coordinatedLimits, createLiveValidationBudget } from './live-validation-budget.mjs';
 import { checkedGamingResult, matchesCoordinatedOracle, runCoordinatedGaming } from './live-validation-gaming-coordinated.mjs';
@@ -282,8 +283,11 @@ function controllerFixture(t, { readCredential, runLocal, observedTests = () => 
       : { state: 'open', head: { sha: head, repo }, base: { repo, ref: 'main', sha: 'b'.repeat(40) }, changed_files: 1 } },
     readGitState: () => ({ clean: true, head }), readOperatorFile: () => JSON.stringify(target),
     createManifest: () => ({ sourceCommit: head, compiledSha256: 'c'.repeat(64), workspaceArtifactSha256: 'd'.repeat(64) }),
-    runProcess: async () => ({ status: 'PASS', observation: { revision: head, evidenceMode: 'provider-free', acceptance: 'incomplete',
-      runner: { status: 'completed', selectedTests: 66, observedTests: observedTests(), failedTests: 0 } } }),
+    runProcess: async (_exe, args, options) => {
+      const done = completedCheck(args, options, { revision: head, observedTests: 66 });
+      if (done.observation) done.observation.runner.observedTests = observedTests();
+      return done;
+    },
     readCredential, runLocal
   });
   return { run, claimDirectory };
