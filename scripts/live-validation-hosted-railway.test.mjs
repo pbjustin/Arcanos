@@ -10,7 +10,7 @@ import { gunzipSync } from 'node:zlib';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { initializeHostedOperatorDirectory, parseHostedArguments, runHostedLiveValidation, unlockControllerKey, writeHostedReceipt } from './live-validation-hosted-cli.mjs';
 import { hostedPlanDigest } from './live-validation-hosted-contract.mjs';
-import { exchangeSandboxBatch, filterDeployment, sandboxRequest } from './live-validation-hosted-sandbox.mjs';
+import { exchangeSandboxBatch, filterDeployment, hostedOperatorScope, sandboxRequest } from './live-validation-hosted-sandbox.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
 import { HOSTED_SUITE_DEFINITIONS } from './live-validation-hosted-suite.mjs';
 import { createHostedRailwayApi, createRailwayHostedTopology, HOSTED_JOURNAL, HOSTED_RAILWAY_DOCUMENTS, HOSTED_SERVICE_VARIABLES, readHostedJournal } from './live-validation-hosted-railway.mjs';
@@ -576,6 +576,9 @@ test('a paid session of the private service spends nothing without its key, its 
   service.allowanceMicroUsd = 5_999; const poor = await paid(); assert.equal(poor.code, 'LIVE_VALIDATION_HOSTED_ALLOWANCE_EXCEEDED');
   for (const { steps, receipts } of [forgotten, poor]) assert.deepEqual([steps, receipts[0].paidProviderRequests, receipts[0].cleanup.status], [['PREFLIGHT', 'RUN', 'RESULT', 'RELEASED', 'REMOVE_PROVIDER_KEY'], 0, 'PASS']);
   assert.deepEqual(service.providerCalls, []);
+  // The end of the session would cut the conversation. It is not even signed in for.
+  const signIns = service.signIns; const late = await service.session({ mode: 'paid', approval, expiresAtMs: Date.now() + service.profile.limits.durationMs - 1_000 });
+  assert.deepEqual([late.code, late.steps, service.signIns], ['LIVE_VALIDATION_CONTROLLER_EXPIRED', ['PREFLIGHT', 'REMOVE_PROVIDER_KEY'], signIns]); assert.deepEqual(service.providerCalls, []);
   // None of these used the approval up, because the ledger never admitted it.
   service.allowanceMicroUsd = 6_000; assert.equal((await paid()).code, null); assert.equal(service.providerCalls.length, 3);
 });
@@ -958,6 +961,8 @@ test('a sandbox controls a commit without a pull request with the same signed st
   for (const change of [{ pr: { ...pr, baseSha: 'b'.repeat(40) } }, { pr: { ...pr, prNumber: 10 } }, { pr: { ...pr, prNumber: undefined } }, { mode: 'paid', rehearsal: null }, { mode: 'free' }]) assert.throws(() => f.session(change), refused('LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN'), JSON.stringify(change));
   // Also for a profile whose remote client may be paid: a sandbox never deploys next to a key.
   const paid = await sandboxFixture(t, 'normal', false, { pr, profile: FERN }); assert.equal((await paid.open().inspect({})).services, 4); assert.throws(() => paid.open({ credential: 'sealed' }), refused('LIVE_VALIDATION_SANDBOX_SCOPE_INVALID'));
+  const plan = { mode: 'paid', rehearsal: null, planSha256: hostedPlanDigest({ ...paid.spec, stage: { mode: 'paid', rehearsal: null }, ...hostedOperatorScope({ target: paid.value, profile: FERN, mode: 'paid', workspaceId: paid.spec.workspaceId, sandboxId: paid.sandbox.id }) }) };
+  assert.throws(() => paid.session(plan), refused('LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN'), 'everything else about this plan is right');
   const args = ['--source', CANDIDATE_SHA, '--target', 'railway', '--profile', FERN.id, '--operator-dir', scratch(t), '--controller-sandbox', f.sandbox.id, '--operator-workspace', randomUUID()];
   assert.equal(parseHostedArguments(args).sandboxId, f.sandbox.id); for (const extra of [['--attempt', '3'], ['--target', 'hybrid'], ['--inspect'], ['--cleanup', '--evidence-dir', scratch(t)], ['--offline-only', '--rehearse']]) assert.throws(() => parseHostedArguments([...args.filter((_item, index) => !(extra[0] === '--target' && [2, 3].includes(index))), ...extra]), refused('LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID'), extra.join(' '));
 });

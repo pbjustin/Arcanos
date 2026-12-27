@@ -204,6 +204,11 @@ function assertHostedRehearsals(directories, { publicKey, pr, controllerSha, pro
   return { runIds: receipts.map(receipt => receipt.runId), envelopeCoversLongestAnswers: receipts.find(receipt => receipt.rehearsal === 'maximum').envelopeCoversLongestAnswers === true };
 }
 
+const rehearsalKinds = (profile, remote) => remote ? hostedRehearsalsOf(profile) : hostedRehearsalKindsOf(profile);
+/** What a request can plan. The client next to the candidate has its own modes, and a controller in a sandbox never pays. */
+export const hostedStagesOf = (profile, { remote, sandboxId } = {}) => [...rehearsalKinds(profile, remote).map(rehearsal => ({ mode: 'rehearsal', rehearsal })), { mode: 'paid', rehearsal: null }]
+  .filter(({ mode }) => profile.modes.includes(mode) && (!remote || allowsRemoteClient(profile, mode)) && !(mode === 'paid' && sandboxId));
+
 /** What one set of rehearsals was about. The resources are named without the signing key, because each session has its own. */
 const rehearsedSubject = ({ pr, controllerSha, profile, profileSha256, target }) => ({ subject: { prNumber: pr.prNumber, baseSha: pr.baseSha, commitSha: pr.commitSha, treeSha: pr.treeSha },
   controllerSha, profile: { id: profile.id, sha256: profileSha256 }, clientScope: profile.rehearsalDriver, resourcesSha256: hostedSessionTargetSha256(target) });
@@ -416,9 +421,8 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
 
   const { limits } = profile;
   const envelope = { maxSpendMicroUsd: limits.maxSpendMicroUsd, maxRequests: limits.maxRequests, maxWorkflows: limits.maxSubmissions, durationMs: limits.durationMs };
-  const kinds = remote ? hostedRehearsalsOf(profile) : hostedRehearsalKindsOf(profile);
-  const stages = [...kinds.map(rehearsal => ({ mode: 'rehearsal', rehearsal })), { mode: 'paid', rehearsal: null }]
-    .filter(stage => profile.modes.includes(stage.mode) && (!remote || allowsRemoteClient(profile, stage.mode)));
+  const kinds = rehearsalKinds(profile, remote);
+  const stages = hostedStagesOf(profile, { remote, sandboxId: args.sandboxId });
   const lacksRedis = Boolean(target && profile.infrastructure.redis && !target.services.redis);
   const missing = [...(trusted ? [] : ['Commit the controller checkout. A plan names one exact controller commit.']), ...(target ? [] : ['Name the operator directory with the target file of the isolated Railway project (--operator-dir).']),
     ...(lacksRedis ? ['Add the service candidate-redis to the isolated Railway project and to its target file. This profile needs it.'] : [])];
@@ -453,7 +457,7 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
       let head; try { ({ head } = trusted ? gitState(root) : { head: null }); } catch { /* It has uncommitted changes by now. */ }
       requireHosted(!trusted || head === trusted.head, 'LIVE_VALIDATION_HOSTED_CONTROLLER_CHANGED');
     };
-    return { evaluate: (dependencies.evaluator ?? hostedEvaluator)(profile), driver: { ...driver, async run(input) { assertCheckouts(); const receipt = await driver.run(input); assertCheckouts(); return receipt; } } };
+    return { evaluate: (dependencies.evaluator ?? hostedEvaluator)(profile), driver: { ...driver, async run(input) { assertCheckouts(); const receipt = await driver.run(input); input.keep?.(receipt); assertCheckouts(); return receipt; } } };
   };
   const directoryOf = (topologyKind, stage) => path.join(directory, `${topologyKind}-${stage.rehearsal ?? stage.mode}-${args.attempt}`);
   /** One run in its own directory, on whichever topology. */
@@ -461,7 +465,7 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
     const runDirectory = directoryOf(topologyKind, stage); const client = path.join(runDirectory, 'client');
     mkdirSync(client, { recursive: true, mode: 0o700 });
     const receipt = await runHostedValidation({ topology, registry, profile, privateKey, pr, planSha256: plan, targetSha256,
-      attempt: args.attempt, mode: stage.mode, rehearsal: stage.rehearsal, directory: client, driver, evaluate, signal, priorRuns, assertCurrentHead });
+      attempt: args.attempt, mode: stage.mode, rehearsal: stage.rehearsal, directory: client, driver, evaluate, signal, endsAtMs: service?.expiresAtMs, priorRuns, assertCurrentHead });
     writeHostedReceipt(runDirectory, receipt, privateKey);
     executions.push({ domain: profile.domain, profile: profile.id, target: args.target, ...stage, controllerSha, status: topologyKind === 'local' && receipt.status === 'PASS' ? 'REHEARSED' : receipt.status, code: receipt.code, directory: runDirectory, receipt });
     return receipt;
@@ -538,7 +542,8 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
     profile.suite ? 'A suite shows that existing checks pass for this commit. It is no acceptance of a provider, a conversation or a running backend.'
       : reviewed ? `A person has to read the ${remote && profile.evidence.publicAnswers ? 'answers in the signed receipt' : 'private answers'} and judge the reasoning.`
         : paidStage ? 'Paid acceptance needs its own authorization after three passed rehearsals on Railway.'
-          : profile.modes.includes('paid') ? 'Paid acceptance needs the native client of this profile (--target hybrid) and its own authorization.' : 'This profile can only rehearse, so it is no acceptance of a provider.',
+          : args.sandboxId ? 'A sandbox can only rehearse. A paid run needs the private controller or a project token.'
+            : profile.modes.includes('paid') ? 'Paid acceptance needs the native client of this profile (--target hybrid) and its own authorization.' : 'This profile can only rehearse, so it is no acceptance of a provider.',
     ...(executions.some(job => job.receipt.cleanup?.status !== 'PASS') ? [args.rehearse ? 'Cleanup is incomplete. The receipt names what this computer still holds of the local rehearsal.' : 'Cleanup is incomplete. Repeat it with --cleanup and the directory of that run.'] : [])];
   const report = { version: 'arcanos-hosted-validation-report/v1', status: verdict.status, source: pr.source ?? 'pr', ...(pr.containedIn ? { containedIn: pr.containedIn } : {}),
     prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha, treeSha: pr.treeSha, controllerRevision: trusted?.head ?? null, target: args.target, client: remote ? 'remote' : 'native', currentHead, code: verdict.code,

@@ -53,6 +53,7 @@ export const HOSTED_EXPLANATIONS = Object.freeze({
   LIVE_VALIDATION_CONTROLLER_IDENTITY_INVALID: 'The session is not exactly one of the reviewed kinds: a field is missing, unknown or contradicts another one, the time is more than 30 minutes ahead, '
     + 'or a paid session does not use merged main as its controller.',
   LIVE_VALIDATION_SANDBOX_SCOPE_INVALID: 'The project, environment, four main services, volume, address or workspace are not the ones whose reviewed digest this repository pins.',
+  LIVE_VALIDATION_CONTROLLER_EXPIRED: 'The session has too little time left, so nothing further was started. A paid run needs the whole duration of its profile. Nothing was spent, and the same approval works in a new session.',
   LIVE_VALIDATION_CONTROLLER_PLAN_MISMATCH: 'The approved digest is not the one that this controller computes from the session. Nothing was signed in, deployed or spent.',
   LIVE_VALIDATION_CONTROLLER_LIMITS_MISMATCH: 'The approved limits are not exactly the limits of the profile. Nothing was signed in, deployed or spent.'
 });

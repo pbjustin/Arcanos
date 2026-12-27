@@ -52,7 +52,7 @@ const publicIdentity = identity => Object.fromEntries(HOSTED_ROLES.map(role => {
 }));
 
 export async function runHostedValidation({ topology, registry, profile, privateKey, pr, planSha256, targetSha256, attempt, mode, rehearsal = null,
-  directory, driver, evaluate, signal, priorRuns = [], connectionAttempts = 8, assertCurrentHead = async () => {} }) {
+  directory, driver, evaluate, signal, endsAtMs, priorRuns = [], connectionAttempts = 8, assertCurrentHead = async () => {} }) {
   const startedAt = Date.now();
   const paid = mode === 'paid';
   const profileSha256 = registry.digest(profile.id);
@@ -134,6 +134,9 @@ export async function runHostedValidation({ topology, registry, profile, private
     }
     boundaries.beforeAdmission = await attemptEntrance(clientToken);
     await assertCurrentHead(signal);
+    // Whoever controls this run may have to end at a fixed time. A paid conversation that would then be cut is not
+    // admitted. Nothing is spent by then, and the ledger does not know the plan yet, so the same approval stays usable.
+    requireHosted(!paid || !endsAtMs || endsAtMs - Date.now() >= profile.limits.durationMs, 'LIVE_VALIDATION_CONTROLLER_EXPIRED');
 
     runId = randomUUID();
     summary.runId = runId;
@@ -195,7 +198,8 @@ export async function runHostedValidation({ topology, registry, profile, private
     let client;
     try {
       const clientSignal = signal ? AbortSignal.any([signal, abandon]) : abandon;
-      client = await driver.run({ profile, origin, token: clientToken, directory, signal: clientSignal, ...(remote ? { runRemote: () => runRemote(clientSignal) } : {}) });
+      // What the client has seen is kept at once. If a later check blocks the run, a paid answer is still there to be read.
+      client = await driver.run({ profile, origin, token: clientToken, directory, signal: clientSignal, keep: receipt => { summary.client = receipt; }, ...(remote ? { runRemote: () => runRemote(clientSignal) } : {}) });
       summary.client = client;
     } finally { watching = false; await watcher; }
     if (watchFailure) throw watchFailure;

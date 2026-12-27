@@ -10,7 +10,7 @@ import { createHostedDriver, createRemoteRehearsalDriver, HOSTED_EXPLANATIONS, h
 import { PYTHON_CLIENT_FILES } from './live-validation-hosted-python-driver.mjs';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { sealHostedMessage, sha256 } from './live-validation-hosted-wire.mjs';
-import { HOSTED_RECEIPT_FILE, initializeHostedOperatorDirectory, lockControllerKey, parseHostedArguments, runHostedLiveValidation, unlockControllerKey, writeHostedReceipt, verdictOfHosted } from './live-validation-hosted-cli.mjs';
+import { HOSTED_RECEIPT_FILE, hostedStagesOf, initializeHostedOperatorDirectory, lockControllerKey, parseHostedArguments, runHostedLiveValidation, unlockControllerKey, writeHostedReceipt, verdictOfHosted } from './live-validation-hosted-cli.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
 import { HOSTED_JOURNAL } from './live-validation-hosted-railway.mjs';
 import { HOSTED_SUITE_DEFINITIONS } from './live-validation-hosted-suite.mjs';
@@ -495,6 +495,15 @@ test('a report names what a person still has to settle, for a hosted run and for
   assert.ok(local.remaining.some(item => /Cleanup is incomplete/u.test(item)) && !local.remaining.some(item => /--cleanup/u.test(item)), local.remaining.join());
 });
 
+test('a plan offers only what the same controller could execute', () => {
+  const [fern, foundation, worker] = ['core-daemon-fern', 'core-daemon-foundation', 'core-daemon-fern-worker'].map(id => HOSTED_PROFILES.get(id));
+  const names = (profile, options) => hostedStagesOf(profile, options).map(stage => stage.rehearsal ?? stage.mode);
+  assert.deepEqual(names(fern, { remote: true }), ['normal', 'maximum', 'interrupted', 'paid']);
+  assert.deepEqual(names(fern, { remote: true, sandboxId: 'sandbox' }), ['normal', 'maximum', 'interrupted'], 'a sandbox never deploys next to a key');
+  assert.deepEqual(names(fern), ['normal', 'maximum', 'interrupted', 'failures', 'paid']);
+  assert.deepEqual([names(foundation, { remote: true }).includes('paid'), names(foundation).includes('paid'), names(worker).includes('paid')], [false, true, false]);
+});
+
 test('the report, the exit code and the summary share one verdict, and a failed run never reads like a complete one', () => {
   const job = (status, code = null, extra = {}) => ({ status, code, mode: 'rehearsal', receipt: {}, ...extra });
   const verdict = (code, ...jobs) => { const { status, code: reason } = verdictOfHosted('LIVE_VALIDATION_' + code, jobs); return [status, reason.replace('LIVE_VALIDATION_', ''), isFailedUniversalReport({ status })]; };
@@ -520,6 +529,8 @@ test('a run counts only if both checkouts stayed the same while the client ran',
     const operator = await createOperator(t, { inspect: async () => { Object.assign(operator.state, change); } });
     const { report } = await operator.run('--authorize-plan', await operator.planOf('normal'));
     assert.deepEqual([report.code, report.executions[0].status, report.executions[0].receipt.cleanup.status], [code, 'BLOCKED', 'PASS']);
+    // The run does not count, but what the client has seen may have cost money, so it stays readable.
+    assert.equal(report.executions[0].receipt.client?.completed, true);
   }
 });
 

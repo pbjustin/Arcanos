@@ -143,7 +143,11 @@ test('a paid run with the client next to the candidate needs its rehearsals in t
   const unknown = await attempt({ priorRuns: [rehearsal.runId, randomUUID()] });
   assert.deepEqual([unknown.summary.code, unknown.summary.runId, unknown.provider.calls], ['LIVE_VALIDATION_HOSTED_LEDGER_NOT_PERSISTENT', undefined, []]);
 
-  const { summary, provider, roles } = await attempt();
+  // Whoever controls the run would have to cut this conversation. It is not admitted, so the approval stays usable.
+  const late = await attempt({ endsAtMs: Date.now() + lessonDefinition().limits.durationMs - 1_000 });
+  assert.deepEqual([late.summary.status, late.summary.code, late.summary.runId, late.summary.paidProviderRequests, late.provider.calls, late.roles.seen.starts], ['BLOCKED', 'LIVE_VALIDATION_CONTROLLER_EXPIRED', undefined, 0, [], 0]);
+
+  const { summary, provider, roles } = await attempt({ endsAtMs: Date.now() + 2 * lessonDefinition().limits.durationMs });
   assert.deepEqual([summary.status, summary.scope, summary.clientScope, summary.paidProviderRequests, summary.closeReason, roles.seen.starts, roles.seen.modes], ['PASS', 'RAILWAY_LIVE_OPENAI', 'railway-python', 3, 'CONTROLLER_CLOSED', 1, ['paid']]);
   assert.deepEqual([provider.calls, summary.client.units.map(unit => unit.value.answer)], [['GET', 'POST', 'POST'], ['Real words.', 'Real words.']]);
   assert.equal(JSON.stringify(summary).includes(PROVIDER_KEY), false);

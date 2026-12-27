@@ -321,10 +321,12 @@ async function runSession({ session, operatorDirectory, target, passphrase, sign
     : [...(profile.suite ? [] : ['--remote-python']), '--pr', String(pr.prNumber), '--commit-sha', pr.commitSha]), '--profile', profile.id,
   '--operator-dir', operatorDirectory, ...(paid ? ['--attempt', String(attempt)] : [])];
   const checkActive = () => requireHosted(!signal.aborted && Date.now() < session.expiresAtMs, 'LIVE_VALIDATION_CONTROLLER_EXPIRED');
+  /** The end of the session would also cut a paid conversation, so it begins only with enough time for all of it. */
+  const checkTimeToPay = () => requireHosted(!paid || session.expiresAtMs - Date.now() >= profile.limits.durationMs, 'LIVE_VALIDATION_CONTROLLER_EXPIRED');
   const connection = { controller, workspaceId, directory: operatorDirectory, target, request, checkActive };
   const dependencies = { signal, github, claimDirectory: path.join(operatorDirectory, 'claims'), notify: () => {},
     askOperator: async questions => { requireHosted(questions.length === 1, INVALID); return [passphrase]; },
-    railwayController: { controller, workspaceId, open: options => openControllerSession({ ...connection, ...options }),
+    railwayController: { controller, workspaceId, expiresAtMs: session.expiresAtMs, open: options => openControllerSession({ ...connection, ...options }),
       ...(paid ? { rehearsals: { attestation: approval.rehearsals, publicKey: approval.rehearsalsPublicKey } } : {}) } };
   await assertHeads(session, github);
   const { report: planned } = await run([...args, '--plan-only', '--evidence-dir', path.join(operatorDirectory, 'plan')], dependencies);
@@ -343,8 +345,10 @@ async function runSession({ session, operatorDirectory, target, passphrase, sign
     profileSha256, treeSha: pr.treeSha, plans: rehearsals.map(plan => plan.planSha256), authorizedMicroUsd: paid ? approval.maxSpendMicroUsd : 0, ...(later ? { paidPlan: later } : {}) });
   if (session.mode === 'preflight') return;
   requireHosted(['run', 'paid'].includes(session.mode) && !signal.aborted && Date.now() < session.expiresAtMs, INVALID);
+  checkTimeToPay();
   await authenticate(signal);
   await assertHeads(session, github);
+  checkTimeToPay();
   requireHosted(!signal.aborted && Date.now() < session.expiresAtMs, INVALID);
   const binding = bindings({ ...connection, profile, credential: paid ? 'sealed' : 'absent' }); const receipts = [];
   try {
