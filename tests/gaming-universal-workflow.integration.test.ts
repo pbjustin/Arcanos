@@ -5,8 +5,8 @@ import { gamingUniversalIdentityFixtures, gamingUniversalIdentityHtml } from './
 import { gamingIndependentWorkflowFixtures } from './fixtures/gaming-independent-workflow.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/gamingPromptCore.js';
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
-import { printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages,
-  type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
+import { checkPrintedGamingPassages, forgeGamingSelection, isGamingPassageSelection, readOfferedGamingParts, readOfferedGamingPassages,
+  selectDraftedGamingPassages, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import { resolveGamingRegistryGame } from '../src/shared/gaming/gamingGameRegistry.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
@@ -20,7 +20,9 @@ const finalRequests: ReturnType<typeof inspectGamingFinalRequest>[] = [];
 let answerSentences: readonly string[] = [];
 let expectedQuestion = '';
 let currentHtml = '';
-let invalidCitation = false;
+let inventedEvidence = false;
+// The words of a question part that the simulated model reports as not stated.
+let openPart: string | undefined;
 // Set when the final stage is offered the closed evidence contract: the
 // passages it was shown and the selection the simulated model returned.
 let finalCatalog: OfferedGamingPassage[] = [];
@@ -81,7 +83,7 @@ function providerInputText(payload: any): string {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks(); stages.length = 0; finalRequests.length = 0; invalidCitation = false;
+  jest.clearAllMocks(); stages.length = 0; finalRequests.length = 0; inventedEvidence = false; openPart = undefined;
   finalCatalog = []; finalSelection = '';
   mockHttp.mockReset(); mockProvider.mockReset();
   resetSafetyRuntimeStateForTests(); resetTrinitySelfHealingStateForTests();
@@ -107,7 +109,7 @@ beforeEach(() => {
     const input = providerInputText(payload);
     const answer = `${answerSentences.join(' ')} [Source 1]`;
     let text: string;
-    const selectsEvidence = payload.text?.format?.name === 'gaming_evidence_claims_v1';
+    const selectsEvidence = isGamingPassageSelection(payload.text?.format?.name);
     if (payload.text?.format?.type === 'json_schema' && !selectsEvidence) {
       stages.push('reasoning');
       expect(input).toContain(expectedQuestion);
@@ -129,12 +131,16 @@ beforeEach(() => {
       stages.push('final');
       expect(input).toContain(expectedQuestion);
       for (const sentence of answerSentences) expect(input).toContain(sentence);
-      text = invalidCitation ? answer.replace('[Source 1]', '[Source 99]') : answer;
+      text = answer;
       if (selectsEvidence) {
         // The closed contract has no prose channel. A model that drafted this
         // answer returns the offered passages its draft restates.
         finalCatalog = readOfferedGamingPassages(input);
-        text = finalSelection = selectDraftedGamingPassages(finalCatalog, text);
+        const parts = readOfferedGamingParts(input);
+        const unstated = parts.filter(({ words }) => openPart !== undefined && words === openPart).map(({ part }) => part);
+        expect(unstated).toHaveLength(openPart === undefined ? 0 : 1);
+        text = finalSelection = inventedEvidence ? forgeGamingSelection(finalCatalog, 'unoffered evidence')
+          : selectDraftedGamingPassages(finalCatalog, text, undefined, parts, unstated);
       }
     }
     return { id: `synthetic-universal-${stages.at(-1)}`, model: payload.model, status: 'completed',
@@ -184,13 +190,12 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
     const final = await run.submit(initial.body);
     expect(final.body).toMatchObject({ contractVersion, revision: 1, nextAction: 'answer', state: 'answer_ready',
       coverageSatisfied: true, evidenceSelected: true, missingCoverage: [], answer: { provenance: 'arcanos-trinity' } });
-    if (fixture.mode === 'guide') {
-      // A guide answer is the acquired passage the model selected, printed by
-      // the server with its own source number. The draft's marker is not delivered.
-      expect(final.body.answer!.response).toBe(printedGamingPassages(finalCatalog, finalSelection).join('\n\n'));
-      expect(final.body.answer!.response).toMatch(/ \[1\]$/u);
-      expect(final.body.answer!.response).not.toContain('[Source 1]');
-    } else expect(final.body.answer!.response).toContain('[Source 1]');
+    // In every mode the answer is the acquired text the model selected, printed by
+    // the server with its own source number. The draft's marker is not delivered.
+    expect(checkPrintedGamingPassages(final.body.answer!.response, finalCatalog, finalSelection,
+      fixture.mode === 'guide' ? [] : [final.body.qualification!])).toEqual({ missing: [], extra: '' });
+    expect(final.body.answer!.response).toMatch(/ \[1\]$/u);
+    expect(final.body.answer!.response).not.toContain('[Source 1]');
     for (const sentence of answerSentences) expect(final.body.answer!.response).toContain(sentence);
     expect(final.body.answer!.sources).toEqual([expect.objectContaining({ url, sourceId: final.body.selectedCandidateIds![0] })]);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
@@ -240,9 +245,10 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
     expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).not.toHaveBeenCalled();
   });
 
-  it.each(reviewedFixtures)('keeps incomplete $game question coverage out of Trinity', async fixture => {
+  it.each(reviewedFixtures)('searches again for an incomplete $game question, then answers only the part its source states', async fixture => {
     currentHtml = reviewedHtml(fixture);
     const question = `${fixture.question} Explain luminescent cartography.`;
+    answerSentences = fixture.sentences.slice(0, 1); expectedQuestion = question; openPart = 'Explain luminescent cartography';
     const run = harness({ game: fixture.game, question, mode: fixture.mode });
     const initial = await run.start();
     const first = await run.submit(initial.body);
@@ -250,13 +256,24 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
       evidenceSelected: true, discovery: { recoveryRemaining: 1 } });
     expect(['accepted_transient', 'eligible_for_ingestion']).toContain(first.body.candidates![0].decision);
     expect((await run.submit(initial.body, 'stale-during-recovery')).body.reason).toBe('STALE_WORKFLOW_REVISION');
+    // Insufficient evidence asks for another source and calls no model.
+    expect(first.body.answer).toBeUndefined();
+    expect(mockProvider).not.toHaveBeenCalled();
     const final = await run.submit(first.body, 'insufficient-recovery', `${url}-replacement`);
-    expect(final.body).toMatchObject({ revision: 2, nextAction: 'stop', coverageSatisfied: false,
-      discovery: { recoveryRemaining: 0, replacementAllowed: false } });
-    expect(final.body.answer).toBeUndefined();
-    expect(final.body.missingCoverage!.length).toBeGreaterThan(0);
+    // No search is left. The accepted pages are read once, and the answer names what they do not state.
+    expect(final.body).toMatchObject({ revision: 2, state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE',
+      coverageSatisfied: false, missingCoverage: [openPart], gapAssessmentStatus: 'assessed', answer: { provenance: 'arcanos-trinity' } });
+    const notice = `This answer does not cover this part of your question: ${openPart}.`;
+    const { response } = final.body.answer!;
+    expect(response).toContain(fixture.sentences[0]);
+    expect(response.split(notice)).toHaveLength(2);
+    // Apart from the server's notices, the answer is selected source text and says nothing about the open part.
+    expect(checkPrintedGamingPassages(response, finalCatalog, finalSelection, [notice,
+      ...(fixture.mode === 'guide' ? [] : [final.body.qualification!.replace(notice, '').trim()])])).toEqual({ missing: [], extra: '' });
+    expect(response.replace(notice, '')).not.toMatch(/luminescent|cartograph/iu);
     expect((await run.submit(final.body, 'third-round', `${url}-third`)).body.reason).toBe('WORKFLOW_CLOSED');
-    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).not.toHaveBeenCalled();
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).toHaveBeenCalledTimes(3);
   });
 
   it.each(gamingUniversalIdentityFixtures)('does not promote an ambiguous foreign bare scope as $game', async fixture => {
@@ -271,13 +288,14 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
   });
 
   it.each(gamingUniversalIdentityFixtures.filter(fixture => ['farm-layout', 'unknown-resonance'].includes(fixture.id)))
-  ('withholds the $game answer when the final completion cites a nonexistent source', async fixture => {
+  ('withholds the $game answer when the final completion names evidence that was never offered', async fixture => {
     currentHtml = gamingUniversalIdentityHtml(fixture);
-    answerSentences = fixture.sentences; expectedQuestion = fixture.question; invalidCitation = true;
+    answerSentences = fixture.sentences; expectedQuestion = fixture.question; inventedEvidence = true;
     const run = harness({ game: fixture.game, question: fixture.question, mode: fixture.mode });
     const initial = await run.start();
     const final = await run.submit(initial.body);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    expect(final.body).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
     expect(final.body.state).not.toBe('answer_ready');
     expect(final.body.answer).toBeUndefined();
     expect(mockProvider).toHaveBeenCalledTimes(3);
@@ -370,7 +388,7 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
     expect(final.body.selectedCandidateIds).toEqual([final.body.candidates![0].candidateId]);
     expect(final.body.answer!.sources).toEqual([expect.objectContaining({ url })]);
     // The answer is only the selected passage acquired from the accepted source.
-    expect(final.body.answer!.response).toBe(printedGamingPassages(finalCatalog, finalSelection).join('\n\n'));
+    expect(checkPrintedGamingPassages(final.body.answer!.response, finalCatalog, finalSelection)).toEqual({ missing: [], extra: '' });
     expect(final.body.answer!.response).not.toContain(fixture.unrelatedGame);
     expect(JSON.stringify(finalRequests[0].evidence)).not.toContain(fixture.unrelatedGame);
     expect(finalRequests[0].evidence.every(chunk => chunk.url === url)).toBe(true);

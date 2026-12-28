@@ -4,8 +4,7 @@ import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingSt
 import { GAMING_UNVERIFIED_GUIDE_WARNING } from '../src/shared/gaming/gamingFreshnessDisposition.js';
 import { hasBoundGamingClearAnswer } from '../src/shared/gaming/gamingClearAnswerBinding.js';
 import { hasBoundGamingPresentedAnswer } from '../src/shared/gaming/gamingPresentedAnswerBinding.js';
-import { deliverDraftedGamingAnswer, gamingPassageClaim, readOfferedGamingPassages, type GamingEvidenceClaim,
-  type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
+import { deliverDraftedGamingAnswer, gamingPassageClaim, nominateGamingPassages, readOfferedGamingPassages, type GamingEvidenceClaim, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 const runTrinityWritingPipeline = jest.fn();
 const createSingleChatCompletion = jest.fn();
 jest.unstable_mockModule('@core/logic/trinityWritingPipeline.js', () => ({ runTrinityWritingPipeline }));
@@ -42,7 +41,8 @@ const drafted = (request: TrinityRequest, draft = candidateAnswer) => deliverDra
 /** What the Trinity run returns for an explicit selection built from the one offered passage. */
 const selected = (request: TrinityRequest, claims: (row: OfferedGamingPassage) => GamingEvidenceClaim[]) => {
   const contract = request.context.runOptions!.gamingEvidenceClaims!;
-  return contract.render(JSON.stringify({ claims: claims(readOfferedGamingPassages(contract.sourceCatalog)[0]) }));
+  const catalog = readOfferedGamingPassages(contract.sourceCatalog);
+  return contract.render(nominateGamingPassages(catalog, claims(catalog[0])));
 };
 const run = (overrides = {}, evidence = knowledge()) => runGameplayPipeline({ ...input, ...overrides }, { knowledge: evidence, current: true, qualification: '' });
 

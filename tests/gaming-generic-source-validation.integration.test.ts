@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/gamingPromptCore.js';
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
-import { printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages,
+import { checkPrintedGamingPassages, isGamingPassageSelection, readOfferedGamingPassages, selectDraftedGamingPassages,
   type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
@@ -110,7 +110,7 @@ beforeEach(() => {
   mockProvider.mockImplementation(async (payload: any) => {
     const input = providerInputText(payload);
     let text: string;
-    const selection = payload.text?.format?.name === 'gaming_evidence_claims_v1';
+    const selection = isGamingPassageSelection(payload.text?.format?.name);
     if (payload.text?.format?.type === 'json_schema' && !selection) {
       stages.push('reasoning');
       expect(input).toContain(expectedQuestion);
@@ -167,25 +167,19 @@ function assertGrounded(result: GamingHybridResponse, expected: Fixture[]) {
   expect(result.selectedEvidenceIds!.length).toBeGreaterThan(0);
   expect(result.answer!.sources.map(source => source.url).sort()).toEqual(expected.map(fixture => fixture.url).sort());
   const cited = (fixture: Fixture) => result.answer!.sources.findIndex(source => source.url === fixture.url) + 1;
-  if (expected.every(fixture => fixture.mode === 'guide')) {
-    // An ordinary guide is offered the closed passage contract, which has no
-    // prose channel: the server prints the selected acquired passages with its
-    // own citations. The drafted wording and "[Source n]" style are not asserted.
-    expect(passageSelection).toBeDefined();
-    const printed = printedGamingPassages(offeredPassages, passageSelection!);
-    expect(result.reason).toBe('ACCEPTED_EVIDENCE');
-    expect(result.answer!.response).toBe(printed.join('\n\n'));
-    // Each acquired answer is printed in a passage cited with its own source.
-    for (const fixture of expected) {
-      expect(printed.some(passage => passage.includes(fixture.answer) && passage.endsWith(` [${cited(fixture)}]`))).toBe(true);
-    }
-    expect(result.answer!.response).not.toContain('[Source ');
-  } else {
-    // Build advice is not offered that contract: it is still drafted prose with the draft's citations.
-    expect(passageSelection).toBeUndefined();
-    for (const fixture of expected) expect(result.answer!.response).toContain(`${fixture.answer} [Source ${cited(fixture)}]`);
-    expect(result.answer!.response).toContain('[Source 1]');
+  // Guides and build advice end in the closed passage contract, which has no
+  // prose channel: the server prints the selected acquired passages with its
+  // own citations. The drafted wording and "[Source n]" style are not asserted.
+  expect(passageSelection).toBeDefined();
+  expect(result.reason).toBe('ACCEPTED_EVIDENCE');
+  const { response } = result.answer!;
+  expect(checkPrintedGamingPassages(response, offeredPassages, passageSelection!, [result.qualification!])).toEqual({ missing: [], extra: '' });
+  if (expected.some(fixture => fixture.mode === 'build')) expect(response).toContain('Current patch compatibility could not be verified');
+  // Each acquired answer is printed in a block cited with its own source.
+  for (const fixture of expected) {
+    expect(response.split('\n\n').some(block => block.includes(fixture.answer) && block.endsWith(` [${cited(fixture)}]`))).toBe(true);
   }
+  expect(response).not.toContain('[Source ');
   expect(stages).toEqual(['intake', 'reasoning', 'final']);
   expect(mockProvider).toHaveBeenCalledTimes(3);
   expect(finalRequests[0].evidence.every(chunk => result.answer!.sources.some(source => source.url === chunk.url))).toBe(true);

@@ -222,10 +222,32 @@ test('valid tool failures retain safe categories while malformed replies stay in
     { code: 'LIVE_VALIDATION_GAMING_TOOL_ERROR' });
 });
 
+const finalMetadata = { arcanos_behavioral_profile: 'arcanos-behavior/v1', arcanos_service: 'web' };
+const finalSchema = (name, strict = true) => ({ format: { name, type: 'json_schema', strict, schema: { type: 'object' } } });
+
+/** A guarded provider that has completed intake and reasoning. `sent` records every model that a request reached. */
+async function coordinatedFinalStage() {
+  const sent = [];
+  const provider = createLiveValidationProvider({ target, identity: { sourceCommit: head, deploymentId: randomUUID() }, gamingCase: ids[0],
+    generationOnly: true, apiKey: 'sk-unit-test-fixture-' + 'x'.repeat(40), replacementProfileInstructions: behavior,
+    fetchImplementation: async (_url, init) => {
+      const { model } = JSON.parse(init.body);
+      sent.push(model);
+      return Response.json({ model, status: 'completed', usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } });
+    } });
+  const send = body => provider.fetch(LIVE_VALIDATION_RESPONSES_URL, { method: 'POST',
+    body: JSON.stringify({ input: 'fixture', max_output_tokens: 100, service_tier: 'default', ...body }) });
+  provider.beginWorkflow(ids[0]);
+  await send({ model: 'gpt-6-luna', reasoning: { effort: 'none' } });
+  await send({ model: 'gpt-6.2-sol', reasoning: { effort: 'low' }, text: finalSchema('trinity_structured_reasoning_compact') });
+  const final = change => send({ model: 'gpt-6.1-sol', reasoning: { effort: 'low' }, text: finalSchema('gaming_evidence_claims_v1'),
+    instructions: behavior, metadata: finalMetadata, ...change });
+  return { sent, provider, final };
+}
+
 test('only a reviewed profile, model, effort and bound schema can authorize a final Sol request', async () => {
-  const identity = { sourceCommit: head, deploymentId: randomUUID() };
-  const metadata = { arcanos_behavioral_profile: 'arcanos-behavior/v1', arcanos_service: 'web' };
-  const schema = name => ({ format: { name, type: 'json_schema', strict: true, schema: { type: 'object' } } });
+  const metadata = finalMetadata;
+  const schema = finalSchema;
   const prose = (values, strict = true, open = false) => ({ format: {
     type: 'json_schema', name: 'gaming_prose_citations_v1', strict, schema: {
       type: 'object', additionalProperties: false, required: ['blocks'], properties: { blocks: { type: 'array', items: {
@@ -240,21 +262,8 @@ test('only a reviewed profile, model, effort and bound schema can authorize a fi
     { text: prose([alias, alias]) }, { text: prose([alias], false) }, { text: prose([alias], true, true) },
     { text: schema('unreviewed_format') }, { metadata: undefined }, { metadata: { ...metadata, arcanos_service: 'worker' } },
     { instructions: behavior + ' changed' }, { reasoning: { effort: 'medium' } }, { model: 'gpt-6.2-sol' }]) {
-    const sent = [];
-    const provider = createLiveValidationProvider({ target, identity, gamingCase: ids[0], generationOnly: true,
-      apiKey: 'sk-unit-test-fixture-' + 'x'.repeat(40), replacementProfileInstructions: behavior,
-      fetchImplementation: async (_url, init) => {
-        const { model } = JSON.parse(init.body);
-        sent.push(model);
-        return Response.json({ model, status: 'completed', usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } });
-      } });
-    const send = body => provider.fetch(LIVE_VALIDATION_RESPONSES_URL, { method: 'POST',
-      body: JSON.stringify({ input: 'fixture', max_output_tokens: 100, service_tier: 'default', ...body }) });
-    provider.beginWorkflow(ids[0]);
-    await send({ model: 'gpt-6-luna', reasoning: { effort: 'none' } });
-    await send({ model: 'gpt-6.2-sol', reasoning: { effort: 'low' }, text: schema('trinity_structured_reasoning_compact') });
-    await assert.rejects(send({ model: 'gpt-6.1-sol', reasoning: { effort: 'low' }, text: schema('gaming_evidence_claims_v1'),
-      instructions: behavior, metadata, ...change }));
+    const { sent, provider, final } = await coordinatedFinalStage();
+    await assert.rejects(final(change));
     assert.deepEqual(sent, ['gpt-6-luna', 'gpt-6.2-sol']);
     const snapshot = provider.snapshot();
     assert.equal(snapshot.closed, true);
@@ -265,6 +274,19 @@ test('only a reviewed profile, model, effort and bound schema can authorize a fi
     if (change.text) assert.equal(snapshot.finalFormat,
       change.text.format.name === 'gaming_prose_citations_v1' ? 'gaming_prose_citations_v1' : 'unknown');
     assert.ok(!JSON.stringify(snapshot).includes('forged'));
+  }
+});
+
+test('every reviewed closed selection reaches the final Sol request, and none without strict mode', async () => {
+  for (const name of ['gaming_gameplay_selection_v1', 'gaming_evidence_claims_v1', 'gaming_reading_selection_v1']) {
+    const reviewed = await coordinatedFinalStage();
+    await reviewed.final({ text: finalSchema(name) });
+    assert.deepEqual(reviewed.sent, ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.1-sol']);
+    assert.equal(reviewed.provider.snapshot().finalFormat, name);
+    const loose = await coordinatedFinalStage();
+    await assert.rejects(loose.final({ text: finalSchema(name, false) }));
+    assert.deepEqual(loose.sent, ['gpt-6-luna', 'gpt-6.2-sol']);
+    assert.deepEqual(loose.provider.snapshot().preflightFailure, { stage: 'final', code: 'LIVE_VALIDATION_COORDINATED_STAGE_INVALID' });
   }
 });
 
@@ -492,7 +514,11 @@ for (const [mode, title] of [
     if (single) {
       assert.equal(receipt.gamingCase, swtor);
       assert.deepEqual(receipt.caseLimits, slot);
-    } else assert.equal(receipt.cases[1].clarification, true);
+    } else {
+      assert.equal(receipt.cases[1].clarification, true);
+      assert.deepEqual(receipt.cases.map(item => item.finalFormat), ['gaming_prose_citations_v1', 'gaming_reading_selection_v1',
+        'gaming_gameplay_selection_v1', 'gaming_reading_selection_v1', 'gaming_evidence_claims_v1', 'gaming_evidence_claims_v1']);
+    }
     assert.equal(receipt.profileHash, validationHash(single ? singleSuite : suite));
     assert.deepEqual(receipt.cases.map(item => item.caseId), single ? [swtor] : ids);
     for (const item of receipt.cases) {

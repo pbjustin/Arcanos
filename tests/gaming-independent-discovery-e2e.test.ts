@@ -3,8 +3,8 @@ import express from 'express';
 import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { gamingPassageClaim, printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages,
-  type GamingEvidenceClaim, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
+import { checkPrintedGamingPassages, forgeGamingSelection, isGamingPassageSelection, printedGamingPassages, readOfferedGamingPassages,
+  selectDraftedGamingPassages, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 // Held-out, authored SYNTHETIC material. These fixtures make no claim that the
@@ -121,7 +121,7 @@ let finalInput = '';
 // simulated model drafted and `finalSelection` is the JSON it returned.
 let finalCatalog: OfferedGamingPassage[] = [];
 let finalSelection = '';
-let selectEvidenceClaims: ((catalog: OfferedGamingPassage[]) => { claims: GamingEvidenceClaim[] }) | undefined;
+let forgeSelection: ((catalog: OfferedGamingPassage[]) => string) | undefined;
 let finalEvidence: Array<{ sourceIndex: number; url: string; text: string }> = [];
 const documents: Awaited<ReturnType<typeof resolveGamingDocument>>[] = [];
 const evaluations: Awaited<ReturnType<typeof evaluateGamingHybridCandidates>>[] = [];
@@ -163,7 +163,7 @@ beforeEach(() => {
   jest.clearAllMocks(); resetSafetyRuntimeStateForTests(); clearGamingDiscoveryCache();
   scenario = scenarios[0]; adversarialFinal = 'none'; sourceSuffix = ''; searchUnavailable = false;
   stages.length = 0; searches.length = 0; acquired.length = 0; documents.length = 0; evaluations.length = 0;
-  finalText = ''; finalInput = ''; finalEvidence = []; finalCatalog = []; finalSelection = ''; selectEvidenceClaims = undefined;
+  finalText = ''; finalInput = ''; finalEvidence = []; finalCatalog = []; finalSelection = ''; forgeSelection = undefined;
   saved = Object.fromEntries(Object.keys(environment).map(name => [name, process.env[name]]));
   Object.assign(process.env, environment);
   for (const log of [logger, aiLogger]) for (const level of ['info', 'warn', 'error', 'debug'] as const)
@@ -215,10 +215,10 @@ beforeEach(() => {
       finalText = draft(payload, true);
       // The closed contract has no prose channel. A model that drafted this
       // answer returns the offered passages its draft restates.
-      expect(payload.text?.format).toMatchObject({ type: 'json_schema', name: 'gaming_evidence_claims_v1', strict: true });
+      expect(payload.text?.format).toMatchObject({ type: 'json_schema', strict: true });
+      expect(isGamingPassageSelection(payload.text?.format?.name)).toBe(true);
       finalCatalog = readOfferedGamingPassages(input);
-      finalSelection = selectEvidenceClaims ? JSON.stringify(selectEvidenceClaims(finalCatalog))
-        : selectDraftedGamingPassages(finalCatalog, finalText);
+      finalSelection = forgeSelection ? forgeSelection(finalCatalog) : selectDraftedGamingPassages(finalCatalog, finalText);
       output = finalSelection;
     }
     return { id: `heldout-sdk-${stages.length}`, model: payload.model, status: 'completed', output: [], output_text: output,
@@ -294,6 +294,8 @@ describe.each([false, true])('held-out SYNTHETIC full-path acceptance, backend d
     const printed = printedGamingPassages(finalCatalog, finalSelection);
     expect(printed.length).toBeGreaterThan(0);
     for (const passage of printed) expect(answer.response).toContain(passage);
+    expect(checkPrintedGamingPassages(answer.response, finalCatalog, finalSelection,
+      fixture.advisory ? [result.result.qualification!] : [])).toEqual({ missing: [], extra: '' });
     for (const claim of fixture.claims) {
       if (!claim.support.length) {
         // A caveat written by the model is not acquired evidence and has no channel.
@@ -315,12 +317,18 @@ describe.each([false, true])('held-out SYNTHETIC full-path acceptance, backend d
       && candidate.sourceAssessment.gates.security === 'verified' && candidate.sourceAssessment.gates.claimSupport === 'verified'))).toBe(true);
     if (fixture.id === 'C') {
       // Preserve this measured limitation: the acquired prose scope is not
-      // extracted as applicability metadata or selected as generation evidence.
-      // The draft therefore withholds positive platform/edition/patch claims.
-      expect(documents[0].text).toContain('PC Live 4.0');
-      expect(documents[0].text).toContain('19.02');
-      expect(finalEvidence.every(chunk => !chunk.text.includes('PC Live 4.0'))).toBe(true);
-      expect(answer.response).not.toMatch(/19\.02|PC Live 4\.0/u);
+      // extracted as applicability metadata. The passage that holds it is printed
+      // whole, so the release is named once, by the guide, with the guide's own
+      // limits beside it. Nothing else claims a platform, edition or patch.
+      const scope = 'This authored walkthrough reports the PC Live 4.0 release and patch 19.02. '
+        + 'It does not establish availability on console or Legacy releases, and it does not verify which patch is active today.';
+      expect(documents[0].text).toContain(scope);
+      expect(answer.response.split(scope)).toHaveLength(2);
+      expect(answer.response.replace(scope, '')).not.toMatch(/19\.02|PC Live 4\.0/u);
+      expect(result.result.effectivePatch).toBeUndefined();
+      expect(result.result.qualification).not.toMatch(/19\.02|PC Live 4\.0/u);
+      expect(answer.sources.every(source => source.patchVersion === undefined)).toBe(true);
+      expect(evaluations[0].accepted.every(({ freshness }) => freshness.patch === undefined && freshness.metadataConfidence === 'unknown')).toBe(true);
     }
     expect(result.result.selectedEvidenceIds!.length).toBeGreaterThan(0);
     for (const recordId of result.result.selectedEvidenceIds!) {
@@ -384,13 +392,12 @@ describe.each([false, true])('held-out SYNTHETIC full-path acceptance, backend d
     expect(sdk).toHaveBeenCalledTimes(3);
   });
 
-  it('rejects a selection that binds one accepted source\'s passage to the other source\'s subject', async () => {
+  // Under the claims contract the first passage names the other source's subject.
+  // A reading has no subject, so there the reply names an ID of another catalog.
+  it('rejects a selection that binds the passages of two accepted sources to a foreign identity', async () => {
     scenario = scenarios[3];
-    selectEvidenceClaims = catalog => {
-      const [first, second] = [1, 2].map(number => catalog.find(row => row.sourceNumber === number)!);
-      expect(first.subjectId).not.toBe(second.subjectId);
-      return { claims: [{ ...gamingPassageClaim(first), subjectId: second.subjectId }, gamingPassageClaim(second)] };
-    };
+    forgeSelection = catalog => forgeGamingSelection(catalog, 'foreign binding',
+      { chosen: [1, 2].map(number => catalog.find(row => row.sourceNumber === number)!) });
     const result = await harness(backend).complete();
     // The provider answered and the answer check rejected the binding: not an outage.
     expect(result.result).toMatchObject({ coverageSatisfied: true, reason: 'INVALID_GENERATED_ANSWER' });

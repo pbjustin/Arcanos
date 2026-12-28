@@ -30,7 +30,7 @@ beforeEach(() => {
 });
 afterEach(() => { jest.restoreAllMocks(); });
 
-async function run(urlsToSubmit: string[], required = false, hints = {}) {
+async function run(urlsToSubmit: string[], required = false, hints = {}, context = {}) {
   let prepared: GamingStoredKnowledgeContext | undefined;
   const generate = jest.fn<GamingHybridDependencies['generate']>().mockImplementation(async (_input, evidence) => {
     prepared = evidence.knowledge;
@@ -42,7 +42,7 @@ async function run(urlsToSubmit: string[], required = false, hints = {}) {
     generate, ingest, now: Date.now });
   const question = `What is the Copper Staff damage statistic value?${required ? ` ${urlsToSubmit.join(' ')}` : ''}`;
   const queried = await workflow.query({ contractVersion, game: 'Copper Vale', edition: 'base-game', platform: 'PC',
-    question, mode: 'guide', storagePolicy: 'transient_only', idempotencyKey: 'corroboration-fixture-query' }, requestContext);
+    question, mode: 'guide', storagePolicy: 'transient_only', idempotencyKey: 'corroboration-fixture-query', ...context }, requestContext);
   expect(queried.body.nextAction).toBe('search');
   const submitted = await workflow.candidates({ contractVersion, workflowId: queried.body.workflowId,
     expectedRevision: queried.body.revision, idempotencyKey: 'corroboration-fixture-candidates',
@@ -78,11 +78,17 @@ describe('v2 selected-evidence corroboration handoff', () => {
     expect(knowledge.claimCorroboration?.reasonCodes).toContain('DUPLICATED_CLAIM_REPORTS');
   });
 
-  it('computes reports from the selected set after the normal minimal-source selection', async () => {
+  // The strict route keeps the smallest covering set. A reading is offered every
+  // accepted page, and a copied page still adds no independence.
+  it.each([
+    ['the normal minimal-source selection', { spoilerTolerance: 'none' }, 1],
+    ['a reading of every accepted page', {}, 2]
+  ])('computes reports from the selected set after %s', async (_route, context, selectedSources) => {
     pages.set(urls[0], html('Copper Vale staff damage report'));
     pages.set(urls[1], html('Copper Vale equipment statistics'));
-    const knowledge = await run(urls);
-    expect(knowledge.sources).toHaveLength(1);
+    const knowledge = await run(urls, false, {}, context);
+    expect(knowledge.sources).toHaveLength(selectedSources);
+    expect(knowledge.claimCorroboration?.claims.length).toBeGreaterThan(0);
     expect(knowledge.claimCorroboration?.claims.every(claim => claim.status === 'single_source')).toBe(true);
     const selected = new Set(knowledge.sources.map(source => source.sourceId));
     expect(knowledge.claimCorroboration?.claims.every(claim => claim.sourceIds.every(id => selected.has(id)))).toBe(true);

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { deliverDraftedGamingAnswer } from './testUtils/gamingEvidenceSelectionModel.js';
 import { GAMING_CLEAR_DIMENSIONS } from '../src/shared/gaming/gamingClearPolicy.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
@@ -50,12 +51,11 @@ beforeEach(() => {
     }) } }], usage: { prompt_tokens: 400, completion_tokens: 150, total_tokens: 550 } };
   });
   mockTrinity.mockImplementation(async (request: any) => {
-    // Build advice gets no passage catalog, so its prose is checked against the
-    // selected stats passage. The earlier draft also advised the Smithing Stones
-    // upgrade, which that evidence does not contain, so it was not deliverable.
-    const result = 'The Uchigatana requires 11 Strength and 15 Dexterity, so the starting Samurai can already use it. '
+    // The server prints the offered passages that this draft restates.
+    const result = deliverDraftedGamingAnswer(request.context.runOptions,
+      'The Uchigatana requires 11 Strength and 15 Dexterity, so the starting Samurai can already use it. '
       + 'Prioritize Vigor toward 20 for early survival, then add Endurance if stamina or equipment load limits you. '
-      + 'Put later points into Dexterity toward 20 as you continue a katana build. [Source 1]';
+      + 'Put later points into Dexterity toward 20 as you continue a katana build. [Source 1]');
     return { result, gamingPresentationPolicy: request.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
   });
 });

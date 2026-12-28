@@ -13,9 +13,9 @@ import { GAMING_HYBRID_CONTRACT_VERSION, GAMING_HYBRID_V2_CONTRACT_VERSION, GAMI
   type GamingHybridQuery, type GamingHybridResponse, type GamingSemanticAssistance } from '@shared/gaming/gamingHybridContract.js';
 import { GAMING_CONTEXT_MAX_CHARACTERS, GAMING_CONTEXT_MAX_CONSTRAINTS, GAMING_CONTEXT_MAX_CONSTRAINT_CHARACTERS,
   GAMING_CONTEXT_PUBLIC_FIELDS, normalizeGamingVersionContext,
-  resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
+  resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput, pickGamingPlayerContext } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingApplicabilityScopeRequired } from '@shared/gaming/gamingGuideApplicability.js';
-import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingLexicalTokens, gamingRequestFraming, gamingSemanticTerms, gamingSelectedPreference, resolveGamingCoverageIntent, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
+import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingLexicalTokens, gamingRequestFraming, gamingSemanticTerms, gamingSelectedPreference, gamingReadingIntent, isGamingReadingRequest, resolveGamingCoverageIntent, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { allowsGamingSourceScopedDelivery, GAMING_HISTORICAL_SCOPE, isGamingPatchChangeQuestion, requiresGamingLiveCurrentness } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
 import { assessGamingProgressionRequest } from '@shared/gaming/gamingProgressionPolicy.js';
 import { buildGamingRecoveryResponse, resolveGamingGenerationFailureReason } from '@shared/gaming/gamingRecoveryResponse.js';
@@ -44,8 +44,9 @@ import type { runGameplayPipeline, GamingPipelineInput } from './gamingPipeline.
 import { filterGamingDocumentInstructionLine } from './gamingDocumentExtraction.js';
 import { createGamingPatchSelection } from './gamingPatchSelection.js';
 import { createGamingGameplaySelection, requiresGamingBoundExecution, requiresGamingGameplaySelection } from './gamingGameplaySelection.js';
+import { citedGamingReadingSources, gamingFactNeedsItsPage } from './gamingReadingSelection.js';
 import { extractExplicitGamingVersions } from './gamingVersion.js';
-import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview,
+import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview, GAMING_MODEL_KNOWLEDGE_NOTICE, markGamingModelKnowledge,
   gamingAnswerQualifications, gamingQuestionRequestsCitations, gamingUnquotedText, hasGamingAnswerClaimCoverage, isGamingBroadOverview,
   requiresGamingEvidenceClaims,
   type GamingAnswerRequirementDecision } from './gamingAnswerIntegrity.js';
@@ -90,6 +91,10 @@ type Workflow = {
   storedSemanticTerms?: readonly string[];
   candidateOperationKey?: string;
   candidateSubmission?: CandidateSubmission;
+  /** The final stage was asked in this round. */
+  generated?: boolean;
+  /** Pages that the final stage has read without finding any part of the question. */
+  unanswered?: { pages: string; parts: string[] };
   candidateDecisions?: NonNullable<GamingHybridResponse['candidates']>;
   currentnessOperationKey?: string;
   currentnessSubmission?: CandidateSubmission;
@@ -406,6 +411,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         selectedCandidateCount: result.body.selectedCandidateIds?.length, selectedEvidenceCount: result.body.selectedEvidenceIds?.length,
         coverageSatisfied: result.body.coverageSatisfied, recoveryRemaining: result.body.discovery?.recoveryRemaining,
         outcome: result.body.nextAction,
+        // Tell a stop at the coverage rules from pages that were read and do not state the answer.
+        finalStageAsked: workflow.generated === true, openPartCount: result.body.missingCoverage?.length,
+        reading: result.body.answer && isGamingReadingRequest(workflow.pipeline) ? 'answered' : workflow.unanswered ? 'nothing_stated' : 'not_used',
         acquisitionWorkMs: workflow.acquisitionWorkMs, submittedCandidateUrlCount: workflow.submittedUrls.size,
         elapsedMs: Math.max(0, deps.now() - workflow.createdAt) });
       return result;
@@ -634,7 +642,10 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const acquiredMetadata = candidateFreshness.find(item => item.id === source.sourceId && item.url === source.url);
       if (acquiredMetadata) source.freshnessMetadata = { ...acquiredMetadata };
     }
-    if (v2) assertGamingHybridEvidenceMembership(knowledge, acceptedCandidates, { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
+    const reading = isGamingReadingRequest(workflow.pipeline) ? workflow.pipeline.coverageIntent : undefined;
+    const assertMembership = (selected: GamingStoredKnowledgeContext) => assertGamingHybridEvidenceMembership(selected, acceptedCandidates,
+      { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now(), ...(reading ? { reading } : {}) });
+    if (v2) assertMembership(knowledge);
     const verificationContextHash = hash([workflow.actor, workflow.id, input.game, input.edition, input.platform, input.region,
       input.requestedVersion, GAMING_HYBRID_CONTRACT_VERSION]);
     const gameplayCandidates = acceptedCandidates.filter(item => !['current_index', 'live_status'].includes(item.freshness.currentness)
@@ -916,7 +927,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         coverageSatisfied: false, reason: 'CONTRADICTORY_EVIDENCE' });
       if (!selection.coverageSatisfied) return discovery(context, workflow, { ...body,
         evidenceSelected: selection.selectedEvidenceIds.length > 0, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
-      assertGamingHybridEvidenceMembership(usable, acceptedCandidates, { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
+      assertMembership(usable);
     }
     // Keep the selected set's backend applicability facts beside its passages so
     // the final pipeline can independently bind and reassess the same evidence.
@@ -985,7 +996,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           edition: acquired?.edition ?? source.edition, patch: acquired?.patch ?? source.patchVersion,
           platforms: acquired?.platforms, identityVerified: source.clearSourceAssessment?.gates.identity === 'verified',
           applicabilityVerified: !sourceScopedDelivery && source.clearSourceAssessment?.gates.compatibility === 'verified',
-          evidenceUnits: usable.evidence?.filter(chunk => chunk.sourceId === source.sourceId).flatMap(chunk => chunk.evidenceUnits ?? []) };
+          evidenceUnits: usable.evidence?.filter(chunk => chunk.sourceId === source.sourceId).flatMap(chunk => chunk.evidenceUnits ?? chunk.rows ?? []) };
       }) });
     const corroborationCorrelations = createGamingSourceEvaluation({ submittedIndex: 0, requestId: context.requestId,
       traceId: context.traceId, workflowId: workflow.id });
@@ -1040,6 +1051,14 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       ? createGamingGameplaySelection(workflow.pipeline, usable, finalCoverage, scopedNotice) : undefined;
     if (requireGameplay && !gamingGameplaySelection) return discovery(context, workflow, { ...body,
       evidenceSelected: false, coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+    // A named effect is printed as one sentence. Where its page corrects or
+    // limits it, or another accepted page contradicts it, read the pages instead.
+    if (gamingGameplaySelection && gamingFactNeedsItsPage(workflow.pipeline, JSON.parse(gamingGameplaySelection.sourceCatalog).facts,
+      acceptedCandidates.map((candidate, index) => ({ title: candidate.document.metadata.title, text: candidate.document.text,
+        source: usable.sources.findIndex(source => source.sourceId === candidate.candidateId) + 1 || usable.sources.length + 1 + index })))) {
+      const read = await readAcceptedPages(context, workflow, candidateFreshness, acceptedCandidates, body);
+      return read ?? discovery(context, workflow, { ...body, evidenceSelected: false, coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+    }
     const ordinaryCoverage = v2 && !gamingGameplaySelection && !reviewGamingClaim && !gamingPatchSelection ? finalCoverage : undefined;
     const evidenceClaimCoverage = ordinaryCoverage && (sourceScopedDelivery || requiresGamingEvidenceClaims(workflow.pipeline, usable, ordinaryCoverage))
       ? ordinaryCoverage : undefined;
@@ -1066,6 +1085,14 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     workflow.pendingDiscovery = undefined;
     workflow.answerKnowledge = usable;
     await validateAuthority(context, workflow, usable);
+    // "What is X?" keeps its own contract where the strict rules found passages that X owns.
+    if (ordinaryCoverage && !documentedOverviewCoverage && !reading
+      && !buildGamingRequestRequirements(workflow.pipeline).some(part => part.relation === 'subject')) {
+      const read = await readAcceptedPages(context, workflow, candidateFreshness, acceptedCandidates, body);
+      if (read) return read;
+      workflow.answerKnowledge = usable;
+    }
+    workflow.generated = true;
     const generated = await deps.generate(workflow.pipeline, preparedKnowledge);
     await validateAuthority(context, workflow, usable);
     const unstated = v2 ? (generated.data as typeof generated.data & GamingUnstatedPartsCarrier)[GAMING_UNSTATED_PARTS] : undefined;
@@ -1101,7 +1128,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         || binding?.contextFingerprint !== finalPipelineEvidenceAssessment.contextFingerprint
         || binding.evidenceSubjectHash !== finalPipelineEvidenceAssessment.subjectHash)
         return { status: 503, body: { ...body, nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' } };
-      if (v2) assertGamingHybridEvidenceMembership(usable, acceptedCandidates, { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
+      if (v2) assertMembership(usable);
       // A failed presentation binding must never get another chance under
       // the looser paraphrase comparison used for unbound guide prose.
       const evidenceClaimsUsed = binding.factualIntegrity === 'evidence_claims_v1';
@@ -1113,7 +1140,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const decisions = !judged && !gamingGameplaySelection && !requiresClaimBinding && finalCoverage
         ? assessGamingAnswerCoverage(response, workflow.pipeline, usable, finalCoverage, releaseIndex, article,
           gamingAnswerQualifications(workflow.pipeline, usable, advisoryAllowed ? qualification : undefined, scopedNotice),
-          undefined, binding.typedCoverageDeferred === true) : undefined;
+          // Build and meta write prose. Each sentence of it needs its own source, not only the asked fact.
+          undefined, binding.typedCoverageDeferred === true || workflow.pipeline.mode !== 'guide') : undefined;
       if (gamingGameplaySelection ? !gamingGameplaySelection.matchesDelivery(response)
         : requiresClaimBinding ? !claimsBound
         : judged ? !hasCurrentGamingJudgment(binding.judgeProof, {
@@ -1135,7 +1163,13 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         return { status: 503, body: { ...body, nextAction: 'stop', reason: 'REQUIRED_QUALIFICATION_MISSING' } };
     }
     workflow.pendingDiscovery = undefined;
-    const presentation: NonNullable<GamingHybridResponse['answer']> = { response, sources: generated.data.sources.slice(0, 8).map(source => ({
+    // A notice that names the sources by number keeps all of them and their numbers.
+    // A source that proves the release stays listed, although no passage of it is printed.
+    const attests = new Set(usable.sources.filter(({ clearSourceAssessment }) => ['currentness_index', 'patch_authority', 'live_status']
+      .includes(clearSourceAssessment?.sourceRole ?? '')).map(source => source.url));
+    const printed = isGamingReadingRequest(workflow.pipeline) && !scopedNotice ? citedGamingReadingSources(response, generated.data.sources, source => attests.has(source.url))
+      : { response, sources: generated.data.sources };
+    const presentation: NonNullable<GamingHybridResponse['answer']> = { response: printed.response, sources: printed.sources.slice(0, 8).map(source => ({
       url: source.url, title: source.title, sourceId: source.sourceId, patchVersion: source.patchVersion, fetchedAt: source.fetchedAt })),
       provenance: 'arcanos-trinity', requestId: body.requestId };
     if (!expired && Number.isFinite(periodEnd)) historicalNoticeDeadlines.set(presentation, periodEnd);
@@ -1146,6 +1180,38 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     return { status: 200, body: { ...body, ...(reported ? { coverageSatisfied: false, missingCoverage: reported.parts.slice(0, 12),
       gapAssessmentStatus: 'assessed' as const, qualification: [reported.notice, body.qualification].filter(Boolean).join(' ').slice(0, 1_000) } : {}),
       state: 'answer_ready', nextAction: 'answer', reason, answer: presentation } };
+  }
+  /**
+   * Let the final selection read the accepted pages whole. It chooses passages
+   * to quote and names the parts of the question they do not state. The strict
+   * rules compare words. They decide whether to search again, but they cannot
+   * show that an accepted page lacks the answer, and the sentences that share
+   * the question's words are not always the ones that answer it.
+   *
+   * Returns nothing when the question keeps a strict route or no page can be
+   * read, and then nothing was generated. Pages are never read twice.
+   */
+  async function readAcceptedPages(context: GamingHybridCallContext, workflow: Workflow, freshness: GamingFreshnessEvidence[],
+    artifacts: readonly GamingHybridAcceptedCandidate[], body: GamingHybridResponse): Promise<GamingHybridResult | undefined> {
+    const strict = workflow.pipeline;
+    const reading = workflow.generated || !artifacts.length ? undefined : gamingReadingIntent(strict);
+    if (!reading) return;
+    const pagesRead = gamingClearHash(artifacts.map(item => item.contentHash));
+    if (workflow.unanswered?.pages === pagesRead) return discovery(context, workflow, { ...body, coverageSatisfied: false,
+      missingCoverage: workflow.unanswered.parts, gapAssessmentStatus: 'assessed', reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+    const pipeline = { ...strict, coverageIntent: reading };
+    const pages = selectGamingHybridAcceptedEvidence({ ...pipeline, game: workflow.input.game }, artifacts,
+      { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
+    if (!pages.evidence?.length) return;
+    workflow.pipeline = pipeline;
+    const result = await answer(context, workflow, { ...pages, sourceKnown: body.sourceKnown }, freshness, artifacts);
+    if (!result.body.answer) {
+      workflow.pipeline = strict;
+      if (workflow.generated && result.body.reason === 'QUESTION_COVERAGE_INSUFFICIENT')
+        workflow.unanswered = { pages: pagesRead, parts: result.body.missingCoverage ?? [] };
+    }
+    // The pages can be read once their version is confirmed. That is the next step then, not another gameplay search.
+    return workflow.generated || result.body.nextAction === 'verify_currentness' ? result : undefined;
   }
   function conversationDecision(input: GamingPipelineInput, prompt = gamingUnquotedText(input.prompt)): string | undefined {
     return resolveGamingUserDecisionGap({ ...input, prompt,
@@ -1198,7 +1264,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     if (decision) return clarification(workflow, body, decision);
     const generated = await deps.generate(workflow.pipeline);
     const { response, sources, fallbackReason } = generated.data;
-    if (fallbackReason || sources.length || checkGamingConversationalAnswerIntegrity(response)) {
+    // Everything the request states about the player. The answer cannot add to it.
+    const said = JSON.stringify([workflow.input, workflow.pipeline.prompt, pickGamingPlayerContext(workflow.pipeline), workflow.pipeline.conversation]);
+    if (fallbackReason || sources.length || checkGamingConversationalAnswerIntegrity(response, said)) {
       const reason = fallbackReason && fallbackReason !== 'GAMING_ANSWER_REJECTED'
         ? resolveGamingGenerationFailureReason({ fallbackReason, evidenceSelected: false }) : 'INVALID_GENERATED_ANSWER';
       return { status: 503, body: { ...body, reason, nextAction: 'stop' } };
@@ -1211,8 +1279,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       && !/\b(?:what|which|example|(?:write|suggest|give me) (?:a|one))\s+question\b/iu.test(prompt))
       return clarification(workflow, body, question);
     return { status: 200, body: { ...body, state: 'answer_ready', nextAction: 'answer', reason: 'CONVERSATIONAL_ANSWER',
-      freshnessStatus: 'not_applicable', answer: {
-        response, sources: [], provenance: 'arcanos-trinity', requestId: body.requestId, grounding: 'model_knowledge'
+      freshnessStatus: 'not_applicable', qualification: GAMING_MODEL_KNOWLEDGE_NOTICE, answer: {
+        response: markGamingModelKnowledge(response), sources: [], provenance: 'arcanos-trinity', requestId: body.requestId, grounding: 'model_knowledge'
       } } };
   }
 
@@ -1717,7 +1785,13 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           ...(evaluated.currentnessFailureBlocksAdvisory ? { currentnessFailureBlocksAdvisory: true } : {}) };
         if (currentness) workflow.currentnessSubmission = nextSubmission;
         else workflow.candidateSubmission = nextSubmission;
-        const result = await answer(context, workflow, combined, candidateFreshness, artifacts);
+        workflow.generated = false;
+        let result = await answer(context, workflow, combined, candidateFreshness, artifacts);
+        // Read before the workflow ends without an answer, and at once where the player named the source to use.
+        const mandatory = workflow.pipeline.guideUrls ?? [];
+        if (v2 && !currentness && result.status === 200 && result.body.reason === 'QUESTION_COVERAGE_INSUFFICIENT'
+          && (result.body.nextAction === 'stop' || mandatory.length > 0 && mandatory.every(url => artifacts.some(item => item.document.requestedUrl === url))))
+          result = await readAcceptedPages(context, workflow, candidateFreshness, artifacts, result.body) ?? result;
         result.body.candidates = publicDecisions;
         if (v2 && !retainArtifacts && result.body.discovery && result.body.nextAction !== 'stop') {
           workflow.pendingDiscovery = undefined;

@@ -9,6 +9,7 @@ import { configureLiveValidationModelRuntime } from '../scripts/start-live-valid
 import { COORDINATED_MODEL_POLICY, coordinatedStageModels } from '../scripts/live-validation-budget.mjs';
 import { LIVE_VALIDATION_CORE_REGRESSION_MODELS } from '../scripts/live-validation-core-policy.mjs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { readOfferedGamingParts, readOfferedGamingPassages, selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
 
 // Authored public page and SDK responses. Keep the normal signed MCP route,
 // acquisition policy, CLEAR, Trinity, judge dispatch and delivery binding.
@@ -63,7 +64,8 @@ afterEach(() => {
 });
 
 type Case = 'faithful' | 'unsupported' | 'omitted' | 'foreign' | 'missing' | 'malformed';
-async function run(kind: Case) {
+/** The model writes prose only for a player who limits spoilers. Any other player gets the passages it chose, printed by the server. */
+async function run(kind: Case, route: 'prose' | 'reading' = 'prose') {
   const draft = kind === 'unsupported' || kind === 'omitted' ? faithful + ' ' + addition : faithful;
   const formats: string[] = [];
   const create = jest.fn(async ({ model, input, text }: any) => {
@@ -80,6 +82,9 @@ async function run(kind: Case) {
       output = kind === 'malformed' ? '{' : kind === 'missing' ? '' : JSON.stringify({
         binding: data.binding, answersRequest: true, preservesRequirements: true, claims
       });
+    } else if (format === 'gaming_reading_selection_v1') {
+      const shown = input.map((row: any) => typeof row.content === 'string' ? row.content : row.content.map((part: any) => part.text).join('')).join('\n');
+      output = selectDraftedGamingPassages(readOfferedGamingPassages(shown), draft, undefined, readOfferedGamingParts(shown));
     } else if (format === 'gaming_prose_citations_v1') {
       const sourceIds = text.format.schema.properties.blocks.items.properties.sourceIds.items.enum;
       output = JSON.stringify({ blocks: [{ text: draft, sourceIds }] });
@@ -96,6 +101,7 @@ async function run(kind: Case) {
   const client = { responses: { create }, models: { retrieve: async (id: string) => ({ id }) } } as never;
   const ingest = jest.fn(async () => { throw new Error('Transient fixture cannot store evidence.'); });
   let legacy: { exact: boolean; paraphrase: boolean } | undefined;
+  const limit = route === 'prose' ? { spoilerTolerance: 'none' } : {};
   const workflow = createGamingHybridWorkflow({
     retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }), ingest,
     generate: async (input, prepared) => {
@@ -126,7 +132,7 @@ async function run(kind: Case) {
     expect(JSON.parse(rpc.content[0].text)).toEqual(rpc.structuredContent);
     return rpc.structuredContent.result as GamingHybridResponse;
   }
-  const initial = await call(1, 'arcanos_gaming_hybrid_query', { game, question, mode: 'guide', storagePolicy: 'transient_only',
+  const initial = await call(1, 'arcanos_gaming_hybrid_query', { game, question, mode: 'guide', storagePolicy: 'transient_only', ...limit,
     semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', topic: 'beacons' } });
   expect(initial.nextAction).toBe('search');
   expect(create).not.toHaveBeenCalled();
@@ -134,10 +140,14 @@ async function run(kind: Case) {
     discoveryType: 'gameplay_evidence', candidates: [{ url }] });
   expect(ingest).not.toHaveBeenCalled();
   expect(publisher).toHaveBeenCalledTimes(1);
-  expect(formats).toEqual([expect.stringMatching(/^(?:intake|gaming_intake_card_v1)$/u),
-    expect.stringMatching(/^trinity_structured_reasoning/u), 'gaming_prose_citations_v1', 'gaming_evidence_judge_v1']);
-  expect(legacy).toEqual({ exact: true, paraphrase: false });
+  expect(formats).toEqual([expect.stringMatching(/^(?:intake|gaming_intake_card_v1)$/u), expect.stringMatching(/^trinity_structured_reasoning/u),
+    ...(route === 'prose' ? ['gaming_prose_citations_v1', 'gaming_evidence_judge_v1'] : ['gaming_reading_selection_v1'])]);
   const calls = create.mock.calls.map(([payload]) => payload);
+  if (route === 'reading') {
+    expect(calls.map(payload => payload.model)).toEqual(['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.1-sol']);
+    return result;
+  }
+  expect(legacy).toEqual({ exact: true, paraphrase: false });
   expect(calls.map(payload => payload.model)).toEqual(['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6-luna']);
   const [, reasoning, final, judge] = calls;
   expect(reasoning).toMatchObject({ service_tier: 'default', max_output_tokens: 4_096, reasoning: { effort: 'low' } });
@@ -168,4 +178,12 @@ describe('required evidence judge through signed Gaming MCP', () => {
       expect(result.answer).toBeUndefined();
       expect(result).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
     });
+
+  it('needs no judge where the server prints the chosen passage and the drafted addition has no channel', async () => {
+    const result = await run('unsupported', 'reading');
+    expect(result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, reason: 'ACCEPTED_EVIDENCE', answer: { sources: [{ url }] } });
+    expect(result.answer!.response).toBe('In the game Tidal Archive, beacons mark safe routes through the flooded moors. ' + quote + ' [1]');
+    expect(result.answer!.response).not.toContain(addition);
+    expect(logger.info).not.toHaveBeenCalledWith('gaming.evidence_judge.completed', expect.anything());
+  });
 });

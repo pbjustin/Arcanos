@@ -10,6 +10,8 @@ import { createLiveValidationProviderTransport, LIVE_VALIDATION_MODEL_URL_PREFIX
 
 const REQUEST_LIMIT = 4_000_000;
 const STAGES = new Set(['generation', 'answer_audit']);
+// Closed final replies. They select offered evidence and cannot carry prose.
+const SELECTION_FORMATS = ['gaming_gameplay_selection_v1', 'gaming_evidence_claims_v1', 'gaming_reading_selection_v1'];
 const MODEL = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,255}$/u;
 const REPLACEMENT_PROFILE_ID = 'arcanos-behavior/v1';
 const REPLACEMENT_PROFILE_HEADER = 'ARCANOS Behavioral Profile ' + REPLACEMENT_PROFILE_ID;
@@ -264,8 +266,7 @@ export function createLiveValidationProvider({ target, identity, apiKey, gamingC
         const format = text?.format;
         const strict = format?.type === 'json_schema' && format.strict === true;
         if (expected?.stage === 'final') {
-          finalFormat = ['gaming_gameplay_selection_v1', 'gaming_evidence_claims_v1', 'gaming_prose_citations_v1']
-            .includes(format?.name) ? format.name : 'unknown';
+          finalFormat = [...SELECTION_FORMATS, 'gaming_prose_citations_v1'].includes(format?.name) ? format.name : 'unknown';
         }
         // Inspect the original SDK body before stripping local profile metadata for transport.
         const profileMatches = expected?.behavioralProfile
@@ -277,8 +278,7 @@ export function createLiveValidationProvider({ target, identity, apiKey, gamingC
           && request.body.max_output_tokens <= expected.maxOutputTokens
           && (expected.stage === 'intake' ? !format || format.type === 'text' || strict && format.name === 'gaming_intake_card_v1'
             : strict && (expected.stage === 'reasoning' ? request.body.service_tier === 'default' && STRUCTURED_REASONING_SCHEMAS.includes(format.name)
-              : ['gaming_gameplay_selection_v1', 'gaming_evidence_claims_v1'].includes(format.name)
-                || isBoundGamingProseFormat(format))),
+              : SELECTION_FORMATS.includes(format.name) || isBoundGamingProseFormat(format))),
         'LIVE_VALIDATION_COORDINATED_STAGE_INVALID');
       }
       if (semantic && stage === 'generation') {

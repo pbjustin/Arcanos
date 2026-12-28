@@ -4,7 +4,7 @@ import { normalizeGamingVersionContext, type GamingPlayerContext } from './gamin
 import { assessGamingProgressionRequest, filterGamingNonAffirmativeStateClauses, hasUsefulGamingProgressValue, isGamingReportedProgressStatement } from './gamingProgressionPolicy.js';
 import { gamingPatchChangeRequest, isGamingPatchChangeQuestion } from './gamingQuestionFreshnessPolicy.js';
 import { GAMING_CURRENTNESS_SOURCE_DATA } from './gamingCurrentnessSourceData.js';
-import { gamingApplicabilityAssertionText, gamingRegistryLiteralPattern, resolveGamingRegistryGame } from './gamingGameRegistry.js';
+import { detectGamingRegistryAlias, gamingApplicabilityAssertionText, gamingRegistryLiteralPattern, resolveGamingRegistryGame } from './gamingGameRegistry.js';
 
 export const GAMING_RETRIEVAL_POLICY_VERSION = 'gaming-player-retrieval/v2';
 const STOP_WORDS = new Set('a an and are as at be by can do does for from how i in is it me my of on or should that the this to was what when where which who why with you about after before finishing completing completed finished defeated get go help please tell use using want would guide next now then need proceed continue current objective checkpoint step steps walkthrough explain detailed detail concise briefly spoiler spoilers spoilerfree beat defeat boss strategy game look up newly released beginner route supplied source opening simple summary summarize overview linked guides direct answer both am im m supposed stuck has have user major first'.split(' '));
@@ -524,8 +524,10 @@ export function gamingTermCoverage(text: string, terms: readonly string[]): numb
   // advice as well as affirmative facts beside the disclaimer.
   const supportingText = text.replace(/\b(?:does\s+not|doesn['’]t|do\s+not|don['’]t|cannot|can['’]t|will\s+not|won['’]t)\s+(?:explain|cover|describe|document|address|support|verify|establish|prove)\b[^.!?;\n]*/giu,
     (clause: string, offset: number) => {
-      const prefix = text.slice(Math.max(0, offset - 240), offset).split(/[.!?;\n]/u).at(-1) ?? '';
-      if (!/\b(?:guide|source|article|page|evidence|document|section|passage)\b/iu.test(prefix)) return clause;
+      const [before, prefix = ''] = ['', ...text.slice(Math.max(0, offset - 240), offset).split(/[.!?;\n]/u)].slice(-2);
+      // "This page describes the music. It does not explain the shield."
+      const speaker = /^\s*it\s*$/iu.test(prefix) ? before : prefix;
+      if (!/\b(?:guide|source|article|page|evidence|document|section|passage)\b/iu.test(speaker)) return clause;
       const continuation = /,\s*(?:but|however|yet)\b/iu.exec(clause);
       return continuation ? clause.slice(continuation.index) : ' ';
     })
@@ -1172,28 +1174,47 @@ export function gamingBlockRestriction(line: string): boolean {
     || /\b(?:must|cannot|requires?|required|needs?|only)\b/iu.test(line));
 }
 
+/** Whether the section below a heading applies to the request. Most headings do not say. */
+function gamingGuideSectionApplies(raw: string, input: GamingRetrievalPolicyInput): boolean | undefined {
+  const label = raw.trim().replace(/^#{1,6}\s+/u, '').replace(/[.!?:]+$/u, '');
+  if (!label || label.length > 160) return;
+  if (/^(?:(?:common|frequent|typical|popular|known|old|previous)\s+)?(?:mistakes?|myths?|misconceptions?|pitfalls?|errors?)\b|^(?:incorrect|invalid|obsolete|outdated|deprecated|wrong|removed)\b|^(?:what|things? that) (?:not to do|do(?:es)? not work|won['’]t work)\b/iu.test(label)) return false;
+  if (/^(?:before|prior to|after|since|until|from)\s+(?:game\s+)?(?:version|update|patch|release|build)\s+\d/iu.test(label)
+    || /^(?:game\s+)?(?:version|update|patch|release|build)\s+\d[\w.]*\s+(?:and|or)\s+(?:earlier|later|newer|older|above|below)$/iu.test(label))
+    // A reading prints the heading with the text below it. Without it, an outdated value would stand alone.
+    return isGamingReadingRequest(input) && !input.requestedVersion ? undefined : false;
+  const mode = /^([\p{L}\d-]+(?: [\p{L}\d-]+){0,2}) (?:mode|difficulty)(?: only)?$/iu.exec(label);
+  if (mode) {
+    const wanted = gamingClaimWords(input.difficulty ?? '');
+    const name = gamingClaimWords(mode[1]);
+    if (wanted) return wanted === name || wanted === name + ' mode';
+    const question = gamingClaimWords(input.prompt);
+    return !/\b(?:not|never|without|except)\b/iu.test(question)
+      && (' ' + question + ' ').includes(' ' + name + ' mode ');
+  }
+  if (/^(?:the )?(?:right|correct|recommended|working) (?:way|method|procedure|instructions?|recipe)$/iu.test(label)) return true;
+}
+
+const PLATFORM_FAMILIES = [/\b(?:PC|Steam|Windows|Linux|macOS)\b/iu, /\b(?:PS ?[1-5]|PlayStation)\b/iu, /\bXbox\b/iu, /\b(?:Nintendo|Switch)\b/iu, /\b(?:mobile|Android|iOS)\b/iu];
+/** A heading that names one platform, such as "Controls on PC" or "PS5 controls". A "Switch puzzle" names none. */
+const PLATFORM_HEADING = /\b(?:on|for) (?:the )?(?:PC|Steam|Windows|PS ?[1-5]|PlayStation|Xbox|(?:Nintendo )?Switch|[Mm]obile)\b|^(?:PC|PS ?[1-5]|PlayStation \d|Xbox(?: One| Series [XS])?|Nintendo Switch|Mobile)(?: (?:version|controls|players|only))?$/u;
+
+/** Whether a section of a page that is read says in its heading that it does not apply. */
+export function gamingReadingSectionApplies(heading: string, level: number, input: GamingRetrievalPolicyInput): boolean {
+  if (input.platform && PLATFORM_HEADING.test(heading) && PLATFORM_FAMILIES.some(family => family.test(input.platform!))
+    && !PLATFORM_FAMILIES.some(family => family.test(heading) && family.test(input.platform!))) return false;
+  // The page's own title was judged with its identity.
+  const other = level > 1 ? detectGamingRegistryAlias(heading) : undefined;
+  if (other && /\s/u.test(other.name) && other.id !== resolveGamingRegistryGame(input.game ?? '')?.id) return false;
+  return gamingGuideSectionApplies(heading, input) !== false;
+}
+
 /** Preserve the source's section boundaries before passage ranking flattens
  * them. A correction or a non-applicable section cannot provide affirmative
  * evidence, even if the disavowing words would score below the topic floor.
  * If a section has no proven endpoint, do not resume on an arbitrary line. */
 export function scopeGamingGuideBlocks(text: string, input: GamingRetrievalPolicyInput, headingPath?: readonly string[]): string {
-  const section = (raw: string): boolean | undefined => {
-    const label = raw.trim().replace(/^#{1,6}\s+/u, '').replace(/[.!?:]+$/u, '');
-    if (!label || label.length > 160) return;
-    if (/^(?:(?:common|frequent|typical|popular|known|old|previous)\s+)?(?:mistakes?|myths?|misconceptions?|pitfalls?|errors?)\b|^(?:incorrect|invalid|obsolete|outdated|deprecated|wrong|removed)\b|^(?:what|things? that) (?:not to do|do(?:es)? not work|won['’]t work)\b/iu.test(label)) return false;
-    if (/^(?:before|prior to|after|since|until|from)\s+(?:game\s+)?(?:version|update|patch|release|build)\s+\d/iu.test(label)
-      || /^(?:game\s+)?(?:version|update|patch|release|build)\s+\d[\w.]*\s+(?:and|or)\s+(?:earlier|later|newer|older|above|below)$/iu.test(label)) return false;
-    const mode = /^([\p{L}\d-]+(?: [\p{L}\d-]+){0,2}) (?:mode|difficulty)(?: only)?$/iu.exec(label);
-    if (mode) {
-      const wanted = gamingClaimWords(input.difficulty ?? '');
-      const name = gamingClaimWords(mode[1]);
-      if (wanted) return wanted === name || wanted === name + ' mode';
-      const question = gamingClaimWords(input.prompt);
-      return !/\b(?:not|never|without|except)\b/iu.test(question)
-        && (' ' + question + ' ').includes(' ' + name + ' mode ');
-    }
-    if (/^(?:the )?(?:right|correct|recommended|working) (?:way|method|procedure|instructions?|recipe)$/iu.test(label)) return true;
-  };
+  const section = (raw: string) => gamingGuideSectionApplies(raw, input);
   if (headingPath?.some(heading => section(heading) === false)) return '';
   const kept: string[] = [];
   let eligible = true;
@@ -1254,6 +1275,8 @@ export function scopeGamingEvidenceParagraphs(text: string, input: GamingRetriev
         || gamingDetachedQualification(lines[i + 1] ?? '', others)))) return '';
   }
   if (input.spoilerMode === 'full') return text;
+  // A page that is read is scoped by its sections, never by single sentences.
+  if (isGamingReadingRequest(input)) return text;
   const { focusTerms } = buildGamingRetrievalTerms(input);
   if (!focusTerms.length) return text;
   const units = paragraphs.length > 1 ? paragraphs : splitGamingProse(text, /(?<=[.!?])\s+/u).filter(Boolean);
@@ -3208,6 +3231,10 @@ export interface GamingCoverageIntent {
   conditionalOutcome?: { owner: string[]; outcome: string[] };
   /** The frontend named the subject of a question whose wording was not recognised. */
   hintedSubject?: boolean;
+  /** The strict rules found no covering passage and no further search is granted.
+   * Comparing words cannot show that an accepted page lacks the answer, so the final
+   * selection reads the page and names the parts of the question it does not state. */
+  reading?: boolean;
 }
 
 /** Plain words of bounded length. They can carry no markup, link or citation. */
@@ -3226,7 +3253,37 @@ export function gamingHintedRequestParts(input: GamingRetrievalPolicyInput): Gam
 
 /** A subject the frontend named must appear in full. Other topics keep the half-match rule. */
 export function gamingCoverageTermThreshold(input: GamingRetrievalPolicyInput): number {
-  return boundGamingCoverageIntent(input)?.hintedSubject ? 1 : 0.5;
+  const intent = boundGamingCoverageIntent(input);
+  return intent?.reading ? Number.MIN_VALUE : intent?.hintedSubject ? 1 : 0.5;
+}
+
+/** Whether the final selection decides which accepted passages answer the question. */
+export function isGamingReadingRequest(input: GamingRetrievalPolicyInput): boolean {
+  return boundGamingCoverageIntent(input)?.reading === true;
+}
+
+/** Parts of a question that a page's own words can answer. Prerequisites,
+ * counted steps, recipes, conversions, patch reports and typed facts keep their
+ * strict rules alone, because a true sentence can answer them the wrong way
+ * round or with another variant's numbers. */
+const READABLE_PART_KEYS = new Set(['requirement', 'terms', 'procedure', 'relation', 'completionTitle', 'execution']);
+const READABLE_RELATIONS = new Set([undefined, 'function', 'strategy', 'location', 'subject']);
+
+/** The reading of a request, where every part can be read. A player who asked to
+ * limit spoilers keeps the strict route, which filters single sentences. */
+export function gamingReadingIntent(input: GamingRetrievalPolicyInput): GamingCoverageIntent | undefined {
+  const bound = boundGamingCoverageIntent(input);
+  const unreadable = (part: GamingRequestRequirement) => part.procedure === 'prerequisite' || !READABLE_RELATIONS.has(part.relation)
+    || Object.keys(part).some(key => !READABLE_PART_KEYS.has(key));
+  if (bound && !bound.reading && (bound.conditionalOutcome || !bound.hintedSubject && bound.requirements.some(unreadable))) return;
+  if (input.spoilerMode !== 'full' && (![undefined, 'default'].includes(input.contextOrigins?.spoilerTolerance)
+    || /\bspoil/iu.test([input.prompt, ...input.constraints ?? []].join('\n')))) return;
+  const open = { ...input, coverageIntent: undefined };
+  if (gamingRequestRequirementLimitExceeded(open) || gamingRequestScopeUnresolved(open)) return;
+  if (buildGamingRequestRequirements(open).some(unreadable)) return;
+  return { question: input.prompt, game: input.game, requestedVersion: input.requestedVersion, mode: input.mode,
+    // The words choose which sections are read. A hint of the frontend can add sections and cannot support a statement.
+    requirements: [], focusTerms: [...new Set([...buildGamingClaimCoverageTerms(open), ...(input.semanticTerms ?? [])])], reading: true };
 }
 
 function boundGamingCoverageIntent(input: GamingRetrievalPolicyInput): GamingCoverageIntent | undefined {

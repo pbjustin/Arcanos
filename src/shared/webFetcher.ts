@@ -763,6 +763,64 @@ export function assertSupportedFetchAndCleanBody(responseText: string, contentTy
   }
 }
 
+interface OpenedDocument { $: ReturnType<typeof load>; primaryScopeSelector: string; removeSelectors: readonly string[]; headingDenied(element: cheerio.Element): boolean }
+
+/** Parse a page, drop its scripts and say what on it is no part of the document. */
+function openDocument(html: string, options: FetchAndCleanOptions): OpenedDocument {
+  const parserOptions = options.preservePrimaryContentHeading ? { sourceCodeLocationInfo: true } : undefined;
+  const $ = load(html, parserOptions as Parameters<typeof load>[1]);
+  let primaryScopeSelectors = (options.primaryContentSelectors?.length ? options.primaryContentSelectors : GAMING_PRIMARY_CONTENT_SELECTORS)
+    .slice(0, MAX_EXTRACTION_SELECTORS).map(selector => selector.trim()).filter(Boolean);
+  if (options.preservePrimaryContentHeading) {
+    try { $(primaryScopeSelectors.join(',')); } catch {
+      primaryScopeSelectors = primaryScopeSelectors.filter(selector => {
+        try { $(selector); return true; } catch { return false; }
+      });
+    }
+  }
+  if (!primaryScopeSelectors.length) primaryScopeSelectors = [...GAMING_PRIMARY_CONTENT_SELECTORS];
+  if (options.preservePrimaryContentHeading) preservePrimaryContentSidebarLayouts($, primaryScopeSelectors);
+  $('script, style, noscript').remove();
+  const removeSelectors = (options.removeSelectors ?? []).slice(0, MAX_EXTRACTION_SELECTORS * 4);
+  const headingDenied = (element: cheerio.Element): boolean => {
+    if ($(element).closest('blockquote,[role="menu"]').length) return true;
+    return removeSelectors.some(selector => {
+      if (selector === 'header') return false;
+      try { return Boolean($(element).closest(selector).length); } catch { return false; }
+    });
+  };
+  return { $, primaryScopeSelector: primaryScopeSelectors.join(','), removeSelectors, headingDenied };
+}
+
+function removeFurniture({ $, primaryScopeSelector, removeSelectors, headingDenied }: OpenedDocument, options: FetchAndCleanOptions): void {
+  for (const selector of removeSelectors) {
+    try {
+      if (options.preservePrimaryContentHeading && selector === 'header') {
+        $(selector).each((_, header) => {
+          throwIfFetchCancelled(options);
+          const node = $(header);
+          const scope = node.parent();
+          const heading = scope.is(primaryScopeSelector) && !headingDenied(header)
+            ? node.find('h1').slice(0, 6).filter((__, element) => !headingDenied(element)
+              && $(element).closest(primaryScopeSelector).get(0) === scope.get(0)).first() : undefined;
+          if (heading?.length) node.replaceWith(heading);
+          else node.remove();
+        });
+      } else $(selector).remove();
+    } catch {
+      // Optional caller-owned extraction selectors must never break the generic body fallback.
+    }
+    throwIfFetchCancelled(options);
+  }
+}
+
+/** The parsed page without the parts that extraction removes. */
+export function loadDocumentWithoutFurniture(html: string, options: FetchAndCleanOptions): ReturnType<typeof load> {
+  const opened = openDocument(html, options);
+  removeFurniture(opened, options);
+  return opened.$;
+}
+
 /** Reuse the bounded extractor after resolver-controlled acquisition, without another network request. */
 export function extractFetchAndCleanDocument(
   url: string,
@@ -799,53 +857,14 @@ export function extractFetchAndCleanDocument(
 
   throwIfFetchCancelled(options);
   const extractionStartedAt = Date.now();
-  const parserOptions = options.preservePrimaryContentHeading ? { sourceCodeLocationInfo: true } : undefined;
-  const $ = load(responseText, parserOptions as Parameters<typeof load>[1]);
-  let primaryScopeSelectors = (options.primaryContentSelectors?.length ? options.primaryContentSelectors : GAMING_PRIMARY_CONTENT_SELECTORS)
-    .slice(0, MAX_EXTRACTION_SELECTORS).map(selector => selector.trim()).filter(Boolean);
-  if (options.preservePrimaryContentHeading) {
-    try { $(primaryScopeSelectors.join(',')); } catch {
-      primaryScopeSelectors = primaryScopeSelectors.filter(selector => {
-        try { $(selector); return true; } catch { return false; }
-      });
-    }
-  }
-  if (!primaryScopeSelectors.length) primaryScopeSelectors = [...GAMING_PRIMARY_CONTENT_SELECTORS];
-  const primaryScopeSelector = primaryScopeSelectors.join(',');
-  if (options.preservePrimaryContentHeading) preservePrimaryContentSidebarLayouts($, primaryScopeSelectors);
-  $('script, style, noscript').remove();
+  const opened = openDocument(responseText, options);
+  const { $, headingDenied, primaryScopeSelector } = opened;
   const rawTextLength = normalizeExtractedText($('body').text()).length;
-  const removeSelectors = (options.removeSelectors ?? []).slice(0, MAX_EXTRACTION_SELECTORS * 4);
-  const headingDenied = (element: cheerio.Element): boolean => {
-    if ($(element).closest('blockquote,[role="menu"]').length) return true;
-    return removeSelectors.some(selector => {
-      if (selector === 'header') return false;
-      try { return Boolean($(element).closest(selector).length); } catch { return false; }
-    });
-  };
   const articleOwner = options.preservePrimaryContentHeading && (options.originalArticleScope || options.originalArticleHeading)
     ? readGamingArticleOwner($, headingDenied) : undefined;
   const scopedArticle = articleOwner && options.originalArticleScope
     ? readGamingArticleScope($, headingDenied, articleOwner) : undefined;
-  for (const selector of removeSelectors) {
-    try {
-      if (options.preservePrimaryContentHeading && selector === 'header') {
-        $(selector).each((_, header) => {
-          throwIfFetchCancelled(options);
-          const node = $(header);
-          const scope = node.parent();
-          const heading = scope.is(primaryScopeSelector) && !headingDenied(header)
-            ? node.find('h1').slice(0, 6).filter((__, element) => !headingDenied(element)
-              && $(element).closest(primaryScopeSelector).get(0) === scope.get(0)).first() : undefined;
-          if (heading?.length) node.replaceWith(heading);
-          else node.remove();
-        });
-      } else $(selector).remove();
-    } catch {
-      // Optional caller-owned extraction selectors must never break the generic body fallback.
-    }
-    throwIfFetchCancelled(options);
-  }
+  removeFurniture(opened, options);
   $('br').replaceWith(' ');
   if (options.preserveBlockBoundaries) {
     // Source formatting inside text is not a block boundary. Headings,

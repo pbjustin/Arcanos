@@ -98,7 +98,11 @@ const COMMON_JUNK_SELECTORS = [
   "[class*='related-content']",
   "[class*='recommended-links']",
   "[class*='advertisement']",
-  "[class*='ad-container']"
+  "[class*='ad-container']",
+  // Struck text no longer holds.
+  "del",
+  "s",
+  "strike"
 ] as const;
 
 /** Shared furniture denial for structural candidates and surrounding notes.

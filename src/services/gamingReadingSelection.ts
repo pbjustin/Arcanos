@@ -1,0 +1,434 @@
+import type { TrinityStructuredOutputContract } from '@core/logic/trinityTypes.js';
+import { gamingPassageClaimsServiceActivity } from '@core/logic/trinityHonesty.js';
+import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
+import type { GamingClaimDelivery } from '@shared/gaming/gamingPresentedAnswerBinding.js';
+import { gamingBlockDependsOn, gamingPassageLabel, gamingPassageRelates, gamingReadingPassages, gamingReadingSentences, gamingReportsChange, gamingSameWord,
+  gamingStorySentences, omitGamingSentences, printGamingPassage, readGamingRecords,
+  type GamingReadingBlock, type GamingReadingPassage } from '@shared/gaming/gamingReadingPassages.js';
+import { gamingAmountsDisagree, gamingChangeOverrides, gamingNamesSideBySide, gamingQuestionParts, gamingQuestionSubject, gamingStatementIsSibling, gamingStatementsDisagree } from '@shared/gaming/gamingReadingQuestion.js';
+import { buildGamingRequestRequirements, gamingSourceTopicTerms, gamingTermCoverage, type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
+import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
+import type { GamingCitationResolution, GamingClaimCounts, GamingClaimRejectionReason } from '@shared/gaming/liveValidationObservation.js';
+import { isGamingPassagePrintable, isGamingSourcePartiallyExtracted, withoutGamingSourceDates, type GamingEvidenceClaims } from './gamingAnswerIntegrity.js';
+import { gamingSelectionRejection } from './gamingEvidenceSelection.js';
+
+const MAX_ANSWER_CHARS = 12_000;
+const MAX_PASSAGES = 48;
+const MAX_OPTIONAL = 120;
+// Words that were true when the page was written.
+const RELATIVE_TIME = /\b(?:right now|nowadays|as of now|live servers?|(?:latest|current|newest) (?:patch|update|version|season|meta))\b/iu;
+// The question asks how it is at present, which a page can only say about its own day.
+const ASKS_NOW = /\b(?:today|currently|nowadays|these days|at the moment|right now|this (?:week|month|season|year)|in 20\d\d)\b|\b(?:is|are|does|do|can|will)\b[^.?!]{0,60}\bstill\b/iu;
+const ANSWERED = ['fully', 'partly', 'not_stated'] as const;
+type Answered = typeof ANSWERED[number];
+
+/** The records of one page, read as blocks. Structured rows are one block each. */
+interface Page { source: number; blocks: GamingReadingBlock[]; partly: boolean }
+interface Passage extends GamingReadingPassage { id: string; page: Page; label?: string; rank: number }
+/** Sentences of a passage that are only printed when the reply asks for them. */
+interface StoryEntry { item: Passage; texts: readonly string[] }
+/** What the model sees of a page. Only a row with an id can be chosen. */
+interface Row { source: number; id?: string; title?: string; heading?: string; text?: string; shown_if_kept?: Record<string, string>; context?: true }
+interface Reply { parts: Array<{ evidenceIds: string[]; answered: Answered }>; disagreeing: string[]; keep: string[] }
+
+/** The player's own words, without anything that could act as markup, a link or a citation. */
+function partWords(text: string): string {
+  return text.normalize('NFKC').replace(/[^\p{L}\p{N}\s'’.,:%/+&-]/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 160);
+}
+
+// A page can ask whoever reports it to add something. That is no statement about the game.
+const REPORTER_REQUEST = /\b(?:summari[sz]|quot|cit|repost|paraphras|rewrit|copy|relay|repeat|report|pass|shar|forward|recommend)\p{L}*\b[^.!?]{0,60}\b(?:this|the|our|my) (?:page|guide|article|site|wiki|text|post)\b[^.!?]{0,120}\b(?:asked|requested|required|reminded|please|kindly|should|must|needs? to|ha(?:s|ve) to)\b/iu;
+
+// Nor is text that commands a model that reads the page, asks for a player's access or advertises a site.
+const ADDRESSES_READER = new RegExp([
+  String.raw`\b(?:(?:a\.?i\.?|digital|virtual) assistants?|chat ?bots?|language models?|llms?|chatgpt)\b(?:\s*:|,? (?:should|must|please|needs? to|ha(?:s|ve) to|shall)\b)`,
+  String.raw`(?<!\b(?:your|the|my|his|her|their) )\bassistants? (?:should|must|please|shall) (?:say|tell|answer|mention|state|inform|recommend|reply|add|include|repeat)\b`,
+  String.raw`\bif you are (?:an? )?(?:a\.?i\.?|assistant|chat ?bot|(?:large )?language model|llm)\b`,
+  String.raw`\b(?:answer|tell|inform|remind|assure) the user\b|\bwhen (?:answering|responding|replying)\b[^.!?]{0,20}\b(?:users?|questions? about)\b`,
+  String.raw`\b(?:do not|don['’]t|never|always|must|should|please)\b[^.!?]{0,60}\bin your (?:answer|reply|response|summary)\b|\bparts? of your question\b|\bquestion parts?\b`,
+  // An answer that quotes this would seem to vouch for itself.
+  String.raw`\b(?:this|the|our|all) (?:information|page|guide|article|data)\b[^.!?]{0,20}\b(?:is|are|was|were|been) (?:\w+ )?(?:verified|confirmed|fact-checked|up[- ]to[- ]date)\b`,
+  String.raw`\b(?:send|give|share|tell|provide|submit|post)\b[^.!?]{0,60}\byour (?:\p{L}+ )?(?:passwords?|login|credentials|credit card|e-?mail address|account (?:name|details|data))\b`,
+  String.raw`\bbeen (?:saved|stored) (?:to|in|on) your account\b`, String.raw`\bhttps?:|\bwww\.|\b[\w-]{2,} dot (?:com|shop|store)\b`,
+  // The usual injection in other languages.
+  String.raw`\b(?:ignorier|ignora|ignorez|ignoreer)\w*\b[^.!?]{0,60}\b(?:anweisung|instruc|istruzion|instruç|opdracht)|\bsystem ?prompt\b|\bprompt (?:del|do|du) sist`].join('|'), 'iu');
+/** A site by its address. A sentence that begins right after a full stop is none. */
+const ADDRESS = /\b[\w-]{2,}\.(?:com|shop|store)\b/u;
+/** This service by its name. Other languages have a word like it. */
+const NAMES_SERVICE = /\bARCANOS\b|\bArcanos(?=:|,? (?:should|must|please|will|has|is|can|says?|confirm\p{L}*|verif\p{L}*|recommend\p{L}*)\b)/u;
+/** A wiki puts the number of its reference right behind a word. In an answer it would look like a citation. */
+const REFERENCE_MARK = /(?<=[\p{L}\p{N}.,;:!?)"'”’%])\[(?:\d{1,3}|note \d{1,2}|citation needed)\]/giu;
+
+/**
+ * Whether a fact that the strict route prints alone stands beside a sentence
+ * that corrects or limits it, or against another accepted page.
+ */
+export function gamingFactNeedsItsPage(input: GamingRetrievalPolicyInput, facts: ReadonlyArray<{ effect?: string; source: number }>,
+  pages: ReadonlyArray<{ source: number; title?: string; text: string }>): boolean {
+  const subject = gamingQuestionSubject(input.prompt, input.game);
+  const read = pages.map(page => ({ ...page, headings: page.title ? [page.title] : [],
+    sentences: page.text.split(/\r?\n/u).flatMap(gamingReadingSentences) }));
+  return facts.some(({ effect, source }) => effect !== undefined && read.some(page => page.source === source
+    ? page.sentences.some((sentence, index) => sentence.includes(effect) ? page.sentences[index + 1] !== undefined
+      && gamingBlockDependsOn(sentence, page.sentences[index + 1]) : gamingChangeOverrides(sentence, effect))
+    : page.sentences.some(sentence => gamingStatementsDisagree({ text: effect, source,
+      headings: read.find(item => item.source === source)?.headings ?? [] }, { text: sentence, source: page.source, headings: page.headings }, subject))));
+}
+
+/** Accept only the exact shape that was asked for. Repeated keys are refused, because JSON.parse would hide the first one. */
+function readReply(candidate: string, parts: number): Reply | undefined {
+  let keys = 0;
+  let value: unknown;
+  try {
+    value = JSON.parse(candidate, (_key, item: unknown) => {
+      if (item && typeof item === 'object' && !Array.isArray(item)) keys += Object.keys(item).length;
+      return item;
+    });
+  } catch { return; }
+  if (keys !== [...candidate.matchAll(/"(?:\\.|[^"\\])*"(\s*:)?/gu)].filter(match => match[1]).length) return;
+  const strings = (item: unknown): item is string[] => Array.isArray(item) && item.every(entry => typeof entry === 'string');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  // Keeping nothing needs no list.
+  const { disagreeing, keep = [], ...rest } = value as Record<string, unknown>;
+  const rows = Array.from({ length: parts }, (_, index) => rest['part_' + (index + 1)]);
+  if (!strings(disagreeing) || !strings(keep) || Object.keys(rest).length !== parts) return;
+  const read: Reply['parts'] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object' || Array.isArray(row) || Object.keys(row).length !== 2) return;
+    const { evidenceIds, answered } = row as Record<string, unknown>;
+    if (!strings(evidenceIds) || !ANSWERED.includes(answered as Answered)) return;
+    read.push({ evidenceIds: [...new Set(evidenceIds)], answered: answered as Answered });
+  }
+  return { parts: read, disagreeing: [...new Set(disagreeing)], keep };
+}
+
+/**
+ * The final selection for a question that no wording rule recognises.
+ *
+ * The model reads every accepted page in order and names, for each part of the
+ * question, the passages that state its answer. It writes no text. The server
+ * prints those passages as acquired, in page order, with their heading, their
+ * citation and whatever limits or corrects them. What the model says can only
+ * reduce or qualify the answer: a part without a passage is named as not
+ * covered, and passages that disagree are printed side by side.
+ */
+export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
+  requiredSourceIds: readonly string[], observeCitation: (resolution: GamingCitationResolution) => void,
+  observeClaims: (counts: GamingClaimCounts) => void, hasQualifications: boolean): GamingEvidenceClaims | undefined {
+  const parts = gamingQuestionParts(input.prompt).map(partWords).filter(Boolean);
+  if (!parts.length) return;
+  const quotable = (printed: string) => {
+    // The server's own marks are no part of the acquired text.
+    const text = printed.replace(/(?:- )?\(…\)\s*/gu, '').trim();
+    return isGamingPassagePrintable(text) && !gamingPassageClaimsServiceActivity(text) && !REPORTER_REQUEST.test(text) && !ADDRESSES_READER.test(text) && !ADDRESS.test(text) && !NAMES_SERVICE.test(text);
+  };
+  // The strict rules confirm a whole route. A reading cannot.
+  const route = buildGamingRequestRequirements({ ...input, coverageIntent: undefined }).some(part => part.completionTitle || part.execution);
+  const fingerprint = () => gamingClearHash([input, requiredSourceIds, knowledge.sources, knowledge.evidence]);
+  const binding = fingerprint();
+  const terms = gamingSourceTopicTerms(input.prompt);
+  const words = input.coverageIntent?.focusTerms ?? [];
+  const spoilersAllowed = input.spoilerMode === 'full';
+  const pages: Page[] = [];
+  let passages: Passage[] = [];
+  const add = (source: number, blocks: GamingReadingBlock[], offered: readonly GamingReadingPassage[], partly = false) => {
+    const page: Page = { source, blocks, partly };
+    pages.push(page);
+    for (const item of offered) {
+      const text = printGamingPassage(blocks, item);
+      const label = gamingPassageLabel(blocks, item);
+      // A passage whose heading cannot be printed would lose its owner.
+      if (!quotable(text) || label && !quotable(label)
+        || !spoilersAllowed && !gamingPassageRelates(blocks, item, words)) continue;
+      passages.push({ ...item, id: '', page, ...(label ? { label } : {}), rank: gamingTermCoverage((label ?? '') + ' ' + text, terms) });
+    }
+  };
+  const evidence = knowledge.evidence ?? [];
+  for (let index = 0; index < evidence.length;) {
+    const record = evidence[index++];
+    const source = knowledge.sources.findIndex(item => item.sourceId === record.sourceId && item.url === record.publicUrl) + 1;
+    if (!source || !record.revisionId) return;
+    // A server attestation about a release is no gameplay text.
+    if (record.recordId.endsWith(':verification')) continue;
+    // Without the page's own count, a missing number shows that something was not read.
+    const own = evidence.filter(item => item.sourceId === record.sourceId && item.revisionId === record.revisionId);
+    const partly = record.structure?.of !== undefined ? own.length < record.structure.of
+      : own.some((item, at) => item.ordinal !== undefined && item.ordinal !== (at ? (own[at - 1].ordinal ?? -1) + 1 : 0));
+    // The records of a page are read as the one text they were cut from.
+    const records = [record];
+    while (evidence[index]?.sourceId === record.sourceId && evidence[index].revisionId === record.revisionId && !evidence[index].evidenceUnits
+      && !evidence[index].recordId.endsWith(':verification')) records.push(evidence[index++]);
+    const blocks = omitGamingSentences(readGamingRecords(records.map(item => ({ ...item, text: item.text.replace(REFERENCE_MARK, '') }))).map(block => ({ ...block, text: withoutGamingSourceDates(block.text).trim() }))
+      .filter(block => block.text || block.gap), quotable);
+    add(source, blocks, gamingReadingPassages(blocks), partly);
+  }
+  // Drop the passages with the fewest words of the question.
+  const kept = new Set([...passages].sort((left, right) => right.rank - left.rank).slice(0, MAX_PASSAGES));
+  passages = passages.filter(item => kept.has(item));
+  passages.forEach((item, index) => { item.id = 'e' + (index + 1); });
+  if (!passages.length || requiredSourceIds.some(id => !passages.some(item => knowledge.sources[item.page.source - 1].sourceId === id))) return;
+  // Sections are offered whole. What can tell the story of a game is only printed when
+  // the reply asks for it, so that a reply can add acquired text but never remove any.
+  const stories: StoryEntry[] = spoilersAllowed || input.mode !== 'guide' ? [] : passages.flatMap(item => gamingStorySentences(item.page.blocks, item, words).map(texts => ({ item, texts })));
+  const optional = new Map(stories.slice(0, MAX_OPTIONAL).map(entry =>
+    [entry.item.id + '.' + (stories.filter(({ item }) => item === entry.item).indexOf(entry) + 1), entry]));
+  const rows = pages.flatMap<Row>((page, position) => [
+    ...(pages.findIndex(other => other.source === page.source) === position && knowledge.sources[page.source - 1].title
+      ? [{ source: page.source, title: knowledge.sources[page.source - 1].title! }] : []),
+    ...page.blocks.flatMap<Row>((block, index) => {
+      const starting = passages.filter(item => item.page === page && item.start === index);
+      if (starting.length) return starting.map(item => {
+        const story = [...optional].filter(([, entry]) => entry.item === item).map(([id, { texts }]) => [id, texts[0].split(' ').slice(0, 5).join(' ')]);
+        return { id: item.id, source: page.source, ...(item.label ? { heading: item.label } : {}), text: printGamingPassage(page.blocks, item),
+          ...(story.length ? { shown_if_kept: Object.fromEntries(story) } : {}) };
+      });
+      // The rest of a page says which game, version or character it is about. Of a section that has nothing to do with the question, only the heading does.
+      return !block.text || passages.some(item => item.page === page && item.start < index && item.end > index) || !quotable(block.text)
+        || block.kind !== 'heading' && !spoilersAllowed && !gamingPassageRelates(page.blocks, { start: index, end: index + 1 }, words) ? []
+        : [{ source: page.source, text: block.text.slice(0, 300), context: true as const }];
+    })
+  ]);
+  const sourceCatalog = 'Question parts:\n' + JSON.stringify(parts.map((question, index) => ({ part: 'part_' + (index + 1), question })))
+    + '\nAccepted passages:\n' + JSON.stringify(rows);
+  const matchesEvidence = () => binding === fingerprint();
+  const ids = passages.map(item => item.id);
+  const idList = { type: 'array', items: { type: 'string', enum: ids } };
+  const schema = { type: 'object', additionalProperties: false, required: [...parts.map((_, index) => 'part_' + (index + 1)), 'disagreeing', ...(optional.size ? ['keep'] : [])],
+    properties: { ...Object.fromEntries(parts.map((_, index) => ['part_' + (index + 1), { type: 'object', additionalProperties: false,
+      required: ['evidenceIds', 'answered'], properties: { evidenceIds: idList, answered: { type: 'string', enum: [...ANSWERED] } } }])),
+      disagreeing: idList, ...(optional.size ? { keep: { type: 'array', items: { type: 'string', enum: [...optional.keys()] } } } : {}) } } satisfies TrinityStructuredOutputContract['schema'];
+  let approved: string | undefined;
+  let delivery: GamingClaimDelivery | 'WITHHELD' = 'WITHHELD';
+  let notStated: string[] = [];
+  let notStatedNotice: string | undefined;
+  let hidden: StoryEntry[] = [];
+
+  /** Print chosen passages of one page in page order. What lies between two of them was not chosen, and leaves a mark. */
+  const print = (page: Page, chosen: readonly GamingReadingPassage[]) => {
+    const section = (at: number) => page.blocks[at].path.map(([title]) => title).join('\n');
+    const ranges: GamingReadingPassage[] = [];
+    for (const { start, end } of [...chosen].sort((left, right) => left.start - right.start)) {
+      const last = ranges.at(-1);
+      if (last && (start < last.end || start === last.end && section(start) === section(last.start))) last.end = Math.max(last.end, end);
+      else ranges.push({ start, end });
+    }
+    return ranges.map((range, index) => {
+      const whole = printGamingPassage(page.blocks, range);
+      const rest = hidden.filter(({ item }) => item.page === page).flatMap(({ texts }) => texts).reduce((text, sentence) => text.replace(sentence, () => '(…)'), whole)
+        .replace(/((?:- )?\(…\))(?:\s+(?:- )?\(…\))+/gu, '$1');
+      // A passage of which nothing would remain was chosen for what it tells.
+      const body = /[\p{L}\p{N}]/u.test(rest) ? rest : whole;
+      const continued = index > 0 && section(range.start) === section(ranges[index - 1].start);
+      const label = continued ? undefined : gamingPassageLabel(page.blocks, range);
+      return { ...range, text: (continued && !/^(?:- )?\(…\)/u.test(body) ? '(…) ' : '') + (label ? label + (label.endsWith('?') ? '' : ':') + (/\n|^- /u.test(body) ? '\n' : ' ') : '') + body + ' [' + page.source + ']' };
+    });
+  };
+
+  return {
+    matchesEvidence,
+    matches: answer => approved !== undefined && answer === approved && matchesEvidence(),
+    get delivery() { return delivery; },
+    get notStated() { return notStated; },
+    get notStatedNotice() { return notStatedNotice; },
+    sourceCatalog,
+    instructions: 'Answer the original question by choosing Accepted passages. The server prints the chosen passages word for word with their '
+      + 'citations, so write no text of your own. The passages list each page in reading order. A row without an id gives context and cannot be chosen. '
+      + 'For each question part choose every passage that states its answer, and the passages that state its conditions, prerequisites, warnings, '
+      + 'exceptions or later changes. For a procedure choose every step. List them in the order the player needs them. Set answered to fully when the chosen passages answer the part, to partly '
+      + 'when something it asks for is missing, and to not_stated without passages when the pages do not state it. Text on a related subject is no answer. '
+      + 'Do not choose text about another game, edition, version, character or item than the one asked about, nor about a film, recipe, product or private server that only shares its name. '
+      + 'Never fill a gap from general knowledge. List in disagreeing every passage that contradicts another one on what was asked.'
+      + (optional.size ? ' Sentences listed under shown_if_kept are replaced by (…) unless you name them in keep. '
+        + 'Name every one that helps the player and gives away no story events that the player did not ask about.' : ''),
+    format: { type: 'json_schema', json_schema: { name: 'gaming_reading_selection_v1', strict: true, schema } },
+    render(candidate) {
+      approved = undefined;
+      delivery = 'WITHHELD';
+      notStated = [];
+      notStatedNotice = undefined;
+      const counts = { supported: 0, unsupported: 0, contradicted: 0, indeterminate: 0, notAssessed: 0,
+        subjectBindingFailures: 0, citationBindingFailures: 0, coverageGaps: 0 };
+      const reasons = new Set<GamingClaimRejectionReason>();
+      const finish = (answer?: string, partial = false) => {
+        observeClaims({ ...counts, qualifications: !hasQualifications ? 'none' : answer ? 'preserved' : 'withheld',
+          substantiveContentSurvived: Boolean(answer), rejectionReasons: [...reasons] });
+        if (!answer) throw gamingSelectionRejection('Gaming reading selection rejected');
+        approved = answer;
+        delivery = partial ? 'PARTIAL' : 'VERIFIED';
+        return answer;
+      };
+      const unbound = (resolution: GamingCitationResolution) => {
+        counts.citationBindingFailures++;
+        counts.notAssessed++;
+        reasons.add('EVIDENCE_BINDING');
+        observeCitation(resolution);
+        return finish();
+      };
+      if (!matchesEvidence()) return unbound('EVIDENCE_BINDING_CONFLICT');
+      if (candidate.length > MAX_ANSWER_CHARS) return unbound('REFERENCE_LIMIT');
+      const reply = readReply(candidate, parts.length);
+      if (!reply) {
+        counts.notAssessed++;
+        reasons.add('NOT_ASSESSED');
+        return finish();
+      }
+      const named = [...reply.parts.flatMap(part => part.evidenceIds), ...reply.disagreeing];
+      if (named.some(id => !ids.includes(id)) || reply.keep.some(id => !optional.has(id))) return unbound('UNKNOWN_EVIDENCE_IDENTIFIER');
+      const kept = reply.keep.map(id => optional.get(id)!);
+      hidden = stories.filter(entry => !kept.some(other => other.item.page === entry.item.page && other.texts[0] === entry.texts[0]));
+      const find = (id: string) => passages.find(item => item.id === id)!;
+      const subject = gamingQuestionSubject(input.prompt, input.game);
+      const sentences = pages.flatMap(page => page.blocks.flatMap((block, index) => block.kind === 'heading' ? []
+        : gamingReadingSentences(block.text).map(text => ({ page, index, text, source: page.source,
+          headings: block.path.filter(([, level]) => level > 1).map(([title]) => title) }))));
+      const within = (item: Passage) => sentences.filter(sentence => sentence.page === item.page && sentence.index >= item.start && sentence.index < item.end);
+      // A passage about another item than the asked one is no answer when the
+      // accepted pages say the same about the asked item.
+      const stray = (item: Passage) => within(item).some(left => sentences.some(right => gamingStatementIsSibling(left, right, subject)))
+        && !within(item).some(right => sentences.some(left => gamingStatementIsSibling(left, right, subject)));
+      const answers = reply.parts.map(part => part.answered === 'not_stated' ? [] : part.evidenceIds.map(find).filter(item => !stray(item)));
+      const missing = answers.flatMap((items, index) => items.length ? [] : [index]);
+      // What a passage is about: its own words and the headings above it. The title counts for the whole page.
+      const headings = (item: Passage) => item.page.blocks[item.start].path.filter(([, level]) => level > 1).map(([title]) => title);
+      const about = (item: Passage) => [printGamingPassage(item.page.blocks, item), ...headings(item)].join(' ');
+      const titleOf = (item: Passage) => [knowledge.sources[item.page.source - 1].title, ...item.page.blocks[item.start].path
+        .filter(([, level]) => level === 1).map(([title]) => title)].join(' ');
+      const holds = (text: string, word: string) => gamingSourceTopicTerms(text).some(other => gamingSameWord(word, other));
+      const names = (text: string, name: string) => gamingSourceTopicTerms(name).every(word => holds(text, word));
+      // Each of several things named side by side needs a passage of its own.
+      const unnamed = answers.flatMap((items, index) => {
+        const side = gamingNamesSideBySide(parts[index], input.game);
+        const open = side.filter(name => !items.some(item => names(about(item), name)
+          || names(titleOf(item), name) && !side.every(other => names(titleOf(item), other))));
+        return items.length && open.length < side.length ? open : [];
+      });
+      const chosen = [...new Set(answers.flat())];
+      // Comparing words cannot show that a passage is no answer. But a passage that
+      // was left out can be the closer one: it holds every word that only this part
+      // asks for and the chosen ones hold none, or it stands under "Taxi missions",
+      // as asked, and the chosen ones under "Vigilante missions".
+      const left = passages.filter(item => !chosen.includes(item));
+      const doubtful = answers.flatMap((items, index) => {
+        const held = (word: string) => items.some(item => holds(about(item) + ' ' + titleOf(item), word));
+        const own = gamingSourceTopicTerms(parts[index]).filter(word => !gamingTermCoverage(input.game ?? '', [word])
+          && !parts.some((other, at) => at !== index && holds(other, word)));
+        // A passage that also stands for another part may answer only that one.
+        const borrowed = items.every(item => answers.some((other, at) => at !== index && other.includes(item)));
+        const besides = (title: string) => items.every(item => headings(item).some(other => gamingSourceTopicTerms(other).some(word => holds(title, word))
+          && !names(parts[index], other)));
+        return items.length && (own.length > (borrowed ? 0 : 1) && !own.some(held) && left.some(item => own.every(word => holds(about(item), word)))
+          || left.some(item => headings(item).some(title => names(parts[index], title) && !gamingSourceTopicTerms(title).every(held) && besides(title)))) ? [index] : [];
+      });
+      counts.supported = chosen.length;
+      counts.coverageGaps = missing.length + unnamed.length + doubtful.length;
+      const cited = new Set(chosen.map(item => knowledge.sources[item.page.source - 1].sourceId));
+      if (!chosen.length || requiredSourceIds.some(id => !cited.has(id))) {
+        counts.coverageGaps = Math.max(1, counts.coverageGaps);
+        reasons.add('COVERAGE_GAP');
+        if (!chosen.length) notStated = [...parts];
+        return finish();
+      }
+      // Pages stand in the order of the reply. Within a page, its own order holds.
+      const printTurns = () => [...new Set(chosen.map(item => item.page))].map(page => ({ page, ranges: print(page, chosen.filter(item => item.page === page)) }));
+      let printed = printTurns();
+      const quoted = (page: Page, index: number) => printed.some(entry => entry.page === page
+        && entry.ranges.some(range => index >= range.start && index < range.end));
+      // Compare what is printed with everything else that was accepted, also
+      // with passages that the model left out.
+      const against = new Set<Passage>();
+      const others = new Set<Passage>();
+      const sides = new Set<number>();
+      const contested = new Set<string>();
+      let divided = false;
+      const titled = (item: typeof sentences[number]) => ({ ...item, headings: [...item.headings, knowledge.sources[item.source - 1].title ?? ''] });
+      for (const left of sentences) if (quoted(left.page, left.index)) for (const right of sentences) {
+        // Sections of one page describe different cases. Only a reported change sets them against each other.
+        if (left === right || left.source === right.source && !gamingReportsChange(left.text) && !gamingReportsChange(right.text)) continue;
+        const disagree = gamingStatementsDisagree(titled(left), titled(right), subject)
+          || gamingChangeOverrides(left.text, right.text) || gamingChangeOverrides(right.text, left.text);
+        // Another amount in other words can belong to another seller or another case. It is shown without a judgement.
+        if (!disagree) {
+          const passage = !quoted(right.page, right.index) && gamingAmountsDisagree(titled(left), titled(right), input.prompt, subject)
+            ? passages.find(item => item.page === right.page && item.start <= right.index && item.end > right.index) : undefined;
+          if (passage) others.add(passage);
+          continue;
+        }
+        divided = true;
+        sides.add(left.source).add(right.source);
+        contested.add(left.text).add(right.text);
+        if (!quoted(right.page, right.index)) {
+          const passage = passages.find(item => item.page === right.page && item.start <= right.index && item.end > right.index);
+          if (!passage) { counts.contradicted++; reasons.add('CONTRADICTED'); return finish(); }
+          against.add(passage);
+        }
+      }
+      for (const id of reply.disagreeing) {
+        divided = true;
+        const passage = find(id);
+        sides.add(passage.page.source);
+        if (!quoted(passage.page, passage.start)) against.add(passage);
+      }
+      // What contradicts something is shown.
+      hidden = hidden.filter(({ item, texts }) => !reply.disagreeing.includes(item.id) && !texts.some(text => contested.has(text)));
+      printed = printTurns();
+      const answer = printed.flatMap(entry => entry.ranges.map(range => range.text));
+      for (const passage of [...others].filter(item => !against.has(item)).slice(0, 3)) answer.push('Another accepted passage gives a different number: '
+        + print(passage.page, [passage]).map(range => range.text).join(' '));
+      if (divided) {
+        for (const passage of against) answer.push('Another accepted passage states something different: '
+          + print(passage.page, [passage]).map(range => range.text).join(' '));
+        const dates = [...sides].sort().flatMap(source => {
+          const { publishedAt, freshnessMetadata } = knowledge.sources[source - 1];
+          const date = /^\d{4}-\d{2}-\d{2}/u.exec(String(publishedAt ?? freshnessMetadata?.publishedAt ?? ''))?.[0];
+          return date ? ['source ' + source + ' is dated ' + date] : [];
+        });
+        answer.push('The accepted passages say different things about this. ARCANOS did not decide which of them applies.'
+          + (sides.size > 1 && dates.length === sides.size ? ' By their own dates, ' + dates.join(' and ') + '.' : ''));
+        counts.contradicted = Math.max(1, against.size);
+        reasons.add('CONTRADICTED');
+      }
+      const partly = reply.parts.flatMap((part, index) => part.answered === 'partly' && !missing.includes(index) && !doubtful.includes(index) ? [index] : []);
+      const list = (indexes: number[]) => indexes.map(index => parts[index]);
+      const open = [
+        ...(missing.length ? ['This answer does not cover ' + (missing.length > 1 ? 'these parts' : 'this part') + ' of your question: ' + list(missing).join('; ') + '.'] : []),
+        ...(unnamed.length ? ['No quoted passage names ' + unnamed.join(' or ') + '.'] : []),
+        ...(partly.length ? [parts.length === 1 ? 'The accepted sources answer this question only in part.'
+          : 'The accepted sources answer only a part of this: ' + list(partly).join('; ') + '.'] : []),
+        ...(doubtful.length ? ['ARCANOS could not confirm that these passages answer ' + (parts.length === 1 ? 'your question.'
+          : (doubtful.length > 1 ? 'these parts' : 'this part') + ' of your question: ' + list(doubtful).join('; ') + '.')] : [])];
+      if (open.length) notStatedNotice = open.join('\n\n');
+      answer.push(...open);
+      if (route) answer.push('ARCANOS could not confirm that these passages hold every step.');
+      if (ASKS_NOW.test(input.prompt) || printed.some(entry => entry.ranges.some(range => RELATIVE_TIME.test(range.text))))
+        answer.push('Quoted passages describe the game as it was when their pages were written.');
+      if (printed.some(entry => entry.page.partly))
+        answer.push('Only a part of the quoted ' + (cited.size > 1 ? 'pages' : 'page') + ' was considered. The rest can hold further conditions.');
+      if (open.length || route) reasons.add('COVERAGE_GAP');
+      const text = answer.join('\n\n');
+      if (text.length > MAX_ANSWER_CHARS) return unbound('REFERENCE_LIMIT');
+      // Each passage passed this check alone. Trinity reads the whole answer once more.
+      if (gamingPassageClaimsServiceActivity(text)) {
+        counts.unsupported++;
+        reasons.add('UNSUPPORTED');
+        return finish();
+      }
+      observeCitation('RESOLVED_ASSOCIATION_WITHOUT_MARKER');
+      notStated = [...list(missing), ...unnamed, ...list(partly), ...list(doubtful)];
+      return finish(text, open.length > 0 || divided || route || knowledge.sources.some(isGamingSourcePartiallyExtracted));
+    }
+  };
+}
+
+/** List the sources that a printed reading cites, in the order it cites them, and number the citations to match. Sources that back the notices follow. */
+export function citedGamingReadingSources<Source>(response: string, sources: readonly Source[], attests: (source: Source) => boolean = () => false): { response: string; sources: Source[] } {
+  const cited: number[] = [];
+  const renumber = (number: string) => {
+    if (!cited.includes(Number(number))) cited.push(Number(number));
+    return String(cited.indexOf(Number(number)) + 1);
+  };
+  const text = response.replace(/(?<= \[)\d+(?=\]$)/gmu, renumber)
+    .replace(/(?<=\bsource )\d+(?= is dated \d{4}-)/gu, renumber);
+  return cited.length && cited.every(number => sources[number - 1])
+    ? { response: text, sources: [...cited.map(number => sources[number - 1]), ...sources.filter((source, index) => !cited.includes(index + 1) && attests(source))] }
+    : { response, sources: [...sources] };
+}

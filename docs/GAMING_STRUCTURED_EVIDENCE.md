@@ -208,7 +208,8 @@ line break or across a heading and its paragraph is removed exactly as before,
 and a removed sentence never joins two blocks. Every comparison of filtered
 and unfiltered text uses the shared normalization on both sides, and text
 without a line break filters to the same output as before. Title, heading and
-scope metadata stay on one line. Resolver `gaming-document-v18` marks a
+scope metadata stay on one line. Resolver `gaming-document-v19` drops struck text
+(`del`, `s`, `strike`), which a page keeps only to show an old value. It marks a
 sentence-like HTML heading with its Markdown heading level in the selected
 text. A period or exclamation mark cannot turn that heading into a factual
 paragraph. Instruction filtering checks the words without these markers too.

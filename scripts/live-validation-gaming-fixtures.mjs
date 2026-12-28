@@ -83,6 +83,11 @@ export async function simulatedGamingProvider(url, init) {
     output = JSON.stringify({ claims: rows.map(row => ({ evidenceId: row.id, subjectId: row.subjectId,
       relation: 'passage', attribute: '', value: '', unit: '', condition: '' })),
     ...(format.schema.required.includes('notStated') ? { notStated: [] } : {}) });
+  } else if (model === 'gpt-6.1-sol' && format?.name === 'gaming_reading_selection_v1') {
+    const evidenceIds = JSON.parse(prompt.split('\nAccepted passages:\n')[1].split('\n')[0]).flatMap(row => row.id ?? []);
+    const { required } = format.schema;
+    output = JSON.stringify({ ...Object.fromEntries(required.filter(key => key.startsWith('part_'))
+      .map(part => [part, { evidenceIds, answered: 'fully' }])), disagreeing: [], ...(required.includes('keep') ? { keep: [] } : {}) });
   } else throw new Error('Unsupported synthetic selection');
   return Response.json({ id: 'synthetic-response', object: 'response', status: 'completed', model,
     output: [{ type: 'message', id: 'synthetic-message', status: 'completed', role: 'assistant',

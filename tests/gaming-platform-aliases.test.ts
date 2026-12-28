@@ -194,8 +194,11 @@ describe('question platform aliases preserve acquired applicability', () => {
     const answer = await workflow.candidates({ contractVersion: 'gaming-hybrid-v2', workflowId: initial.body.workflowId,
       expectedRevision: 0, idempotencyKey: 'platform-workflow-source', candidates: [{ url }] }, actor);
     expect(answer).toMatchObject({ status: 200, body: { state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true } });
-    // The answer is the selected passage as the server prints it; the draft's "[Source 1]" has no channel.
-    expect(answer.body.answer!.response).toBe(`${prose} [1]`);
+    // The answer is the selected passage as the server prints it, after the page's own scope line where
+    // the passage depends on it. The draft's "[Source 1]" has no channel.
+    const response = answer.body.answer!.response;
+    expect(response.endsWith(`${prose} [1]`)).toBe(true);
+    expect(['', 'Edition: base game. Platforms: PS5.']).toContain(response.slice(0, -`${prose} [1]`.length).trim());
     expect(answer.body.answer!.sources.map(source => source.url)).toEqual([url]);
     expect(trinity).toHaveBeenCalledTimes(1);
     expect(audit).not.toHaveBeenCalled();

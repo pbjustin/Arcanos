@@ -5,7 +5,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Readable } from 'node:stream';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { createGamingAcquisitionStages } from './testUtils/gamingAcquisitionStages.js';
-import { deliverDraftedGamingAnswer, gamingPassageClaim, printedGamingPassages, readOfferedGamingPassages,
+import { answerGamingPartsPartly, checkPrintedGamingPassages, GAMING_PARTLY_READ_NOTICES, forgeGamingSelection, readOfferedGamingParts, readOfferedGamingPassages,
   selectDraftedGamingPassages, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import { resolveGamingFreshnessDisposition } from '../src/shared/gaming/gamingFreshnessDisposition.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
@@ -20,9 +20,11 @@ type Page = { game: string; text: string; answer?: string; status?: number; cont
   html?: string; wait?: Promise<void> };
 const pages = new Map<string, Page>();
 let clock = Date.parse('2026-10-03T12:00:00Z');
-// What the final stage offered the model and what the server prints for the model's selection.
+// What the final stage offered the model and the selection the model returned.
 let offeredPassages: OfferedGamingPassage[] = [];
-let printedPassages: string[] = [];
+let passageSelection = '';
+// Set when the simulated model finds only a part of what the question asks.
+let answersInPart = false;
 
 /**
  * What the replaced Trinity run returns for a drafted answer. When the final
@@ -34,10 +36,11 @@ function generated(providerRequest: any, draft: string) {
   const { runOptions } = providerRequest.context;
   let result = draft;
   if (runOptions.gamingEvidenceClaims) {
-    const cited = draft.replace(/\[Source (\d+)\]/gu, '[$1]');
-    offeredPassages = readOfferedGamingPassages(runOptions.gamingEvidenceClaims.sourceCatalog);
-    printedPassages = printedGamingPassages(offeredPassages, selectDraftedGamingPassages(offeredPassages, cited));
-    result = deliverDraftedGamingAnswer(runOptions, cited);
+    const { render, sourceCatalog } = runOptions.gamingEvidenceClaims;
+    offeredPassages = readOfferedGamingPassages(sourceCatalog);
+    passageSelection = selectDraftedGamingPassages(offeredPassages, draft.replace(/\[Source (\d+)\]/gu, '[$1]'), undefined, readOfferedGamingParts(sourceCatalog));
+    if (answersInPart) passageSelection = answerGamingPartsPartly(passageSelection);
+    result = render(passageSelection);
   }
   return { result, gamingPresentationPolicy: runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
 }
@@ -88,7 +91,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await acquisitionStages?.dispose(); acquisitionStages = undefined;
   pages.clear(); jest.clearAllMocks(); resetSafetyRuntimeStateForTests();
-  offeredPassages = []; printedPassages = [];
+  offeredPassages = []; passageSelection = ''; answersInPart = false;
   previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
   clock = Date.parse('2026-10-03T12:00:00Z');
@@ -201,19 +204,27 @@ function citedSource(result: GamingHybridResponse, text: string) {
 }
 
 /**
- * Under the closed passage contract the delivered answer is the acquired
- * passages the server printed with its own citations, after a server-owned
- * notice where one applies. The drafted wording has no channel and is not
- * asserted.
+ * Under the closed passage contract the delivered answer is exactly the
+ * acquired text the server printed with its own citations, after a
+ * server-owned notice where one applies. The drafted wording has no channel
+ * and is not asserted.
  */
-function expectPrintedPassages(result: GamingHybridResponse, notice?: string) {
-  expect(printedPassages.length).toBeGreaterThan(0);
+function expectPrintedPassages(result: GamingHybridResponse, notice?: string, readWhole = true) {
   expect(result.reason).toBe('ACCEPTED_EVIDENCE');
   const paragraphs = result.answer!.response.split('\n\n');
   if (notice) expect(paragraphs.shift()).toContain(notice);
-  expect(paragraphs).toEqual(printedPassages);
-  for (const passage of printedPassages) expect(citedSource(result, passage)).toBeDefined();
+  expect(GAMING_PARTLY_READ_NOTICES.includes(paragraphs.at(-1)!)).toBe(!readWhole);
+  if (!readWhole) paragraphs.pop();
+  expect(paragraphs.length).toBeGreaterThan(0);
+  expect(checkPrintedGamingPassages(paragraphs.join('\n\n'), offeredPassages, passageSelection)).toEqual({ missing: [], extra: '' });
+  for (const paragraph of paragraphs) expect(citedSource(result, paragraph)).toBeDefined();
 }
+
+/** A player who limits spoilers keeps the strict route, which selects the
+ * smallest covering set. Every other question without a typed part is read:
+ * the final stage is offered all accepted pages within the same budget. */
+const strictRoute = { spoilerTolerance: 'none' };
+
 
 /** Real served dedicated MCP, schema validation, coordinator and final validation.
  * Publisher HTTP/DNS and provider responses are controlled fixtures, not live
@@ -292,7 +303,8 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(mockAuditCompletion).not.toHaveBeenCalled(); expect(mockIngest).not.toHaveBeenCalled();
   });
 
-  it('answers from late complete evidence in a long acquired guide through served MCP without storing it', async () => {
+  it.each([['one covering passage', strictRoute, 1], ['a bounded reading of the page', {}, 8]])(
+    'answers from late complete evidence in a long acquired guide through served MCP without storing it (%s)', async (_route, context, most) => {
     const url = 'https://guides.example.org/late-complete-route';
     const complete = `${gateText} ${bridgeText}`;
     addPage(url, complete, complete, game, {
@@ -301,16 +313,16 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
           ${'This section describes safe timing beside the quiet cabinet. '.repeat(30)}</p>`).join('')}
         <p>${complete} LATE_ROUTE_SUPPORT.</p></article></body></html>`
     });
-    const run = harness(); const initial = await run.query();
+    const run = harness(); const initial = await run.query(context);
     const answer = await run.submit(initial.result, [url]);
     expect(answer.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true, missingCoverage: [] });
     expect(answer.result.selectedEvidenceIds!.some(id => Number(id.split(':').at(-1)) > 20)).toBe(true);
     expect(answer.result.answer!.sources.map(source => source.url)).toEqual([url]);
     // The server prints the acquired passage with its own citation. The draft's "[Source 1]" style has no channel.
-    expectPrintedPassages(answer.result);
+    expectPrintedPassages(answer.result, undefined, most === 1);
     expect(citedSource(answer.result, complete)).toBe(url);
     expect(answer.result.answer!.response).not.toContain('[Source 1]');
-    expect(answer.result.selectedEvidenceIds).toHaveLength(1);
+    expect(answer.result.selectedEvidenceIds!.length).toBeLessThanOrEqual(most);
     const generationPrompt = String((mockTrinity.mock.calls[0][0] as any).input.prompt);
     expect(generationPrompt).toContain(gateText);
     expect(generationPrompt).toContain(bridgeText);
@@ -337,25 +349,34 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(mockAuditCompletion).not.toHaveBeenCalled(); expect(mockIngest).not.toHaveBeenCalled();
   });
 
-  it('selects a compact complete source from three accepted candidates and drops redundant coverage', async () => {
-    sources(); const run = harness(); const initial = await run.query();
+  it.each([
+    ['selects a compact complete source from three accepted candidates and drops redundant coverage', strictRoute, 1],
+    ['offers all three accepted candidates to a reading and prints only the passage it chose', {}, 3]
+  ])('%s', async (_name, context, selected) => {
+    // The model answers from the complete page. The other two hold a half of it each.
+    sources(); for (const url of [gateUrl, bridgeUrl]) pages.get(url)!.answer = '';
+    const run = harness(); const initial = await run.query(context);
     const answer = await run.submit(initial.result, [gateUrl, bridgeUrl, completeUrl]);
     expect(answer.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
     expect(answer.result.candidates!.filter(candidate => candidate.candidateId)).toHaveLength(3);
-    expect(answer.result.selectedCandidateIds).toHaveLength(1);
+    expect(answer.result.selectedCandidateIds).toHaveLength(selected);
     expect(answer.result.answer!.sources.map(source => source.url)).toEqual([completeUrl]);
     expectPrintedPassages(answer.result);
     expect(citedSource(answer.result, `${gateText} ${bridgeText}`)).toBe(completeUrl);
     expect(mockHttp).toHaveBeenCalledTimes(3); expect(mockTrinity).toHaveBeenCalledTimes(1);
   });
 
-  it('combines complementary accepted sources and keeps requirement/source relationships', async () => {
-    sources(); const run = harness(); const initial = await run.query();
+  // The strict route links each requested step to its source. A reading is one
+  // request for the whole question, so its link names both sources.
+  it.each([['strict route', strictRoute, 2], ['reading', {}, 1]])(
+    'combines complementary accepted sources and keeps requirement/source relationships (%s)', async (_route, context, requirements) => {
+    sources(); const run = harness(); const initial = await run.query(context);
     const answer = await run.submit(initial.result, [gateUrl, bridgeUrl]);
     expect(answer.result).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, missingCoverage: [] });
     expect(answer.result.selectedCandidateIds).toHaveLength(2);
-    expect(answer.result.requirementSupport).toHaveLength(2);
+    expect(answer.result.requirementSupport).toHaveLength(requirements);
     expect(answer.result.requirementSupport!.every(requirement => requirement.evidenceIds.length > 0)).toBe(true);
+    expect(new Set(answer.result.requirementSupport!.flatMap(requirement => requirement.candidateIds))).toEqual(new Set(answer.result.selectedCandidateIds));
     expect(answer.result.answer!.sources.map(source => source.url).sort()).toEqual([gateUrl, bridgeUrl].sort());
     // Each printed passage is cited with the source it was acquired from.
     expectPrintedPassages(answer.result);
@@ -364,16 +385,18 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(mockTrinity).toHaveBeenCalledTimes(1);
   });
 
-  it('delivers independently supported structured clauses through the pipeline audit and final validation', async () => {
+  it.each([['strict route', strictRoute], ['reading', {}]])(
+    'delivers independently supported structured clauses through the pipeline audit and final validation (%s)', async (route, context) => {
     const copper = 'https://guides.example.org/copperblade-stats';
     const silver = 'https://second.example.org/silverblade-stats';
     addStatPage(copper, 'Copperblade', 10); addStatPage(silver, 'Silverblade', 11);
     const run = harness();
-    const initial = await run.query({ question: 'What is Copperblade weight value and Silverblade weight value?' });
+    const initial = await run.query({ question: 'What is Copperblade weight value and Silverblade weight value?', ...context });
     const answer = await run.submit(initial.result, [copper, silver]);
     expect(answer.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true, missingCoverage: [] });
     expect(answer.result.selectedCandidateIds).toHaveLength(2);
-    expect(answer.result.requirementSupport!.map(requirement => requirement.evidenceIds.length)).toEqual([1, 1]);
+    if (route === 'strict route') expect(answer.result.requirementSupport!.map(requirement => requirement.evidenceIds.length)).toEqual([1, 1]);
+    expect(new Set(answer.result.requirementSupport!.flatMap(requirement => requirement.candidateIds))).toEqual(new Set(answer.result.selectedCandidateIds));
     expect(answer.result.answer!.sources.map(source => source.url).sort()).toEqual([copper, silver].sort());
     // The server prints the acquired table rows, each cited with its own source.
     expectPrintedPassages(answer.result);
@@ -545,7 +568,7 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
 
   it('stops continued insufficiency after recovery without speculative generation or another round', async () => {
     sources(); const secondGate = 'https://other.example.org/alternate-amber-gate'; addPage(secondGate, gateText);
-    const run = harness(); const initial = await run.query();
+    const run = harness(); const initial = await run.query(strictRoute);
     const partial = await run.submit(initial.result, [gateUrl]);
     const stopped = await run.submit(partial.result, [secondGate], 'recovery-still-incomplete');
     expect(stopped.result).toMatchObject({ nextAction: 'stop', coverageSatisfied: false,
@@ -554,6 +577,27 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     const closed = await run.submit(stopped.result, [bridgeUrl], 'recovery-third-forbidden');
     expect(closed).toMatchObject({ statusCode: 409, result: { reason: 'WORKFLOW_CLOSED', nextAction: 'stop' } });
     expect(mockHttp).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the accepted pages once after the last recovery and says that they answer only in part', async () => {
+    sources(); const secondGate = 'https://other.example.org/alternate-amber-gate'; addPage(secondGate, gateText, '');
+    answersInPart = true;
+    const run = harness(); const initial = await run.query();
+    const partial = await run.submit(initial.result, [gateUrl]);
+    expect(partial.result).toMatchObject({ nextAction: 'search', coverageSatisfied: false, missingCoverage: ['requested topic 2'] });
+    expect(partial.result.answer).toBeUndefined(); expect(mockTrinity).not.toHaveBeenCalled();
+    const read = await run.submit(partial.result, [secondGate], 'recovery-still-incomplete');
+    expect(read.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE',
+      coverageSatisfied: false, missingCoverage: ['How do I activate amber gate and cross crystal bridge'] });
+    const notice = 'The accepted sources answer this question only in part.';
+    const { response } = read.result.answer!;
+    expect(response).toContain(gateText);
+    expect(response.split(notice)).toHaveLength(2);
+    expect(checkPrintedGamingPassages(response, offeredPassages, passageSelection, [notice])).toEqual({ missing: [], extra: '' });
+    expect(response).not.toMatch(/crystal|bridge/iu);
+    const closed = await run.submit(read.result, [bridgeUrl], 'recovery-third-forbidden');
+    expect(closed).toMatchObject({ statusCode: 409, result: { reason: 'WORKFLOW_CLOSED' } });
+    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(1);
   });
 
   it('does not invent a specific missing mechanic when the assessment cannot name a gap', async () => {
@@ -721,18 +765,18 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
   });
 
   it('blocks a claim bound to evidence outside the offered passages and never returns the invalid generated answer', async () => {
-    const unoffered = 'evidence_000000000000000000000000';
     sources(); mockTrinity.mockImplementation(async (providerRequest: any) => {
       // Citations are server-owned under the closed contract, so the reply
       // names evidence the server never offered. Trinity rejects the selection.
       const { gamingEvidenceClaims, gamingPresentationPolicy } = providerRequest.context.runOptions;
       offeredPassages = readOfferedGamingPassages(gamingEvidenceClaims.sourceCatalog);
-      const result = gamingEvidenceClaims.render(JSON.stringify({ claims: [{ ...gamingPassageClaim(offeredPassages[0]), evidenceId: unoffered }] }));
+      passageSelection = forgeGamingSelection(offeredPassages, 'unoffered evidence');
+      const result = gamingEvidenceClaims.render(passageSelection);
       return { result, gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
     });
     const run = harness(); const initial = await run.query(); const invalid = await run.submit(initial.result, [completeUrl]);
     expect(offeredPassages.length).toBeGreaterThan(0);
-    expect(offeredPassages.map(passage => passage.id)).not.toContain(unoffered);
+    expect(passageSelection.match(/\b(?:e\d+|evidence_[\da-f]{24})\b/gu)!.some(id => offeredPassages.every(passage => passage.id !== id))).toBe(true);
     expect(invalid.result.state).not.toBe('answer_ready'); expect(invalid.result.answer).toBeUndefined();
     // The answer check withheld this reply, so it is not reported as an outage.
     expect(invalid.result).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', nextAction: 'stop' });
@@ -836,7 +880,8 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(mockIngest).not.toHaveBeenCalled();
   });
 
-  it('retains official proof and reaches a validated strict current answer through a required companion article', async () => {
+  it.each([['strict route', strictRoute, 2], ['reading', {}, 3]])(
+    'retains official proof and reaches a validated strict current answer through a required companion article (%s)', async (_route, context, selected) => {
     expect(resolveGamingFreshnessDisposition({ prompt: 'How do I activate amber gate under the latest patch?', mode: 'guide' })).toBe('REQUIRED');
     const proofGame = 'Elden Ring'; const guide = 'https://guides.example.org/current-amber-gate';
     const index = 'https://en.bandainamcoent.eu/elden-ring/elden-ring/news';
@@ -847,7 +892,7 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     addPage(index, '', '', proofGame, { html: `<html><title>${proofGame} news</title><body><main><h1>Latest News on ELDEN RING</h1><div class="search__section"><h2 id="patch-notes">Patch Notes (2)</h2><ul class="cards-list"><li><a href="${articlePath}"><h3>Elden Ring – Patch Notes Version 1.10</h3><span>2 Like</span><time>02/10/2026</time></a></li><li><a href="/elden-ring/news/elden-ring-patch-notes-version-19"><h3>Elden Ring – Patch Notes Version 1.9</h3><span>1 Like</span><time>01/10/2026</time></a></li></ul><p>Load More</p></div><h2>Coming Soon (0)</h2></main></body></html>` });
     addPage(article, '', '', proofGame, { html: '<html><title>Elden Ring – Patch Notes Version 1.10</title><body><main><h1>Elden Ring – Patch Notes Version 1.10</h1><p>02/10/2026</p><p>Targeted Platforms</p><p>Steam</p><p>App Ver. 1.10</p><p>Regulation Ver. 1.10.1</p><p>Online play requires the player to apply this update. These official patch notes identify application and regulation versions. Follow the update instructions before online play. General maintenance fixes are included.</p></main></body></html>' });
     const run = harness();
-    const initial = await run.query({ game: proofGame, question: 'How do I activate amber gate under the latest patch?', platform: 'PC' });
+    const initial = await run.query({ game: proofGame, question: 'How do I activate amber gate under the latest patch?', platform: 'PC', ...context });
     const gameplay = await run.submit(initial.result, [guide]);
     expect(gameplay.result).toMatchObject({ nextAction: 'verify_currentness', coverageSatisfied: true,
       discovery: { type: 'currentness_verification', round: 0, maxRounds: 1 } });
@@ -860,7 +905,7 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
       expect.objectContaining({ url: article, origin: 'required_official_article', candidateId: expect.any(String) })
     ]));
     expect(final.result.answer!.sources.map(source => source.url)).toEqual(expect.arrayContaining([guide, index]));
-    expect(final.result.selectedCandidateIds).toHaveLength(2);
+    expect(final.result.selectedCandidateIds).toHaveLength(selected);
     // The server prints the acquired guide passage and cites the guide, not the official proof.
     expectPrintedPassages(final.result);
     expect(citedSource(final.result, gateText)).toBe(guide);
@@ -1002,7 +1047,7 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
       expect(answer.result.selectedCandidateIds).toContain(requiredDecision.candidateId);
       expect(answer.result.answer!.sources.map(source => source.url)).toContain(required);
       // The server prints the required guide's passage after its own supplied-guide notice.
-      expectPrintedPassages(answer.result, 'your supplied guide');
+      expectPrintedPassages(answer.result, 'your supplied guide', false);
       expect(citedSource(answer.result, `${gateText} ${bridgeText}`)).toBe(required);
       expect(answer.result.selectedEvidenceIds!.length).toBeLessThanOrEqual(2);
       expect(answer.result.discovery?.replacementAllowed).not.toBe(true);

@@ -68,7 +68,8 @@ import { readGamingMarkdownCitationDestination, withoutGamingMarkdownLinkTitles 
 import { assessGamingClearEvidence, assessGamingRequestCoverage } from '@shared/gaming/gamingClearEvidence.js';
 import { createGamingGameplaySelection, requiresGamingBoundExecution } from './gamingGameplaySelection.js';
 import { GAMING_SELECTION_REJECTED } from './gamingEvidenceSelection.js';
-import type { GamingCoverageIntent } from '@shared/gaming/gamingRetrievalPolicy.js';
+import { isGamingReadingRequest, type GamingCoverageIntent } from '@shared/gaming/gamingRetrievalPolicy.js';
+import { createGamingReadingSelection } from './gamingReadingSelection.js';
 import { gamingClearHash, type GamingClearAssessment } from '@shared/gaming/gamingClearPolicy.js';
 import { checkGamingAnswerIntegrity, checkGamingConversationalAnswerIntegrity, gamingAnswerQualifications,
   createGamingEvidenceClaims, createGamingProseCitations, PARTIAL_EXTRACTION_QUALIFICATION,
@@ -1376,14 +1377,20 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   // Closed procedures, typed facts and source-scoped selections keep their
   // existing renderer. Only independently attributed model prose needs a judge.
   const semanticReview = !conversation && gamingEvidenceJudgeRequired() && evidenceAssessment?.decision === 'accept'
-    && !evidenceClaimCoverage && !gameplaySelection && !allowSourceScopedDelivery
+    && !isGamingReadingRequest(resolvedParams) && !evidenceClaimCoverage && !gameplaySelection && !allowSourceScopedDelivery
     && !prepared?.reviewGamingClaim && !prepared?.gamingPatchSelection
     && (ordinaryGuide || resolvedParams.mode === 'build' || resolvedParams.mode === 'meta');
   if (semanticReview) judgeReserveMs = GAMING_JUDGE_RESERVE_MS;
   let judgeProof: object | undefined;
   const selectionCoverage = semanticReview ? undefined : evidenceClaimCoverage ?? documentedOverviewCoverage
     ?? (ordinaryGuide ? prepared?.passageSelectionCoverage ?? legacyCoverage : undefined);
-  const evidenceClaims = selectionCoverage ? createGamingEvidenceClaims(resolvedParams, clearKnowledge, selectionCoverage,
+  // A question that is read ends in the closed reading selection in every mode.
+  const reading = !conversation && !semanticReview && prepared?.requireRequestCoverage === true && evidenceAssessment?.decision === 'accept'
+    && isGamingReadingRequest(resolvedParams);
+  const evidenceClaims = reading ? createGamingReadingSelection(resolvedParams, clearKnowledge,
+    prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? [], observeCitationResolution,
+    counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0)
+    : selectionCoverage ? createGamingEvidenceClaims(resolvedParams, clearKnowledge, selectionCoverage,
     prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? [], observeCitationResolution,
     counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0,
     allowSourceScopedDelivery, documentedOverviewCoverage ? gamingDocumentedVersion : undefined) : undefined;
@@ -1416,7 +1423,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     integrityFailureReported = true;
   };
   try {
-    if ((evidenceClaimCoverage || allowSourceScopedDelivery || executionRequiresBinding && !gameplaySelection) && !evidenceClaims) {
+    if ((reading || evidenceClaimCoverage || allowSourceScopedDelivery || executionRequiresBinding && !gameplaySelection) && !evidenceClaims) {
       claimCounts = { supported: 0, unsupported: 0, indeterminate: 0, notAssessed: 1, subjectBindingFailures: 0,
         citationBindingFailures: 0, qualifications: answerQualifications.length ? 'withheld' : 'none',
         coverageGaps: 1, rejectionReasons: ['COVERAGE_GAP', 'NOT_ASSESSED'] };

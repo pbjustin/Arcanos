@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { deliverDraftedGamingAnswer, printedGamingPassages, readOfferedGamingParts, readOfferedGamingPassages,
+import { checkPrintedGamingPassages, deliverDraftedGamingAnswer, printedGamingPassages, readOfferedGamingParts, readOfferedGamingPassages,
   selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { TrinityWritingPipelineRequest } from '../src/core/logic/trinityWritingPipeline.js';
 import type { TrinityStageObservation } from '../src/core/logic/trinityTypes.js';
@@ -86,7 +86,8 @@ let generatedAnswer = groundedAnswer;
 let selectedGameplayAnswer: string | undefined;
 let generateClaims: ((evidence: ClaimEvidence[]) => unknown) | undefined;
 // A model offered the passage catalog that answers in it: it selects the
-// offered passages its draft restates, and the server prints them.
+// offered passages its draft restates, and the server prints them. Under a
+// reading it always does, because a reading has no channel for prose.
 let answersCatalog = false;
 let diagnosticDraft: [string, string] | undefined;
 let clock = Date.parse('2026-10-05T12:00:00Z');
@@ -191,6 +192,17 @@ function printedDraftedPassages(request: TrinityWritingPipelineRequest, draft: s
   const passages = readOfferedGamingPassages(catalog);
   return printedGamingPassages(passages, selectDraftedGamingPassages(passages, draft, undefined, readOfferedGamingParts(catalog))).join('\n\n');
 }
+/** The answer is exactly the acquired text that the drafted answer selects, after the server's own notice. */
+function expectDraftedPassages(response: string | undefined, qualification: string | undefined): void {
+  const { sourceCatalog } = (mockTrinity.mock.calls[0][0] as TrinityWritingPipelineRequest).context.runOptions!.gamingEvidenceClaims!;
+  const passages = readOfferedGamingPassages(sourceCatalog);
+  expect(checkPrintedGamingPassages(response!, passages, selectDraftedGamingPassages(passages, generatedAnswer, undefined,
+    readOfferedGamingParts(sourceCatalog)), [qualification!])).toEqual({ missing: [], extra: '' });
+  expect(response).toMatch(/ \[1\]$/u);
+  expect(response).not.toContain('[Source 1]');
+}
+/** This player limits spoilers and keeps the strict route, where the model writes build prose with its own citations. */
+const strictRoute = { spoilerTolerance: 'none' };
 
 beforeEach(() => {
   jest.clearAllMocks(); resetSafetyRuntimeStateForTests(); sourceHtml = guideHtml; sourceContentType = 'text/html';
@@ -244,7 +256,7 @@ beforeEach(() => {
       expect(evidenceClaims?.format).toMatchObject({ json_schema: { name: 'gaming_evidence_claims_v1' } });
       const evidence = JSON.parse(evidenceClaims!.sourceCatalog.slice('Verified claim evidence:\n'.length)) as ClaimEvidence[];
       evidenceAnswer = evidenceClaims!.render(JSON.stringify(generateClaims(evidence)));
-    } else if (answersCatalog && evidenceClaims) {
+    } else if (evidenceClaims && (answersCatalog || evidenceClaims.format.json_schema.name === 'gaming_reading_selection_v1')) {
       evidenceAnswer = deliverDraftedGamingAnswer(request.context.runOptions, generatedAnswer);
     }
     const result = evidenceAnswer ?? selectedGameplayAnswer ?? (request.context.runOptions?.directAnswerSystemPolicyPrompt
@@ -596,9 +608,11 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     sourceHtml = '<html><title>Elden Ring guide</title><body><article><h1>Elden Ring guide</h1>'
       + '<p>In the game Elden Ring, this guide explains the available mechanics.</p><p>'
       + first + ' ' + second + '</p></article></body></html>';
+    generatedAnswer = first + ' ' + second;
     const { adapter, observer } = harness();
     const result = await adapter.execute(input, observer, undefined, id);
-    expect(result.privateAnswer?.response).toBe(first + ' [1]\n\n' + second + ' [1]');
+    // A selection of facts prints one line for each. A reading prints their paragraph.
+    expect([first + ' [1]\n\n' + second + ' [1]', first + ' ' + second + ' [1]']).toContain(result.privateAnswer?.response);
     expect(result.privateSemantic?.accepted).toBe(true);
   });
 
@@ -918,11 +932,15 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     const run = harness(); const output = await run.run(); const result = output.result as GamingSuccessEnvelope;
     expect(output.accepted).toBe(true); expect(output.failureCode).toBeUndefined();
     expect(output.presentation).toEqual({ policyVersion: LIVE_PREVIEW_PRESENTATION_POLICY, boundToFinalAnswer: true });
-    const expectedDeliveredAnswer = `${run.execute.mock.calls[0][1]?.qualification}\n\n${groundedAnswer} [Source 1]`;
-    expect(result.data.response).toBe(expectedDeliveredAnswer); expect(result.data.response).toContain(GAMING_UNVERIFIED_GUIDE_WARNING);
+    const qualification = run.execute.mock.calls[0][1]?.qualification;
+    expectDraftedPassages(result.data.response, qualification);
+    expect(result.data.response.startsWith(qualification + '\n\n')).toBe(true); expect(result.data.response).toContain(GAMING_UNVERIFIED_GUIDE_WARNING);
+    for (const sentence of [...samuraiStatAdvice, 'Put later points into Dexterity toward 20 as you continue a katana build.']) {
+      expect(result.data.response).toContain(sentence);
+    }
     expect(hasBoundGamingPresentedAnswer(result.data)).toBe(true);
     expect(Object.getOwnPropertyDescriptor(result.data, GAMING_PRESENTED_ANSWER)?.value.subjectHash)
-      .toBe(gamingClearHash(expectedDeliveredAnswer));
+      .toBe(gamingClearHash(result.data.response));
     expect(result.data.sources.map(source => source.url)).toEqual([guideUrl]);
     expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockAuditCompletion).not.toHaveBeenCalled();
@@ -941,7 +959,10 @@ describe('private Gaming live-validation adapter through the real transient v2 w
       expect(observation.stages[stage]).toEqual({ status: 'passed', elapsedMs });
     }
     expect(observation.stages.selection).toEqual({ status: 'passed', elapsedMs: 0 });
-    expect(observation.stages.generation).toEqual({ status: 'passed', elapsedMs: 31 });
+    // The closed selection reports what it bound. It names no source text.
+    expect(observation.stages.generation).toEqual({ status: 'passed', elapsedMs: 31, citationResolution: 'RESOLVED_ASSOCIATION_WITHOUT_MARKER',
+      claimCounts: { supported: 1, unsupported: 0, contradicted: 0, indeterminate: 0, notAssessed: 0, subjectBindingFailures: 0,
+        citationBindingFailures: 0, coverageGaps: 0, qualifications: 'preserved', substantiveContentSurvived: true, rejectionReasons: [] } });
     expect(observation.stages.response).toEqual({ status: 'not_run', elapsedMs: null });
   });
 
@@ -971,8 +992,12 @@ describe('private Gaming live-validation adapter through the real transient v2 w
       expect(handoff.result.body.revision).toBe(handoff.payload.expectedRevision + 1);
     }
     for (const handoff of queryHandoffs.slice(2)) {
-      expect(handoff.result.body).toMatchObject({ selectedCandidateIds: acquired.selectedCandidateIds,
-        selectedEvidenceIds: acquired.selectedEvidenceIds });
+      expect(handoff.result.body.selectedCandidateIds).toEqual(acquired.selectedCandidateIds);
+      // The final reading keeps the evidence that was selected before and adds the rest of the same page.
+      if (handoff === queryHandoffs.at(-1)) {
+        expect(handoff.result.body.selectedEvidenceIds).toEqual(expect.arrayContaining(acquired.selectedEvidenceIds!));
+        expect(handoff.result.body.selectedEvidenceIds!.every(id => id.startsWith(acquired.selectedCandidateIds![0] + ':'))).toBe(true);
+      } else expect(handoff.result.body.selectedEvidenceIds).toEqual(acquired.selectedEvidenceIds);
       if (handoff.result.body.nextAction === 'clarify') expect(handoff.result.body.discovery).toEqual(acquired.discovery);
     }
     expect(queryHandoffs.slice(0, -1).every(handoff => handoff.generationCalls === 0)).toBe(true);
@@ -982,14 +1007,15 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(run.execute.mock.calls[0][0]).toMatchObject({ platform: 'PC', constraints: preferences,
       prompt: queryHandoffs[0].payload.question, guideUrls: [sourceUrl] });
     const prepared = run.execute.mock.calls[0][1];
-    expect(prepared?.knowledge.evidence?.map(chunk => chunk.recordId)).toEqual(acquired.selectedEvidenceIds);
+    expect(prepared?.knowledge.evidence?.map(chunk => chunk.recordId)).toEqual(queryHandoffs.at(-1)!.result.body.selectedEvidenceIds);
     const finalResult = output.result as GamingSuccessEnvelope;
-    expect(finalResult.data.response).toContain(clarifiedSamuraiAnswer);
+    expectDraftedPassages(finalResult.data.response, run.execute.mock.calls[0][1]?.qualification);
+    for (const sentence of clarifiedSamuraiAnswer.split(/(?<=\.) /u)) expect(finalResult.data.response).toContain(sentence);
     expect(hasBoundGamingPresentedAnswer(finalResult.data)).toBe(true);
     expect(run.adapter.getLastObservation()?.clarification).toEqual({ version: 1, submittedCount: 4, completedCount: 4,
       postAcquisitionCount: 3, sameWorkflow: true, revisionsAdvanced: true, retainedEvidence: true, budgetsPreserved: true, acquisitionCount: 1 });
     const serialized = JSON.stringify(run.adapter.getLastObservation());
-    for (const privateValue of [acquired.workflowId!, candidateHandoffs[0].actorKey, ...preferences, ...acquired.selectedEvidenceIds!]) {
+    for (const privateValue of [acquired.workflowId!, candidateHandoffs[0].actorKey, ...preferences, ...queryHandoffs.at(-1)!.result.body.selectedEvidenceIds!]) {
       expect(serialized).not.toContain(privateValue);
     }
   });
@@ -1300,7 +1326,8 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     const run = harness(); const output = await run.run();
     expect(output.accepted).toBe(true);
     expect(output.presentation?.boundToFinalAnswer).toBe(true);
-    expect(output.privateAnswer?.response).toContain(generatedAnswer);
+    for (const sentence of samuraiStatAdvice) expect(output.privateAnswer?.response).toContain(sentence);
+    expectDraftedPassages(output.privateAnswer?.response, run.execute.mock.calls[0][1]?.qualification);
     expect(mockAuditCompletion).not.toHaveBeenCalled();
   });
 
@@ -1309,20 +1336,40 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     const run = harness(); const output = await run.run();
     expect(output.accepted).toBe(true);
     expect(output.presentation?.boundToFinalAnswer).toBe(true);
-    expect(output.privateAnswer?.response).toContain(`${samuraiCombatAdvice} [Source 1]`);
+    const block = output.privateAnswer?.response.split('\n\n').find(value => value.includes(samuraiCombatAdvice));
+    expect(block).toMatch(/^[^[]+ \[1\]$/u);
+    expectDraftedPassages(output.privateAnswer?.response, run.execute.mock.calls[0][1]?.qualification);
     expect(mockAuditCompletion).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['the previous build draft with unselected upgrade evidence', previousSamuraiDraft],
-    ['the previous compact draft with a broadened Endurance condition', previousCompactSamuraiDraft],
-    ['the combat instruction without its recovery sequence', samuraiCombatAdvice.replace(', then recover stamina before attacking again', '')],
-    ['the combat instruction with a reversed trigger', samuraiCombatAdvice.replace('after an enemy misses', 'before an enemy misses')],
-    ['the stat advice with an incorrect weapon requirement', groundedAnswer.replace('requires 11 Strength', 'requires 12 Strength')],
-    ['the stat advice with an unconditional Endurance instruction', groundedAnswer.replace(' if stamina or equipment load limits you', '')]
-  ])('withholds %s even when its citation exists', async (_description, draft) => {
+  // Each draft beside the source statement that it changes and the wording that must never be delivered.
+  const alteredDrafts: Array<[string, string, string, RegExp]> = [
+    ['the previous build draft with unselected upgrade evidence', previousSamuraiDraft,
+      'Prioritize Vigor toward 20 for early survival', /Keep the starting Uchigatana as your Samurai blade/iu],
+    ['the previous compact draft with a broadened Endurance condition', previousCompactSamuraiDraft,
+      'upgrade the Uchigatana at a smithing table or blacksmith', /then Endurance if needed/iu],
+    ['the combat instruction without its recovery sequence', samuraiCombatAdvice.replace(', then recover stamina before attacking again', ''),
+      samuraiCombatAdvice, /use it after an enemy misses\./iu],
+    ['the combat instruction with a reversed trigger', samuraiCombatAdvice.replace('after an enemy misses', 'before an enemy misses'),
+      samuraiCombatAdvice, /before an enemy misses/iu],
+    ['the stat advice with an incorrect weapon requirement', groundedAnswer.replace('requires 11 Strength', 'requires 12 Strength'),
+      samuraiStatAdvice[0], /requires 12 Strength/iu],
+    ['the stat advice with an unconditional Endurance instruction', groundedAnswer.replace(' if stamina or equipment load limits you', ''),
+      samuraiStatAdvice[1], /then add Endurance\./iu]
+  ];
+  it.each(alteredDrafts)('prints the source statement and never %s', async (_description, draft, statement, altered) => {
     generatedAnswer = draft;
     const run = harness(); const output = await run.run();
+    expect(draft).toMatch(altered);
+    expect(output.accepted).toBe(true);
+    expect(output.privateAnswer?.response).toContain(statement);
+    expect(output.privateAnswer?.response).not.toMatch(altered);
+    expectDraftedPassages(output.privateAnswer?.response, run.execute.mock.calls[0][1]?.qualification);
+  });
+
+  it.each(alteredDrafts)('withholds %s even when its citation exists', async (_description, draft) => {
+    generatedAnswer = draft;
+    const run = harness(); const output = await run.run(strictRoute);
     expect(output.accepted).toBe(false);
     expect(output).not.toHaveProperty('privateAnswer');
     expect(candidateHandoffs[0].result.body).toMatchObject({ reason: 'INVALID_GENERATED_ANSWER', coverageSatisfied: false });
@@ -1337,7 +1384,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     ['wrong citation', { provider: { finishReason: 'stop', responseStatus: 'completed' } }, `${groundedAnswer} [99]`]
   ])('withholds %s before producing presentation proof or a private answer', async (_label, meta, result) => {
     mockTrinity.mockResolvedValueOnce({ result, meta, gamingPresentationPolicy: LIVE_PREVIEW_PRESENTATION_POLICY, fallbackFlag: false, dryRun: false });
-    const run = harness(); const output = await run.run({ question: `${question} Cite the guide sources.` });
+    const run = harness(); const output = await run.run({ question: `${question} Cite the guide sources.`, ...strictRoute });
     expect(output.accepted).toBe(false);
     expect(output.presentation).toBeUndefined();
     expect(output.privateAnswer).toBeUndefined();
@@ -1355,7 +1402,7 @@ describe('private Gaming live-validation adapter through the real transient v2 w
       fallbackSummary: { fallbackReasons: [reason] }, gamingPresentationPolicy: LIVE_PREVIEW_PRESENTATION_POLICY,
       meta: { provider: { finishReason: 'stop', responseStatus: 'completed' } } });
     const run = harness();
-    const output = await run.run();
+    const output = await run.run(strictRoute);
     expect(output.accepted).toBe(false);
     expect(output.privateAnswer).toBeUndefined();
     const observation = run.adapter.getLastObservation();

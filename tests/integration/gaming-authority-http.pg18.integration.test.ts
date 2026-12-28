@@ -93,7 +93,8 @@ databaseTest('compiled authenticated MCP, real SQL queue/worker, protected loopb
   const finalRequests = receipt.providerRequests.filter((request: { lane: string; presentationApplied?: boolean }) =>
     request.lane === 'gaming-presentation-final' && request.presentationApplied === true);
   expect(finalRequests).toHaveLength(2);
-  expect(finalRequests.every((request: { schemaName?: string }) => request.schemaName === 'gaming_evidence_claims_v1')).toBe(true);
+  // The hybrid request reads its accepted pages. The direct one selects claims from stored evidence.
+  expect(finalRequests.map((request: { schemaName?: string }) => request.schemaName)).toEqual(['gaming_reading_selection_v1', 'gaming_evidence_claims_v1']);
   expect(receipt.checks).toContain('real answer prints the acquired route');
   console.info('GAMING_HTTP_TEST_RECEIPT ' + JSON.stringify({ sourceIdentity: receipt.sourceIdentity,
     checks: receipt.checks.length, freshChecks: receipt.freshProcess.checks.length,

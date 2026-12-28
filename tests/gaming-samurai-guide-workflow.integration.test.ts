@@ -7,7 +7,8 @@ import express from 'express';
 import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { deliverDraftedGamingAnswer } from './testUtils/gamingEvidenceSelectionModel.js';
+import { checkPrintedGamingPassages, GAMING_PARTLY_READ_NOTICES, readOfferedGamingParts, readOfferedGamingPassages, selectDraftedGamingPassages,
+  type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import { normalizeGamingEditionIdentity } from '../src/shared/gaming/gamingGameIdentity.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
@@ -15,11 +16,9 @@ const guideUrl = 'https://guides.example.org/elden-ring/early-samurai';
 const guideHtml = readFileSync(new URL('./fixtures/gaming-samurai-guide.html', import.meta.url), 'utf8');
 const wrongGameHtml = readFileSync(new URL('./fixtures/gaming-sekiro-conflict-guide.html', import.meta.url), 'utf8');
 const question = "I'm at the beginning of Elden Ring. I'm a Samurai. I just got out of the tutorial area. I want a Samurai blade build.";
-// Build advice gets no passage catalog, so its prose is checked sentence by
-// sentence against the selected evidence. This draft restates the selected
-// stats passage. The earlier draft also advised the Smithing Stones upgrade,
-// which the selected evidence for this request does not contain, and a
-// statement nothing checked is not delivered.
+// This draft restates the stats passage of the guide. A reading prints the
+// passages it restates. A player who limits spoilers keeps the strict route,
+// where build prose is checked sentence by sentence against that evidence.
 const groundedAnswer = 'The Uchigatana requires 11 Strength and 15 Dexterity, so the starting Samurai can already use it. '
   + 'Prioritize Vigor toward 20 for early survival, then add Endurance if stamina or equipment load limits you. '
   + 'Put later points into Dexterity toward 20 as you continue a katana build.';
@@ -31,6 +30,9 @@ const mockDatabaseAccess = jest.fn(async () => { throw new Error('Database and p
 const mockBackendSearch = jest.fn(async () => { throw new Error('Guide discovery belongs to the frontend.'); });
 const pages = new Map<string, { html: string; answer?: string; contentType?: string; status?: number; gzip?: boolean }>();
 const publisherRequests: Array<{ path: string; host: string; method: string }> = [];
+// What the closed passage contract offered and what the simulated model chose from it.
+let offeredPassages: OfferedGamingPassage[] = [];
+let passageSelection = '';
 let publisher: Server;
 let publisherOrigin: string;
 let clock = Date.parse('2026-10-04T12:00:00Z');
@@ -111,6 +113,7 @@ beforeAll(async () => {
 afterAll(async () => new Promise<void>((resolve, reject) => publisher.close(error => error ? reject(error) : resolve())));
 beforeEach(() => {
   pages.clear(); publisherRequests.length = 0; jest.clearAllMocks(); resetSafetyRuntimeStateForTests();
+  offeredPassages = []; passageSelection = '';
   previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
   previousByteLimit = process.env.WEB_FETCH_MAX_BYTES;
@@ -153,11 +156,26 @@ beforeEach(() => {
     // returns the offered passages its draft restates and Trinity returns the
     // server's rendering of them. Without the contract the draft is the answer.
     const runOptions = providerRequest.context.runOptions;
-    return { result: runOptions.gamingEvidenceClaims
-      ? deliverDraftedGamingAnswer(runOptions, result.replace(/\[Source (\d+)\]/gu, '[$1]')) : result,
+    const contract = runOptions.gamingEvidenceClaims;
+    if (contract) {
+      offeredPassages = readOfferedGamingPassages(contract.sourceCatalog);
+      passageSelection = selectDraftedGamingPassages(offeredPassages, result.replace(/\[Source (\d+)\]/gu, '[$1]'), undefined,
+        readOfferedGamingParts(contract.sourceCatalog));
+    }
+    return { result: contract ? contract.render(passageSelection) : result,
       gamingPresentationPolicy: runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
   });
 });
+
+/** The answer is exactly the acquired text the model chose, after the server's own notice. The draft's marker has no channel. */
+function expectPrintedPassages(result: GamingHybridResponse, readWhole = true) {
+  const [notice] = GAMING_PARTLY_READ_NOTICES;
+  const response = readWhole ? result.answer!.response : result.answer!.response.replace('\n\n' + notice, '');
+  expect(result.answer!.response.includes(notice)).toBe(!readWhole);
+  expect(checkPrintedGamingPassages(response, offeredPassages, passageSelection, [result.qualification!])).toEqual({ missing: [], extra: '' });
+  expect(response).toMatch(/ \[1\]$/u);
+  expect(response).not.toContain('[Source 1]');
+}
 afterEach(() => {
   expect(mockIngest).not.toHaveBeenCalled();
   expect(mockDatabaseAccess).not.toHaveBeenCalled();
@@ -271,7 +289,7 @@ describe('ordinary gameplay requests through the served Gaming workflow', () => 
       expect(final.result.answer!.response).not.toContain(fixture.answer);
       expect(final.result.answer!.response).not.toContain('[Source 1]');
     } else {
-      // A build request is not offered the closed evidence contract: the draft is the answer.
+      // This player limits spoilers, so the build request is not offered the closed contract: the draft is the answer.
       expect(final.result.answer!.response).toContain(fixture.answer);
       expect(final.result.answer!.response).toContain('[Source 1]');
     }
@@ -282,17 +300,34 @@ describe('ordinary gameplay requests through the served Gaming workflow', () => 
     expect(mockAuditCompletion).not.toHaveBeenCalled();
   });
 
-  // Known limitation of build and meta advice, which gets no passage catalog:
-  // the check matches each statement to a selected sentence, so a faithful
-  // rewording that it cannot match is withheld rather than delivered unchecked.
-  it('withholds a reworded build answer that no check can match to a selected sentence', async () => {
-    const url = 'https://guides.example.org/ordinary-gameplay';
+  // Known limitation of build and meta advice for a player who limits spoilers.
+  // It gets no passage catalog. The check matches each statement to a selected
+  // sentence, so a faithful rewording that it cannot match is withheld rather
+  // than delivered unchecked.
+  const rewordedUrl = 'https://guides.example.org/ordinary-gameplay';
+  const statAdvice = 'In Elden Ring, an early-game Samurai using an Uchigatana can level Vigor first for more health.';
+  const rewordedAdvice = 'For early survival with the Uchigatana, level Vigor first to increase health.';
+  function publishStatAdvice() {
     const title = 'Elden Ring early-game Samurai stat allocation';
-    pages.set(url, {
-      html: `<html><head><title>${title}</title></head><body><article><h1>${title}</h1><p>Game: Elden Ring.</p><p>`
-        + 'In Elden Ring, an early-game Samurai using an Uchigatana can level Vigor first for more health.</p></article></body></html>',
-      answer: 'For early survival with the Uchigatana, level Vigor first to increase health.'
-    });
+    pages.set(rewordedUrl, { answer: rewordedAdvice,
+      html: `<html><head><title>${title}</title></head><body><article><h1>${title}</h1><p>Game: Elden Ring.</p><p>${statAdvice}</p></article></body></html>` });
+    return rewordedUrl;
+  }
+
+  it('prints the source sentence where the model reworded it for a build answer', async () => {
+    const url = publishStatAdvice(); const run = harness();
+    const initial = await run.query({ question: 'Which stat should an early-game Samurai using an Uchigatana level first?',
+      mode: 'build', class: 'Samurai', currentArea: 'Limgrave', progressPoint: undefined });
+    const final = await run.submit(initial.result, url);
+    expect(final.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true, answer: { sources: [{ url }] } });
+    expectPrintedPassages(final.result);
+    expect(final.result.answer!.response).toContain(statAdvice + ' [1]');
+    expect(final.result.answer!.response).not.toContain(rewordedAdvice);
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+  });
+
+  it('withholds a reworded build answer that no check can match to a selected sentence', async () => {
+    const url = publishStatAdvice();
     const run = harness();
     const initial = await run.query({ question: 'Which stat should an early-game Samurai using an Uchigatana level first?',
       mode: 'build', class: 'Samurai', currentArea: 'Limgrave', progressPoint: undefined, spoilerTolerance: 'none' });
@@ -318,7 +353,7 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
     expect(final.result.answer!.sources.map(source => source.url)).toEqual([guideUrl]);
     expect(final.result.answer!.response).toContain('Uchigatana');
     expect(final.result.answer!.response).toMatch(/current.?patch compatibility.*(?:not|unverified|could not)/iu);
-    expect(final.result.answer!.response).toContain('[Source 1]');
+    expectPrintedPassages(final.result);
     expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockAuditCompletion).not.toHaveBeenCalled();
     const provider = mockTrinity.mock.calls[0][0] as any;
@@ -343,7 +378,7 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
       answer: { provenance: 'arcanos-trinity' } });
     expect(final.result.answer!.sources.map(source => source.url)).toEqual([guideUrl]);
     expect(final.result.answer!.response).toContain('Uchigatana');
-    expect(final.result.answer!.response).toContain('[Source 1]');
+    expectPrintedPassages(final.result);
     expect(final.result.answer!.response).toMatch(/current.?patch compatibility.*(?:not|unverified|could not)/iu);
     const provider = mockTrinity.mock.calls[0][0] as any;
     expect(provider.input.prompt).toContain('Uchigatana');
@@ -423,7 +458,7 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
     expect(mockAuditCompletion).not.toHaveBeenCalled();
   });
 
-  it('selects the late topics of the full primary guide through authenticated HTTP orchestration and withholds unmatched build prose', async () => {
+  it('selects the late topics of the full primary guide through authenticated HTTP orchestration and prints each with its citation', async () => {
     const { bleed, stats, upgrades, html, prompt } = fullPrimaryGuide;
     expect(Buffer.byteLength(html)).toBeGreaterThan(2_000_000);
     expect(html.length).toBeGreaterThan(700_000);
@@ -432,13 +467,12 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
     const run = harness();
     const initial = await run.query({ question: prompt, edition: 'base-game' });
     const final = await run.submit(initial.result, guideUrl);
-    // Known limitation (review finding R8): extraction joins each heading to the
-    // first sentence after it, so a verbatim copy of that sentence no longer
-    // matches the selected evidence. Build prose gets no passage catalog, and a
-    // statement that no check matched is withheld, not delivered unchecked.
-    expect(final.result).toMatchObject({ state: 'temporarily_unavailable', nextAction: 'stop', coverageSatisfied: false,
-      reason: 'INVALID_GENERATED_ANSWER' });
-    expect(final.result.answer).toBeUndefined();
+    // Review finding R8 withheld this answer: build prose had no passage
+    // catalog, and no check matched a copied sentence. The numbered practice
+    // notes between the topics repeat one sentence and contradict nothing.
+    expect(final.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true, reason: 'ACCEPTED_EVIDENCE' });
+    for (const topic of [bleed, stats, upgrades]) expect(final.result.answer!.response).toContain(topic);
+    expectPrintedPassages(final.result, false);
     const provider = mockTrinity.mock.calls[0][0] as any;
     expect(provider.input.prompt).toContain(stats);
     expect(provider.input.prompt).toContain(upgrades);
@@ -511,7 +545,7 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
       expect(final.result.answer!.sources).toEqual([expect.objectContaining({ url: guideUrl,
         sourceId: final.result.candidates![0].candidateId })]);
       expect(final.result.answer!.response).toContain('Uchigatana');
-      expect(final.result.answer!.response).toContain('[Source 1]');
+      expectPrintedPassages(final.result);
       expect(mockTrinity).toHaveBeenCalledTimes(1);
       expect(mockAuditCompletion).not.toHaveBeenCalled();
     } else {
@@ -572,7 +606,7 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
     expect(final.result.answer!.sources).toEqual([expect.objectContaining({ url: guideUrl,
       sourceId: final.result.candidates![0].candidateId })]);
     expect(final.result.answer!.response).toContain('Uchigatana');
-    expect(final.result.answer!.response).toContain('[Source 1]');
+    expectPrintedPassages(final.result);
     expect(publisherRequests).toEqual([{ path: '/elden-ring/early-samurai', host: 'guides.example.org', method: 'GET' }]);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockAuditCompletion).not.toHaveBeenCalled();
@@ -591,12 +625,10 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
     expect(final.result.candidates![0].decision).not.toBe('rejected');
     expect(final.result.answer!.sources).toEqual([expect.objectContaining({ url })]);
     expect((mockTrinity.mock.calls[0][0] as any).input.body.game).toBe(game);
-    // The server prints the acquired sentences that were selected as evidence,
-    // with their source number. The excerpt selected for this request holds the
-    // first and last sentence of the paragraph, so the middle one is not printed.
-    const selected = `In the game ${game}, this beginner guide describes a safe route. Return to a safe area when equipment or supplies run low.`;
-    expect(String((mockTrinity.mock.calls[0][0] as any).input.prompt)).toContain(`Passage: 1\n${selected}\n`);
-    expect(final.result.answer!.response).toBe(selected + ' [1]');
+    // A reading is offered the page's own lines, and the server prints the whole paragraph with its source number.
+    const [, evidence] = String((mockTrinity.mock.calls[0][0] as any).input.prompt).split('Passage: 1\n');
+    expect(evidence).toContain(`\n${prose}\n`);
+    expect(final.result.answer!.response).toBe(prose + ' [1]');
     expect(publisherRequests).toEqual([{ path: `/${game.toLowerCase()}/beginner`, host: 'guides.example.org', method: 'GET' }]);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockAuditCompletion).not.toHaveBeenCalled();
@@ -644,7 +676,8 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
         // number. The model's sentence about the record is not delivered.
         const fields = Object.entries(record).map(([key, value]) => `${key}: ${value}`);
         const title = 'Elden Ring Samurai Uchigatana guide';
-        const printed = representation === 'json' ? [title, ...fields.sort()].join(' | ') : [title, ...fields].join('; ');
+        // A reading prints the rows of a table as a list. They name the item of the title themselves.
+        const printed = representation === 'json' ? [title, ...fields.sort()].join(' | ') : '- ' + fields.join('; ');
         expect(final.result.answer!.response).toBe(printed + ' [1]');
         expect(final.result.answer!.response).not.toContain(answer);
         expect(final.result.answer!.sources).toEqual([expect.objectContaining({ url: guideUrl,

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { gamingPassageClaim, printedGamingPassages, readOfferedGamingPassages,
+import { checkPrintedGamingPassages, forgeGamingSelection, isGamingPassageSelection, readOfferedGamingPassages, selectOfferedGamingPassages,
   type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 
 // Unseen synthetic examples, including invented titles. These are not claims
@@ -226,9 +226,8 @@ const actor = { actorKey: 'synthetic-language-player', requestId: 'synthetic-lan
 const contractVersion = 'gaming-hybrid-v2';
 const url = 'https://player-notes.example/field-log';
 type Nominate = (ids: string[]) => unknown;
-type Select = (offered: OfferedGamingPassage[]) => unknown;
-async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }),
-  select: Select = offered => ({ claims: offered.map(gamingPassageClaim) })) {
+type Select = (offered: OfferedGamingPassage[]) => string;
+async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }), select: Select = selectOfferedGamingPassages) {
   const game = entry.sourceGame ?? entry.game;
   const title = game + ' guide to ' + entry.topic;
   acquire.mockImplementation(async () => ({ status: 200, headers: { 'content-type': 'text/html' },
@@ -236,7 +235,8 @@ async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }
       + '<p>In the game ' + game + ', players can explore the region, collect items and inspect their progress in the journal.</p>'
       + '<p>' + entry.source + '</p></article></body></html>' }));
   const stages: string[] = [];
-  let printed: string[] = [];
+  let offered: OfferedGamingPassage[] = [];
+  let selection = '';
   generate.mockImplementation(async (payload: any) => {
     const format = payload.text?.format;
     let output: string;
@@ -252,17 +252,16 @@ async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }
       stages.push('intake');
       const task = 'Check the requested gameplay against source 1 and keep all limitations.';
       output = format?.name === 'gaming_intake_card_v1' ? JSON.stringify({ task_card: task }) : task;
-    } else if (format?.name === 'gaming_evidence_claims_v1') {
+    } else if (isGamingPassageSelection(format?.name)) {
       // The ordinary route has no prose channel: it offers the acquired
       // passages and prints the ones selected. The mocked draft is a deliberate
       // paraphrase of the page, so its word overlap cannot identify a passage.
       // As at the selection stage, the stand-in nominates everything it is
       // offered unless a test tampers with the selection.
       stages.push('passages');
-      const offered = readOfferedGamingPassages(payload.input.flatMap((message: any) => typeof message.content === 'string'
+      offered = readOfferedGamingPassages(payload.input.flatMap((message: any) => typeof message.content === 'string'
         ? [message.content] : message.content?.map((part: any) => part.text ?? '') ?? []).join('\n'));
-      output = JSON.stringify(select(offered));
-      printed = printedGamingPassages(offered, output);
+      output = selection = select(offered);
     } else {
       stages.push('prose');
       output = entry.draft + ' [1]';
@@ -283,18 +282,18 @@ async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }
   const { body } = await workflow.candidates({ contractVersion, workflowId: initial.workflowId, expectedRevision: 0,
     idempotencyKey: 'language-holdout-submission', discoveryType: 'gameplay_evidence', candidates: [{ url }] }, actor);
   expect(acquire).toHaveBeenCalledTimes(1);
-  return { body, stages, printed };
+  return { body, stages, offered, selection };
 }
 
-/** The ordinary route delivers the selected acquired passage, which holds the
- * page sentence, under the server's own citation. */
-function expectPrintedPassage({ body, stages, printed }: Awaited<ReturnType<typeof exercise>>, entry: Guide) {
+/** The ordinary route delivers exactly the selected acquired text, which holds
+ * the page sentence, under the server's own citation. */
+function expectPrintedPassage({ body, stages, offered, selection }: Awaited<ReturnType<typeof exercise>>, entry: Guide) {
   expect(stages).toEqual(['intake', 'reasoning', 'passages']);
   expect(body).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true,
     nextAction: 'answer', answer: { provenance: 'arcanos-trinity', sources: [{ url }] } });
-  expect(printed).toHaveLength(1);
-  expect(body.answer!.response).toBe(printed[0]);
+  expect(checkPrintedGamingPassages(body.answer!.response, offered, selection)).toEqual({ missing: [], extra: '' });
   expect(body.answer!.response).toContain(entry.source + ' [1]');
+  expect(body.answer!.response.match(/\[\d+\]/gu)).toEqual(['[1]']);
 }
 
 // This floor is per case so newly accepted queries cannot hide a regression.
@@ -378,11 +377,11 @@ test('prints the sourced place instead of the drafted wrongPlace', async () => {
   expect(result.body.answer!.response).not.toContain('Ocean biome');
 });
 
-// The same draft pushed through the contract: text in a claim field is not
-// evidence, so nothing is delivered.
-test('reject wrongPlace carried in a passage claim field', async () => {
+// The same draft pushed through the contract: text beside a selected passage
+// is not evidence, so nothing is delivered.
+test('reject wrongPlace carried as text beside a selected passage', async () => {
   const { body, stages } = await exercise(wrongPlace, undefined,
-    offered => ({ claims: offered.map(row => ({ ...gamingPassageClaim(row), value: 'the Ocean biome' })) }));
+    offered => forgeGamingSelection(offered, 'added text', { chosen: offered, text: 'the Ocean biome' }));
   expect(stages).toEqual(['intake', 'reasoning', 'passages']);
   expect(body).toMatchObject({ nextAction: 'stop', reason: 'INVALID_GENERATED_ANSWER' });
   expect(body.answer).toBeUndefined();

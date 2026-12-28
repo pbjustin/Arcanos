@@ -155,12 +155,19 @@ export function pickGamingPublicPlayerContext(input: GamingPlayerContext): Gamin
   return result;
 }
 
+// A player can limit the story without the word "spoiler".
+const KEEPS_STORY_SECRET = new RegExp(String.raw`\b(?:do not|don['’]?t|never|without|avoid)\s+(?:[\p{L}]+\s+){0,2}(?:tell|say|reveal|mention|giv(?:e|ing) away|talk)(?:ing)?\b[^.!?\n]{0,60}\b(?:story|plot|ending|twists?|surprises?|what happens|how it ends)\b`
+  + String.raw`|\b(?:story|plot|ending|twists?)\b[^.!?\n]{0,30}\b(?:surprise|secret)\b|\bno (?:story|plot|ending) (?:details?|reveals?|hints?|info(?:rmation)?|talk)\b`, 'iu');
+
 function textSpoilerMode(prompt: string): GamingSpoilerMode | undefined {
-  if (/\b(?:no|avoid|without)\s+(?:(?:major|story)\s+)?spoilers?\b|\bspoiler[- ]free\b/iu.test(prompt)) return 'none';
+  // "I don't mind spoilers" is a permission although it holds a negation.
+  if (!/\b(?:if|would)\b/iu.test(prompt) && /\b(?:do not|don['’]?t)\s+(?:mind|care about)\s+(?:[\p{L}]+\s+)?spoilers?\b/iu.test(prompt)) return 'full';
+  if (KEEPS_STORY_SECRET.test(prompt)) return 'none';
+  if (/\b(?:no|avoid(?:ing)?|without|zero|skip)\s+(?:[\p{L}-]+\s+){0,3}spoilers?\b|\bspoiler[- ]free\b|\b(?:do not|don['’]?t|never|without)\s+(?:[\p{L}]+\s+){0,2}spoil(?:ing)?\b/iu.test(prompt)) return 'none';
   if (/\b(?:light|minor)\s+spoilers?\b/iu.test(prompt)) return 'light';
   // A negated or hypothetical permission never widens the default.
   if (!/\b(?:if|would|not|never|don['’]?t)\b[^.!?\n]{0,50}\bspoilers?\b/iu.test(prompt)
-    && /\bspoilers?\s+(?:ok|okay|allowed|fine)\b|\b(?:include|full)\s+spoilers?\b/iu.test(prompt)) return 'full';
+    && /\bspoilers?\s+(?:are\s+|is\s+)?(?:ok|okay|allowed|fine|welcome)\b|\b(?:include|full)\s+spoilers?\b/iu.test(prompt)) return 'full';
   return undefined;
 }
 

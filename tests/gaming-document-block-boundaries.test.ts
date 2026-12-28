@@ -152,7 +152,7 @@ describe('HTML extraction keeps block boundaries', () => {
     http.mockResolvedValue({ status: 200, headers: { 'content-type': 'text/html' }, data: html });
     const document = await resolveGamingDocument(url);
     expect(document.resolution.resolverVersion).toBe(GAMING_DOCUMENT_RESOLVER_VERSION);
-    expect(GAMING_DOCUMENT_RESOLVER_VERSION).toBe('gaming-document-v18');
+    expect(GAMING_DOCUMENT_RESOLVER_VERSION).toBe('gaming-document-v19');
     expect(document.text.split('\n')).toEqual(expect.arrayContaining(['Avoiding a heavy roll', 'Keep your equipped weight below 70 percent.']));
     expect(document.metadata.title).toBe('Elden Ring heavy rolling guide');
     expect(document.metadata.headings).not.toContain('\n');

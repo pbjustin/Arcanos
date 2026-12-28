@@ -10,7 +10,7 @@ import { allowsGamingSourceScopedDelivery } from './gamingQuestionFreshnessPolic
 import { assessGamingSourcePolicy, classifyGamingQuestionFreshness, extractGamingFreshnessMetadata, evaluateGamingFreshness, type GamingFreshnessEvidence, type GamingSourcePolicyAssessment } from './gamingFreshnessCore.js';
 import type { GamingStoredKnowledgeInput } from './gamingStoredEvidenceCore.js';
 import type { ResolvedGamingDocument } from '@services/gamingDocumentResolution.js';
-import { assessGamingStructuralUsability, classifyGamingEditionRequirements, readGamingEvidenceUnits, selectGamingEditionScopedEvidence, selectGamingSourceEditionScopedEvidence, selectGamingGameScopedDocument, isGamingDocumentMetadataUnit, gamingPrimarySourceDeclarationPattern } from './gamingStructuralEvidence.js';
+import { assessGamingStructuralUsability, isGamingCompleteRow, classifyGamingEditionRequirements, readGamingEvidenceUnits, selectGamingEditionScopedEvidence, selectGamingSourceEditionScopedEvidence, selectGamingGameScopedDocument, isGamingDocumentMetadataUnit, gamingPrimarySourceDeclarationPattern } from './gamingStructuralEvidence.js';
 import { createGamingClearAssessment, classifyGamingClearQuestion, gamingClearContextFingerprint,
   type GamingClearSourceRole } from './gamingClearPolicy.js';
 import { detectGamingLeadingGameAlias, isGamingAcquiredTopicTitle } from '@services/gamingGameDetection.js';
@@ -213,13 +213,14 @@ export function gamingClearIntactProseText(document: Pick<ResolvedGamingDocument
 }
 
 /** A truncated final sentence cannot be evidence for a claim whose qualification may be missing. */
-export function gamingClearIntactSourceText(document: Pick<ResolvedGamingDocument, 'text' | 'metrics' | 'evidenceUnits'>): string {
+export function gamingClearIntactSourceText(document: Pick<ResolvedGamingDocument, 'text' | 'metrics' | 'evidenceUnits'>, everyRow = false): string {
   const units = readGamingEvidenceUnits(document.evidenceUnits, undefined, document.text);
   const prose = gamingClearIntactProseText(document);
   if (units.length) {
     // Parser-verified unit boundaries survive truncation elsewhere. Prose still
     // requires its own final sentence; parser repair never establishes integrity.
-    return [prose, ...units.filter(unit => assessGamingStructuralUsability({ units: [unit] }).hasIntactUsableUnit)
+    // The rules know the labels of some rows. A reading is shown every complete one.
+    return [prose, ...units.filter(unit => everyRow && isGamingCompleteRow(unit) || assessGamingStructuralUsability({ units: [unit] }).hasIntactUsableUnit)
       .map(unit => unit.text)].filter(Boolean).join('\n\n');
   }
   return document.metrics.truncated ? prose : document.text;
@@ -967,7 +968,7 @@ export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { re
     ? { ...applicableDocument, text: gamingClearScopedArticleText(document, gamingClearIntactProseText(applicableDocument), input.game), evidenceUnits: [] }
     : applicableDocument;
   const supporting = ['patch_authority', 'currentness_index', 'live_status'].includes(role);
-  const intactText = gamingClearIntactSourceText(evidenceDocument);
+  const intactText = gamingClearIntactSourceText(evidenceDocument, options.allowPartialCoverage);
   // Source screening and passage verification must see the same action
   // vocabulary for a requested procedure. Only the intact owner-bound
   // procedure can subsequently satisfy the requirement.
@@ -975,7 +976,9 @@ export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { re
   const proseText = gamingAttributableClaimText(gamingClearIntactProseText(evidenceDocument), input.game,
     { ...evidenceDocument.metadata, completion: requirements.some(item => item.completionTitle) });
   const structural = assessGamingStructuralUsability({ units: evidenceDocument.evidenceUnits, ...input, proseText });
-  const supportText = structural.hasIntactUsableUnit ? intactText : proseText;
+  // Hybrid v2 lets the final stage read the page. Whether its verbs are known
+  // ones says nothing about its topic, so the topic is measured on the whole text.
+  const supportText = options.allowPartialCoverage || structural.hasIntactUsableUnit ? intactText : proseText;
   const coverage = gamingTermCoverage(supportText, buildGamingRetrievalTerms(input).focusTerms);
   const structuredClaim = Boolean(evidenceDocument.evidenceUnits?.length) && structural.claimShape !== 'none';
   // A complete short player action can be intelligible without padding. This

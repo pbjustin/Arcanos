@@ -195,7 +195,8 @@ describe('unrequested benign acquired edition metadata', () => {
     if (mode === 'build') expect(answer.body.answer!.response).toContain('Current patch compatibility could not be verified');
     expect(answer.body.answer!.response).toContain('Compatibility with other editions was not independently verified.');
     // After its own notices the server prints the passage the guide draft selected, with the server's citation.
-    if (mode === 'guide') expect(answer.body.answer!.response.endsWith(`\n\n${prose} [1]`)).toBe(true);
+    // The page's own edition line stands next to it and may be printed with it.
+    if (mode === 'guide') expect([`${prose} [1]`, `Edition: base game. ${prose} [1]`]).toContain(answer.body.answer!.response.split('\n\n').at(-1));
     expect(answer.body.answer!.sources.map(source => source.url)).toEqual([input.candidates[0].url]);
     expect(trinity).toHaveBeenCalledTimes(1); expect(audit).not.toHaveBeenCalled();
     expect(trinity.mock.calls[0][0]).toMatchObject({ input: { body: { edition: undefined } } });

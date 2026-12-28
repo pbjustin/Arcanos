@@ -9,7 +9,7 @@ import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/gamingPromptCore.js';
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
-import { printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
+import { isGamingPassageSelection, printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
 
 const http = jest.fn();
 const provider = jest.fn();
@@ -108,7 +108,7 @@ beforeEach(() => {
     const answer = `${sentences.join(' ')} [Source 1]`;
     let text: string;
     // The final stage's passage selection is a JSON schema too.
-    const selection = payload.text?.format?.name === 'gaming_evidence_claims_v1';
+    const selection = isGamingPassageSelection(payload.text?.format?.name);
     if (payload.text?.format?.type === 'json_schema' && !selection) {
       stages.push('reasoning');
       expect(input).toContain(question);

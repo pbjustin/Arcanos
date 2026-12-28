@@ -7,7 +7,7 @@ import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js
 import { gamingArchiveGuideUrl, gamingArchiveStorageHost, gamingArchiveDerivativePath, gamingArchiveMetadata } from './testUtils/gamingArchiveFixtures.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/gamingPromptCore.js';
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
-import { gamingPassageClaim, printedGamingPassages, readOfferedGamingPassages, selectDraftedGamingPassages,
+import { checkPrintedGamingPassages, forgeGamingSelection, isGamingPassageSelection, readOfferedGamingPassages, selectDraftedGamingPassages,
   type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
@@ -149,15 +149,14 @@ beforeEach(() => {
       const { original, evidence } = inspectGamingFinalRequest(payload, GAMING_CLEAR_PRESENTATION_POLICY_VERSION);
       expect(original).toContain(active.question);
       expect(evidence.some(chunk => chunk.text.includes(active.passage))).toBe(true);
-      if (payload.text?.format?.name === 'gaming_evidence_claims_v1') {
+      if (isGamingPassageSelection(payload.text?.format?.name)) {
         // The closed contract has no prose channel. A model that drafted this
         // answer returns the offered passages its draft restates.
         expect(payload.text.format).toMatchObject({ type: 'json_schema', strict: true,
-          schema: { required: expect.arrayContaining(['claims']), additionalProperties: false } });
+          schema: { additionalProperties: false } });
         offeredPassages = readOfferedGamingPassages(payload.input.map((message: { content: string | { text?: string }[] }) =>
           typeof message.content === 'string' ? message.content : message.content.map(part => part.text ?? '').join('')).join('\n'));
-        passageSelection = inventedEvidence
-          ? JSON.stringify({ claims: [{ ...gamingPassageClaim(offeredPassages[0]), evidenceId: 'evidence_000000000000000000000000' }] })
+        passageSelection = inventedEvidence ? forgeGamingSelection(offeredPassages, 'unoffered evidence')
           : selectDraftedGamingPassages(offeredPassages, answer);
         text = passageSelection;
       } else text = answer;
@@ -232,18 +231,17 @@ async function submit(state: GamingHybridResponse, urls = [active.url], key = 'i
 }
 /**
  * Under the closed passage contract the model's reply is a selection, so the
- * delivered answer is the acquired passage the server printed with its own
+ * delivered answer is exactly the acquired text the server printed with its own
  * citation. The drafted wording has no channel and is not asserted.
  */
-function expectPrintedPassages(result: GamingHybridResponse) {
+function expectPrintedPassages(result: GamingHybridResponse, passage = active.passage) {
   expect(passageSelection).toBeDefined();
-  const printed = printedGamingPassages(offeredPassages, passageSelection!);
-  expect(printed.length).toBeGreaterThan(0);
   expect(result.reason).toBe('ACCEPTED_EVIDENCE');
-  expect(result.answer?.response).toBe(printed.join('\n\n'));
-  // The printed text carries the acquired gameplay facts and cites a returned source.
-  expect(result.answer?.response).toContain(active.passage);
-  for (const passage of printed) expect(result.answer?.sources[Number(/ \[(\d+)\]$/u.exec(passage)?.[1]) - 1]).toBeDefined();
+  const { response } = result.answer!;
+  expect(checkPrintedGamingPassages(response, offeredPassages, passageSelection!)).toEqual({ missing: [], extra: '' });
+  // The printed text carries the acquired gameplay facts and every block cites a returned source.
+  expect(response).toContain(passage);
+  for (const block of response.split('\n\n')) expect(result.answer?.sources[Number(/ \[(\d+)\]$/u.exec(block)?.[1]) - 1]).toBeDefined();
 }
 
 describe('Intelligent discovery through authenticated loopback Gaming MCP and real Trinity', () => {
@@ -694,7 +692,8 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     const answered = await submit(started.result);
     expect(answered).toMatchObject({ statusCode: 200, result: { state: 'answer_ready', nextAction: 'answer',
       evidenceSelected: true, coverageSatisfied: true, answer: { provenance: 'arcanos-trinity' } } });
-    expectPrintedPassages(answered.result);
+    // The facts stand in the heading. Printed in front of a passage, a heading ends in a colon and not in its full stop.
+    expectPrintedPassages(answered.result, active.passage.replace(/\.$/u, ''));
     expect(evaluated?.knowledge.evidence?.some(chunk => chunk.text.includes(active.passage))).toBe(true);
     expect(answered.result.answer?.sources.map(source => source.url)).toEqual([active.url]);
     expect(providerStages).toEqual(['intake', 'reasoning', 'final']);
@@ -929,10 +928,10 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
 
   it('withholds an invented evidence binding after real Trinity without another inference attempt', async () => {
     // Citations are server-owned under the closed contract. The reply that can
-    // still invent a source is a claim bound to evidence the server never offered.
+    // still invent a source is one that names evidence the server never offered.
     inventedEvidence = true; await serve(); const started = await query();
     const invalid = await submit(started.result);
-    expect(offeredPassages.map(row => row.id)).not.toContain(JSON.parse(passageSelection!).claims[0].evidenceId);
+    expect(passageSelection!.match(/\b(?:e\d+|evidence_[\da-f]{24})\b/gu)!.some(id => offeredPassages.every(row => row.id !== id))).toBe(true);
     expect(invalid.result.answer).toBeUndefined(); expect(invalid.result.nextAction).toBe('stop');
     // The answer check withheld this reply, so it is not reported as a provider outage.
     expect(invalid.result).toMatchObject({ state: 'temporarily_unavailable', reason: 'INVALID_GENERATED_ANSWER' });

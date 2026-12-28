@@ -4,9 +4,10 @@ import { selectGamingDocumentExcerpt } from '@services/gamingDocumentChunks.js';
 import { filterGamingDocumentInstructionLine, filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
 import { gamingDocumentFlatProse, normalizeGamingDocumentTextBlocks, restoreGamingDocumentBlocks } from './gamingDocumentTextNormalization.js';
 import type { GamingPlayerContext } from './gamingPlayerContext.js';
-import { buildGamingRetrievalTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingAttributableClaimText, gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingRequirementSupported, gamingTermCoverage, preserveGamingSelectionAdjacency, requestsGamingGuideOverview, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt, selectGamingCompletionExcerpt } from './gamingRetrievalPolicy.js';
+import { keepGamingRecordShare, scopeGamingReadingSections, type GamingReadingStructure, type GamingRecordStructure } from './gamingReadingPassages.js';
+import { buildGamingRetrievalTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingAttributableClaimText, gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingRequirementSupported, gamingTermCoverage, isGamingReadingRequest, preserveGamingSelectionAdjacency, requestsGamingGuideOverview, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt, selectGamingCompletionExcerpt } from './gamingRetrievalPolicy.js';
 import type { GamingCoverageIntent, GamingRequestRequirement } from './gamingRetrievalPolicy.js';
-import { scopeGamingGuideBlocks } from './gamingRetrievalPolicy.js';
+import { gamingReadingSectionApplies, scopeGamingGuideBlocks } from './gamingRetrievalPolicy.js';
 import { gamingEditionEvidenceMatchesRequest, normalizeGamingEvidenceGameIdentity, resolveGamingGuideIdentity, resolveGamingRequestEdition } from './gamingGameIdentity.js';
 import type { GamingClearAssessment } from './gamingClearPolicy.js';
 import type { GamingClaimCorroborationSummary } from './gamingClaimCorroboration.js';
@@ -25,6 +26,7 @@ export const GAMING_STORED_APPLICABILITY_VERSION = 'gaming-stored-applicability/
 const MAX_GAMING_EVIDENCE_POOL_CANDIDATES = (GAMING_HYBRID_V2_LIMITS.totalCandidateUrls
   + GAMING_HYBRID_V2_LIMITS.currentnessRounds * GAMING_HYBRID_V2_LIMITS.candidates) * 500;
 const MIN_QUERY_COVERAGE = 0.25;
+const GAMING_READING_RECORD_CHARS = 4_000;
 const STOP_WORDS = new Set('a an and are as at be by can do does for from how i in is it me my of on or should that the this to was what when where which who why with you about after before finishing completing get go help please tell use using want would guide'.split(' '));
 
 /** Runtime-owned, bounded configuration supplied to the pure evidence policy. */
@@ -109,6 +111,10 @@ export interface GamingStoredEvidenceChunk {
     headingPath?: string[];
     binding: string;
   } | null;
+  /** Server-only. What the acquired page marks as headings and list items around this record. */
+  structure?: GamingReadingStructure;
+  /** Rows of tables and lists that stand in this text as lines. */
+  rows?: GamingEvidenceUnit[];
   text: string;
   lexicalScore: number;
   combinedScore: number;
@@ -191,7 +197,7 @@ function boundedMetadataString(value: unknown, maxChars = 80): string | undefine
   return value;
 }
 
-function chunkMetadata(normalized: Record<string, unknown>): Pick<GamingStoredEvidenceChunk, 'ordinal' | 'startChar' | 'endChar' | 'headingPath'> | null {
+function chunkMetadata(normalized: Record<string, unknown>): (Pick<GamingStoredEvidenceChunk, 'ordinal' | 'startChar' | 'endChar' | 'headingPath'> & { structure?: GamingRecordStructure }) | null {
   if (normalized.chunk === undefined) return {};
   const chunk = normalized.chunk;
   if (!chunk || typeof chunk !== 'object' || Array.isArray(chunk)) return null;
@@ -207,7 +213,9 @@ function chunkMetadata(normalized: Record<string, unknown>): Pick<GamingStoredEv
       .map(heading => safeGamingEvidenceMetadata(heading, { prompt: '', mode: 'build' }, 160)).filter(Boolean)
     : [];
   return { ordinal: ordinal as number, startChar: startChar as number, endChar: endChar as number,
-    ...(headingPath.length ? { headingPath } : {}) };
+    ...(headingPath.length ? { headingPath } : {}),
+    // Only the hybrid route records it, from the page it has just acquired.
+    ...(normalized.structure ? { structure: normalized.structure as GamingRecordStructure } : {}) };
 }
 
 function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record: RecordType, terms: string[], input: GamingStoredKnowledgeInput,
@@ -223,8 +231,10 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
   // Owner consent permits retention independently of evidence authority. These
   // explicit server-written restrictions survive later requests and sessions.
   if (record.authorityReassessmentRequired === true || gamingSourceHasAuthorityRestriction(provenance)) return null;
-  const metadata = chunkMetadata(normalized);
-  if (!metadata) return null;
+  const recordMetadata = chunkMetadata(normalized);
+  if (!recordMetadata) return null;
+  const { structure, ...metadata } = recordMetadata;
+  const reading = isGamingReadingRequest(input);
   if (normalized.chunk !== undefined && typeof normalized.text !== 'string') return null;
   const sourceText = typeof normalized.text === 'string' ? normalized.text : record.searchText;
   // Passage selection reads prose records as one run of text, as before their
@@ -299,18 +309,25 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
   }
   const structural = assessGamingStructuralUsability({ units: evidenceUnits, ...input });
   if (evidenceUnits.length && structural.claimShape !== 'none' && !structural.claimSupported
-    && !(input.requireRequestCoverage && structural.hasIntactUsableUnit
+    && !((reading || input.requireRequestCoverage && structural.hasIntactUsableUnit)
       && !structural.reasonCodes.includes('CONTRADICTORY_STRUCTURAL_RECORDS'))) return null;
   // Historical lexical-only records remain readable through passage selection.
   // Bind eligibility to the acquired block scope before excerpt selection
   // removes context. Never reintroduce text cut by game or edition scoping.
   const scopedBody = editionScoped.status === 'verified' ? editionScoped.text : gameScoped.document.text;
   let proseBody = scopedBody;
-  if (!evidenceUnits.length && input.mode === 'guide') {
+  let lineSource = sourceText;
+  if (!evidenceUnits.length && (input.mode === 'guide' || reading)) {
     const blocks = scopedBody === documentText ? sourceText : restoreGamingDocumentBlocks(scopedBody, sourceText);
-    const eligible = scopeGamingGuideBlocks(blocks, input, metadata.headingPath);
+    const sections = reading && structure ? scopeGamingReadingSections(blocks, { text: sourceText, structure }, (title, level) => gamingReadingSectionApplies(title, level, input),
+      input.spoilerMode === 'full' ? undefined : input.coverageIntent?.focusTerms ?? []) : blocks;
+    const eligible = scopeGamingGuideBlocks(sections, input, metadata.headingPath);
     if (!eligible) return null;
-    if (eligible !== blocks) proseBody = gamingDocumentFlatProse(eligible);
+    if (eligible !== blocks) {
+      proseBody = gamingDocumentFlatProse(eligible);
+      // Lines that a dropped section parted have no such neighbours in the record itself.
+      if (reading) lineSource = eligible;
+    }
   }
   const body = [proseBody,
     typeof normalized.structuredEvidence === 'string'
@@ -320,7 +337,9 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
   const requirements = input.requireRequestCoverage || (!structuralText && input.mode === 'guide') ? requestRequirements() : [];
   const safeText = structuralText || filterGamingDocumentInstructionLine(scopeGamingEvidenceParagraphs(body, input, metadata.headingPath, requirements));
   const query = terms.join(' ');
-  const excerptLimit = Math.min(1_200, limits.chunkChars);
+  // A passage that is read keeps its whole text. The shared context limit still bounds the selection.
+  const excerptLimit = reading ? Math.min(GAMING_READING_RECORD_CHARS, limits.maxContextChars)
+    : Math.min(1_200, limits.chunkChars);
   let prose = structuralText ? '' : selectGamingDocumentExcerpt(safeText, query, excerptLimit);
   if (!structuralText && input.mode === 'guide') prose = preserveGamingSelectionAdjacency(prose, body, input.game);
   const overviewTerms = !structuralText && input.requireRequestCoverage ? gamingGuideOverviewTerms(input, requirements) : undefined;
@@ -359,18 +378,22 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
   const contentTokens = new Set(tokens(flatText));
   const coverage = terms.filter(term => contentTokens.has(term)).length / Math.max(1, terms.length);
   if (!flatText || coverage < MIN_QUERY_COVERAGE && !(input.requireRequestCoverage
-    && (hasGamingRelevantGuideContribution(flatText, input, requirements)
+    && (reading || hasGamingRelevantGuideContribution(flatText, input, requirements)
       || overviewTerms && gamingGuideOverviewFacts(flatText, overviewTerms, input.requestedVersion, metadata.headingPath).length
       || requirements.some(requirement => gamingTermCoverage(flatText, requirement.terms) === 1)))) return null;
   // Headings, paragraphs and list items of the selected prose keep their own lines.
-  const text = structuralText ? flatText : restoreGamingDocumentBlocks(flatText, sourceText);
+  const blocks = structuralText ? flatText : restoreGamingDocumentBlocks(flatText, lineSource);
+  const share = reading && structure && !structuralText ? keepGamingRecordShare(sourceText, structure, blocks) : undefined;
+  const text = reading && structure && !structuralText ? share?.text : blocks;
+  if (!text) return null;
   const patch = resolvePatch(record);
   if (input.requestedVersion && patch && patch !== input.requestedVersion) return null;
   const title = record.title ? safeGamingEvidenceMetadata(record.title, input, 240) : '';
   return {
     evidence: {
       sourceId: record.sourceId, revisionId: record.revisionId, recordId: record.recordId,
-      recordType: record.recordType, publicUrl: record.publicUrl, ...metadata, text,
+      recordType: record.recordType, publicUrl: record.publicUrl, ...metadata,
+      ...(share ? { structure: share.structure } : {}), ...(reading && normalized.rows ? { rows: normalized.rows as GamingEvidenceUnit[] } : {}), text,
       ...(evidenceUnits.length ? { evidenceUnits } : {}),
       lexicalScore: record.relevance, combinedScore: coverage,
       provenance: {
@@ -485,6 +508,33 @@ export function selectStoredGamingEvidence<RecordType extends GamingStoredEviden
     selectedUrls.add(best.candidate.source.url);
   }
   return selected;
+}
+
+/** Fill the unchanged budget for a question that the final selection reads:
+ * the best passage of every accepted source first, then others that share as
+ * much with the question, then the passages beside a chosen one, then the rest. */
+function fillGamingReading(pool: readonly GamingStoredEvidenceCandidate[], requiredIds: readonly string[],
+  fits: (selection: GamingStoredEvidenceCandidate[]) => boolean | undefined): GamingStoredEvidenceCandidate[] {
+  // Records that share as much keep the order in which their pages were accepted.
+  const ranked = [...pool].sort((left, right) => right.evidence.combinedScore - left.evidence.combinedScore
+    || (left.evidence.ordinal ?? 0) - (right.evidence.ordinal ?? 0));
+  const chosen: GamingStoredEvidenceCandidate[] = [];
+  const add = (candidate: GamingStoredEvidenceCandidate | undefined) => {
+    if (candidate && !chosen.includes(candidate) && fits([...chosen, candidate])) chosen.push(candidate);
+  };
+  for (const id of requiredIds) add(ranked.find(item => item.source.sourceId === id));
+  if (requiredIds.some(id => !chosen.some(item => item.source.sourceId === id))) return [];
+  for (const id of new Set(ranked.map(item => item.source.sourceId)))
+    if (!chosen.some(item => item.source.sourceId === id)) add(ranked.find(item => item.source.sourceId === id));
+  // A record far down the page can correct the best one. It comes before mere neighbours when it speaks about the same thing.
+  for (const item of ranked) if (item.evidence.combinedScore * 2 >= ranked[0].evidence.combinedScore) add(item);
+  for (const item of [...chosen]) for (const step of [1, -1]) add(ranked.find(other => other.source.sourceId === item.source.sourceId
+    && item.evidence.ordinal !== undefined && other.evidence.ordinal === item.evidence.ordinal + step));
+  for (const item of ranked) add(item);
+  // Source order keeps a page readable for the final selection.
+  const sources = [...new Set(chosen.map(item => item.source.sourceId))];
+  return chosen.sort((left, right) => sources.indexOf(left.source.sourceId) - sources.indexOf(right.source.sourceId)
+    || (left.evidence.ordinal ?? 0) - (right.evidence.ordinal ?? 0));
 }
 
 /** Complete v2 coverage costs the intact formatted context, not its source count. */
@@ -613,6 +663,11 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
   const structuralSupportRequired = !requirements.length && !requiredIds.length && structuredEntries.length > 0
     && structuredEntries.every(entry => entry.unitsValid)
     && structuredEntries.reduce((count, entry) => count + entry.structural.length, 0) <= GAMING_STRUCTURAL_EVIDENCE_LIMITS.units;
+  if (isGamingReadingRequest(input)) return requestAssessable ? fillGamingReading(assessedEntries.map(entry => entry.candidate), requiredIds, selection => {
+    const formatted = selection.length <= limit ? formatStoredGamingEvidence(selection, input, limits) : undefined;
+    return formatted?.evidence?.length === selection.length && selection.every(candidate => formatted.evidence!.some(chunk =>
+      chunk.recordId === candidate.evidence.recordId && chunk.sourceId === candidate.evidence.sourceId && chunk.text === candidate.evidence.text));
+  }) : [];
   const suffixCoverage = Array<number>(entries.length + 1).fill(0);
   const suffixRequired = Array<number>(entries.length + 1).fill(0);
   const suffixFocus = Array<number>(entries.length + 1).fill(0);

@@ -1003,8 +1003,21 @@ function isRequestedLiteralToken(text: string, userPrompt: string): boolean {
     && !/\b(?:if|unless|when|whether|once|after|provided|conditional|not|never|don't)\b/iu.test(conditionScope);
 }
 
-function impliesCurrentExternalStateClaim(text: string, context?: HonestySubjectContext, suppliedCheckResult = false): boolean {
+// In game text, "current", "live" or "recent" claims something about the outside world only next to one of these.
+const GAMING_EXTERNAL_SUBJECT_PATTERN = new RegExp(String.raw`\b(?:patch(?:es)?|versions?|updates?|hotfix(?:es)?|seasons?|servers?|services?`
+  + String.raw`|website|endpoint|production|deployment|meta|pric(?:es?|ing)|news|today|this week|as of now|(?:is|are|goes|went|now) live`
+  + String.raw`|leaderboards?|tier[- ]?lists?|rankings?|(?:win|pick)[- ]?rates?|wikis?|forums?|reddit`
+  + String.raw`|(?:the|an?|this|latest|current|new|recent|next) releases?|(?:game|live|client|server) builds?`
+  + String.raw`|(?:server|service|live|runtime|deployment) (?:status|state|health))\b`, 'iu');
+// What "I" or "we" did is no game text. It keeps every general rule.
+const REPORTS_OWN_ACT = /\b(?:i|we)(?:['’]ve)?\s+(?:(?:have|had|just|already|also|now|then)\s+){0,2}(?:\p{L}+ed|ran|run|read|did|made|saw|found|got|took|put|set|sent|wrote|built|began|went)\b/iu;
+// "That may have changed" admits a limit. It claims no current state.
+const GAMING_OPEN_CAVEAT = /^(?:i(?:['’]m| am) not (?:sure|certain)\b|[^.!?;]{1,80}\b(?:may|might|could) (?:have changed|be (?:wrong|outdated|different|lower|higher)|differ)\b)(?![^.!?;]*\b(?:and|but|however|though)\b)[^.!?;]{0,120}[.!]?$/iu;
+
+function impliesCurrentExternalStateClaim(text: string, context?: HonestySubjectContext, suppliedCheckResult = false, gaming = false): boolean {
   const subject = context?.line ?? text;
+  if (gaming && !REPORTS_OWN_ACT.test(text) && (!GAMING_EXTERNAL_SUBJECT_PATTERN.test(subject)
+    || GAMING_OPEN_CAVEAT.test(text.trim()) && !containsAffirmativeCurrentStateAssertion(text))) return false;
   const runtimeSubject = LIVE_RUNTIME_STATE_PATTERN.test(subject);
   return (!suppliedCheckResult && runtimeSubject)
     || (CURRENT_EXTERNAL_STATE_PATTERN.test(text) && (runtimeSubject || EXTERNAL_STATE_CONTEXT_PATTERN.test(subject)
@@ -1753,10 +1766,28 @@ function actionPredicateText(text: string): string {
   return [visible, ...titles].join('. ').replace(/[ \t]+/gu, ' ').trim();
 }
 
+// A numbered update has a rule of its own, which knows the documented version.
+const GAME_RELEASE_NOUN = new RegExp(String.raw`\b((?:the|an?|this|that|each|every|any|last|next|recent|later|earlier|major|minor|\d{4})\s+(?:(?!\d+\.\d)[\p{L}\d]+\s+){0,2})updates?\b(?!\s+\d+\.\d)`, 'giu');
+const GAME_CHANGED_BY_RELEASE = /\b(was|were|been|got)\s+updated\s+(?=(?:in|with|by|since|during)\s+(?:the\s+)?(?:[\p{L}\d.]+\s+){0,2}(?:patch|update|version|season|expansion|release)\b)/giu;
+// A stored charge belongs to the game. A saved copy or setting would be the work of this service.
+const GAME_STORED_THING = /\b((?:an?|any|each|every|no|one|another)\s+)(?:saved|stored)\s+(?=\p{L})(?!(?:\p{L}+\s+)?(?:cop(?:y|ies)|backups?|settings?|progress|builds?|loadouts?|states?|versions?|messages?|entry|entries|memory|memories)\b)/giu;
+const GAME_KEEP_FOR_LATER = /(^\W*|[,;:]\s*|\b(?:and|then|but)\s+)save\s+(?=(?:it|them|this|that|these|those|your|the)\b[^.!?]{0,60}\b(?:for|until|till)\s+(?!later\b))/giu;
+const GAME_INSERT_COUNT = /\binsert(?=\s+(?:\d+|two|three|four|five|six|both|all|each|another|one)\s+\p{L})/giu;
+
+/** Game text uses some words of the persistence rule for other things: the update of a game, a
+ * stored charge, an item to save for a boss. Read them as such where the text names nothing that
+ * this service could store. What an actor claims to have saved or changed is checked on the original. */
+function gamingGameplayActionText(text: string): string {
+  if (REPORTS_OWN_ACT.test(text) || PERSISTENCE_SAVE_CONTEXT_PATTERN.test(text) || PERSISTENCE_CREDENTIAL_TOKEN_PATTERN.test(text)
+    || BACKEND_ACTION_CONTEXT_PATTERN.test(text)) return text;
+  return text.replace(GAME_CHANGED_BY_RELEASE, '$1 changed ').replace(GAME_RELEASE_NOUN, '$1release')
+    .replace(GAME_STORED_THING, '$1').replace(GAME_KEEP_FOR_LATER, '$1keep ').replace(GAME_INSERT_COUNT, 'place');
+}
+
 function reviewActionClaims(
   segment: string, evidence: ReturnType<typeof createToolEvidenceReview>,
   context?: HonestySubjectContext, documentedVersion?: string,
-  reported?: ReturnType<NonNullable<TrinityRunOptions['reviewGamingClaim']>>
+  reported?: ReturnType<NonNullable<TrinityRunOptions['reviewGamingClaim']>>, gaming = false
 ) {
   const releaseText = reported === true || reported === 'linked' || reported === 'limitation'
     ? segment.replace(/\b(?:latest|current) (?:documented )?update\b/giu, 'release')
@@ -1771,7 +1802,7 @@ function reviewActionClaims(
     || (backendContext && /\b(?:queried|called|inspected|pinged)\b/iu.test(action));
   const ownership = claims.some(text => impliesSystemOwnedSaveClaim(text) || impliesFirstPersonSaveClaim(text));
   const modification = claims.some(text => MODIFICATION_ASSERTION.test(text));
-  const persistence = modification || ownership || impliesPersistenceActionClaim(action);
+  const persistence = modification || ownership || impliesPersistenceActionClaim(gaming ? gamingGameplayActionText(action) : action);
   const backend = backendContext && BACKEND_ACTION_PATTERN.test(action);
   const authorized = evidence.backend(segment);
   const unsupportedBackend = (execution && !authorized)
@@ -2274,6 +2305,7 @@ function rewriteUnsupportedClaims(params: {
 }): { text: string; blockedOrRewrittenClaims: string[]; preLimitationCandidate?: string } {
   const coreClaimNotices = params.coreOriginalRequest === undefined ? undefined : new Set<string>();
   const claimNotices = params.gamingClaimNotices ?? coreClaimNotices;
+  const gaming = params.gamingClaimNotices !== undefined;
   const renderNotice = (notice: string): string | null => {
     if (!claimNotices) return notice;
     claimNotices.add(notice);
@@ -2331,7 +2363,7 @@ function rewriteUnsupportedClaims(params: {
       && !isLocalCheckInstruction(segment, params.instructionalVerificationPolicy)
       && !isTutorLocalMathInstruction(segment, params.instructionalVerificationPolicy);
     const impliesCurrentExternalState = !requestedLiteral && (suppliedObservation === false
-      || (!suppliedObservation && !reportNote && impliesCurrentExternalStateClaim(segment, subjectContext, checkResult === true)));
+      || (!suppliedObservation && !reportNote && impliesCurrentExternalStateClaim(segment, subjectContext, checkResult === true, gaming)));
     const impliesIndirectCurrentExternalState =
       !requestedLiteral && !suppliedObservation && !reportNote && checkResult !== true && (
         isLikelyCurrentExternalStateFactAssertion(segment, params.userPrompt, subjectContext) ||
@@ -2343,7 +2375,7 @@ function rewriteUnsupportedClaims(params: {
     const allowsProvidedDataVerification = reported === undefined
       && allowsProvidedDataVerificationClaim(segment, params.capabilityFlags, subjectContext);
     const { unsupportedBackend, unsupportedPersistence } = reviewActionClaims(
-      segment, evidence, subjectContext, params.gamingDocumentedVersion, reported);
+      segment, evidence, subjectContext, params.gamingDocumentedVersion, reported, gaming);
 
     //audit Assumption: unverifiable current-state claims must be rewritten before the final answer reaches the caller, but explicit limitation caveats like "runtime enforcement remains unverified" must survive intact; failure risk: the guard replaces truthful caveats with a generic refusal and hides the useful static audit; expected invariant: only affirmative unsupported claims are rewritten; handling strategy: exempt qualified current-state limitations before applying the rewrite.
     const unsupportedState = reported === false || (reported !== true && reported !== 'linked'
@@ -3420,7 +3452,7 @@ export function enforceFinalStageHonesty(
         && requestTargetsCurrentExternalState(literalRequestPrompt);
       const impliesCurrentExternalState = typeof reported === 'boolean' ? !reported : !sectionLabel && reported !== 'linked' && !isRequestedLiteralToken(line, literalRequestPrompt)
         && (suppliedObservation === false || (!suppliedObservation && !reportNote && (
-          impliesCurrentExternalStateClaim(line, subjectContext, checkResult === true)
+          impliesCurrentExternalStateClaim(line, subjectContext, checkResult === true, gamingPresentation)
           || (subjectContext !== undefined && isLikelyCurrentExternalStateFactAssertion(line, literalRequestPrompt, subjectContext))
         )));
       const coreDenial = isCoreVerificationLimitReviewUnit(line, coreOriginalRequest);
@@ -3432,7 +3464,7 @@ export function enforceFinalStageHonesty(
       const allowsProvidedDataVerification = reported === undefined
         && allowsProvidedDataVerificationClaim(line, capabilityFlags, subjectContext);
       const { unsupportedBackend, unsupportedPersistence, modification } = reviewActionClaims(
-        line, evidence, subjectContext, gamingPresentation ? gamingDocumentedVersion : undefined, reported);
+        line, evidence, subjectContext, gamingPresentation ? gamingDocumentedVersion : undefined, reported, gamingPresentation);
 
       //audit Assumption: in PROMPT_GENERATION, imperative downstream steps like "Verify the API" are not claims that this backend verified anything; failure risk: the general overclaim guard strips the generated prompt itself; expected invariant: only first-person/completed backend self-claims remain subject to claim blocking; handling strategy: allow non-self-claim prompt instructions through this guard.
       if (promptGeneration && !isUnsupportedPromptGenerationSelfClaim(line) && !COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.test(line)

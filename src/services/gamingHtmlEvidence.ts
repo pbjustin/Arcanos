@@ -273,7 +273,7 @@ function hasArticleInlineHidingStyle($: CheerioAPI, element: Element): boolean {
 }
 function cleanElementText($: CheerioAPI, element: Element): string {
   const copy = $(element).clone();
-  copy.find('script,style,template,table,ul,ol,dl').remove();
+  copy.find('script,style,template,table,ul,ol,dl,del,s,strike').remove();
   copy.find('blockquote').prepend(' ').append(' ');
   copy.find('br').replaceWith('\n');
   return text(copy.text());
@@ -405,7 +405,7 @@ function hasSeparateArticleGuideScope($: CheerioAPI, aside: Element, excluded: s
 
 function listElementText($: CheerioAPI, element: Element): string {
   const copy = $(element).clone();
-  copy.find('script,style,template,table,ul,ol,dl').remove();
+  copy.find('script,style,template,table,ul,ol,dl,del,s,strike').remove();
   copy.find('blockquote').prepend('\n').append('\n');
   copy.find('br').replaceWith('\n');
   copy.find('p,div').append('\n');

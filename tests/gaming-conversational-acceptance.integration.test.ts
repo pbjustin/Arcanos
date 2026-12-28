@@ -10,7 +10,7 @@ import request from 'supertest';
 import type { TrinityWritingPipelineRequest } from '../src/core/logic/trinityWritingPipeline.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { chooseDraftedGamingPassages, gamingPassageClaim, printedGamingPassages, readOfferedGamingParts, readOfferedGamingPassages }
+import { chooseDraftedGamingPassages, gamingPassageClaim, nominateGamingPassages, printedGamingPassages, readOfferedGamingParts, readOfferedGamingPassages }
   from './testUtils/gamingEvidenceSelectionModel.js';
 
 const trinity = jest.fn<(input: TrinityWritingPipelineRequest) => Promise<unknown>>();
@@ -57,6 +57,8 @@ const { resetSafetyRuntimeStateForTests } = await import('../src/services/safety
 
 const contractVersion = 'gaming-hybrid-v2';
 const semanticVersion = 'gaming-semantic-v1';
+/** The mark of an answer without a source. It stands in the answer itself where the answer holds a number, a change or a correction. */
+const knowledgeNotice = 'This is general game knowledge. It was not checked against a source and may be outdated.';
 const defaultQuestion = 'How do I avoid heavy rolling in Elden Ring?';
 const synthesizedEnvironment: Record<string, string> = {
   CHATGPT_GAMING_ENABLED: 'true', CHATGPT_GAMING_ISSUER: 'https://fixture-issuer.invalid/',
@@ -115,8 +117,8 @@ function deliver(provider: TrinityWritingPipelineRequest, draft: string, share?:
   if (!offered) return draft;
   const catalog = readOfferedGamingPassages(offered.sourceCatalog);
   const statements = draft.replace(/\[Source (\d+)\]/gu, '[$1]').replace(/(\[\d+\](?:\([^)]*\))?)[ \t]+/gu, '$1\n');
-  const selection = JSON.stringify({ claims: chooseDraftedGamingPassages(
-    complete ? catalog : catalog.map(row => ({ ...row, covers: undefined })), statements, share).map(gamingPassageClaim) });
+  const selection = nominateGamingPassages(catalog, chooseDraftedGamingPassages(
+    complete ? catalog : catalog.map(row => ({ ...row, covers: undefined })), statements, share).map(gamingPassageClaim));
   printed = printedGamingPassages(catalog, selection);
   return offered.render(selection);
 }
@@ -134,7 +136,7 @@ function completeWithNothingStated() {
     const offered = provider.context.runOptions!.gamingEvidenceClaims!;
     const parts = readOfferedGamingParts(offered.sourceCatalog).map(({ part }) => part);
     expect(parts.length).toBeGreaterThan(0);
-    return { result: offered.render(JSON.stringify({ claims: [], notStated: parts })),
+    return { result: offered.render(nominateGamingPassages(readOfferedGamingPassages(offered.sourceCatalog), [], parts, true)),
       gamingPresentationPolicy: provider.context.runOptions?.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
   });
 }
@@ -271,8 +273,8 @@ describe('authenticated Gaming conversation', () => {
       const result = await client.callTool({ name, arguments: run.queryInput() });
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent).toMatchObject({ statusCode: 200, result: {
-        frontendOutcome: 'answer_ready', workflowId: expect.any(String), revision: 0,
-        answer: { grounding: 'model_knowledge', sources: [], response: answer }
+        frontendOutcome: 'answer_ready', workflowId: expect.any(String), revision: 0, qualification: knowledgeNotice,
+        answer: { grounding: 'model_knowledge', sources: [], response: answer + '\n\n' + knowledgeNotice }
       } });
       expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(result.structuredContent) }]);
       expect(run.retrieve).not.toHaveBeenCalled();
@@ -756,7 +758,8 @@ describe('authenticated Gaming conversation', () => {
     const run = harness();
     completeWith(answer);
     const result = await run.query({ question });
-    expect(result.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', answer: { response: answer } });
+    expect(result.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', qualification: knowledgeNotice,
+      answer: { response: /\btwo\b/u.test(answer) ? answer + '\n\n' + knowledgeNotice : answer } });
     expect(result.result.clarification).toBeUndefined();
     expect(trinity).toHaveBeenCalledTimes(1);
   });

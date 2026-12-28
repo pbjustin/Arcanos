@@ -3,6 +3,8 @@ import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js
 import { gamingSourceAcceptanceCases, gamingSourceAcceptanceHtml } from './fixtures/gaming-source-acceptance.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/gamingPromptCore.js';
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
+import { checkPrintedGamingPassages, isGamingPassageSelection, readOfferedGamingParts, readOfferedGamingPassages, selectDraftedGamingPassages,
+  type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 const mockHttp = jest.fn();
@@ -15,6 +17,10 @@ const finalRequests: ReturnType<typeof inspectGamingFinalRequest>[] = [];
 let answerSentences: string[] = [];
 let expectedQuestion = '';
 let currentHtml = '';
+// The words of a question part that the simulated model reports as not stated.
+let openPart: string | undefined;
+let finalCatalog: OfferedGamingPassage[] = [];
+let finalSelection = '';
 let clock = Date.parse('2026-10-13T12:00:00.000Z');
 
 // Only external acquisition/provider transports and forbidden persistence sinks
@@ -63,7 +69,7 @@ function providerInputText(payload: any): string {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks(); stages.length = 0; finalRequests.length = 0;
+  jest.clearAllMocks(); stages.length = 0; finalRequests.length = 0; openPart = undefined; finalCatalog = []; finalSelection = '';
   resetSafetyRuntimeStateForTests(); resetTrinitySelfHealingStateForTests();
   previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
@@ -87,7 +93,8 @@ beforeEach(() => {
     const input = providerInputText(payload);
     const answer = `${answerSentences.join(' ')} [Source 1]`;
     let text: string;
-    if (payload.text?.format?.type === 'json_schema') {
+    const selectsEvidence = isGamingPassageSelection(payload.text?.format?.name);
+    if (payload.text?.format?.type === 'json_schema' && !selectsEvidence) {
       stages.push('reasoning');
       expect(input).toContain(expectedQuestion);
       for (const sentence of answerSentences) expect(input).toContain(sentence);
@@ -108,7 +115,14 @@ beforeEach(() => {
       stages.push('final');
       expect(input).toContain(expectedQuestion);
       for (const sentence of answerSentences) expect(input).toContain(sentence);
-      text = answer;
+      // The closed contract has no prose channel. A model that drafted this
+      // answer returns the offered passages its draft restates.
+      expect(selectsEvidence).toBe(true);
+      finalCatalog = readOfferedGamingPassages(input);
+      const parts = readOfferedGamingParts(input);
+      const unstated = parts.filter(({ words }) => openPart !== undefined && words === openPart).map(({ part }) => part);
+      expect(unstated).toHaveLength(openPart === undefined ? 0 : 1);
+      text = finalSelection = selectDraftedGamingPassages(finalCatalog, answer, undefined, parts, unstated);
     }
     return { id: `synthetic-${stages.at(-1)}`, model: payload.model, status: 'completed',
       output_text: text, output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] }],
@@ -178,7 +192,10 @@ describe('source acceptance through the actual hybrid-v2 and Trinity pipeline', 
     expect(final.body.selectedCandidateIds).toHaveLength(1);
     expect(final.body.selectedEvidenceIds!.length).toBeGreaterThan(0);
     expect(final.body.answer!.sources).toEqual([expect.objectContaining({ url, sourceId: final.body.selectedCandidateIds![0] })]);
-    expect(final.body.answer!.response).toContain('[Source 1]');
+    // The answer is exactly the acquired text the model selected, printed by the server with its own source number.
+    expect(checkPrintedGamingPassages(final.body.answer!.response, finalCatalog, finalSelection, [final.body.qualification!])).toEqual({ missing: [], extra: '' });
+    expect(final.body.answer!.response).toMatch(/ \[1\]$/u);
+    expect(final.body.answer!.response).not.toContain('[Source 1]');
     expect(final.body.answer!.response).toMatch(/current.?patch compatibility.*(?:not|unverified|could not)/iu);
     for (const sentence of fixture.sentences) expect(final.body.answer!.response).toContain(sentence);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
@@ -199,9 +216,10 @@ describe('source acceptance through the actual hybrid-v2 and Trinity pipeline', 
     expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockProvider).toHaveBeenCalledTimes(3);
   });
 
-  it.each(fixtures)('stops $name with accepted but insufficient evidence after its bounded recovery', async fixture => {
-    currentHtml = fixture.html;
-    const run = harness({ game: fixture.game, question: `${fixture.question} Explain cooking recipes.`,
+  it.each(fixtures)('answers $name only in part from accepted but insufficient evidence after its bounded recovery', async fixture => {
+    currentHtml = fixture.html; answerSentences = fixture.sentences; expectedQuestion = `${fixture.question} Explain cooking recipes.`;
+    openPart = 'Explain cooking recipes';
+    const run = harness({ game: fixture.game, question: expectedQuestion,
       class: fixture.class, role: fixture.role, progressPoint: fixture.progressPoint });
     const initial = await run.start();
     const first = await run.submit(initial.body);
@@ -209,16 +227,24 @@ describe('source acceptance through the actual hybrid-v2 and Trinity pipeline', 
       evidenceSelected: true, discovery: { recoveryRemaining: 1, replacementAllowed: true } });
     expect(first.body.candidates![0].decision).toBe('accepted_transient');
     expect(first.body.missingCoverage!.length).toBeGreaterThan(0);
-    const final = await run.submit(first.body, 'acceptance-recovery-002', `${url}-replacement`);
-    expect(final.body).toMatchObject({ contractVersion, revision: 2, nextAction: 'stop', coverageSatisfied: false,
-      discovery: { recoveryRemaining: 0, continuationRequired: false, replacementAllowed: false } });
-    expect(final.body.answer).toBeUndefined();
-    expect(final.body.missingCoverage!.length).toBeGreaterThan(0);
-    expect(final.body.candidates!.every(candidate => candidate.decision === 'accepted_transient')).toBe(true);
+    expect(first.body.answer).toBeUndefined();
     expect(mockProvider).not.toHaveBeenCalled();
+    const final = await run.submit(first.body, 'acceptance-recovery-002', `${url}-replacement`);
+    expect(final.body).toMatchObject({ contractVersion, revision: 2, state: 'answer_ready', nextAction: 'answer',
+      reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false, missingCoverage: [openPart] });
+    const notice = `This answer does not cover this part of your question: ${openPart}.`;
+    const { response } = final.body.answer!;
+    for (const sentence of fixture.sentences) expect(response).toContain(sentence);
+    expect(response.split(notice)).toHaveLength(2);
+    // Apart from the server's notices, the answer is selected source text and says nothing about the open part.
+    expect(checkPrintedGamingPassages(response, finalCatalog, finalSelection,
+      [notice, final.body.qualification!.replace(notice, '').trim()])).toEqual({ missing: [], extra: '' });
+    expect(response.replace(notice, '')).not.toMatch(/cook|recipe/iu);
+    expect(final.body.candidates!.every(candidate => candidate.decision === 'accepted_transient')).toBe(true);
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
     expect(mockHttp).toHaveBeenCalledTimes(2);
     expect((await run.submit(final.body, 'acceptance-forbidden-third', `${url}-third`)).body.reason).toBe('WORKFLOW_CLOSED');
-    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).not.toHaveBeenCalled();
+    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).toHaveBeenCalledTimes(3);
   });
 
   it.each(fixtures)('stops $name when both acquired guides actually declare another game', async fixture => {

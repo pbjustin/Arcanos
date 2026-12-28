@@ -377,6 +377,11 @@ function intact(unit: GamingEvidenceUnit): boolean {
     && unit.fields.every(field => field.value.trim().length > 0 && !/^(?:unknown|n\/?a|not specified|[-?—]+)$/iu.test(field.value.trim()));
 }
 
+/** Whether extraction read a whole row about the game, whatever its labels are. */
+export function isGamingCompleteRow(unit: GamingEvidenceUnit): boolean {
+  return unit.kind !== 'paragraph' && unit.fields.length > 0 && unit.integrity.status === 'complete' && !unit.integrity.reasons.length && !isGamingDocumentMetadataUnit(unit);
+}
+
 /** Keep a simple mechanic/value pair together through selection and answer
  * review. Never detach another column or a qualification from the value. */
 export function gamingSubjectRowValue(unit: GamingEvidenceUnit, terms: string[]): string | undefined {

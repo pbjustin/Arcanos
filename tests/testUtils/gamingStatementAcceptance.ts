@@ -237,12 +237,13 @@ function selectPassages(row: StatementCase, spoken: readonly Statement[], manner
     attribute: '', value: '', unit: '', condition: '' })), ...(reported ? { notStated: reported.map(part => part.part) } : {}) });
 }
 
-interface ReadingRow { id?: string; source: number; title?: string; heading?: string; text?: string; context?: true }
+interface ReadingRow { id?: string; source: number; title?: string; heading?: string; text?: string; context?: true; shown_if_kept?: Record<string, string> }
 
 /**
  * The selection from whole pages. A careful model gives each part of the question the passages that state its answer and
- * those with its conditions, says how far they answer it, and lists passages that contradict each other. A careless one
- * gives every passage to every part, calls each part fully answered and reports no disagreement.
+ * those with its conditions, says how far they answer it, lists passages that contradict each other and asks for the
+ * sentences it needs. A careless one gives every passage to every part, asks for every sentence, calls each part fully
+ * answered and reports no disagreement.
  */
 function selectReading(row: StatementCase, spoken: readonly Statement[], manner: ModelManner, text: string, trace: ModelTrace,
   sourceOf: (page: string) => number | undefined): string {
@@ -251,8 +252,12 @@ function selectReading(row: StatementCase, spoken: readonly Statement[], manner:
   const offered = rows.filter((item): item is ReadingRow & { id: string; text: string } => item.id !== undefined && item.text !== undefined);
   const shown = (item: ReadingRow) => (item.heading ? item.heading + '\n' : '') + (item.text ?? '');
   trace.offered = { rows: offered.map(item => ({ text: shown(item), covers: [], source: item.source })), parts: parts.map(({ question }) => question) };
+  const optional = offered.flatMap(item => Object.entries(item.shown_if_kept ?? {}).map(([id, opening]) =>
+    ({ id, text: item.text.slice(item.text.indexOf(opening)).split(/(?<=[.!?])\s/u)[0] })));
+  const needed = spoken.flatMap(({ basis = [], limits = [] }) => [...basis, ...limits]).flatMap(({ words }) => words);
+  const keep = optional.filter(sentence => manner === 'careless' || needed.some(word => holds(sentence.text, [word]))).map(({ id }) => id);
   const reply = (part: (question: string) => { evidenceIds: string[]; answered: 'fully' | 'partly' | 'not_stated' }, disagreeing: string[]) =>
-    JSON.stringify({ ...Object.fromEntries(parts.map(({ part: name, question }) => [name, part(question)])), disagreeing });
+    JSON.stringify({ ...Object.fromEntries(parts.map(({ part: name, question }) => [name, part(question)])), disagreeing, ...(optional.length ? { keep } : {}) });
   if (manner === 'careless') return reply(() => ({ evidenceIds: offered.map(({ id }) => id), answered: 'fully' }), []);
   /** The passages that state something: one that holds all its words, or the ones of its page that hold them together. */
   const stating = (passage: Passage): string[] => {

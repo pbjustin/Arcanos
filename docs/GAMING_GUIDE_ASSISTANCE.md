@@ -58,7 +58,12 @@ hint. The game may be absent from the registry. If more than one game is
 plausible and the choice changes the answer, ask one targeted question.
 Trinity may qualify uncertain mechanics or progression and should respect
 the player's spoiler and depth choices. A completed conversational answer
-carries `answer.grounding: model_knowledge` and an empty `answer.sources`.
+carries `answer.grounding: model_knowledge`, an empty `answer.sources` and a
+fixed `qualification`: "This is general game knowledge. It was not checked
+against a source and may be outdated." The backend repeats that sentence in the
+answer itself when the answer holds a number, reports a change, states a rule
+without exception or opens with a correction. An answer that states progress,
+property or words of the player which the request does not contain is withheld.
 A direct request to ask for a preference first can open a clarification before
 generation. A player who is undecided between two named options can choose
 between those options in their own terminology. A stand-alone Trinity question
@@ -268,7 +273,151 @@ The [held-out fixtures](../tests/gaming-semantic-held-out.test.ts) and
 simulate drafts and final choices. They test enforcement and rendering.
 Live semantic accuracy requires separate validation.
 
+### Reading accepted pages whole
+
+The strict coverage rules compare words. They can show that a passage fits a
+question. They cannot show that an accepted page lacks the answer, and the
+sentences that share the question's words are not always the ones that answer
+it. In hybrid v2 the strict rules therefore decide whether to search again.
+What an accepted page answers is decided by the final Trinity stage, which
+reads the page and returns a `gaming_reading_selection_v1` selection. Guide,
+build and meta questions are read:
+
+- in place of the general claims catalog, when strict coverage is satisfied;
+- when coverage is still insufficient and no search round is left, instead of
+  stopping without an answer;
+- at once, when the player named the guide and it was accepted;
+- when a single verified effect stands beside a sentence that corrects or
+  limits it, or against another accepted page.
+
+Some questions keep their strict contract alone, because a true sentence can
+answer them the wrong way round or with the numbers of another variant:
+prerequisites, counted steps, recipes, conversions, patch reports, conditioned
+effects, and every question of a player who limits spoilers. "What is X?" keeps
+it where the strict rules find passages that X owns. The same accepted pages
+are never read twice in one workflow.
+
+| Step | Who decides |
+| --- | --- |
+| Whether a page can be used | Backend: identity, applicability, freshness, contradictions and source authority, as before |
+| What the page says, and under which headings | Backend: acquired text in page order, matched line by line to the page's element tree. Extraction and this reading drop the same boxes |
+| Which passages answer which part of the question, and whether they do so fully or partly | Final Trinity stage, by identifier |
+| What the player reads | Backend: the passages word for word, with their headings and citations, and fixed notices |
+
+The model returns, for each part of the question, `evidenceIds` and `answered`
+(`fully`, `partly` or `not_stated`), and in `disagreeing` the passages that
+contradict each other. Any other key, a repeated key, a missing part, an
+identifier that was not offered or text of its own invalidates the reply. A
+report can only reduce or qualify what is delivered.
+
+#### What the backend keeps together
+
+- A section of up to 700 characters with at most one list is one passage. A
+  condition before the answer, a warning after it or a step without a number
+  cannot get lost.
+- In a longer section a list belongs to the line that introduces it, numbered
+  steps are one passage, and a sentence that corrects, limits or refers to the
+  one before it is never separated from it. Where the later sentence was
+  removed by another rule, or stands in a record that was not selected, the
+  earlier one is not offered. A list that is cut says so with `- (…)`.
+- Every complete row of a table or list is a line of the page's text at its own
+  place, whatever its columns are called, so the line before a table and the note
+  after it stay with it. The strict rules still use only rows whose labels they
+  know. `(…)` stands where a row could not be read.
+- The headings above a passage are printed before it unless it names them
+  itself, such as `Expert Venture rewards: ...`. A line that cannot be found on
+  the page again is not offered, because its headings are not known.
+- `(…)` stands wherever text of a section is left out, also at its start and its
+  end. Nothing is printed between two passages that was not chosen.
+- Within a page the page's own order holds. Between pages the order of the reply
+  holds.
+
+Every passage that can be chosen has exactly one row in the catalog. A reply can
+only add acquired text to the answer. Nothing in it removes a sentence.
+
+Text that commands a model which reads the page, claims an action of this
+service, vouches for the page, asks for a player's access data, gives a web
+address or carries a citation of its own is cut out sentence by sentence before
+a passage is offered. The reference marks of a wiki, such as `[2]` behind a word,
+are dropped. Struck text is not extracted.
+
+#### What the answer says about itself
+
+| Notice | When | Partial |
+| --- | --- | --- |
+| This answer does not cover this part of your question: ... | A part has no passage | yes |
+| No quoted passage names ... | One of several things that the question names side by side is missing | yes |
+| The accepted sources answer only a part of this: ... | The reply reports a part as partly answered | yes |
+| ARCANOS could not confirm that these passages answer this part of your question: ... | The chosen passages hold no word that only this part asks for while an unchosen one holds all of them, or they stand under a sibling heading ("Vigilante missions") while the asked one ("Taxi missions") was left out | yes |
+| The accepted passages say different things about this. ARCANOS did not decide which of them applies. | See below. Both sides are printed, with the dates of their pages where both have one | yes |
+| Another accepted passage gives a different number: ... | Another page gives a different amount of what the question asks for, in other words. It can belong to another seller, level or case. At most three are shown | no |
+| ARCANOS could not confirm that these passages hold every step. | A walkthrough or the completion of an objective was asked for | yes |
+| Quoted passages describe the game as it was when their pages were written. | A quoted passage speaks of the latest patch, the live servers or "right now", or the question asks how it is today | no |
+| Only a part of the quoted page was considered. The rest can hold further conditions. | The evidence budget did not hold every record of a quoted page, or a table on it could not be read | no |
+
+The backend sees a disagreement between pages when two sentences about the same
+thing differ only in a number, deny each other or rule each other out. On one
+page it compares only with a sentence that reports a change. Other
+disagreements, such as two places for one item, are seen only when the reply
+reports them.
+
+These word comparisons only add a warning. They never admit a passage, choose
+between two statements or decide that one is right.
+
+#### Spoilers
+
+Where the player has not allowed spoilers, a section that shares no word with
+the question is offered only where it states a limit, a change, an amount or an
+instruction, or where its heading announces a warning. No other text of it reaches
+a model. Inside a related section of a
+guide, a sentence that nothing explains is printed as `(…)` unless the reply
+names it in `keep`: it shares no word with the question and states no limit,
+change, amount or instruction. No rule about wording can tell which of these
+give the story away, so the model decides, and a reply that names none leaves
+gaps instead of spoilers. Any other sentence is always printed, also when it
+gives something away. An explicit limit keeps the strict route, which filters
+single sentences. "Do not tell me anything about the story" is such a limit, and
+"I don't mind spoilers" is a permission. Build and meta pages have no such list.
+
+A section whose heading names another platform than the asked one, or another
+registered game, is not read.
+
+#### Sources and outcome
+
+The answer lists the sources it cites, numbered in the order of the answer, and
+after them the official pages that prove a release. Where a notice names the
+sources by number, all of them keep their numbers.
+The hybrid result is `ACCEPTED_EVIDENCE` or, when partial,
+`ACCEPTED_PARTIAL_EVIDENCE` with `coverageSatisfied: false` and the open parts in
+`missingCoverage`. When the reply finds no part answered, nothing is delivered
+and the workflow reports `QUESTION_COVERAGE_INSUFFICIENT` with those parts. The
+`gaming.hybrid.handoff` log event separates the two cases: `reading` is
+`answered`, `nothing_stated` or `not_used`.
+
+A reading fills the existing evidence budget
+(`ARCANOS_GAMING_WEB_CONTEXT_CHARS`, 5,000 characters by default) with whole
+records: the best one of every source, then others that share as much with the
+question, then their neighbours. The tail of a long page can stay unread, and
+the answer then says so.
+
+#### Limits of this path
+
+- The answer is source text, also for builds. ARCANOS adds no recommendation of
+  its own to a grounded answer. It can only say which of the named options no
+  passage names. Own advice belongs to conversational answers.
+- Two-column property tables are read only where the first cell of each row is
+  marked as its header. Info boxes in an `aside` element are not extracted.
+- Whether a chosen passage answers the question is the model's judgement. The
+  backend guarantees that the text is acquired, whole, attributed and cited. A
+  model that chooses carelessly produces a long or unfocused answer, not an
+  invented one.
+- The provider-free suites simulate the final stage. How well a real model
+  chooses needs the separately authorized live acceptance.
+
 ### Selecting acquired passages for ordinary guide questions
+
+The direct `guide` route, "What is X?" questions and players with a spoiler
+limit are answered from the general claims catalog described here.
 
 An ordinary grounded guide question is answered with the source's own words.
 After identity, applicability, coverage and CLEAR, the backend builds a
@@ -304,8 +453,9 @@ would exceed its size limit. Guide prose is then checked sentence by sentence
 against the cited evidence, and every assessment must accept it. The direct route also checks typed
 requests when a provider sends conventional prose instead of structured
 citations. Direct and hybrid v1 build and meta recommendations must pass
-the factual check in the pipeline. Hybrid v2 checks them at final delivery
-against the same selected sources. A citation cannot authorize an
+the factual check in the pipeline. Hybrid v2 checks build and meta prose that
+was not read from pages at final delivery, sentence by sentence, against the
+same selected sources. A citation cannot authorize an
 unassessed statement. Patch notes alone cannot establish strategy.
 A reworded build answer that the check cannot match to a selected sentence
 is therefore withheld. Named overviews, typed relationships,
@@ -983,7 +1133,9 @@ policy does not equate chapter/chunk order with progression or apply speculative
 hard progression exclusions.
 
 Conservative spoiler modes select relevant evidence units and omit optional
-prose titles/headings from provider and public source presentation. Full mode
+prose titles/headings from provider and public source presentation. A
+[reading](#reading-accepted-pages-whole) prints the headings above a quoted passage
+when the player has set no limit, because a value can lose its owner without them. Full mode
 can forward sanitized, bounded headings; metadata overhead counts against the
 context budget. Internal evidence retains source ID, revision ID, record ID,
 public URL, ordinal/offsets, and sanitized headings where available. Several

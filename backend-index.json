@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-28T08:44:18.338Z",
+  "generatedAt": "2026-12-28T19:31:53.341Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -2045,6 +2045,9 @@
           "relativePath": "src/services/gamingModes.ts"
         },
         {
+          "relativePath": "src/services/gamingPageStructure.ts"
+        },
+        {
           "relativePath": "src/services/gamingPatchSelection.ts"
         },
         {
@@ -2055,6 +2058,9 @@
         },
         {
           "relativePath": "src/services/gamingPublicDispatcher.ts"
+        },
+        {
+          "relativePath": "src/services/gamingReadingSelection.ts"
         },
         {
           "relativePath": "src/services/gamingSourceAccessAuth.ts"
@@ -3018,6 +3024,12 @@
         },
         {
           "relativePath": "src/shared/gaming/gamingQuestionFreshnessPolicy.ts"
+        },
+        {
+          "relativePath": "src/shared/gaming/gamingReadingPassages.ts"
+        },
+        {
+          "relativePath": "src/shared/gaming/gamingReadingQuestion.ts"
         },
         {
           "relativePath": "src/shared/gaming/gamingRecoveryResponse.ts"
@@ -5059,6 +5071,9 @@
           "relativePath": "tests/gaming-mixed-candidate-failures.test.ts"
         },
         {
+          "relativePath": "tests/gaming-model-knowledge.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-natural-overview.test.ts"
         },
         {
@@ -5156,6 +5171,15 @@
         },
         {
           "relativePath": "tests/gaming-rag-local-fetch.integration.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-reading-passages.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-reading-selection.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-reading-workflow.integration.test.ts"
         },
         {
           "relativePath": "tests/gaming-request-factual-clauses.test.ts"

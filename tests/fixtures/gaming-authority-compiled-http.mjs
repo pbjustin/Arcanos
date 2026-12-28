@@ -118,16 +118,21 @@ if (!readMode) {
         assert.ok(presentationApplied, 'The final provider request must carry the server-owned presentation policy.');
         lane = 'gaming-presentation-final';
         // The final stage of a guide question has no prose channel. Select the
-        // acquired route from the catalog this request offered, or fail.
-        assert.equal(schemaName, 'gaming_evidence_claims_v1', 'The final stage must ask for an evidence selection.');
+        // acquired route from the catalog this request offered, or fail. A direct
+        // request selects claims. A hybrid request reads its accepted pages.
+        const reading = schemaName === 'gaming_reading_selection_v1';
+        assert.ok(reading || schemaName === 'gaming_evidence_claims_v1', 'The final stage must ask for an evidence selection.');
         const lines = requestText.split('\n');
-        const catalogHeading = lines.indexOf('Verified claim evidence:');
+        const catalogHeading = lines.indexOf(reading ? 'Accepted passages:' : 'Verified claim evidence:');
         assert.ok(catalogHeading >= 0, 'The final stage must offer its verified evidence catalog.');
-        const route = JSON.parse(lines[catalogHeading + 1]).filter(entry => entry.text.toLowerCase().includes('rotate the silver telescope'));
+        const route = JSON.parse(lines[catalogHeading + 1]).filter(entry => entry.id && entry.text.toLowerCase().includes('rotate the silver telescope'));
         assert.ok(route.length > 0, 'The offered catalog must contain the acquired route.');
-        text = JSON.stringify({ claims: route.map(({ id, subjectId }) => ({ evidenceId: id, subjectId, relation: 'passage',
-          attribute: '', value: '', unit: '', condition: '' })),
-          ...((body.text?.format?.schema ?? body.response_format?.json_schema?.schema)?.required?.includes('notStated') ? { notStated: [] } : {}) });
+        const { required } = body.text?.format?.schema ?? body.response_format.json_schema.schema;
+        text = JSON.stringify(reading ? { ...Object.fromEntries(required.filter(key => key.startsWith('part_'))
+          .map(part => [part, { evidenceIds: route.map(({ id }) => id), answered: 'fully' }])), disagreeing: [],
+          ...(required.includes('keep') ? { keep: [] } : {}) }
+          : { claims: route.map(({ id, subjectId }) => ({ evidenceId: id, subjectId, relation: 'passage',
+            attribute: '', value: '', unit: '', condition: '' })), ...(required.includes('notStated') ? { notStated: [] } : {}) });
       }
       providerRequests.push({ path: req.url, model: body.model, schemaName, lane,
         ...(grounded ? { selectedEvidenceReceived: true } : {}), ...(presentationApplied ? { presentationApplied } : {}) });
@@ -623,7 +628,8 @@ try {
     check('no unauthorized network attempted', () => assert.equal(blockedNetwork, 0));
     check('real structured reasoning reached provider transport', () => assert.ok(providerRequests.some(item => item.lane === 'structured-reasoning')));
     check('presentation policy reached both final provider requests', () => {
-      assert.equal(providerRequests.filter(item => item.lane === 'gaming-presentation-final' && item.presentationApplied).length, 2);
+      assert.deepEqual(providerRequests.filter(item => item.lane === 'gaming-presentation-final' && item.presentationApplied)
+        .map(item => item.schemaName), ['gaming_reading_selection_v1', 'gaming_evidence_claims_v1']);
     });
     check('every grounded generation request received selected evidence', () => {
       const groundedRequests = providerRequests.filter(item => item.lane === 'structured-reasoning' || item.model === process.env.FINETUNED_MODEL_ID);

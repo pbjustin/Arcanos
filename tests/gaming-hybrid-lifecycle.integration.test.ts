@@ -6,8 +6,7 @@ import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js
 import express from 'express';
 import request from 'supertest';
 import { GamingResolvedSourceHarness } from './testUtils/gamingResolvedSourceHarness.js';
-import { deliverDraftedGamingAnswer, gamingPassageClaim, readOfferedGamingPassages,
-  type GamingEvidenceClaim, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
+import { deliverDraftedGamingAnswer, gamingPassageClaim, nominateGamingPassages, readOfferedGamingPassages, type GamingEvidenceClaim, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import { createGamingLifecycleDrain } from './testUtils/gamingLifecycleDrain.js';
 import { gamingClearHash } from '../src/shared/gaming/gamingClearPolicy.js';
 import type { GamingHybridResult } from '../src/services/gamingHybridKnowledge.js';
@@ -36,7 +35,8 @@ function draftedAnswer(providerRequest: any, draft: string) {
  * closed evidence contract. A rejected selection throws, as it does inside Trinity. */
 function selectedAnswer(providerRequest: any, select: (catalog: OfferedGamingPassage[]) => GamingEvidenceClaim[]) {
   const contract = providerRequest.context.runOptions.gamingEvidenceClaims;
-  return presentationResult(contract.render(JSON.stringify({ claims: select(readOfferedGamingPassages(contract.sourceCatalog)) })));
+  const catalog = readOfferedGamingPassages(contract.sourceCatalog);
+  return presentationResult(contract.render(nominateGamingPassages(catalog, select(catalog))));
 }
 const jobs = new Map<string, any>();
 const operations = new Map<string, any>();
@@ -524,7 +524,9 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(result).toMatchObject({ status: 200, body: { state: 'answer_ready', nextAction: 'answer',
       freshnessStatus: fixture.status, evidenceSelected: true, coverageSatisfied: true } });
     expect(result.body.answer?.response).toContain('Current patch compatibility could not be verified');
-    expect(result.body.answer?.response).toContain('[Source 1]');
+    // The server prints the acquired guide text with its own source number. The draft's marker has no channel.
+    expect(result.body.answer?.response).toContain(`${guide} [1]`);
+    expect(result.body.answer?.response).not.toContain('[Source 1]');
     if (fixture.labels) expect(result.body.qualification).toContain('Guide publication date: 2025-01-01');
     expect(result.body.answer?.sources.map(source => source.url)).toEqual([guideUrl]);
     expect(result.body.effectivePatch).toBeUndefined();

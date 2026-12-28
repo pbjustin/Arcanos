@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { GAMING_CLEAR_DIMENSIONS } from '../src/shared/gaming/gamingClearPolicy.js';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { deliverDraftedGamingAnswer } from './testUtils/gamingEvidenceSelectionModel.js';
 
 const fetch = jest.fn();
 const trinity = jest.fn();
@@ -50,7 +51,7 @@ beforeEach(() => {
     }) } }] };
   });
   trinity.mockImplementation(async (request: any) => {
-    const result = `${prose} [Source 1]`;
+    const result = deliverDraftedGamingAnswer(request.context.runOptions, `${prose} [Source 1]`);
     return { result, gamingPresentationPolicy: request.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
   });
 });
@@ -83,7 +84,7 @@ describe('acquired generic Samurai topic identity', () => {
       expectedRevision: initial.body.revision, idempotencyKey: 'generic-topic-guide', candidates: input.candidates }, context);
     expect(answer).toMatchObject({ status: 200, body: { state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true } });
     expect(answer.body.answer!.response).toContain('Current patch compatibility could not be verified.');
-    expect(answer.body.answer!.response).toContain(prose);
+    expect(answer.body.answer!.response).toContain(`${prose} [1]`);
     expect(answer.body.answer!.sources.map(source => source.url)).toEqual([url]);
     expect(trinity).toHaveBeenCalledTimes(1); expect(audit).not.toHaveBeenCalled();
     expect(ingest).not.toHaveBeenCalled();

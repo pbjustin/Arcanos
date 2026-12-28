@@ -256,10 +256,11 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
               revisionsAdvanced &&= typeof prior.revision === 'number' && final.body.revision === prior.revision + 1;
               if (acquisitionCount > 0) {
                 clarification.postAcquisitionCount += 1;
-                const sameIds = (left?: string[], right?: string[]) => Boolean(left?.length && right?.length
-                  && left.length === right.length && left.every(id => right.includes(id)));
-                retainedEvidence &&= sameIds(prior.selectedCandidateIds, final.body.selectedCandidateIds)
-                  && sameIds(prior.selectedEvidenceIds, final.body.selectedEvidenceIds);
+                const keepsIds = (left?: string[], right?: string[]) => Boolean(left?.length && left.every(id => right?.includes(id)));
+                // The final selection can read more of the same accepted pages. It cannot drop or exchange one.
+                retainedEvidence &&= keepsIds(prior.selectedCandidateIds, final.body.selectedCandidateIds)
+                  && keepsIds(final.body.selectedCandidateIds, prior.selectedCandidateIds)
+                  && keepsIds(prior.selectedEvidenceIds, final.body.selectedEvidenceIds);
                 const allowanceFields = ['type', 'round', 'maxRounds', 'recoveryRemaining', 'remainingCandidateUrls', 'remainingTotalAcquisitionMs'] as const;
                 budgetsPreserved &&= clarification.acquisitionCount === acquisitionCount && Boolean(prior.discovery)
                   && (final.body.discovery ? allowanceFields.every(field => prior.discovery?.[field] === final?.body.discovery?.[field])
