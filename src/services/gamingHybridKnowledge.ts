@@ -1081,8 +1081,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       && isGamingBroadOverview(workflow.pipeline, ordinaryCoverage)
       ? ordinaryCoverage : undefined;
     // A refused page can contradict the accepted ones. The answer cannot quote it, but it can say that there is one.
-    const unconfirmedPages = new Set(workflow.candidateDecisions?.filter(({ reasonCodes }) =>
-      reasonCodes.some(code => ['GAME_IDENTITY_UNVERIFIED', 'EDITION_UNVERIFIED'].includes(code))).map(({ url }) => url)).size;
+    // A page that only the backend's own search found was submitted by nobody.
+    const unconfirmedPages = new Set(workflow.candidateDecisions?.filter(({ url, reasonCodes }) => !workflow.backendUrls.has(candidateSubmissionUrl(url ?? ''))
+      && reasonCodes.some(code => ['GAME_IDENTITY_UNVERIFIED', 'EDITION_UNVERIFIED'].includes(code))).map(({ url }) => url)).size;
     const preparedKnowledge = { knowledge: { ...usable, sourceKnown: body.sourceKnown, ...(unconfirmedPages ? { unconfirmedPages } : {}) },
       ...(evidenceClaimCoverage ? { evidenceClaimCoverage } : {}),
       ...(documentedOverviewCoverage ? { documentedOverviewCoverage } : {}),

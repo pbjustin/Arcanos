@@ -71,10 +71,12 @@ function readStatement(text: string): { words: string; names: string; numbers: s
 export interface GamingReadingStatement { text: string; source: number; headings: readonly string[] }
 
 /** Every sentence of a page is compared with every other one, so each is parsed once. */
-const parsed = new WeakMap<GamingReadingStatement, { statement: ReturnType<typeof readStatement>; words: ReadonlySet<string>; topics: readonly string[]; about: readonly string[] }>();
+const parsed = new WeakMap<GamingReadingStatement, { statement: ReturnType<typeof readStatement>; main: ReturnType<typeof readStatement>; words: ReadonlySet<string>; topics: readonly string[]; about: readonly string[] }>();
+// "It takes 100% of its health, so you have to summon a new one." What follows from a statement is not part of it.
+const CONSEQUENCE = /,\s+(?:so|and|but|because|which|while|meaning)\b|;/iu;
 function parse(item: GamingReadingStatement) {
   let known = parsed.get(item);
-  if (!known) parsed.set(item, known = { statement: readStatement(item.text), words: new Set(readStatement([...item.headings, item.text].join(' '))?.words.split(' ')),
+  if (!known) parsed.set(item, known = { statement: readStatement(item.text), main: readStatement(item.text.split(CONSEQUENCE)[0]), words: new Set(readStatement([...item.headings, item.text].join(' '))?.words.split(' ')),
     topics: gamingSourceTopicTerms(item.headings.join(' ')), about: gamingLexicalTokens([item.text, ...item.headings].join(' ')) });
   return known;
 }
@@ -145,17 +147,19 @@ export function gamingStatementsEqual(left: string, right: string): boolean {
  */
 export function gamingChangeOverrides(change: GamingReadingStatement, other: GamingReadingStatement): boolean {
   if (!gamingReportsChange(change.text)) return false;
-  const [now, before] = [statementOf(change), statementOf(other)];
-  if (!now || !before) return false;
-  const [words, said] = [now.words.split(' '), before.words.split(' ')];
-  const [amount] = before.numbers;
-  const replaces = before.numbers.length === 1 && now.numbers.includes(amount) && now.numbers.some(value => value !== amount)
-    && /\b(?:from|to|instead of|rather than|was|were|previously|formerly|used to|no longer)\b|→/iu.test(change.text);
-  const differs = said.length > 2 && (now.negative !== before.negative
-    || before.numbers.length === 1 && now.numbers.length === 1 && now.numbers[0] !== amount);
-  // Comparing the words takes longest and comes last.
-  const shared = replaces || differs ? said.filter(word => words.some(one => gamingSameWord(word, one))).length : 0;
-  return replaces && shared > 0 || differs && shared === said.length;
+  const now = statementOf(change);
+  return now !== undefined && [parse(other).statement, parse(other).main].some(before => {
+    if (!before) return false;
+    const [words, said] = [now.words.split(' '), before.words.split(' ')];
+    const [amount] = before.numbers;
+    const replaces = before.numbers.length === 1 && now.numbers.includes(amount) && now.numbers.some(value => value !== amount)
+      && /\b(?:from|to|instead of|rather than|was|were|previously|formerly|used to|no longer)\b|→/iu.test(change.text);
+    const differs = said.length > 2 && (now.negative !== before.negative
+      || before.numbers.length === 1 && now.numbers.length === 1 && now.numbers[0] !== amount);
+    // Comparing the words takes longest and comes last.
+    const shared = replaces || differs ? said.filter(word => words.some(one => gamingSameWord(word, one))).length : 0;
+    return replaces && shared > 0 || differs && shared === said.length;
+  });
 }
 
 // "Not only the key" and "not before the third week" rule out no key and no week.

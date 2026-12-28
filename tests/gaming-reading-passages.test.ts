@@ -435,6 +435,8 @@ describe('amounts that do not agree', () => {
     ['says the opposite', 'Since the spring update the Ember Ring does not break stuns.', 'The Ember Ring breaks stuns.', true],
     ['names another amount', 'As of patch 1.4 the Tide Flask restores 20 health.', 'The Tide Flask restores 40 health.', true],
     ['gives half of it', 'Wailing Grasp now sacrifices half of the health of the Bone Hound.', 'Wailing Grasp sacrifices 100% of the health of the Bone Hound.', true],
+    ['meets a consequence of the old value', 'Since the game update of July 15, 2026, Wailing Grasp sacrifices 50% of the health of the Bone Hound, and the hound survives.',
+      'Wailing Grasp sacrifices 100% of the health of the Bone Hound, so you have to summon a new one.', true],
     ['has a date in the middle', 'Since the July 15, 2026 update Wailing Grasp sacrifices 50% of the health of the Bone Hound.', 'Wailing Grasp sacrifices 100% of the health of the Bone Hound.', true],
     ['changes something else', 'The cooldown was changed from 2 to 3 seconds.', 'The ring has 2 slots.', false],
     ['reports no change', 'In the arena the Ember Ring does not break stuns.', 'The Ember Ring breaks stuns.', false],

@@ -204,6 +204,27 @@ describe('Tavily names pages, and only an acquired page can answer', () => {
       expect(body.discovery?.recoveryRemaining ?? 0).toBe(0);
     });
 
+    it('says only of a page that the frontend named that it was not used', async () => {
+      const unclear = { url: 'https://third.example.org/copper-gate', title: 'Copper gate', text: 'Open the copper gate by turning the bronze wheel four times. The wheel is heavy.' };
+      pages = [gate, handle, unclear];
+      tavily = () => ({ results: [result(gate, `${game} copper gate.`), result(unclear, `${game} copper gate.`)] });
+      open = 'brass handle';
+      const found = await ask(question);
+      expect(found.body.candidates!.flatMap(item => item.reasonCodes)).toContain('GAME_IDENTITY_UNVERIFIED');
+      expect(found.body.reason).toBe('ACCEPTED_PARTIAL_EVIDENCE');
+      expect(JSON.stringify(found.body)).not.toContain('was not used');
+      // The strict contract prints nothing but its facts, so the notice stands beside the answer.
+      clearGamingDiscoveryCache();
+      tavily = () => ({ results: [] });
+      open = undefined;
+      const workflow = start(); const first = await ask('How do I open the copper gate? No spoilers please.', { idempotencyKey: 'tavily-strict-idempotency-key' }, workflow);
+      const { body } = await submit(workflow, first, [gate.url, unclear.url]);
+      expect(body.state).toBe('answer_ready');
+      expect(body.answer!.response).toContain('bronze wheel twice');
+      expect(body.answer!.response).not.toContain('was not used');
+      expect(body.qualification).toContain('Another submitted page was not used, because ARCANOS could not confirm that it is about this game and edition.');
+    });
+
     it('takes no page while it reads, and stays open', async () => {
       open = 'the';
       const workflow = start();
