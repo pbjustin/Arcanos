@@ -437,6 +437,8 @@ describe('amounts that do not agree', () => {
     ['gives half of it', 'Wailing Grasp now sacrifices half of the health of the Bone Hound.', 'Wailing Grasp sacrifices 100% of the health of the Bone Hound.', true],
     ['meets a consequence of the old value', 'Since the game update of July 15, 2026, Wailing Grasp sacrifices 50% of the health of the Bone Hound, and the hound survives.',
       'Wailing Grasp sacrifices 100% of the health of the Bone Hound, so you have to summon a new one.', true],
+    ['meets a limit of the old value', 'Since patch 2.1 the Amber Lamp costs 60 shells at the harbour.', 'The Amber Lamp costs 40 shells, but only at the mill.', false],
+    ['meets a condition of the old value', 'Since patch 2.1 the Amber Lamp costs 60 shells at the harbour.', 'The Amber Lamp costs 40 shells, so long as the mill stands.', false],
     ['has a date in the middle', 'Since the July 15, 2026 update Wailing Grasp sacrifices 50% of the health of the Bone Hound.', 'Wailing Grasp sacrifices 100% of the health of the Bone Hound.', true],
     ['changes something else', 'The cooldown was changed from 2 to 3 seconds.', 'The ring has 2 slots.', false],
     ['reports no change', 'In the arena the Ember Ring does not break stuns.', 'The Ember Ring breaks stuns.', false],

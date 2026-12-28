@@ -73,7 +73,8 @@ export interface GamingReadingStatement { text: string; source: number; headings
 /** Every sentence of a page is compared with every other one, so each is parsed once. */
 const parsed = new WeakMap<GamingReadingStatement, { statement: ReturnType<typeof readStatement>; main: ReturnType<typeof readStatement>; words: ReadonlySet<string>; topics: readonly string[]; about: readonly string[] }>();
 // "It takes 100% of its health, so you have to summon a new one." What follows from a statement is not part of it.
-const CONSEQUENCE = /,\s+(?:so|and|but|because|which|while|meaning)\b|;/iu;
+// "It costs 40 shells, but only at the mill" goes on with a limit, which is.
+const CONSEQUENCE = /,\s+(?:so(?!\s+(?:long|far)\b)|because|meaning|which means)\b/iu;
 function parse(item: GamingReadingStatement) {
   let known = parsed.get(item);
   if (!known) parsed.set(item, known = { statement: readStatement(item.text), main: readStatement(item.text.split(CONSEQUENCE)[0]), words: new Set(readStatement([...item.headings, item.text].join(' '))?.words.split(' ')),
