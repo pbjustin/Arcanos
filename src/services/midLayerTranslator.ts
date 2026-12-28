@@ -98,12 +98,7 @@ const PREAMBLE_PATTERNS: RegExp[] = [
 const BASED_ON_PREAMBLE = new RegExp('^[Bb]ased on (?:the|your) (?:(?:supplied|provided) )?(?:report|numbers|data)' + LEAD_END, 'u');
 // Literal phrases can contain words that the prose formatter would contract or remove.
 const LITERAL_CONTENT = /^[ \t]*(?:`{3,}|~{3,})|["“][^"”\n]+["”]|(?:^|[\s(])['‘][^'’\n]+['’]|`[^`\n]+`|(\*{1,2}|_{1,2})[^\n*_]+\1/mu;
-const LIST_LABEL = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+[^:\r\n]+:[ \t]/mu;
-
-// Marker offsets must still point into the original text. A heading in a code sample is literal.
-function proseForMarkers(text: string): string {
-  return text.replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*\r?$/gmu, block => ' '.repeat(block.length));
-}
+const LIST_OR_LABEL = /^[ \t]*(?:(?:[-*+•]|\d+[.)])[ \t]+|[\p{L}\p{N}'’ -]+:[ \t])/mu;
 
 // Intent detection keywords
 const INTENT_KEYWORDS: Record<Intent, RegExp[]> = {
@@ -149,7 +144,9 @@ export class MidLayerTranslator {
     }
 
     // Keep literal wording and code intact even when the user's intent was prose.
-    if (preserveCoreResponse || resolvedIntent === 'code' || LITERAL_CONTENT.test(text) || LIST_LABEL.test(text)) return text;
+    if (preserveCoreResponse || resolvedIntent === 'code' || LITERAL_CONTENT.test(text)) return text;
+    text = text.replace(/^certainly!\s+(?=\S)/iu, '');
+    if (LIST_OR_LABEL.test(text)) return text;
 
     // Step 6: Humanize contractions
     text = this.humanize(text);
@@ -161,10 +158,6 @@ export class MidLayerTranslator {
   /** Inspect internal artifacts without applying preamble or presentation edits. */
   static hasCoreSystemArtifacts(text: string): boolean {
     return this.stripSystemContent(text, true) !== text.trim();
-  }
-
-  private static stripSystemContent(text: string, preserveCoreResponse: boolean): string {
-    return this.removeSystemLines(this.cutSystemTail(this.extractHumanContent(text)), preserveCoreResponse);
   }
 
   /**
@@ -212,42 +205,14 @@ export class MidLayerTranslator {
   }
 
   /**
-   * If known human-content markers exist, take content after them.
-   */
-  private static extractHumanContent(raw: string): string {
-    const prose = proseForMarkers(raw);
-    for (const marker of HUMAN_CONTENT_MARKERS) {
-      const idx = prose.indexOf(marker);
-      if (idx !== -1) {
-        return raw.substring(idx + marker.length).trim();
-      }
-    }
-    return raw;
-  }
-
-  /**
-   * Cut everything after system tail markers (audit summaries, compliance blocks).
-   */
-  private static cutSystemTail(text: string): string {
-    const prose = proseForMarkers(text);
-    let result = text;
-    for (const marker of SYSTEM_TAIL_MARKERS) {
-      const idx = prose.indexOf(marker);
-      if (idx !== -1) {
-        result = result.substring(0, idx);
-      }
-    }
-    return result.trim();
-  }
-
-  /**
    * Line-by-line filtering: remove lines that contain system indicators
    * or match structural patterns. Preserves code blocks untouched.
    */
-  private static removeSystemLines(text: string, preserveCoreResponse: boolean): string {
+  private static stripSystemContent(text: string, preserveCoreResponse: boolean): string {
     const lines = text.split('\n');
     const kept: string[] = [];
     let fence: string | undefined;
+    let foundAnswer = false;
 
     for (const line of lines) {
       // Preserve code blocks entirely
@@ -261,6 +226,13 @@ export class MidLayerTranslator {
 
       // Check if this line is a system artifact
       const trimmed = line.trim();
+      // Only headings outside a fence delimit content. Quoted examples are part of the answer.
+      if (SYSTEM_TAIL_MARKERS.some(marker => trimmed.startsWith(marker))) break;
+      if (!foundAnswer && HUMAN_CONTENT_MARKERS.includes(trimmed)) {
+        kept.length = 0;
+        foundAnswer = true;
+        continue;
+      }
       if (!trimmed) {
         kept.push(line);
         continue;
@@ -317,7 +289,7 @@ export class MidLayerTranslator {
       .replace(/\bthey are\b/g, "they're")
       // Remove a filler with its punctuation, and only where its sentence goes on.
       .replace(
-        /^certainly!\s+|\b(?:certainly|it is important to note that|in conclusion|as an ai|as a language model)\b,?(?=[^.!?\n\p{L}\p{N}]*[\p{L}\p{N}])/gimu,
+        /\b(?:certainly|it is important to note that|in conclusion|as an ai|as a language model)\b,?(?=[^.!?\n\p{L}\p{N}]*[\p{L}\p{N}])/gimu,
         ''
       )
       // Close gaps within prose, preserving Markdown indentation and hard breaks.

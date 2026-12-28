@@ -302,6 +302,8 @@ adjusts tone. It treats introductory wording conservatively.
 - A removable lead such as `Here is your plan:` names a recognized format
   and ends on the same line. A name, a recommendation or an ambiguous lead
   stays, even in lowercase. Core keeps attribution to supplied evidence.
+  The formatter leaves list items and standalone labels intact. A quoted
+  heading or a heading inside fenced code cannot delimit the answer.
 - Paragraphs, list indentation, Markdown line breaks and fenced code retain
   their spacing. Only a bare greeting triggers shortening. A request as short
   as `Hi, summarize?` gets a full answer.
