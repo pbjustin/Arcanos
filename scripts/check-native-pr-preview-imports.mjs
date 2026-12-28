@@ -1008,7 +1008,7 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ['src/shared/gaming/gamingSourceAcquisitionPreviewFixture.ts', '1c943c7e72b7919ca99db84126517518898e414f1117873eb903f56cb52614a4'],
   ['src/shared/gaming/gamingClearPreviewFixture.ts', '22fb0d74db10914e6098db13668d3763a5fbd44cd9410f61e4ccda3603e2f302'],
   ['src/shared/gaming/gamingClearPolicy.ts', '4942e39334384d4b01308a40ae5500a3a2c402923a7345f9fd2eba603127b8de'],
-  ['src/shared/gaming/gamingClearSource.ts', 'af3ef616ac94c856707623601503c5cdf0002544b449de3330f7177212535699'],
+  ['src/shared/gaming/gamingClearSource.ts', '572a992d50d3611145125c320b01dc6092d4efdd4c8b16a6fbd20b80986ecbe1'],
   ['src/shared/gaming/gamingMaterialClaims.ts', '5535c315de837ab9c64ad0aafd5c85ee236729a4e3a7fd7fe7bd1359c0653621'],
   ['src/shared/gaming/gamingClearEvidence.ts', '71ec9cc58bd0eae7dd95b096cb43da86219951c03581ef5b4a21fb491022169f'],
   ['src/shared/gaming/gamingClearAnswerBinding.ts', '2f6d1353e2643ae471705f182415521b1a6548ca484c3e684d4920910f3d0f75'],

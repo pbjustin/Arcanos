@@ -1798,6 +1798,21 @@ anchors can establish identity without requiring a particular guide-title shape;
 a frontend label or a source's `Game:` label alone cannot establish identity.
 Broad franchise overlap and explicit incompatible editions remain blocked.
 
+A page can also introduce itself in its own words, such as "Ventures Guide - Star
+Wars: The Old Republic" or "Tide Flask | Lantern Hollow Wiki". It counts as a page
+about the requested game when all of these hold:
+
+- Its title or first heading gives the exact name as the owner, not beside another
+  game, not as a comparison and not inside a longer title such as a sequel.
+- Its opening uses the name again as a full part of a plain statement. A heading of
+  the form "Frost Oil in X" is enough by itself.
+- Neither of them claims another owner, a mod, a film or another medium.
+
+Such a page (`ACQUIRED_INTRODUCTION_IDENTITY`) can answer a request. It is never
+stored and never becomes an authority. These rules cannot see that a page only shares
+the game's name, for example a kitchen recipe for a dish of the game. The final stage
+is told not to choose such text, and nothing else holds it back.
+
 Game identity and topic coverage are evaluated independently. Acquired game
 anchors can verify Elden Ring even when a guide does not cover Samurai advice;
 that guide fails with `QUESTION_COVERAGE_INSUFFICIENT`, not

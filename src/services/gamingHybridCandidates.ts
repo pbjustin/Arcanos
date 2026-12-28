@@ -391,7 +391,8 @@ export async function evaluateGamingHybridCandidates(
       identityDiagnostic = acquiredIdentity.diagnostic;
       const requiresArticleScope = acquiredIdentity.reasonCodes.includes('ACQUIRED_ARTICLE_SCOPE_IDENTITY');
       // Passage-scoped corroboration does not attest the complete article for ingestion or publisher authority.
-      if (requiresArticleScope) policy = { ...policy, durableAllowed: false, autoStoreAllowed: false };
+      if (requiresArticleScope || acquiredIdentity.reasonCodes.includes('ACQUIRED_INTRODUCTION_IDENTITY'))
+        policy = { ...policy, durableAllowed: false, autoStoreAllowed: false };
       // Storage-only artifacts are kept outside the accepted evidence collection.
       // They share acquisition, owner, TTL, hash and source-use controls, while
       // explicit consent is checked again by the ingestion operation.

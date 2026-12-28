@@ -285,6 +285,111 @@ export function gamingClearGuideTopicCoverageText(text: string, game?: string): 
   }).join('\n');
 }
 
+/** Another product or medium can carry a game's name in its own title or introduction. */
+const DERIVED_WORK = /\b(?:mods?|modded|fan[\s-]+(?:game|made)|unofficial|expansion|dlc|sequel|prequel|remaster(?:ed)?|remake|spin[\s-]?off|alternatives?)\b/iu;
+const OTHER_MEDIUM = /\b(?:review|novel|book|film|movie|comic|soundtrack|(?:board|card|tabletop)\s+game)\b/iu;
+const SEQUEL_NUMERALS = [['2', 'II'], ['3', 'III'], ['4', 'IV'], ['5', 'V'], ['6', 'VI'], ['7', 'VII'], ['8', 'VIII'], ['9', 'IX'], ['10', 'X']];
+
+/** One pattern for the spellings of a name: either numeral, either apostrophe, with or without the subtitle's colon. */
+function gamingNamePattern(names: readonly string[]): string {
+  const spellings = names.flatMap(name => [name, name.replace(/(?<=\s)(?:\d+|[IVX]+)$/u, number =>
+    SEQUEL_NUMERALS.find(pair => pair.includes(number))?.find(other => other !== number) ?? number)]);
+  return `(?<![\\p{L}\\p{N}])(?:${[...new Set(spellings)].sort((left, right) => right.length - left.length).map(name =>
+    gamingRegistryLiteralPattern(name).replace(/['’]/gu, "['’]").replace(/:?\[\\s-\]\+/gu, ':?[\\s-]+')).join('|')})(?![\\p{L}\\p{N}])`;
+}
+
+/** A clause that compares or contrasts a name does not say whose page this is. Unless only that is asked for, neither
+ * does one that denies the name, asks about it or carries something over to it. */
+function isBorrowedGameMention(text: string, start: number, end = start, contrastOnly = false): boolean {
+  const sentence = text.slice(Math.max(0, start - IDENTITY_SCOPE_SCAN_LIMITS.prefixChars), start).split(/[.!?]\s|\n/u).at(-1)!;
+  const clause = sentence.split(/[,;:]\s/u).at(-1)!;
+  const rest = text.slice(end, end + IDENTITY_SCOPE_SCAN_LIMITS.prefixChars).split(/[.!?,;:](?:\s|$)|\n/u, 1)[0];
+  return /\b(?:comparison|contrast)\b/iu.test(sentence) || /\b(?:unlike|than|versus|vs|compared|similar(?:ly)?|instead|rather)\b|\b(?:like|from|as)\s+(?:in\s+)?$/iu.test(clause)
+    || !contrastOnly && (/\b(?:same|also|asked)\b|\b(?:not|never|\p{L}+n['’]t)(?:\s+\S+){0,2}\s+$/iu.test(clause) || /\s(?:too|as\s+well|likewise)\s*$/iu.test(rest));
+}
+
+/** A title that measures something against the name, or joins it with another one ("A and B"), leaves the owner open. */
+function sharesGamingTitle(value: string, name: string): boolean {
+  return new RegExp(`(?:\\b(?:and|or|like|vs\\.?|versus|similar\\s+to|compared\\s+(?:to|with))|&)\\s+(?:in\\s+)?${name}`
+    + `|${name}\\s*(?:\\b(?:and|or|vs|versus)\\b|&)|\\b(?:unlike|than|beats)\\b[^|\\n]*${name}`, 'iu').test(value);
+}
+
+/** The flat view joins a heading to the paragraph below it. Keep that line break where the join would change the heading's
+ * last words: the game's name would grow into a longer title, "compared" would make the next sentence a contrast. */
+function closeGamingHeadings(text: string, blocks: string, headings: readonly string[], name: string): string {
+  for (const heading of headings.filter(value => new RegExp(`(?:\\b(?:compared|comparison)|${name})$`, 'iu').test(value))) {
+    const start = `\n${blocks}`.indexOf(`\n${heading}\n`), end = start + heading.length;
+    if (start >= 0) text = `${text.slice(0, end)}\n${text.slice(end + 1)}`;
+  }
+  return text;
+}
+
+/**
+ * Read how a page introduces itself. It is the requested game's page when its own title or first heading gives that name
+ * as the owner, its opening prose uses the exact name again as a full member of a plain statement, and nothing in them
+ * claims another owner.
+ */
+function readGamingPageIntroduction(page: { title: string; heading: string; opening: string; prose: string }, names: readonly string[],
+  matches: (value: string) => boolean, contentWords: (value: string) => string[]) {
+  const { title, heading, opening, prose } = page;
+  const name = gamingNamePattern(names), ordinaryWord = gamingIdentityNeedsExplicitContext(names[0]);
+  const mentions = (value: string) => new RegExp(name, 'iu').test(value), withoutName = (value: string) => value.replace(new RegExp(name, 'giu'), ' ');
+  const partsOf = (value: string) => value.split(/\s*[|•·»()]\s*|\s+[–—-]\s+/u).filter(Boolean);
+  const isLabel = (value = '') => value !== '' && [value, `${value}-guide`].some(label => DOCUMENT_LABEL.test(normalizeGamingGameIdentity(label)));
+  const isPlain = (word: string) => new RegExp(`(?<![\\p{L}'’-])${gamingRegistryLiteralPattern(word.toLowerCase().replace(/s$/u, ''))}s?(?!\\p{L})`, 'u').test(prose);
+  const topic = contentWords(heading || title), topical = (value = '') => contentWords(value).some(word => topic.includes(word));
+  // Words after the name are the page's topic when its prose uses them as ordinary words. A subtitle stays a name there.
+  const isTopic = (value: string) => { const words = contentWords(value);
+    return words.length > 0 && words.every(word => topic.includes(word)) && words.filter(isPlain).length * 2 >= words.length
+      && !value.split(/\s+/u).some(word => /^\p{Lu}/u.test(word) && new RegExp(`[^.!?:;\\s][^\\S\\n]+${gamingRegistryLiteralPattern(word)}(?!\\p{L})`, 'u').test(prose)); };
+  const owns = (part: string) => [...part.matchAll(/\s+|$/gu)].some(({ index }) => {
+    const head = part.slice(0, index), tail = part.slice(index).trim();
+    return matches(head.replace(/:$/u, '')) && (!tail || isLabel(tail) || isTopic(tail))
+      || matches(tail) && (/\sin(?:\s+the\s+game)?$/iu.test(head) || isLabel(/(\S+)\s+(?:for|to)$/iu.exec(head)?.[1]));
+  });
+  // "GAME: Name" can be a subtitle, "GAME Wiki: Name" cannot.
+  const owned = !sharesGamingTitle(`${title}\n${heading}`, name) && [title, heading].flatMap(partsOf)
+    .flatMap(part => [part, part.split(/:\s/u, 1)[0]].filter((value, index) => !index || !matches(value)))
+    .some(part => owns(part) || owns(part.replace(/^(?:the\s+)?official\s+|^the\s+/iu, '')));
+  // Names that the opening uses as an owner or a subject. "X in <the requested game>" is a place there, not an owner. The page
+  // can belong to such a name when its topic does, or when it opens with it and neither title nor sentence explains it.
+  const owners = opening.split(/(?<=[.!?])\s+|\n+/u).flatMap((sentence, at) => [...sentence.matchAll(
+    /(?:(?<=^|[,;:]\s+)|(?<=(\p{L}+)\s+(?:in|of)\s+(?:the\s+game\s+)?))(\p{Lu}[\p{L}\p{N}'’-]*(?:\s+(?:(?:of|the)\s+)*[\p{Lu}\p{N}][\p{L}\p{N}'’-]*)*)/gu)]
+    .filter(({ 2: owner, index }) => !new RegExp(`^${name}`, 'iu').test(sentence.slice(index)) && !new RegExp(`\\bin\\s+(?:the\\s+game\\s+)?${name}`, 'iu').test(sentence.slice(index + owner.length)))
+    .map(({ 1: before, 2: owner, index }) => ({ owner, open: before ? topical(before)
+      : !at && !index && /^(?!(?:after|as|at|before|by|for|from|if|in|like|on|unlike|when|while|with)\s)\S+\s/iu.test(owner) && /^\s+\p{Ll}/u.test(sentence.slice(owner.length))
+        && !mentions(sentence) && !`${title}\n${heading}`.includes(owner) })));
+  const claims = (value: string, whole: boolean) => owners.some(({ owner }) => (value.toLowerCase() === owner.toLowerCase() ? whole && !isPlain(owner) : owner.includes(' '))
+    && new RegExp(gamingNamePattern([owner]), 'iu').test(value));
+  // Such a name beside the topic in the title is a second claim, also for a game that no registry knows.
+  const beside = partsOf(title).flatMap(part => mentions(part) ? [] : part.split(/:\s+/u)).filter((part, index, parts) => heading ? !topical(part) : parts.length > 1 && index > 0);
+  const rival = beside.some(part => claims(part, true));
+  const release = [title, heading].flatMap(partsOf).map(part => /^(?:(?:game\s+)?update|patch|version|release)\b\D*(\d+(?:\.\d+)+)?/iu.exec(part)).find(Boolean);
+  // The title gives the full name, so its own initials can stand for it in the text.
+  const initials = names[0].split(/[\s:–—-]+/u).map(word => /^(?:\d+|[IVX]+)$/u.test(word) ? word : word[0]).join('').toUpperCase();
+  const uses = [...opening.matchAll(new RegExp(initials.length > 2 ? `${name}|${gamingNamePattern([initials])}` : name, 'giu'))]
+    .map(({ 0: spelling, index }) => ({ spelling, index, after: opening.slice(index + spelling.length) }));
+  const named = owned && !rival && !owners.some(owner => owner.open)
+    && !DERIVED_WORK.test(withoutName(`${title}\n${heading}\n${opening}`)) && !OTHER_MEDIUM.test(withoutName(`${title}\n${heading}`))
+    // A capital or a whole number after the name makes it a longer title, such as a sequel.
+    && !uses.some(({ after }) => { const next = /^(?:['’]s?)?(?:[^\S\n]*[:–—-]{1,2}[^\S\n]*|[^\S\n]+)(\p{Lu}[\p{L}'’-]*|\d+(?!\.?\d))/u.exec(after)?.[1]; return next && !isLabel(next); })
+    && uses.some(({ spelling, index, after }) => {
+      const before = opening.slice(0, index).split(/[.!?]\s|\n/u).at(-1)!, clause = before.split(/[,;:]\s/u).at(-1)!, rest = after.split(/[.!?](?:\s|$)|\n/u, 1)[0];
+      const noun = /^\s+(\p{L}[\p{L}-]*)/u.exec(after)?.[1], verb = !clause && /^\s+(?!is\b|was\b)\p{Ll}+s\s/u.test(after);
+      const own = /(?:^|\s)(?:this|our)\s+$/iu.test(clause) && (topical(noun) || isLabel(noun)) || /(?:^|\s)the\s+$/iu.test(clause) && /^(?:team|developers?|studio)$/u.test(noun ?? '');
+      if (!/^[\p{Lu}\p{N}]/u.test(spelling) || !own && isLabel(noun) || /\blike\b/iu.test(clause) || /\bsimilar\b/iu.test(rest)
+        || isBorrowedGameMention(opening, index, index + spelling.length)
+        || release && !(release[1] && new RegExp(`(?<![\\d.])${gamingRegistryLiteralPattern(release[1])}(?![\\d-]|\\.\\d)`, 'u').test(before + rest))) return false;
+      const governed = /(?:^|\s)(?:in|of|for|to|about|with|into|across|through(?:out)?|play(?:s|ed|ing)?)\s+(?:the\s+game\s+)?$/iu.test(clause);
+      // An ordinary word is a name only inside a sentence, or as the subject of a statement about the page's topic.
+      if (ordinaryWord) return own || governed || verb && topical(rest.split(/[,;:]\s/u, 1)[0]);
+      // The name must not only modify another noun, as in "our GAME fishing guide", "a good GAME build" or "GAME players".
+      return own || governed || /^['’]s?\s+\p{Ll}/u.test(after) || verb && /^\s+\p{Ll}+\s+(?:an?|the|your?|its?|them|him|her|us|me|\d+|every|each|all|some|many|most|more)\b/u.test(after);
+    });
+  // A closed heading can be the only place that names the game. Its other words must then not be the subject of the opening.
+  return { owned, named, rival, headed: owned && !rival && !claims(withoutName(heading).replace(/\s+in\s*$/iu, ''), false) };
+}
+
 /** Acquired labels are assertions, never independent proof. Complete names preserve edition distinctions. */
 export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDocument, 'text' | 'metadata' | 'publicUrl'> & Partial<Pick<ResolvedGamingDocument, 'evidenceUnits'>>,
   input: Pick<GamingStoredKnowledgeInput, 'game' | 'edition' | 'prompt' | 'mode' | 'requestedVersion'>,
@@ -301,7 +406,8 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
         ...classification } });
   // Identity rules read acquired prose as one run of text, as they did before
   // its block line breaks were kept. Offsets and structured records are unchanged.
-  document = { ...document, text: gamingDocumentFlatProse(document.text, document.evidenceUnits) };
+  const source = document.text;
+  document = { ...document, text: gamingDocumentFlatProse(source, document.evidenceUnits) };
   if (document.text.length > IDENTITY_SCOPE_SCAN_LIMITS.documentChars)
     return result('unknown', 'GAME_IDENTITY_UNVERIFIED', 'gaming.identity.source_scope_scan_incomplete', 'body_scope');
   input = { ...input, edition: resolveGamingRequestEdition(input) };
@@ -342,8 +448,20 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     return result('conflict', 'GAME_MISMATCH', 'gaming.identity.structured_game_conflict', 'structured_field');
   // The acquired title is a signal separate from the body. Only a name it
   // supplies can end before a following adjunct in an acquired body scope.
-  const titledNames = [input.game, ...(registryGame ? [registryGame.name, ...registryGame.aliases] : [])]
+  const gameNames = [input.game, ...(registryGame ? [registryGame.name, ...registryGame.aliases] : [])];
+  const titledNames = gameNames
     .filter(name => !gamingIdentityNeedsExplicitContext(name) && containsIdentity(document.metadata.title ?? '', name));
+  // A narrower requested edition is part of the name that a page has to give.
+  const edition = input.edition && normalizeGamingEditionIdentity(input.edition) !== 'base-game' ? input.edition : undefined;
+  const requestedNames = gameNames.map(name => edition && !containsIdentity(name, edition) ? `${name} ${edition}` : name);
+  const requestedGameMatches = (value: string) => sourceGameMatches(value) && (!edition || containsIdentity(value, edition));
+  // Only an unprojected view shares its offsets with the source and its line breaks.
+  const blocks = gameScoped.status === 'projected' ? document.text : source;
+  const pageHeadings = [document.metadata.title ?? '', ...(document.metadata.headings?.split(/\s+\|\s+/u) ?? [])];
+  const pageNames = pageHeadings.slice(0, 2).join('\n'), requestedName = gamingNamePattern(requestedNames), flat = document.text;
+  if (new RegExp(requestedName, 'iu').test(pageNames) && !sharesGamingTitle(pageNames, requestedName))
+    document = { ...document, text: closeGamingHeadings(flat, blocks, pageHeadings, requestedName) };
+  const headingClosed = document.text !== flat;
   const bodyScopes = acquiredBodySubjects(document.text, titledNames);
   const rawArticleScopeAssertions = document.metadata.articleScopeAssertions;
   const articleScopeAssertionsValid = rawArticleScopeAssertions === undefined
@@ -480,6 +598,12 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     && /\s/u.test(acquiredArticle[acquiredTitle.length] ?? '')
     ? acquiredArticle.slice(acquiredTitle.length) : topicDefinitions;
   const authoredPreview = readGamingAuthoredReleasePreview(previewProse);
+  const introducing = blocks.slice(topicOffset, topicOffset + 8_000).replace(/[^\n]/g, (_unit, offset: number) => topicDefinitions[offset]);
+  const introduction = readGamingPageIntroduction({ title: acquiredTitle ?? '', heading: leadingHeading ?? '', prose: introducing,
+    opening: introducing.slice(0, 800).split('\n\n', 1)[0].split('\n')
+      .filter(line => line.trim() && line !== acquiredTitle && !units.some(unit => unit.text.includes(line))).join('\n').trimStart() },
+  requestedNames, requestedGameMatches, value => buildGamingRetrievalTerms({ game: input.game, mode: input.mode, prompt: value })
+    .requestTerms.map(term => term.replace(/s$/u, '')));
   if (authoredPreview && (!sourceGameMatches(authoredPreview[1]) || authoredPreview[2] && !sourceGameMatches(authoredPreview[2])))
     return result('conflict', 'GAME_MISMATCH', 'gaming.identity.authored_preview_owner_conflict', 'body_scope');
 
@@ -620,7 +744,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   }
   // Every affirmative acquired subject binds; matching titles and earlier
   // requested-game subjects cannot hide a later different gameplay scope.
-  for (const { text: bodySubject, explicitGameScope, namedGameScope, embeddedPredicate } of bodyScopes.subjects) {
+  for (const { text: bodySubject, index, explicitGameScope, namedGameScope, embeddedPredicate } of bodyScopes.subjects) {
     // A primary declaration can name content applicability rather than a new
     // game. Registry-owned expansion names and closed generic edition nouns
     // retain their own conflict category; they never prove the source's game.
@@ -691,6 +815,9 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
         && !isGamingAcquiredTopicTitle(`${qualifier.replace(/-/gu, ' ')} guide`)
         && !acquiredTopicSubject(bodySubject)
         && !embeddedPredicate
+        // The page's own title gives the whole name, so an unquoted lowercase word after it is the rest of the sentence.
+        && !(introduction.owned && !explicitGameScope && !/^in\s+["“'‘`]/iu.test(document.text.slice(index, index + 20))
+          && /^\p{Lu}/u.test(bodySubject) && /^\s+\p{Ll}/u.test(bodySubject.replace(new RegExp(`^${requestedName}`, 'iu'), '')))
         && !/^and-(?:gives|provides|explains|describes)(?:-|$)/u.test(qualifier))
         familyScopeAmbiguous = true;
     }
@@ -789,6 +916,8 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   const primarySubjects = [...acquiredBodySubjects(primaryProse, titledNames).subjects,
     ...(primaryDefinitionScope && primaryDefinitionScope.index < PRIMARY_IDENTITY_SCOPE_CHARS ? [primaryDefinitionScope] : [])];
   const independentBodyScope = primarySubjects.some(subject => sourceGameMatches(subject.text)
+    && (subject.index < topicOffset ? !headingClosed || introduction.headed : introduction.owned || subject.explicitGameScope
+      || !isBorrowedGameMention(primaryProse, subject.index, subject.index, metadataAnchor))
     && (resolveGamingAcquiredIdentity({ sourceGame: subject.text, requestedGame: expected.has(normalizeGamingGameIdentity(subject.text))
       ? subject.text : input.game,
       explicitGameContext: subject.namedGameScope }) === 'IDENTITY_VERIFIED'
@@ -809,12 +938,12 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   // can supply that proof, and all acquired contradictions above still bind.
   const plainNamedBodyScope = !metadata.length && independentBodyScope
     && primarySubjects.some(subject => subject.namedGameScope && sourceGameMatches(subject.text));
-  const acquiredBodyScope = plainNamedBodyScope || !metadataAnchor && (metadata.some(acquiredTopicSubject) || metadata.some(acquiredUnknownTopicTitle)
+  const acquiredBodyScope = plainNamedBodyScope || !metadataAnchor && !introduction.rival && (metadata.some(acquiredTopicSubject) || metadata.some(acquiredUnknownTopicTitle)
     || metadata.some(value => isGamingAcquiredTopicTitle(value) || !detectGamingDocumentGame({ canonicalUrl: '', pageTitle: value }).game)
       && independentBodyScope);
   const ordinaryWordProof = !gamingIdentityNeedsExplicitContext(input.game)
     || primarySubjects.some(subject => subject.namedGameScope && sourceGameMatches(subject.text)) || localRecordAnchor
-    || sourceAliases.has(normalizeGamingComparableIdentity(input.game));
+    || sourceAliases.has(normalizeGamingComparableIdentity(input.game)) || introduction.named;
   const applicability = extractGamingFreshnessMetadata(document, input);
   const currentness = applicability.currentnessMetadata;
   // Reviewed adapters parse independent release/version/platform records from
@@ -838,7 +967,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     && identityProse.slice(0, 2_000).includes(articleLead)
     && hasCorroboratingGuideLead(articleLead, guideTopic, input.game);
   const existingAnchors = metadataAnchor && (proseAnchor || reviewedDeclaredAssociation) || acquiredBodyScope;
-  const anchorsVerified = Boolean((existingAnchors || articleScopeAnchor) && ordinaryWordProof);
+  const anchorsVerified = Boolean((existingAnchors || introduction.named || articleScopeAnchor) && ordinaryWordProof);
   gameIdentityVerified = Boolean(scopeScanComplete && anchorsVerified && !unresolvedOwner
     && !clippedPrimaryHeading && !uncertainArticleGame);
   // A definitive acquired applicability contradiction remains terminal without
@@ -896,7 +1025,9 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
       return result('unknown', 'EDITION_UNVERIFIED', 'gaming.identity.edition_scope_unverified', 'edition_scope');
     }
   }
-  return result('verified', !existingAnchors && articleScopeAnchor ? 'ACQUIRED_ARTICLE_SCOPE_IDENTITY'
+  // An introduction shows whose name a page carries, not that the page is about the game itself.
+  return result('verified', !existingAnchors && introduction.named ? 'ACQUIRED_INTRODUCTION_IDENTITY'
+    : !existingAnchors && articleScopeAnchor ? 'ACQUIRED_ARTICLE_SCOPE_IDENTITY'
     : acquiredBodyScope ? 'ACQUIRED_BODY_SCOPE_IDENTITY' : ordinaryTitle ? 'ACQUIRED_TITLE_AND_PASSAGE_IDENTITY'
       : 'ACQUIRED_METADATA_AND_BODY_IDENTITY', 'gaming.identity.acquired_anchors_verified', 'acquired_anchors');
 }
@@ -950,11 +1081,12 @@ export function gamingClearSourceRole(input: Pick<GamingStoredKnowledgeInput, 'm
 export function assessGamingClearSource(input: GamingStoredKnowledgeInput & { region?: string }, document: ResolvedGamingDocument,
   options: { subjectId: string; subjectHash: string; actorScopeHash: string; sourcePolicy: GamingSourcePolicyAssessment;
     freshness: GamingFreshnessEvidence; now: Date; allowPartialCoverage?: boolean; allowSourceScopedDelivery?: boolean; onIdentityAssessment?: (identity: GamingSourceIdentityAssessment) => void }) {
-  // The source assessment reads the same flat prose view as identity.
+  // The source assessment reads the same flat prose view as identity, which takes its heading line breaks from the source.
+  const acquired = document;
   document = { ...document, text: gamingDocumentFlatProse(document.text, document.evidenceUnits) };
   input = { ...input, edition: resolveGamingRequestEdition(input) };
   const role = gamingClearSourceRole(input, options.sourcePolicy);
-  const identity = assessGamingClearSourceIdentity(document, input, options.sourcePolicy, options.allowPartialCoverage);
+  const identity = assessGamingClearSourceIdentity(acquired, input, options.sourcePolicy, options.allowPartialCoverage);
   options.onIdentityAssessment?.(identity);
   const editionIssue = identity.reasonCodes.every(code => code.startsWith('EDITION_'));
   const gameIdentity = editionIssue ? identity.gameIdentityVerified === true ? 'verified' as const : 'unknown' as const : identity.status;

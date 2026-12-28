@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-28T19:31:53.341Z",
+  "generatedAt": "2026-12-28T19:41:34.566Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -4949,6 +4949,9 @@
         },
         {
           "relativePath": "tests/gaming-hybrid-workflow.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-identity-introductions.test.ts"
         },
         {
           "relativePath": "tests/gaming-independent-article-heading.test.ts"
