@@ -236,7 +236,9 @@ test('cancelling an offline gate stops its descendants before removing the gate 
       clearInterval(waiter);
       clearTimeout(timeout);
     }, 10);
-    fs.writeFileSync(ready, require('node:os').tmpdir());
+    // The parent polls for existence. Publish the marker only once it contains the complete path.
+    fs.writeFileSync(ready + '.tmp', require('node:os').tmpdir());
+    fs.renameSync(ready + '.tmp', ready);
   `;
   f.dependencies.runProcess = (_executable, _args, options) => {
     assert.equal(options.captureJson, true);
