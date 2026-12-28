@@ -273,7 +273,7 @@ test('any profile that names this client can be rehearsed with it, and says what
     const { result, posts } = await converse(t, plan, { mode: 'rehearsal', rehearsal, terminal: false });
     assert.deepEqual([result.completed, states(result), posts.map(row => row.prompt)], [true, expected, fern.fixture.units.map(unit => unit.prompt)], rehearsal);
     if (rehearsal !== 'normal') continue;
-    assert.deepEqual(result.conversation, { suggestions: { state: 'TWO', form: 'LIST', count: 2 }, second: 'USED', plant: 'NAMED', plantInNameOnly: false, sentences: 'ONE' });
+    assert.deepEqual(result.conversation, { suggestions: { state: 'TWO', form: 'LIST', count: 2 }, second: 'USED', plant: 'NAMED', plantInNameOnly: false, sentences: 'ONE', directive: true });
     assert.deepEqual(result.units.map(unit => [unit.answer, unit.messages, unit.exactReply, unit.contextKept]), [[names, 1, true, true], [reminder, 3, true, true]]);
     assert.match(result.session, /^[a-f0-9]{64}$/u);
   }

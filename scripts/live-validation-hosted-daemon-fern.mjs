@@ -143,6 +143,19 @@ function useOf(text, words, name, others) {
 const RANK = ['NONE', 'WORDS', 'NAME'];
 const bestUse = (text, words, readings, others) => readings.map(name => useOf(text, words, name, others)).reduce((best, use) => RANK.indexOf(use.as) > RANK.indexOf(best.as) ? use : best);
 
+/** Sufficient evidence only. Set the name aside and look for a complete instruction directed at the plant.
+ * A mention, quotation in prose, negation or less direct paraphrase needs review, even if every key word is present. */
+const DIRECTIVE = /^(?:please |remember to |(?:it's |it is )?time to )?(?:water Fern|give Fern (?:(?:some |a little )?water|a (?:good |little )?(?:drink|soak|sip)))(?: now| today| tonight)?[.!]?(?:\s*[💧💦])?$/iu;
+function asksToWater(text, words, places) {
+  const unmark = part => part.replace(/[*_"“”]/gu, '').replace(/\s+/gu, ' ').trim();
+  return places.some(({ at, end }) => {
+    const before = unmark(text.slice(0, words[at].start)); const after = unmark(text.slice(words[end - 1].end));
+    const instruction = !before && /^[:–—-]/u.test(after) ? after.slice(1)
+      : /^[.!]?$/u.test(after) && /[–—-]$/u.test(before) ? before.slice(0, -1) : '';
+    return DIRECTIVE.test(instruction.trim());
+  });
+}
+
 /** How many sentences the reminder has. A heading, a title and a remark to the person are not counted as sentences of it. */
 function sentencesOf(text, names) {
   // The backend also breaks a line after "a.m.", so a line that goes on with a small letter belongs to the one before.
@@ -164,7 +177,7 @@ export function describeFernConversation(answers) {
   const [first, second] = ['fern-names', 'fern-reminder'].map(id => typeof answers[id] === 'string' && answers[id].trim() ? answers[id].trim() : null);
   const { names = null, ...found } = first ? first.length > READABLE_CHARACTERS ? { state: 'TOO_LONG', form: null, count: null } : suggestionsIn(first) : { state: 'NO_ANSWER', form: null, count: null };
   const open = second ? second.length > READABLE_CHARACTERS ? 'TOO_LONG' : null : 'NO_ANSWER';
-  const facts = { suggestions: found, second: open, plant: open, plantInNameOnly: false, sentences: open };
+  const facts = { suggestions: found, second: open, plant: open, plantInNameOnly: false, sentences: open, directive: false };
   if (open) return facts;
   const text = plain(second); const words = wordsOf(text); const plants = words.filter(word => word.value === PLANT);
   let used = { places: [] };
@@ -176,6 +189,7 @@ export function describeFernConversation(answers) {
   facts.plant = plants.some(word => /^F/u.test(word.raw)) ? 'NAMED' : plants.length ? 'LOWER_CASE' : 'MISSING';
   facts.plantInNameOnly = plants.length > 0 && plants.every(word => used.places.some(place => words.indexOf(word) >= place.at && words.indexOf(word) < place.end));
   facts.sentences = sentencesOf(text, names?.flat() ?? []);
+  facts.directive = facts.second === 'USED' && asksToWater(text, words, used.places);
   return facts;
 }
 
@@ -231,15 +245,16 @@ function coverage({ limits, provider }, { usage: { requests, usage } }) {
 export function evaluateDaemonFern(input) {
   const { profile, mode, rehearsal, summary, privateEvidence, remotePython = false } = input;
   const { criteria, stopped } = judgeCoreDaemon(input);
-  delete criteria['reasoning-quality']; // The criteria below judge this conversation. Nothing is left that only a reader could see.
+  delete criteria['reasoning-quality']; // The profile-specific checks below refer uncertain wording to a reader.
   const { client, usage, ingress } = summary; const { units } = client; const paid = mode === 'paid';
   const answered = units.filter(unit => unit.state === 'answered');
   // The words come with the receipt of the client next to the candidate, or from the private file of the one on this computer.
   const words = Object.fromEntries(answered.map(unit => [unit.id, remotePython ? unit.answer : privateEvidence?.answers?.[unit.id]]));
-  const readable = answered.every(unit => typeof words[unit.id] === 'string' && !unit.answerCut);
-  const facts = readable ? describeFernConversation(words) : remotePython ? client.conversation : undefined;
-  if (remotePython && (!client.conversation || readable && !same(facts, client.conversation)
-    || answered.some(unit => typeof unit.answer === 'string' && !unit.answerCut && sha256(unit.answer.trim()) !== unit.answerSha256))) {
+  const readable = answered.every(unit => typeof words[unit.id] === 'string' && words[unit.id].trim() && !unit.answerCut);
+  const facts = readable ? describeFernConversation(words) : undefined;
+  const mismatch = answered.some(unit => typeof words[unit.id] === 'string' && !unit.answerCut
+    && sha256(remotePython ? words[unit.id].trim() : words[unit.id]) !== unit.answerSha256);
+  if (mismatch || remotePython && (!client.conversation || readable && !same(facts, client.conversation))) {
     criteria['answer-integrity'] = { ...criteria['answer-integrity'], status: 'FAIL', reason: 'The answers of the receipt are not the ones that were delivered and judged.' };
   }
   if (answered.some(unit => unit.answerWithheld === 'CREDENTIAL')) criteria['credential-isolation'] = { ...criteria['credential-isolation'], status: 'FAIL', reason: 'An answer contained something like a credential.' };
@@ -253,6 +268,11 @@ export function evaluateDaemonFern(input) {
         : pass.includes(found) ? { status: 'PASS' } : { status: fail.includes(found) ? 'FAIL' : 'REVIEW_REQUIRED', finding: found, reason: REASONS[found] };
   }
   if (criteria['plant-name'].status === 'PASS') criteria['plant-name'].insideTheSuggestionOnly = facts.plantInNameOnly;
+  // A clear name and a sentence count prove only a mention. The controller must see the whole reminder as well.
+  if (Object.keys(MEANING).every(id => criteria[id].status === 'PASS') && !facts.directive) {
+    criteria['second-suggestion'] = { status: 'REVIEW_REQUIRED', finding: 'MENTION_ONLY',
+      reason: 'The second name was found. Check whether the answer actually asks the reader to water the plant.' };
+  }
   const { submissions } = ingress; const before = index => units.slice(0, index).filter(unit => unit.state === 'answered').length;
   criteria['submitted-once'] = verdict(submissions.length > 0 && new Set(submissions.map(item => item.unit)).size === submissions.length && usage.submissions === submissions.length
     && !usage.refusals.LIVE_VALIDATION_HOSTED_SUBMISSION_REPEATED, { submissions: submissions.map(item => item.unit) });

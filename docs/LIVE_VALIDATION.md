@@ -672,9 +672,13 @@ corrective run uses `--attempt 2` for both planning and execution.
 The second question makes sense only with the first answer, so it shows whether the
 context was kept. The verdict checks the actual console, the Core route, one clean
 conversation, one submission for each question, complete answers, the plant's name, the
-second name in one sentence, the provider's own records, the ledger and the cleanup. It
-asks for no exact words. What cannot be told with confidence goes to a person as
-`REVIEW_REQUIRED`, and it never becomes a `PASS` by itself.
+second name in one sentence, the provider's own records, the ledger and the cleanup.
+Transport can pass even when the words only mention both names. The controller
+looks for a clear watering instruction outside the title in the delivered answer.
+If it cannot establish that meaning, the second-suggestion check reports
+`MENTION_ONLY` and the answer needs `REVIEW_REQUIRED`. A reader can then assess
+less direct paraphrases. The normal synthetic rehearsal uses an unambiguous
+reminder and runs automatically.
 
 Its limits are two questions, ten provider requests and USD 0.50. The guard reserves the
 highest possible price of every request before it leaves, including reasoning. Both

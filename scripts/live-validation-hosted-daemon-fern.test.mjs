@@ -194,6 +194,41 @@ test('wording alone never decides against a conversation, and never for one', ()
   assert.deepEqual([unclear.status, unclear.criteria['second-suggestion']], ['REVIEW_REQUIRED', { status: 'REVIEW_REQUIRED', finding: 'ORDINARY_WORDS', reason: 'The reminder contains the words of the second name, but perhaps not as a name.' }]);
 });
 
+test('mentioning the right names in a delivered sentence does not establish a watering reminder', () => {
+  for (const native of [false, true]) {
+    const judged = reminder => assess({ native, answers: [LIST, reminder] });
+    for (const reminder of [
+      'I refuse to use Leaf Drink for Fern.', 'Leaf Drink is a nice name for Fern.', "I don't know how to help Fern with Leaf Drink.",
+      'Leaf Drink: I will not water Fern.', 'Leaf Drink: please do not water Fern.', 'Leaf Drink: water Ivy instead of Fern.',
+      'Leaf Drink: “water Fern” has two words.', 'Leaf Drink: water Fern only in your imagination.', 'Leaf Drink: water Fern?',
+      'Time for a Leaf Drink, Fern!', 'Leaf Drink: Fern looks thirsty.', 'Leaf Drink: water Fern. ❌'
+    ]) {
+      const result = judged(reminder);
+      assert.deepEqual(statusOf(result, 'transport', 'routing', 'answer-integrity', 'completeness', 'plant-name', 'one-sentence'), Array(6).fill('PASS'), reminder);
+      assert.deepEqual([result.status, native ? result.nativeWindowsAcceptance : result.linuxPythonAcceptance, result.criteria['second-suggestion'].finding],
+        ['REVIEW_REQUIRED', 'REVIEW_REQUIRED', 'MENTION_ONLY'], reminder);
+    }
+    for (const reminder of ['Leaf Drink: give Fern some water.', 'Leaf Drink — please water Fern now!', 'Remember to water Fern today — Leaf Drink.',
+      '“Leaf Drink: Time to give Fern a drink.”', '**Leaf Drink:** Give Fern a good soak today. 💧']) {
+      assert.equal(judged(reminder).status, 'PASS', reminder);
+    }
+  }
+  const label = assess({ answers: ['1. Quick Sip\n2. Water Fern', 'Water Fern: just a name.'] });
+  assert.equal(label.status, 'REVIEW_REQUIRED', 'the instruction must come from outside the label');
+  assert.notEqual(assess({ mode: 'rehearsal', answers: [LIST, 'Leaf Drink: no water for Fern.'] }).status, 'PASS');
+});
+
+test('the controller cannot infer a reminder from a receipt without the delivered wording', () => {
+  for (const change of [unit => { delete unit.answer; }, unit => { unit.answerCut = true; }]) {
+    assert.equal(assess({}, s => change(s.client.units[1])).status, 'REVIEW_REQUIRED');
+    const inconsistent = assess({}, s => { change(s.client.units[1]); s.client.conversation.second = 'NO_ANSWER'; });
+    assert.equal(inconsistent.status, 'REVIEW_REQUIRED', 'a missing answer cannot turn a mandatory criterion into a skip');
+  }
+  const summary = evidence({ native: true, answers: [LIST, 'Leaf Drink: I refuse to water Fern.'] });
+  const replaced = evaluateDaemonFern({ profile: fern, mode: 'paid', rehearsal: null, summary, privateEvidence: { answers: fern.synthetic.replies.authority.byUnit } });
+  assert.deepEqual([replaced.status, failed(replaced)], ['FAILED', ['answer-integrity']]);
+});
+
 test('each defect of a paid run fails the criterion that it belongs to, and no other', () => {
   const cases = {
     'another module answered': ['routing', s => { s.ingress.jobs[1].module = 'ARCANOS:GAMING'; }],
@@ -429,6 +464,9 @@ test('a whole paid run with a synthetic provider: signed, metered, asked once an
   const good = await conductRun(t, ['Two short options:\n\n1. **Fern Sip**\n2. **Leaf Drink**\n\nBoth fit on one line of a phone notification.', '**Leaf Drink:** Give Fern a good soak today. 💧']);
   assert.deepEqual([good.summary.status, good.summary.failedCriteria, good.summary.realProviderAnswered, good.summary.linuxPythonAcceptance, good.summary.paidProviderRequests], ['PASS', undefined, true, 'PASS', 10], JSON.stringify(good.summary.criteria ?? good.summary.code));
   assert.deepEqual([good.sent.length, good.summary.client.units.map(unit => typeof unit.answer), good.summary.cleanup.status], [8, ['string', 'string'], 'PASS']);
+  const mention = await conductRun(t, [LIST, 'Leaf Drink is a nice name for Fern.']);
+  assert.deepEqual([mention.summary.status, ...statusOf(mention.summary, 'transport', 'interactive-cli', 'ledger-reconciliation', 'second-suggestion'),
+    mention.sent.length, mention.summary.usage.submissions, mention.summary.cleanup.status], ['REVIEW_REQUIRED', 'PASS', 'PASS', 'PASS', 'REVIEW_REQUIRED', 8, 2, 'PASS']);
   const first = await conductRun(t, [LIST, 'Fern Sip: Fern needs some water.']);
   assert.deepEqual([first.summary.status, first.summary.failedCriteria], ['FAILED', ['second-suggestion']]);
   const refused = await conductRun(t, [LIST, { refusal: "I'm sorry, but I can't help with that." }]);
