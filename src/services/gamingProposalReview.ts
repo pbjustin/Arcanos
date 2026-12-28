@@ -20,15 +20,17 @@ const MAX_ITEM_CHARS = 300;
 export function readGamingProposal(draft: string): GamingProposal {
   const text = draft.slice(0, MAX_DRAFT_CHARS).normalize('NFKC').replace(/\[([^\]\r\n]{1,200})\]\([^)\s]{1,2000}\)/gu, '$1')
     .replace(/\[\d+(?:\s*,\s*\d+)*\]|https?:\/\/\S+/gu, ' ').replace(/[*_`#>|<{}\\[\]]/gu, ' ');
-  const statements = text.split(/\r?\n/u).flatMap(line => {
+  const sentences = text.split(/\r?\n/u).flatMap(line => {
     const entry = line.replace(/^\s*(?:[-•+]|\d{1,2}[.)])\s+/u, '').replace(/\s+/gu, ' ').trim();
     // A line that announces others states nothing itself.
     return /[:：]$/u.test(entry) ? [] : gamingReadingSentences(entry);
-  }).filter(sentence => gamingSourceTopicTerms(sentence).length > 1);
+  }).filter(sentence => gamingSourceTopicTerms(sentence).length > 0);
+  // A sentence with a single word of its own, such as "You need to subscribe.", cannot be compared.
+  const statements = sentences.filter(sentence => gamingSourceTopicTerms(sentence).length > 1);
   const readable = statements.filter(sentence => sentence.length <= MAX_ITEM_CHARS
     && filterGamingDocumentInstructions(sentence) === normalizeGamingDocumentTextBlocks(sentence));
   return { items: readable.slice(0, MAX_ITEMS).map((sentence, index) => ({ id: 'draft_' + (index + 1), text: sentence })),
-    shortened: draft.length > MAX_DRAFT_CHARS || readable.length !== statements.length || readable.length > MAX_ITEMS };
+    shortened: draft.length > MAX_DRAFT_CHARS || readable.length !== sentences.length || readable.length > MAX_ITEMS };
 }
 
 /** The draft as a request names it: "this", or "my healing plan". The grapnel or the Ember Ring is no draft. */
@@ -58,11 +60,14 @@ export function compareGamingProposalItem<Statement extends GamingReadingStateme
   related: readonly Statement[]): GamingProposalFinding<Statement> {
   const said = { text: item.text, source: 0, headings: [] };
   const subject = gamingQuestionSubject(': ' + item.text);
-  const same = gamingBlockDependsOn('', item.text) ? [] : statements.filter(({ text, source }, at) => gamingStatementsEqual(text, item.text) && !text.includes('?')
-    && !(statements[at + 1]?.source === source && gamingBlockDependsOn(text, statements[at + 1].text)) && !statements.some(other => gamingChangeOverrides(other.text, text)));
-  const different = statements.filter(statement => gamingChangeOverrides(statement.text, item.text) || gamingStatementsDisagree(said, statement, subject));
-  return { item, verdict: same.length && different.length ? 'both' : different.length ? 'different' : same.length ? 'same' : related.length ? 'related' : 'unchecked',
-    statements: same.length || different.length ? [...same, ...different] : [...related] };
+  const same = gamingBlockDependsOn('', item.text) ? [] : statements.filter((statement, at) => gamingStatementsEqual(statement.text, item.text) && !statement.text.includes('?')
+    && !(statements[at + 1]?.source === statement.source && gamingBlockDependsOn(statement.text, statements[at + 1].text)) && !statements.some(other => gamingChangeOverrides(other, statement)));
+  const compared = new Map(statements.map(statement => [statement, gamingChangeOverrides(statement, said) ? 'opposite' : gamingStatementsDisagree(said, statement, subject)]));
+  const different = statements.filter(statement => compared.get(statement) === 'opposite');
+  // A sentence that rules out what the draft names can also state a condition. It is shown without a verdict.
+  const about = [...new Set([...statements.filter(statement => compared.get(statement) === 'rules_out'), ...related])];
+  return { item, verdict: same.length && different.length ? 'both' : different.length ? 'different' : same.length ? 'same' : about.length ? 'related' : 'unchecked',
+    statements: same.length || different.length ? [...same, ...different] : about };
 }
 
 const VERDICTS = { same: 'This matches an accepted source:', different: 'This differs from an accepted source:', both: 'The accepted sources do not agree on this:',

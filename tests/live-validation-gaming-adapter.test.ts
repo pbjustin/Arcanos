@@ -611,8 +611,8 @@ describe('private semantic v2 observation and zero-generation replays', () => {
     generatedAnswer = first + ' ' + second;
     const { adapter, observer } = harness();
     const result = await adapter.execute(input, observer, undefined, id);
-    // A selection of facts prints one line for each. A reading prints their paragraph.
-    expect([first + ' [1]\n\n' + second + ' [1]', first + ' ' + second + ' [1]']).toContain(result.privateAnswer?.response);
+    // The selected facts are printed one by one.
+    expect(result.privateAnswer?.response).toBe(first + ' [1]\n\n' + second + ' [1]');
     expect(result.privateSemantic?.accepted).toBe(true);
   });
 

@@ -158,7 +158,7 @@ describe('Tavily names pages, and only an acquired page can answer', () => {
       record.submittedCandidateCount, record.outcome])).toEqual([['tavily', 1, 2, 2, 2, 1, 'ok'], ['tavily', 2, 1, 1, 1, 1, 'ok']]);
   });
 
-  describe('when the frontend names a page that the backend search has already found', () => {
+  describe('when its search finds only a part', () => {
     const question = 'How do I open the copper gate, and where do I find the brass handle?';
     const submit = (workflow: ReturnType<typeof start>, previous: Awaited<ReturnType<typeof ask>>, urls: string[], idempotencyKey = 'tavily-host-submission') =>
       workflow.candidates({ contractVersion: 'gaming-hybrid-v2', workflowId: previous.body.workflowId, expectedRevision: previous.body.revision,
@@ -171,33 +171,74 @@ describe('Tavily names pages, and only an acquired page can answer', () => {
 
     it('answers from the page that it has, and names the part that stays open', async () => {
       open = 'brass handle';
-      const workflow = start(); const first = await ask(question, {}, workflow);
-      expect(first.body).toMatchObject({ nextAction: 'search', discovery: { round: 1, recoveryRemaining: 1 } });
-      expect(model).not.toHaveBeenCalled();
-      // The same page under a tracking address is the same page.
-      const { status, body } = await submit(workflow, first, [`${gate.url}?utm_source=chat`]);
+      const { status, body } = await ask(question);
       expect({ status, reason: body.reason }).toEqual({ status: 200, reason: 'ACCEPTED_PARTIAL_EVIDENCE' });
       expect(body.answer!.response).toMatch(/bronze wheel twice[\s\S]*does not cover this part of your question: where do I find the brass handle/u);
+      expect(body.candidates!.map(item => [item.url, item.decision === 'rejected'])).toEqual([[gate.url, false]]);
+      expect(acquired).toEqual([gate.url]);
+      expect(searches).toHaveLength(3);
+    });
+
+    it('answers from it also when the next search fails', async () => {
+      open = 'brass handle';
+      tavily = () => { if (searches.length > 2) throw new Error('search is down'); return { results: [result(gate, `${game} copper gate.`)] }; };
+      const { body } = await ask(question);
+      expect(body.reason).toBe('ACCEPTED_PARTIAL_EVIDENCE');
+      expect(searchRecords().map((record: any) => record.outcome)).toEqual(['ok', 'failed']);
+    });
+
+    it('asks the frontend to search when the page states nothing, and does not read it again', async () => {
+      open = 'the';
+      const workflow = start(); const first = await ask(question, {}, workflow);
+      expect(first.body).toMatchObject({ nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT', discovery: { round: 1, recoveryRemaining: 1 },
+        missingCoverage: ['How do I open the copper gate', 'where do I find the brass handle'] });
+      const requests = model.mock.calls.length;
+      expect(requests).toBeGreaterThan(0);
+      // The same page under a tracking address is the same page.
+      const { status, body } = await submit(workflow, first, [`${gate.url}?utm_source=chat`]);
+      expect({ status, action: body.nextAction, reason: body.reason }).toEqual({ status: 200, action: 'stop', reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
       expect(body.candidates!.map(item => [item.url, item.decision === 'rejected', item.reasonCodes.includes('DUPLICATE_URL')]))
         .toEqual([[gate.url, false, false], [gate.url, true, true]]);
       expect(acquired).toEqual([gate.url]);
+      expect(model).toHaveBeenCalledTimes(requests);
       expect(body.discovery?.recoveryRemaining ?? 0).toBe(0);
+    });
+
+    it('takes no page while it reads, and stays open', async () => {
+      open = 'the';
+      const workflow = start();
+      const reply = model.getMockImplementation()!;
+      let early: Awaited<ReturnType<typeof ask>> | undefined;
+      model.mockImplementation(async payload => {
+        if (!early) {
+          const handoff = logged().find(([event]) => event === 'gaming.discovery.search')?.[1] as any;
+          early = await submit(workflow, { body: { workflowId: handoff.workflowId, revision: 1 } } as any, [handle.url], 'tavily-early-submission');
+        }
+        return reply(payload);
+      });
+      const first = await ask(question, {}, workflow);
+      expect(early!.body.reason).toBe('SUBMISSION_IN_PROGRESS');
+      expect(first.body).toMatchObject({ nextAction: 'search', discovery: { recoveryRemaining: 1 } });
+      open = undefined;
+      const { body } = await submit(workflow, first, [handle.url]);
+      expect(body).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });
     });
 
     it('knows a page also by the address that a redirect led to', async () => {
       const short = 'https://guides.example.org/g';
       redirects = { [short]: gate.url };
       tavily = () => ({ results: [result({ url: short, title: gate.title }, `${game} copper gate.`)] });
-      open = 'brass handle';
+      open = 'the';
       const workflow = start(); const first = await ask(question, {}, workflow);
       const { body } = await submit(workflow, first, [gate.url]);
       expect(acquired).toEqual([short, gate.url]);
-      expect(body.reason).toBe('ACCEPTED_PARTIAL_EVIDENCE');
       expect(body.candidates!.map(item => item.reasonCodes.includes('DUPLICATE_URL'))).toEqual([false, true]);
     });
 
     it('acquires only the page that is new', async () => {
+      open = 'the';
       const workflow = start(); const first = await ask(question, {}, workflow);
+      open = undefined;
       const { body } = await submit(workflow, first, [gate.url, handle.url]);
       expect(acquired).toEqual([gate.url, handle.url]);
       expect(body).toMatchObject({ state: 'answer_ready', coverageSatisfied: true });

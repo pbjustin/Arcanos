@@ -93,8 +93,18 @@ describe('what the server says about a statement of a draft', () => {
   it('gives no verdict of its own on a passage that only the reply connects', () => {
     const { id, render } = review(CHECK, 'I enter Death Shroud and keep summoning minions from there.');
     expect(render([[id('cannot be summoned')]])).toContain('An accepted source says about this:\nMinions cannot be summoned while you are in Death Shroud. [1]');
-    // A wrong connection is no correction either.
-    expect(render([[id('Celestial')]])).not.toMatch(/differs|matches/u);
+  });
+
+  it('shows no passage that shares no word with the statement', () => {
+    const { id, render } = review(CHECK, 'Wear Celestial armor and trinkets. I enter Death Shroud and keep summoning minions from there.');
+    const answer = render([[id('Celestial')], [id('Celestial')]]);
+    expect(answer).toMatch(/They were not checked against a source:\n- “I enter Death Shroud and keep summoning minions from there\.”/u);
+    expect(answer).not.toMatch(/differs/u);
+  });
+
+  it('mentions a statement that is too short to compare', () => {
+    expect(readGamingProposal('You do need to be a subscriber.\nThe brass door opens at low tide.')).toMatchObject({ items: [{ text: 'The brass door opens at low tide.' }], shortened: true });
+    expect(readGamingProposal('The brass door opens at low tide.').shortened).toBe(false);
   });
 
   it('says that nothing was found, and keeps the statement as it was written', () => {

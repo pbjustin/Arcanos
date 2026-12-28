@@ -44,7 +44,7 @@ import type { runGameplayPipeline, GamingPipelineInput } from './gamingPipeline.
 import { filterGamingDocumentInstructionLine } from './gamingDocumentExtraction.js';
 import { createGamingPatchSelection } from './gamingPatchSelection.js';
 import { createGamingGameplaySelection, requiresGamingBoundExecution, requiresGamingGameplaySelection } from './gamingGameplaySelection.js';
-import { citedGamingReadingSources, gamingFactNeedsItsPage } from './gamingReadingSelection.js';
+import { citedGamingReadingSources, gamingFactNeedsItsPage, gamingUnconfirmedPagesNotice } from './gamingReadingSelection.js';
 import { readGamingProposal } from './gamingProposalReview.js';
 import { extractExplicitGamingVersions } from './gamingVersion.js';
 import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview, GAMING_MODEL_KNOWLEDGE_NOTICE, markGamingModelKnowledge,
@@ -1080,7 +1080,10 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     const documentedOverviewCoverage = ordinaryCoverage && usable.sources.length === 1 && documentedPatch
       && isGamingBroadOverview(workflow.pipeline, ordinaryCoverage)
       ? ordinaryCoverage : undefined;
-    const preparedKnowledge = { knowledge: { ...usable, sourceKnown: body.sourceKnown },
+    // A refused page can contradict the accepted ones. The answer cannot quote it, but it can say that there is one.
+    const unconfirmedPages = new Set(workflow.candidateDecisions?.filter(({ reasonCodes }) =>
+      reasonCodes.some(code => ['GAME_IDENTITY_UNVERIFIED', 'EDITION_UNVERIFIED'].includes(code))).map(({ url }) => url)).size;
+    const preparedKnowledge = { knowledge: { ...usable, sourceKnown: body.sourceKnown, ...(unconfirmedPages ? { unconfirmedPages } : {}) },
       ...(evidenceClaimCoverage ? { evidenceClaimCoverage } : {}),
       ...(documentedOverviewCoverage ? { documentedOverviewCoverage } : {}),
       ...(ordinaryCoverage ? { passageSelectionCoverage: ordinaryCoverage } : {}),
@@ -1193,6 +1196,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       ? 'ACCEPTED_PARTIAL_EVIDENCE' : 'ACCEPTED_EVIDENCE';
     // A part the selection reported as not stated is named beside the answer.
     const reported = reason === 'ACCEPTED_PARTIAL_EVIDENCE' && unstated?.notice && response.includes(unstated.notice) ? unstated : undefined;
+    // A reading says it in the answer. The strict contracts print nothing but their facts.
+    const unused = unconfirmedPages ? gamingUnconfirmedPagesNotice(unconfirmedPages) : '';
+    if (unused && !response.includes(unused)) body.qualification = [unused, body.qualification].filter(Boolean).join(' ').slice(0, 1_000);
     return { status: 200, body: { ...body, ...(reported ? { coverageSatisfied: false, missingCoverage: reported.parts.slice(0, 12),
       gapAssessmentStatus: 'assessed' as const, qualification: [reported.notice, body.qualification].filter(Boolean).join(' ').slice(0, 1_000) } : {}),
       state: 'answer_ready', nextAction: 'answer', reason, answer: presentation } };
@@ -1371,6 +1377,22 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         requestedVersion: workflow.input.requestedVersion,
         patchSensitive: classifyGamingQuestionFreshness(workflow.pipeline) !== 'stable'
           && !(workflow.input.requestedVersion && GAMING_HISTORICAL_SCOPE.test(workflow.input.question)) };
+      // The own search has ended. What it accepted is read before the host is asked to go on searching.
+      const readFound = async (): Promise<GamingHybridResult | undefined> => {
+        const found = workflow.candidateSubmission;
+        const remainingMs = getRequestRemainingMs();
+        if (!found || result.body.nextAction !== 'search' || result.body.reason !== 'QUESTION_COVERAGE_INSUFFICIENT'
+          || remainingMs !== null && remainingMs < generationReserveMs) return;
+        const key = `backend-reading:${workflow.revision}`;
+        workflow.activeOperationKey ??= key;
+        try {
+          const read = await readAcceptedPages(context, workflow, found.freshness, workflow.accepted, result.body);
+          if (read) read.body.candidates = found.decisions;
+          return read;
+        } finally {
+          if (workflow.activeOperationKey === key) workflow.activeOperationKey = undefined;
+        }
+      };
       // Each iteration uses a grant already issued by answer(), and submits through
       // the same actor/revision/idempotency/accounting gate as host URL hints.
       for (let round = 0; round < GAMING_HYBRID_V2_LIMITS.discoveryRounds; round += 1) {
@@ -1412,6 +1434,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         context.signal?.throwIfAborted();
         if (expired) return failure(context, 'WORKFLOW_EXPIRED', 409, workflow);
         if (discovered.discoveryFailureReason) {
+          const read = await readFound();
+          if (read) return read;
           // Host search remains available. A provider failure grants no acquisition
           // attempt and is never reported as a completed discovery or missing fact.
           return discovered.discoveryFailureReason === 'DISCOVERY_DISABLED' ? result
@@ -1439,7 +1463,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
             discoveryType: 'gameplay_evidence', candidates }, context);
         } finally { workflow.backendAcquisitionAllowanceMs = undefined; }
       }
-      return result;
+      return await readFound() ?? result;
     });
   }
   const api = {

@@ -433,6 +433,9 @@ export function gamingPassageRelates(blocks: readonly GamingReadingBlock[], { st
   return gamingSectionRelates(path, blocks.filter(block => block.path === path && block.kind !== 'heading').map(block => block.text), words) || governs(blocks.slice(start, end).map(block => block.text).join(' '));
 }
 
+/** One sentence of a page by its place. The same words can stand elsewhere on the page, also at the end of another sentence. */
+export interface GamingSentencePlace { text: string; block: number; sentence: number }
+
 /**
  * The sentences of a passage that nothing explains: no word of the question, no
  * limit, change, amount or instruction. No rule about wording can tell which of
@@ -440,21 +443,36 @@ export function gamingPassageRelates(blocks: readonly GamingReadingBlock[], { st
  * among them, because that sentence would seem to speak about something else.
  * Those that hang together are one entry.
  */
-export function gamingStorySentences(blocks: readonly GamingReadingBlock[], { start, end }: GamingReadingPassage, words: readonly string[]): string[][] {
+export function gamingStorySentences(blocks: readonly GamingReadingBlock[], { start, end }: GamingReadingPassage, words: readonly string[]): GamingSentencePlace[][] {
   // The items below "The harbor quest has three rewards." are what was asked for.
   const intro = blocks.slice(start, end).find((_block, at) => blocks[start + at + 1]?.kind === 'item');
   const told = intro && intro.kind !== 'item' && gamingSourceTopicTerms(intro.text).some(word => words.some(wanted => gamingSameWord(word, wanted)));
   const kinds = ['prose', 'label', ...(told ? [] : ['item'])];
-  const sentences = blocks.slice(start, end).flatMap(({ kind, text }) => (kind === 'prose' || kind === 'label' ? gamingReadingSentences(text) : [text])
-    .map(sentence => ({ text: sentence, story: kinds.includes(kind) && SENTENCE_END.test(sentence) && /\p{L}/u.test(sentence) && !governs(sentence)
+  const sentences = blocks.slice(start, end).flatMap(({ kind, text }, at) => (kind === 'prose' || kind === 'label' ? gamingReadingSentences(text) : [text])
+    .map((sentence, position) => ({ text: sentence, block: start + at, sentence: position, story: kinds.includes(kind) && SENTENCE_END.test(sentence) && /\p{L}/u.test(sentence) && !governs(sentence)
       && !gamingSourceTopicTerms(sentence).some(word => words.some(wanted => gamingSameWord(word, wanted))) })));
   for (let at = sentences.length - 2; at >= 0; at--) if (!sentences[at + 1].story && BACK_REFERENCE.test(sentences[at + 1].text)) sentences[at].story = false;
-  const entries: string[][] = [];
-  sentences.forEach(({ text, story }, at) => {
+  const entries: GamingSentencePlace[][] = [];
+  sentences.forEach(({ story, ...place }, at) => {
     if (!story) return;
-    if (sentences[at - 1]?.story && gamingBlockDependsOn(sentences[at - 1].text, text)) entries.at(-1)!.push(text); else entries.push([text]);
+    if (sentences[at - 1]?.story && gamingBlockDependsOn(sentences[at - 1].text, place.text)) entries.at(-1)!.push(place); else entries.push([place]);
   });
   return entries;
+}
+
+/** The blocks of a page with a mark in the place of each of these sentences. */
+export function hideGamingSentences(blocks: readonly GamingReadingBlock[], hidden: readonly GamingSentencePlace[]): readonly GamingReadingBlock[] {
+  const places = new Set(hidden.map(({ block, sentence }) => block + ':' + sentence));
+  return !places.size ? blocks : blocks.map((block, index) => {
+    let from = 0;
+    let text = '';
+    (block.kind === 'prose' || block.kind === 'label' ? gamingReadingSentences(block.text) : [block.text]).forEach((sentence, position) => {
+      const at = block.text.indexOf(sentence, from);
+      text += block.text.slice(from, at) + (places.has(index + ':' + position) ? OMITTED : sentence);
+      from = at + sentence.length;
+    });
+    return { ...block, text: text + block.text.slice(from) };
+  });
 }
 
 /** Take single sentences out of blocks. Each omission leaves a mark, and a sentence goes with the one after it that corrects or limits it. */

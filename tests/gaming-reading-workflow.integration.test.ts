@@ -142,6 +142,16 @@ describe('a page that the final stage reads whole', () => {
     expect(rows.map(row => row.text)).toContain('Epilogue');
   });
 
+  it('says that a submitted page was not used where that page does not show which game it is about', async () => {
+    // Nothing on the second page names the game. It is no evidence, although it contradicts the first one.
+    pages.set(site + 'flask-notes', '<html><head><title>Flask notes</title></head><body><article><h1>Flask notes</h1><p>The Tide Flask restores 20 health.</p></article></body></html>');
+    const result = await ask('How much health does the Tide Flask restore?', { 'Tide Flask': '<h2>Effect</h2><p>The Tide Flask restores 40 health.</p>' }, text => text.includes('40 health'));
+    expect(result.candidates!.map(item => item.reasonCodes)).toContainEqual(['GAME_IDENTITY_UNVERIFIED']);
+    expect(result.answer!.response).toBe('Effect: The Tide Flask restores 40 health. [1]\n\n'
+      + 'Another submitted page was not used, because ARCANOS could not confirm that it is about this game and edition. It can say something different.');
+    expect(prompts.join('\n')).not.toContain('20 health');
+  });
+
   it('delivers nothing from a page about another platform', async () => {
     const result = await ask('Which button is dodge?', { 'Controls on PC': table(['Action', 'Key'], ['Dodge', 'Left Shift'], ['Parry', 'F']) }, () => true, { platform: 'PlayStation 5' });
     expect(result.answer).toBeUndefined();

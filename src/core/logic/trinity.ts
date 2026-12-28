@@ -883,7 +883,8 @@ export async function runThroughBrain(
   const gamingFormat = gamingReading ? 'gaming_reading_selection_v1' : gamingEvidenceClaims ? 'gaming_evidence_claims_v1' : gamingProseCitations ? 'gaming_prose_citations_v1'
     : gamingGameplaySelection ? 'gaming_gameplay_selection_v1' : 'gaming_patch_selection_v1';
   // Selection is an internal carrier, never a public structured-output contract.
-  // Only patch selection can use publisher review. Gameplay keeps both ordinary honesty passes.
+  // Only patch selection can use publisher review. What the server prints from acquired text is
+  // checked for claims about this service as a whole and is never rewritten.
   if (gamingSelection !== undefined && (!gamingGuideIntakePolicy || !gamingPresentationPolicy || finalOutputContract
     || [gamingGameplaySelection, gamingPatchSelection, gamingProseCitations, gamingEvidenceClaims].filter(Boolean).length !== 1
     || (gamingPatchSelection ? !reviewGamingClaim : options.reviewGamingClaim !== undefined

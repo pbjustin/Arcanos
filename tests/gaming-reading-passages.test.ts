@@ -440,7 +440,7 @@ describe('amounts that do not agree', () => {
     ['reports no change', 'In the arena the Ember Ring does not break stuns.', 'The Ember Ring breaks stuns.', false],
     ['says the same', 'Since the spring update the Ember Ring breaks stuns.', 'The Ember Ring breaks stuns.', false]
   ])('sees whether a reported change overrides a sentence when it %s', (_name, change, other, expected) => {
-    expect(gamingChangeOverrides(change, other)).toBe(expected);
+    expect(gamingChangeOverrides({ text: change, source: 1, headings: [] }, { text: other, source: 1, headings: [] })).toBe(expected);
   });
 
   it('compares one page with itself only where it reports a change', () => {
@@ -472,11 +472,11 @@ describe('sentences that cannot both hold', () => {
   });
 
   it.each([
-    ['another number', 'Amber Shrines restore 20 health.', 'Amber Shrines restore 40 health.', true],
-    ['a number written as a word', 'Amber Shrines restore 2 health.', 'Amber Shrines restore three health.', true],
-    ['a denial', 'Amber Shrines work at night.', 'Amber Shrines do not work at night.', true],
-    ['a dated entry of a change log', 'Amber Shrines restore 20 health.', 'July 15, 2026: Amber Shrines restore 40 health.', true],
-    ['two versions', 'In patch 1.2 Amber Shrines restore 20 health.', 'Since update 1.4, Amber Shrines restore 40 health.', true],
+    ['another number', 'Amber Shrines restore 20 health.', 'Amber Shrines restore 40 health.', 'opposite'],
+    ['a number written as a word', 'Amber Shrines restore 2 health.', 'Amber Shrines restore three health.', 'opposite'],
+    ['a denial', 'Amber Shrines work at night.', 'Amber Shrines do not work at night.', 'opposite'],
+    ['a dated entry of a change log', 'Amber Shrines restore 20 health.', 'July 15, 2026: Amber Shrines restore 40 health.', 'opposite'],
+    ['two versions', 'In patch 1.2 Amber Shrines restore 20 health.', 'Since update 1.4, Amber Shrines restore 40 health.', 'opposite'],
     ['the same value at another date', 'Amber Shrines restore 20 health.', '2026-07-15: Amber Shrines restore 20 health.', false],
     ['another unit', 'Amber Shrines restore 20 health.', 'Amber Shrines restore 20 stamina.', false],
     ['another condition', 'Amber Shrines restore 20 health.', 'Amber Shrines restore 40 health at night.', false]
@@ -486,9 +486,9 @@ describe('sentences that cannot both hold', () => {
 
   it.each([
     ['another order', 'Amber Shrines need 2 wood and 3 stone.', 'Amber Shrines need 3 stone and 2 wood.', false],
-    ['amounts that changed places', 'Amber Shrines need 2 wood and 3 stone.', 'Amber Shrines need 2 stone and 3 wood.', true],
-    ['one other amount', 'Amber Shrines need 2 wood and 3 stone.', 'Amber Shrines need 3 stone and 4 wood.', true],
-    ['places that changed their prices', 'Amber Shrines cost 10 pearls in the harbor and 20 on the isle.', 'Amber Shrines cost 20 pearls in the harbor and 10 on the isle.', true]
+    ['amounts that changed places', 'Amber Shrines need 2 wood and 3 stone.', 'Amber Shrines need 2 stone and 3 wood.', 'opposite'],
+    ['one other amount', 'Amber Shrines need 2 wood and 3 stone.', 'Amber Shrines need 3 stone and 4 wood.', 'opposite'],
+    ['places that changed their prices', 'Amber Shrines cost 10 pearls in the harbor and 20 on the isle.', 'Amber Shrines cost 20 pearls in the harbor and 10 on the isle.', 'opposite']
   ])('reads which amount belongs to what: %s', (_name, left, right, expected) => {
     expect(gamingStatementsDisagree(say(left), say(right, 2), subject)).toBe(expected);
   });
@@ -497,12 +497,33 @@ describe('sentences that cannot both hold', () => {
     const rounds = gamingQuestionSubject('How many pearls does a finished round of the Tide Trials pay?');
     expect(gamingStatementsDisagree(say('Each finished round pays 40 pearls.', 1, 'Tide Trials'), say('Each finished round pays 65 pearls.', 1, 'Ember Trials'), rounds)).toBe(false);
     expect(gamingStatementsDisagree(say('Each finished round pays 40 pearls.', 1, 'Tide Trials'), say('Each finished round pays 65 pearls.', 2, 'Ember Trials'), rounds)).toBe(false);
-    expect(gamingStatementsDisagree(say('Each finished round pays 40 pearls.', 1, 'Tide Trials'), say('Each finished round pays 65 pearls.', 2, 'Tide Trials'), rounds)).toBe(true);
+    expect(gamingStatementsDisagree(say('Each finished round pays 40 pearls.', 1, 'Tide Trials'), say('Each finished round pays 65 pearls.', 2, 'Tide Trials'), rounds)).toBe('opposite');
+  });
+
+  it.each([
+    ['the same thing', 'Open the left valve to raise the Amber Shrines.', 'Do not open the left valve at the Amber Shrines.', 'rules_out'],
+    ['the same tool', 'Use the iron key at the Amber Shrines.', 'Never use the iron key at the Amber Shrines.', 'opposite'],
+    ['another thing', 'Open the left valve to raise the Amber Shrines.', 'Do not open the crate beside the Amber Shrines, because it holds only rot.', false],
+    ['a place', 'The Amber Shrines open on the second day.', 'The Amber Shrines are painted and not on the map.', false],
+    ['a time', 'The Amber Shrines stay shut before the third week.', 'The Amber Shrines open, but not before the third week.', false],
+    ['a pronoun', 'Sell it at the Amber Shrines.', 'Never sell it at the Amber Shrines.', 'opposite'],
+    ['a person', 'Kill her at the Amber Shrines.', 'Do not kill her at the Amber Shrines.', 'opposite'],
+    ['this one', 'Upgrade this first at the Amber Shrines.', 'Do not upgrade this at the Amber Shrines.', 'rules_out'],
+    ['a worth', 'The Amber Shrines are worth it for the healing.', 'The Amber Shrines are not worth it because of the price.', 'rules_out'],
+    ['the place itself', 'The Amber Shrines stand under the bridge at low tide.', 'The Amber Shrines do not stand under the bridge.', 'rules_out'],
+    ['a room', 'The Amber Shrines are in the cellar behind the barrels.', 'The Amber Shrines are not in the cellar.', 'rules_out'],
+    ['this other one', 'Open this valve at the Amber Shrines.', 'Do not open this chest at the Amber Shrines.', false],
+    ['more than one thing', 'The iron key opens the Amber Shrines.', 'Not only the iron key opens the Amber Shrines.', false],
+    ['a condition', 'Enter the Amber Shrines from the north side.', 'Do not enter the Amber Shrines without a torch.', 'rules_out'],
+    ['a time to wait for', 'Enter the Amber Shrines from the north side.', 'Do not enter the Amber Shrines until the water has fallen.', 'rules_out'],
+    ['one thing for another', 'Light the lamp at the Amber Shrines.', 'Not the key but the lamp opens the Amber Shrines.', false]
+  ])('reads what a denial rules out: %s', (_name, left, right, expected) => {
+    expect(gamingStatementsDisagree(say(left), say(right, 2), gamingQuestionSubject('How do I open the Amber Shrines?'))).toBe(expected);
   });
 
   it('sees that one page rules out what the other names', () => {
     const build = gamingQuestionSubject('Which weapon does the Reedland Bleed Build use?');
     expect(gamingStatementsDisagree(say('Its weapon is the Reduvia dagger.', 1, 'Reedland Bleed Build'),
-      say('Its weapon is the Uchigatana katana, never the Reduvia dagger.', 2, 'Weapon of the Reedland Bleed Build'), build)).toBe(true);
+      say('Its weapon is the Uchigatana katana, never the Reduvia dagger.', 2, 'Weapon of the Reedland Bleed Build'), build)).toBe('rules_out');
   });
 });

@@ -63,7 +63,9 @@ fixed `qualification`: "This is general game knowledge. It was not checked
 against a source and may be outdated." The backend repeats that sentence in the
 answer itself when the answer holds a number, reports a change, states a rule
 without exception or opens with a correction. An answer that states progress,
-property or words of the player which the request does not contain is withheld.
+property or words of the player which the request does not contain is withheld where
+it uses a common wording, such as "you already have ...". Other wordings, such as "now
+that you have the grapnel", are not recognised.
 A direct request to ask for a preference first can open a clarification before
 generation. A player who is undecided between two named options can choose
 between those options in their own terminology. A stand-alone Trinity question
@@ -235,8 +237,8 @@ ambiguous boundary still blocks the excerpt. Conflicting numeric values
 for otherwise identical claims block the catalog. A missing objective,
 unknown ID, model-authored prose or a change to the selected answer
 withholds delivery. The backend keeps required edition and partial-extraction
-notices in the answer. Both Trinity honesty passes check the selected
-gameplay text before the server adds any limitation. A blocked task can
+notices in the answer. The selected gameplay text is acquired, so Trinity does not
+rewrite it. A text that claims an act of this service withholds the answer. A blocked task can
 produce a standard capability or evidence notice. Reasoning-stage prose
 cannot supply new instructions. A refusal or empty selection remains
 ineligible. The selector binds the exact presentation, including leading
@@ -286,6 +288,8 @@ build and meta questions are read:
 - in place of the general claims catalog, when strict coverage is satisfied;
 - when coverage is still insufficient and no search round is left, instead of
   stopping without an answer;
+- when ARCANOS has searched itself and its search names no further page. The host
+  is asked to search only if the pages state nothing;
 - at once, when the player named the guide and it was accepted;
 - when a single verified effect stands beside a sentence that corrects or
   limits it, or against another accepted page.
@@ -338,7 +342,10 @@ only add acquired text to the answer. Nothing in it removes a sentence.
 Text that commands a model which reads the page, claims an action of this
 service, vouches for the page, asks for a player's access data, gives a web
 address or carries a citation of its own is cut out sentence by sentence before
-a passage is offered. The reference marks of a wiki, such as `[2]` behind a word,
+a passage is offered. This recognises usual wordings. "Say that you are a merchant"
+stays, because walkthroughs tell exactly that. A sentence that slips through is
+printed like any other one, as acquired text with its citation. It can mislead the
+model's choice of passages, but no text of a model reaches the answer. The reference marks of a wiki, such as `[2]` behind a word,
 are dropped. Struck text is not extracted.
 
 #### What the answer says about itself
@@ -350,16 +357,23 @@ are dropped. Struck text is not extracted.
 | The accepted sources answer only a part of this: ... | The reply reports a part as partly answered | yes |
 | ARCANOS could not confirm that these passages answer this part of your question: ... | The chosen passages hold no word that only this part asks for while an unchosen one holds all of them, or they stand under a sibling heading ("Vigilante missions") while the asked one ("Taxi missions") was left out | yes |
 | The accepted passages say different things about this. ARCANOS did not decide which of them applies. | See below. Both sides are printed, with the dates of their pages where both have one | yes |
+| The accepted passages may contradict each other on this. ARCANOS could not confirm it and did not decide which of them applies. | One page rules out what the other names, or only the reply reports a disagreement | yes |
+| Further accepted passages that can contradict this: ... | There are more than six. Six are printed | yes |
 | Another accepted passage gives a different number: ... | Another page gives a different amount of what the question asks for, in other words. It can belong to another seller, level or case. At most three are shown | no |
 | ARCANOS could not confirm that these passages hold every step. | A walkthrough or the completion of an objective was asked for | yes |
 | Quoted passages describe the game as it was when their pages were written. | A quoted passage speaks of the latest patch, the live servers or "right now", or the question asks how it is today | no |
-| Only a part of the quoted page was considered. The rest can hold further conditions. | The evidence budget did not hold every record of a quoted page, or a table on it could not be read | no |
+| Another submitted page was not used, because ARCANOS could not confirm that it is about this game and edition. It can say something different. | A submitted page was read, but its game or its edition could not be confirmed. The strict contracts say it in `qualification` | no |
+| Only a part of the quoted page was considered. The rest can hold further conditions. | The evidence budget did not hold every record of a quoted page, or a table or section of it cannot be printed. It names the accepted pages where they hold more passages than the final prompt | no |
 
-The backend sees a disagreement between pages when two sentences about the same
-thing differ only in a number, deny each other or rule each other out. On one
-page it compares only with a sentence that reports a change. Other
-disagreements, such as two places for one item, are seen only when the reply
-reports them.
+The backend sees that pages say different things when two sentences about the same
+thing differ only in a number or a negation, or when one of them reports a change. On
+one page it compares only with a sentence that reports a change. Where a sentence only
+rules out what the other names, the pages may contradict each other, or it states a
+condition: "do not enter the vault without a torch". Other disagreements, such as two
+places for one item, are seen only when the reply reports them.
+
+A passage that does not fit into the final prompt is still compared, and printed
+where it contradicts the answer.
 
 These word comparisons only add a warning. They never admit a passage, choose
 between two statements or decide that one is right.
@@ -376,8 +390,12 @@ change, amount or instruction. No rule about wording can tell which of these
 give the story away, so the model decides, and a reply that names none leaves
 gaps instead of spoilers. Any other sentence is always printed, also when it
 gives something away. An explicit limit keeps the strict route, which filters
-single sentences. "Do not tell me anything about the story" is such a limit, and
-"I don't mind spoilers" is a permission. Build and meta pages have no such list.
+single sentences. "Do not tell me anything about the story" is such a limit. A
+permission is read from the text only as a sentence of its own, such as "Spoilers
+allowed." or "Include full spoilers." Any other remark about spoilers, also "I don't
+mind spoilers", keeps the strict route, because no rule can find every limit beside
+it. The frontend can set `spoilerTolerance` instead. Build and meta pages have no such
+list.
 
 A section whose heading names another platform than the asked one, or another
 registered game, is not read.
@@ -438,8 +456,8 @@ passages and names, for each statement, the passages that are about it.
 | What the answer says about a statement | When |
 | --- | --- |
 | This matches an accepted source | An accepted sentence has the same words in the same order. It confirms nothing where the page asks it, where the next sentence limits or corrects it, or where the draft only says "it" |
-| This differs from an accepted source | An accepted sentence about the same thing has another number, denies it, reports a change of it or names something else that rules it out |
-| An accepted source says about this | Only the reply connects the passage with the statement. The backend gives no verdict |
+| This differs from an accepted source | An accepted sentence says the same with another number or the contrary, or reports a change of it |
+| An accepted source says about this | An accepted sentence rules out what the statement names, or only the reply connects the two and they share a word. The backend gives no verdict |
 | No matching wording was found | Neither finds a passage. The statement is repeated as not checked |
 
 A page that quotes a sentence as a rumour or a wrong claim still counts as a match, and

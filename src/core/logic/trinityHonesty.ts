@@ -1005,7 +1005,7 @@ function isRequestedLiteralToken(text: string, userPrompt: string): boolean {
 
 // In game text, "current", "live" or "recent" claims something about the outside world only next to one of these.
 const GAMING_EXTERNAL_SUBJECT_PATTERN = new RegExp(String.raw`\b(?:patch(?:es)?|versions?|updates?|hotfix(?:es)?|seasons?|servers?|services?`
-  + String.raw`|website|endpoint|production|deployment|meta|pric(?:es?|ing)|news|today|this week|as of now|(?:is|are|goes|went|now) live`
+  + String.raw`|website|endpoint|production|deployment|meta|events?|pric(?:es?|ing)|news|today|this week|as of now|(?:is|are|goes|went|now) live`
   + String.raw`|leaderboards?|tier[- ]?lists?|rankings?|(?:win|pick)[- ]?rates?|wikis?|forums?|reddit`
   + String.raw`|(?:the|an?|this|latest|current|new|recent|next) releases?|(?:game|live|client|server) builds?`
   + String.raw`|(?:server|service|live|runtime|deployment) (?:status|state|health))\b`, 'iu');

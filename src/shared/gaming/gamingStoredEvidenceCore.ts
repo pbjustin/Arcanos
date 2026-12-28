@@ -162,6 +162,8 @@ export interface GamingStoredKnowledgeContext {
   materialConflict?: boolean;
   /** Backend-only inability to inspect the complete source pool safely. */
   structuralConflictAssessmentUnavailable?: boolean;
+  /** How many submitted pages were read but not confirmed to be about the game. What they say is not known here. */
+  unconfirmedPages?: number;
 }
 
 export type GamingStoredPatchResolver<RecordType extends GamingStoredEvidenceRecord = GamingStoredEvidenceRecord> = (record: RecordType) => string | undefined;

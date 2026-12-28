@@ -197,8 +197,7 @@ describe('question platform aliases preserve acquired applicability', () => {
     // The answer is the selected passage as the server prints it, after the page's own scope line where
     // the passage depends on it. The draft's "[Source 1]" has no channel.
     const response = answer.body.answer!.response;
-    expect(response.endsWith(`${prose} [1]`)).toBe(true);
-    expect(['', 'Edition: base game. Platforms: PS5.']).toContain(response.slice(0, -`${prose} [1]`.length).trim());
+    expect(response).toBe(`Edition: base game. Platforms: PS5. ${prose} [1]`);
     expect(answer.body.answer!.sources.map(source => source.url)).toEqual([url]);
     expect(trinity).toHaveBeenCalledTimes(1);
     expect(audit).not.toHaveBeenCalled();

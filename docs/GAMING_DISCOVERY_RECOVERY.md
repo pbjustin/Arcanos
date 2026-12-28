@@ -67,6 +67,11 @@ A page that both name is reported as `DUPLICATE_URL` and is not acquired twice. 
 round counts, and the workflow goes on with the pages it has. A frontend that repeats
 its own page still receives `CANDIDATE_URL_ALREADY_SUBMITTED`.
 
+When its search names no further page or fails, the backend
+[reads the accepted pages](GAMING_GUIDE_ASSISTANCE.md#reading-accepted-pages-whole)
+at once, if a generation still fits into the request. It answers completely or in part.
+The host receives the search grant only when the pages state nothing.
+
 For guide requests with an explicit version and historical/as-of wording, backend
 discovery allows older dated hints through the recency filter. Acquired evidence
 still requires exact requested-version applicability and normal CLEAR assessment;
