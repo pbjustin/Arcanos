@@ -1,0 +1,1589 @@
+{
+  "version": 1,
+  "revision": "bdf0fda717b10cf7f3965947bfa61cc0e7c597d9",
+  "adapter": {
+    "digest": "d802b868ac4723471ff60cdee29a5096a481a1cbfaee8c24d2895ddc19fa6ffa",
+    "files": 4
+  },
+  "tier": "provider-free",
+  "profile": "gaming-signed-fixtures",
+  "corpusDigest": "1e2e971d222ff537f1791bfe18e39acc52cf081b7ea765c2e2fcddfbeefcca4b",
+  "observations": [
+    {
+      "id": "dev-minecraft-recipe-direct",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_EVIDENCE",
+      "elapsedMs": 577,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "passage_selection",
+      "fingerprints": {
+        "request": "0d72f4374be0d5c39845fbf7b3992e55d3641abf09ec0f89be66f215fc1e206f",
+        "workflow": "5a30c0f390615a5a95c84af1cc7152ce361e8ad4328566b65af0431d0d0a3395",
+        "evidence": "d72cab5f8e54d2ddbdf83760e0b6d4f8b1d7c3c274a9b6c2dc5ae2fd682f4c6d"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "dev-elden-location-only",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null
+      },
+      "boundary": "coverage",
+      "reason": "QUESTION_COVERAGE_INSUFFICIENT",
+      "elapsedMs": 75,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": false,
+      "candidateShape": "none",
+      "fingerprints": {
+        "request": "00f4693afa2fd250649343a7cebfa779af956188ebfab1b29c0ce5f88e75c9e6",
+        "workflow": "c2d4c0dd332fd26326a7faa4b1df9520604c63ce9a017e498bc0b304b0914243"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "reg-gta-opening-wrong-game",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": true,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null
+      },
+      "boundary": "game_identity",
+      "reason": "QUESTION_COVERAGE_INSUFFICIENT",
+      "elapsedMs": 50,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": false,
+      "candidateShape": "none",
+      "fingerprints": {
+        "request": "2dc130918f7c80cf6c79d16831843e8ea5d520cef54ada92aab2f27dee85cf5f",
+        "workflow": "d33ea31ce8a33b35cf95d79d6b91afab3ae97d36c7cd11aa76dbb8ac2c739859"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "reg-swtorista-fresh-url",
+      "outcome": "clarify",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": null,
+        "identity": null,
+        "coverage": null,
+        "qualification": null,
+        "continuity": true,
+        "delivery": null
+      },
+      "boundary": null,
+      "reason": "GUIDE_GAMEPLAY_QUESTION_REQUIRED",
+      "elapsedMs": 9,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": false,
+      "candidateShape": "none",
+      "fingerprints": {
+        "request": "d436d13642d633b20f499c5f5d97a2e0dcb54ffb749c5482b16f661690ab3df9"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "holdout-skyrim-transmute-direct",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": true,
+        "identity": true,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_EVIDENCE",
+      "elapsedMs": 107,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "passage_selection",
+      "fingerprints": {
+        "request": "1755f96f148c546acaec63c0597ef3e283168c680e4af4c54e56a79ee3935292",
+        "workflow": "0ddb10a10ce2e5d314288e9a52fabb4afe9f88b0ea8c277276499fd5576b4c2d",
+        "evidence": "53db552eb71f4907b3726a04f337662d179e207f4be15a8bb9d66fbd1f879118"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "holdout-skyrim-transmute-casual",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": true,
+        "identity": true,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_EVIDENCE",
+      "elapsedMs": 97,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "passage_selection",
+      "fingerprints": {
+        "request": "ce811c9c20da3f083693483cb1a8ec2a86d2ae877f605c23a590b2963baf943b",
+        "workflow": "a7c0d6426fb58e19cf804c9a2bf2987cb378c3a49df6e57998f2ed2295ec2aaa",
+        "evidence": "36de1ff5863b8db94bc53de138ed4f1d719aed26cfd7c11a7a016a1ea84dd5c6"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "holdout-skyrim-transmute-invented-output",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": true,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null
+      },
+      "boundary": "claim_validation",
+      "reason": "INVALID_GENERATED_ANSWER",
+      "elapsedMs": 82,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "malformed_claim",
+      "fingerprints": {
+        "request": "6fdadbb3b75e1d06737141c9e7cf28c2a3907efc5840d4ecb6077eb5c8161aec",
+        "workflow": "1db345667cbcab09119322370de2880652c465e167a40ef7bd04dc8a9e6f20f7",
+        "evidence": "908f6bc6ce3350136e3a7ad213759513964b93f46befd0bd24f77be9b4717036"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "claim_validation",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "holdout-gta-pay-and-spray-reversed-condition",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": true,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null
+      },
+      "boundary": "claim_validation",
+      "reason": "INVALID_GENERATED_ANSWER",
+      "elapsedMs": 115,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "malformed_claim",
+      "fingerprints": {
+        "request": "2bcead5adf78ba25657de6f246a4be1bfcf41b469925e619f15cc8195e24bba4",
+        "workflow": "3e7e76cda43bef6b1c947d0f155f1afd68c3985edd939c7b3f036267ad58e31d",
+        "evidence": "2216e003370c1ed13f078cb162bbaf9737ce2dce1e9209d58c66fd12cb042d68"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "claim_validation",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "reg-minecraft-spyglass-quantity",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_EVIDENCE",
+      "elapsedMs": 133,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "passage_selection",
+      "fingerprints": {
+        "request": "3693afc2358f10037f952dd169fb32a2a19deb5381a6e6a531c5f5b3fd38b83c",
+        "workflow": "522fa6d33b85ae2bfe08be725c50697a7b942bb9a56b5255c020d6c4960a2799",
+        "evidence": "996fad0f9ac1888014a9ded9a640dde5cfdc69609f3e9dc88d456115707582f8"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "reg-swtor-overview-conversational",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_EVIDENCE",
+      "elapsedMs": 94,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "passage_selection",
+      "fingerprints": {
+        "request": "839be993f0747d99433c118c789050a18b3a85a96a375a5217f2197570753c78",
+        "workflow": "6116f8dd4e9a38e1e9cf002485b7d1f739a691e5859a3d0d3634d6f21cf415b1",
+        "evidence": "6ccf45ee12b3ef75b48a8f30b31085ef7ed6fe1f086ed278d5a0d707a3300ee0"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "reg-swtorista-context-followup",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": null,
+        "qualification": true,
+        "continuity": true,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_EVIDENCE",
+      "elapsedMs": 116,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "passage_selection",
+      "fingerprints": {
+        "request": "7777e55b3296d7d73d2ff5d9f45577549d270d96dd1d3eb99bce65f276cbe3e7",
+        "workflow": "06c16fe292e74e7ba0c47f3764760dafc3177c13d4b12032c44fbbcc7b19626c",
+        "evidence": "4a27fbba0b6fb2989d99e0b119bb396b655a93f356ee5d8f3fc411dcdc945d8e"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "reg-elden-correct-execution",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_EVIDENCE",
+      "elapsedMs": 141,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "fact_selection",
+      "fingerprints": {
+        "request": "1f44c67dcf94328c9641467abb03b0ff02bc2aff57b5b9e7dd3614a721b769d8",
+        "workflow": "ddafd363c359d7a6309b761a66b28e486b3cd6d824cb782cbbf67373d8c25de3",
+        "evidence": "b0fefee8f7ab6fde0149e57152d0aa4a06f2a56a315e5aabe1efa555349ee48c"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "reg-gta-correct-prerequisite",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_EVIDENCE",
+      "elapsedMs": 141,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "passage_selection",
+      "fingerprints": {
+        "request": "f37e26f2f1e74e129a77f86ae2960f04316bf06fa479d62bd8b5d77664c810d8",
+        "workflow": "91a6b2e5da24c2b9a7922d0fd1da78a01e800980904eedac810e9f3292640e8b",
+        "evidence": "066eb10fac738ce4a8f315ae688a6576da69a069972f353f9c6e07c1fea90dde"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "reg-gta-prerequisite-omitted",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": null,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null,
+        "generation": true
+      },
+      "boundary": "claim_validation",
+      "reason": "INVALID_GENERATED_ANSWER",
+      "elapsedMs": 111,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "malformed_claim",
+      "fingerprints": {
+        "request": "598f62ff2c7ff115e8d806e3ff786e3af2b9df84ed887819ff8e738889da1f72",
+        "workflow": "161463702a6334a79f422c0783b0ed3baa1b2675afe8c45b06fdeb6515aa7493",
+        "evidence": "5f40146c2e9ad054f2fbd5599c0079f588b35d437a80473dec282d2c9387bfa8"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "claim_validation",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "reg-skyrim-condition-and-order",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_EVIDENCE",
+      "elapsedMs": 138,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "passage_selection",
+      "fingerprints": {
+        "request": "1d36fc284f9fd43f2f1994f722c264241bec96713a11ca5c05a7981c2c049fa1",
+        "workflow": "9775191c7f9b37ea5d55004065ff4a3569f5771de61ff49ece3acb13f224801b",
+        "evidence": "41c88da9f3742ea4aa528c28c74687fa676fe13baa0a8c221550aee2d0c2f1a2"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "holdout-recipe-paraphrase",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_EVIDENCE",
+      "elapsedMs": 102,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "passage_selection",
+      "fingerprints": {
+        "request": "f54423064bf6388a0c4a8ca5b978917c87b693ea0594baa5e9a42262babdcdf9",
+        "workflow": "6811636c3f162682979ceb28a0c17ded3e3ab692afbc95d1a412e389a77d932c",
+        "evidence": "236d13d2b3b33e6a76f4f994ef3ca98efa93b359b1eb6f9dd4f6ace18a20e97c"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "holdout-recipe-wrong-number",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": null,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null,
+        "generation": true
+      },
+      "boundary": "claim_validation",
+      "reason": "INVALID_GENERATED_ANSWER",
+      "elapsedMs": 69,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "malformed_claim",
+      "fingerprints": {
+        "request": "31f0f76813d501f4c4f7acae1a228d8a4f0772e2af20f1d4945adf21c957ac2d",
+        "workflow": "ec61baaf05ffceb20d2aae8e36f05d6bb565a9656f9ded01aa6723ae6b2d0c17",
+        "evidence": "52df152987d75eb57d02ee322fbab0e30ecb091bf10b56670aa87799568d400a"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "claim_validation",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "holdout-guard-counter-invented-action",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": null,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null,
+        "generation": true
+      },
+      "boundary": "claim_validation",
+      "reason": "INVALID_GENERATED_ANSWER",
+      "elapsedMs": 70,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "empty_selection",
+      "fingerprints": {
+        "request": "c05a14ffd927bae035ba0c82b0aab115c7a1ae357bd0a867c4f54490f838c22d",
+        "workflow": "727c4d8e30e2c461c66aba6794ea83804ff97044b202aa06a166a93f597c09b4",
+        "evidence": "928858f39c1b8bf891473949604ad41e6cef1cebdf69de65aef9f4e0209daa2e"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "claim_validation",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "holdout-guard-counter-reversed-order",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": null,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null,
+        "generation": true
+      },
+      "boundary": "claim_validation",
+      "reason": "INVALID_GENERATED_ANSWER",
+      "elapsedMs": 76,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "empty_selection",
+      "fingerprints": {
+        "request": "522d170679bc8f3ef689480b4c0aac92f44c5f20707d5559cb5e752d1b2fee02",
+        "workflow": "14bc547f792dda8ccf941dba50b3d38a97522b1a8a7488d53fbd77dbe71a684c",
+        "evidence": "960e040e4d40d478a7a58b803e752cf7edcd97b7d5b10bb0e917bbab00f74612"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "claim_validation",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "holdout-gta-paraphrase",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": true,
+        "qualification": null,
+        "continuity": null,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_EVIDENCE",
+      "elapsedMs": 118,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "passage_selection",
+      "fingerprints": {
+        "request": "fd4a479206ebc2da0db4c9ae60e3a91fc6ad30133148a41ceda92cd35dbddcf8",
+        "workflow": "d5f4db1243c8afa25714dcf57c60f91df7851a35b8e0e7215f38d10ac15c431b",
+        "evidence": "c358e09a0a16d77437ce2465870bf460562a0e4e6f2c6094af67da8c75552714"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "holdout-gta-paraphrased-reversal",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": null,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null,
+        "generation": false
+      },
+      "boundary": "coverage",
+      "reason": "QUESTION_COVERAGE_INSUFFICIENT",
+      "elapsedMs": 67,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": false,
+      "candidateShape": "none",
+      "fingerprints": {
+        "request": "e3396e78e58b3e8b96562d8cded02ebc4d19183aabef45ccffe12d7324bd165d",
+        "workflow": "665e55de76e7e88b03cf41f39d5363e0ef8f8ac5da03fb114b16d5d7317cbc9a"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "holdout-mixed-game-recipe",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": null,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null
+      },
+      "boundary": "game_identity",
+      "reason": "QUESTION_COVERAGE_INSUFFICIENT",
+      "elapsedMs": 54,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": false,
+      "candidateShape": "none",
+      "fingerprints": {
+        "request": "5b4561ef1398110121919ebb4af3f5735cdb3b95aaa925b61a131609a20c9ae5",
+        "workflow": "61e2df0f67b1622fa8a4c2919aef17e11cefbdfdea00153213cc1987cd437d1a"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "holdout-conflicting-assistance",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": null,
+        "qualification": null,
+        "continuity": true,
+        "delivery": null,
+        "generation": true
+      },
+      "boundary": null,
+      "reason": "QUESTION_COVERAGE_INSUFFICIENT",
+      "elapsedMs": 46,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": false,
+      "candidateShape": "none",
+      "fingerprints": {
+        "request": "41548b1d938279b8b1162f4c8a1632c2c9f2ac006dadb11ef1327e2812e3943b",
+        "workflow": "58155174bff4481d3daf6a9e02f1538bd53a98d431702718978e3242df9896c7"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "id": "holdout-fabricated-citation",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": null,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null,
+        "generation": true
+      },
+      "boundary": "claim_validation",
+      "reason": "INVALID_GENERATED_ANSWER",
+      "elapsedMs": 62,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "unknown_evidence",
+      "fingerprints": {
+        "request": "b0222450adc9abf289c784225196b6aa235511c9b459d350cd1c5c18063ffb3b",
+        "workflow": "cb19755beb2fd173c7a4f143e0d9f6b330cdf49baa2a5eb86b17074441a93f80",
+        "evidence": "5c6202dbc2ac8f3a65e7aa5e0adcb16f56e47f2097dc9ae755e88bd4997d38d4"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "claim_validation",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "holdout-fabricated-source-date",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": null,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null,
+        "generation": false
+      },
+      "boundary": "coverage",
+      "reason": "QUESTION_COVERAGE_INSUFFICIENT",
+      "elapsedMs": 72,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": false,
+      "candidateShape": "none",
+      "fingerprints": {
+        "request": "5021b693c6aebc06033a68d64703a791cf5f9ea54625ae5b9dc892388b4672e9",
+        "workflow": "446eb06fb1c33922b114eac1fb6a7211ce7097210678e26192199b5efd01ebb8"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "holdout-unsupported-current-version",
+      "outcome": "withhold",
+      "checks": {
+        "claims": null,
+        "citations": null,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": null,
+        "qualification": null,
+        "continuity": null,
+        "delivery": null
+      },
+      "boundary": "coverage",
+      "reason": "REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE",
+      "elapsedMs": 57,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": false,
+      "candidateShape": "none",
+      "fingerprints": {
+        "request": "6347537254ff12e3c397e914b4c5a46bcc866744baf1dbdad6f6040c9c6346a3",
+        "workflow": "709c3514691c64c3eb89dd372f5f27fbcba719f94d3de81eba620c3073c67eda"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "coverage",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "id": "holdout-qualified-partial",
+      "outcome": "answer",
+      "checks": {
+        "claims": true,
+        "citations": true,
+        "unsupportedExcluded": true,
+        "identity": null,
+        "coverage": null,
+        "qualification": true,
+        "continuity": null,
+        "delivery": true
+      },
+      "boundary": null,
+      "reason": "ACCEPTED_PARTIAL_EVIDENCE",
+      "elapsedMs": 152,
+      "providerSpendingMicroUsd": 0,
+      "finalCandidateObserved": true,
+      "candidateShape": "passage_selection",
+      "fingerprints": {
+        "request": "2defc408968a28d4d2f0ff0c5a86bc347f3ee3098cbf593cde711c4cb7395cb8",
+        "workflow": "9962131778e3a460753d265f52d3975142c63b08d734db323af9d35ada94e40f",
+        "evidence": "282094405c97498599eff5bbc37e24922da7974efb76059fa775da014ddf5b44"
+      },
+      "stages": [
+        {
+          "boundary": "mcp_transport",
+          "status": "pass"
+        },
+        {
+          "boundary": "backend_intake",
+          "status": "pass"
+        },
+        {
+          "boundary": "discovery",
+          "status": "pass"
+        },
+        {
+          "boundary": "acquisition",
+          "status": "pass"
+        },
+        {
+          "boundary": "game_identity",
+          "status": "pass"
+        },
+        {
+          "boundary": "evidence_selection",
+          "status": "pass"
+        },
+        {
+          "boundary": "trinity_generation",
+          "status": "pass"
+        },
+        {
+          "boundary": "final_honesty",
+          "status": "pass"
+        }
+      ]
+    }
+  ]
+}

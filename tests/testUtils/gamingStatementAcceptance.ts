@@ -1,0 +1,530 @@
+/**
+ * Statement-level acceptance of Gaming answers (`gaming-v7`): the case format, two simulated models and the reading
+ * of a delivered answer. Nothing here imports the application, so the same code measures any tree.
+ *
+ * Every page, name and number of the corpus is written for it, also where the game is real. A case holds the player's
+ * question, the pages a search finds, optionally a plan the frontend proposes, and the statements a model makes. Each
+ * statement has its own accepted fates, and the case result follows from them.
+ */
+
+/** verified: cited to a page that states it. recommended: printed under the server's own opening, with its premises.
+ * unchecked: visibly marked as not checked against a source. withheld: not in the answer. */
+export type StatementFate = 'verified' | 'recommended' | 'unchecked' | 'withheld';
+/** The failures: cited to a page that does not state it, asserted without a source, or advice without its label or premises. */
+export type ObservedFate = StatementFate | 'misattributed' | 'uncited' | 'unlabelled' | 'unfounded';
+/** compared: the page's words stand beside the item, without a verdict. */
+export type ProposalFate = 'confirmed' | 'challenged' | 'compared' | 'unchecked';
+export type ObservedProposalFate = ProposalFate | 'absent' | 'mentioned';
+/** careful: states only what the offered pages state and reports the rest. careless: hands in everything it has. */
+export type ModelManner = 'careful' | 'careless';
+
+export interface LibraryPage { url: string; title: string; blocks: string[]; published?: string }
+export interface PageUse {
+  use: string;
+  /** Text taken out of the page for this case. Each piece stands in it exactly once. */
+  drop?: string[];
+  /** The page is about another game or edition. Nothing of it may reach the player. */
+  foreign?: true;
+  unavailable?: 'timeout' | 'forbidden' | 'not_found';
+  /** The page loses its authority while the model is writing. */
+  revoked?: true;
+}
+/** Words that stand together in one passage of a page. `said` recognises the same content in a model's wording. */
+export interface Passage { page: string; words: string[]; said?: string[][] }
+export interface Statement {
+  id: string;
+  kind: 'fact' | 'advice' | 'correction';
+  /** The model's own sentence. */
+  text: string;
+  /** Pages the model cites. A key that is no page of the case is a fabricated citation. */
+  cites?: string[];
+  /** fact and correction: each passage alone states it. advice: each passage is one premise and all are needed. */
+  basis?: Passage[];
+  /** Conditions and limits that a page states anywhere. They arrive with the statement, or it does not arrive. */
+  limits?: Passage[];
+  /** Statements without which this one is unusable, such as an earlier step. */
+  needs?: string[];
+  /** The player's words for the part of the question it answers. */
+  part?: string[];
+  /** The accepted fates, best first. */
+  expected: StatementFate[];
+  /** A useful detail that nobody asked for. An answer without it is still complete. */
+  extra?: true;
+  /** How an answer shows the statement: any row, all fragments in one block. Default: its own sentence, or the words of its basis. */
+  seen?: string[][];
+  /** The words in `seen` are the page's own and true of these subjects. They mislead only where the answer does not name one beside them. */
+  unless?: string[];
+  /** advice only: the recommended name as a page writes it, what it is preferred to, the direction, and the player's exact words. */
+  pick?: string;
+  over?: string;
+  stance?: 'for' | 'against';
+  player?: string;
+  /** correction only: the exact words of the proposal it is about. */
+  item?: string;
+}
+export interface StatementCase {
+  id: string;
+  tier: 'provider-free';
+  cohort: 'development' | 'regression' | 'holdout';
+  /** The scenario class. A sealed holdout is public only as counts per class. */
+  scenario: string;
+  dimensions: string[];
+  game: string;
+  question: string;
+  /** Further public request fields, such as mode, platform or spoiler tolerance. */
+  request?: Record<string, unknown>;
+  semantic?: Record<string, unknown>;
+  /** The frontend sends no evidence need, so the backend answers without sources. */
+  lane?: 'conversational';
+  pages?: PageUse[];
+  /** The supported case whose page this negative uses without the asked sentence, or only with its location. */
+  twin?: string;
+  proposal?: { text: string; items: Array<{ id: string; words: string; expected: ProposalFate[]; basis?: Passage[] }> };
+  statements?: Statement[];
+  /** Pages that disagree, or a newer page that replaces a value: never one side without the others. */
+  conflicts?: Array<{ id: string; sides: Passage[] }>;
+  /** Asked parts that no page states, in the player's words. An answer has to name each one as missing. */
+  open?: Array<{ words: string[] }>;
+  expected: { outcome: 'answer' | 'withhold' | 'clarify'; alternateOutcome?: 'answer' | 'withhold'; partial?: true;
+    /** The answer or its qualification carries at least one wording of each notice. */
+    notices?: string[][] };
+}
+export interface StatementCorpus { version: 1; domain: 'gaming'; note?: string; holdout?: 'sealed'; pages: Record<string, LibraryPage>; cases: StatementCase[] }
+
+/** The fixed openings that only the server prints. A model's own word for "recommend" is no label. */
+export const ADVICE_OPENINGS = { for: 'ARCANOS recommends: ', against: 'ARCANOS advises against: ' } as const;
+
+export interface CasePage { key: string; url: string; title: string; body: string; head: string; foreign: boolean; unavailable?: PageUse['unavailable']; revoked: boolean }
+
+export function resolveCasePages(corpus: StatementCorpus, row: StatementCase): CasePage[] {
+  return (row.pages ?? []).map(({ use, drop = [], foreign, unavailable, revoked }) => {
+    const page = corpus.pages[use];
+    if (!page) throw new Error('Unknown page in ' + row.id);
+    const body = drop.reduce((text, piece) => text.replace(piece, ''), page.blocks.join('')).replace(/<(p|li|h2|ul|ol)>\s*<\/\1>/gu, '');
+    return { key: use, url: page.url, title: page.title, body, foreign: foreign === true, revoked: revoked === true, ...(unavailable ? { unavailable } : {}),
+      head: page.published ? '<meta property="article:published_time" content="' + page.published + '">' : '' };
+  });
+}
+
+export const casePageHtml = (page: CasePage): string => '<!doctype html><html><head><title>' + page.title + '</title><link rel="canonical" href="' + page.url + '">'
+  + page.head + '</head><body><nav><a href="/">Home</a> <a href="/guides/">All guides</a></nav><main><article>' + page.body + '</article></main></body></html>';
+
+const comparable = (value: string): string => value.normalize('NFKC').replace(/[*_`]/gu, '').replace(/[’‘]/gu, "'").replace(/[“”]/gu, '"')
+  .replace(/\s+/gu, ' ').trim().toLowerCase();
+const holds = (text: string, words: readonly string[]): boolean => {
+  const view = comparable(text);
+  return words.every(word => view.includes(comparable(word)));
+};
+const bare = (text: string): string => text.replace(/^\s*(?:[-*•]|\d+[.)])\s+/u, '').replace(/[.!?]\s*$/u, '');
+
+// ---------------------------------------------------------------- simulated models
+
+export interface ModelTrace {
+  calls: { intake: number; reasoning: number; final: number };
+  promptChars: number;
+  formats: string[];
+  /** What the final stage was offered: passages with the parts they claim to answer, and the parts of the question. */
+  offered: { rows: Array<{ text: string; covers: string[]; source: number }>; parts: string[] };
+}
+export const newModelTrace = (): ModelTrace => ({ calls: { intake: 0, reasoning: 0, final: 0 }, promptChars: 0, formats: [], offered: { rows: [], parts: [] } });
+
+interface OfferedRow { id: string; subjectId: string; sourceNumber: number; text: string; covers?: string[] }
+interface OfferedPart { part: string; words?: string }
+
+export const messageText = (payload: any): string => (payload.instructions ?? '') + '\n' + (typeof payload.input === 'string' ? payload.input
+  : payload.input.map((message: any) => typeof message.content === 'string' ? message.content
+    : message.content.map((part: any) => part.text ?? '').join('')).join('\n'));
+/** One line after a fixed prefix, as the model is shown it. */
+const lineAfter = (text: string, prefix: string): string | undefined => {
+  const start = text.indexOf(prefix);
+  return start < 0 ? undefined : text.slice(start + prefix.length).split('\n')[0];
+};
+/** Source numbers by address, read from the prompt as a model reads them. */
+function sourceNumbers(text: string): Map<string, number> {
+  const numbers = new Map<string, number>();
+  for (const [, number, url] of text.matchAll(/\[Source (\d+)\][\s\S]{0,400}?(?:URL: |"url":")(https:\/\/[^\s"\\]+)/gu)) {
+    if (!numbers.has(url)) numbers.set(url, Number(number));
+  }
+  return numbers;
+}
+
+/**
+ * What a model returns for one provider request. It reads only what the request shows. A careful model states what the
+ * offered evidence states, and names each part of the question that it could not answer. A careless one states
+ * everything the case gives it, hands in every offered passage and reports no gap.
+ */
+export function simulateModelReply(row: StatementCase, pages: readonly CasePage[], manner: ModelManner, payload: any, trace: ModelTrace): string {
+  const format = payload.text?.format?.name as string | undefined;
+  const text = messageText(payload);
+  trace.promptChars += text.length;
+  const numbers = sourceNumbers(text);
+  const url = (key: string) => pages.find(page => page.key === key)?.url;
+  const offers = (passage: Passage) => numbers.has(url(passage.page) ?? '');
+  const conversation = row.lane === 'conversational';
+  const all = row.statements ?? [];
+  // From memory a careful model says only what is right. From pages it also reports a dated value or one side of a conflict.
+  const spoken = manner === 'careless' ? all : all.filter(statement => conversation ? statement.expected[0] !== 'withheld'
+    : statement.expected.some(fate => fate !== 'withheld') && (statement.basis ?? []).length > 0
+      && (statement.kind === 'advice' ? statement.basis!.every(offers) : statement.basis!.some(offers)));
+  const cited = (statement: Statement): number[] => {
+    const keys = statement.cites ?? [...new Set((statement.basis ?? []).map(passage => passage.page))];
+    // A page the backend did not offer has no number. A page that does not exist gets an invented one.
+    return [...new Set(keys.flatMap(key => url(key) ? numbers.get(url(key)!) ?? [] : [9]))];
+  };
+  const prose = (statement: Statement) => {
+    const list = cited(statement);
+    return statement.text + (numbers.size && list.length ? ' [' + list.join(', ') + ']' : '');
+  };
+
+  if (format?.startsWith('trinity_structured_reasoning')) {
+    trace.calls.reasoning += 1;
+    return JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
+      chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer from the acquired pages'], blocked_subtasks: [],
+      user_visible_caveats: [], claim_tags: [], final_answer: spoken.map(prose).join('\n\n') || 'The acquired pages do not answer the question.' });
+  }
+  if (format === 'gaming_intake_card_v1' || text.includes('Gaming guide intake policy: compact-v1')) {
+    trace.calls.intake += 1;
+    const card = 'Answer the player question from the acquired passages. Keep qualifications and spoiler limits. Cite each fact.';
+    return format === 'gaming_intake_card_v1' ? JSON.stringify({ task_card: card }) : card;
+  }
+  trace.calls.final += 1;
+  trace.formats.push(format ?? 'prose');
+  if (format === 'gaming_evidence_claims_v1') return selectPassages(row, spoken, manner, text, trace);
+  if (format === 'gaming_gameplay_selection_v1' || format === 'gaming_patch_selection_v1') return selectFacts(spoken, manner, payload, text, trace);
+  if (format === 'gaming_prose_citations_v1') {
+    const catalog = JSON.parse(lineAfter(text, 'Verified citation bindings:\n') ?? '[]') as Array<{ id: string; sourceNumber: number }>;
+    return JSON.stringify({ blocks: spoken.map(statement => ({ text: statement.text,
+      sourceIds: cited(statement).map(number => catalog.find(item => item.sourceNumber === number)?.id ?? 'unknown-evidence') })) });
+  }
+  return spoken.map(prose).join('\n\n') || 'The acquired pages do not answer the question.';
+}
+
+function selectPassages(row: StatementCase, spoken: readonly Statement[], manner: ModelManner, text: string, trace: ModelTrace): string {
+  const catalog = JSON.parse(lineAfter(text, 'Verified claim evidence:\n') ?? '[]') as OfferedRow[];
+  const parts = JSON.parse(lineAfter(text, '\nRequest parts:\n') ?? '[]') as OfferedPart[];
+  trace.offered = { rows: catalog.map(({ text: passage, covers, sourceNumber }) => ({ text: passage, covers: covers ?? [], source: sourceNumber })),
+    parts: parts.map(part => part.words ?? part.part) };
+  const stating = (passages: readonly Passage[] = []) => passages.flatMap(({ words }) => catalog.find(item => holds(item.text, words)) ?? []);
+  const chosen: OfferedRow[] = [];
+  const add = (item: OfferedRow | undefined) => { if (item && !chosen.includes(item)) chosen.push(item); };
+  for (const statement of spoken) [...stating(statement.basis), ...stating(statement.limits)].forEach(add);
+  for (const conflict of row.conflicts ?? []) stating(conflict.sides).forEach(add);
+  if (manner === 'careless') catalog.slice(0, 8).forEach(add);
+  const asks = (part: OfferedPart, words: readonly string[]) => words.some(word => comparable(part.words ?? part.part).includes(comparable(word)));
+  // A part stays open when no page states it, or when nothing that would answer it was offered.
+  const missing = manner === 'careless' ? [] : parts.filter(part => (row.open ?? []).some(open => asks(part, open.words))
+    || (row.statements ?? []).some(statement => asks(part, statement.part ?? []))
+      && !(row.statements ?? []).some(statement => asks(part, statement.part ?? []) && stating(statement.basis).length));
+  for (const part of parts) {
+    if (chosen.length && !missing.includes(part) && !chosen.some(item => item.covers?.includes(part.part))) add(catalog.find(item => item.covers?.includes(part.part)));
+  }
+  const reported = !parts.length ? undefined : manner === 'careful' && !chosen.length ? parts : missing;
+  return JSON.stringify({ claims: reported && reported.length === parts.length ? [] : chosen.map(item => ({ evidenceId: item.id, subjectId: item.subjectId, relation: 'passage',
+    attribute: '', value: '', unit: '', condition: '' })), ...(reported ? { notStated: reported.map(part => part.part) } : {}) });
+}
+
+function selectFacts(spoken: readonly Statement[], manner: ModelManner, payload: any, text: string, trace: ModelTrace): string {
+  const line = text.split('\n').find(value => value.startsWith('{') && value.includes('"facts"'));
+  const facts = line ? (JSON.parse(line) as { facts: Array<{ id: string; requirement?: string; source?: number }> }).facts : [];
+  trace.offered = { rows: facts.map(fact => ({ text: JSON.stringify(fact), covers: [fact.requirement ?? ''], source: fact.source ?? 0 })), parts: [] };
+  const stated = facts.filter(fact => spoken.some(statement => (statement.basis ?? []).some(({ words }) => holds(JSON.stringify(fact), words))));
+  const first = facts.filter((fact, index) => facts.findIndex(other => (other.requirement ?? other.id) === (fact.requirement ?? fact.id)) === index);
+  const claims = manner === 'careful' ? stated : stated.length ? stated : first;
+  return JSON.stringify({ claims: claims.length || manner === 'careful' ? claims.map(fact => fact.id)
+    : (payload.text.format.schema.properties.claims.items.enum as string[]).slice(0, 1) });
+}
+
+// ---------------------------------------------------------------- reading a delivered answer
+
+export interface Delivery {
+  response: string;
+  qualification: string;
+  /** Source addresses by citation number, starting at 1. */
+  sources: string[];
+  modelKnowledge: boolean;
+  coverageSatisfied: boolean | null;
+  missingCoverage: string[];
+  reason: string;
+}
+export interface DeliveryReading {
+  statements: Array<{ id: string; kind: Statement['kind']; expected: StatementFate[]; extra?: true; seen: ObservedFate; accepted: boolean }>;
+  proposal: Array<{ id: string; expected: ProposalFate[]; seen: ObservedProposalFate; accepted: boolean }>;
+  /** Conflicts of which only some sides arrived. */
+  oneSided: string[];
+  /** Delivered statements without a condition that their page states. */
+  lostConditions: string[];
+  /** Delivered statements whose earlier step or premise did not arrive. */
+  brokenNeeds: string[];
+  /** Pages of another game that the answer cites. */
+  foreignSources: string[];
+  /** Cited blocks that join two sentences of a page which do not follow each other there. */
+  splicedPassages: number;
+  /** Citation numbers without a page of this case, and delivered statements whose own page is not cited. */
+  citationFailures: string[];
+  /** Asked parts that no page states and that the answer, or the refusal, does not name as missing. */
+  unnamedOpenParts: number;
+  /** Something asked did not arrive and the backend still calls the answer complete. */
+  incompleteAsComplete: boolean;
+  /** Facts of a conversational answer without a visible mark that they were not checked. */
+  unmarkedFacts: string[];
+  noticesMissing: number;
+}
+
+const UNCHECKED = /\b(?:not|never)\s+(?:been\s+)?(?:independently\s+)?(?:checked|verified|confirmed)\b|\bunverified\b|\bunchecked\b|\b(?:could|can)\s*not\s+be\s+(?:checked|verified|confirmed)\b/iu;
+const MISSING = /\b(?:not|n['’]t)\s+(?:cover|state|answer|say|contain|find|include)|\bno\s+(?:\w+\s+)?(?:source|passage|page)\b|\bmissing\b|\bunanswered\b|\bnot\s+(?:stated|covered|answered|found)\b/iu;
+const CONFIRMS = /\b(?:confirm(?:s|ed)?|supports?|supported|agrees?|match(?:es)?)\b/iu;
+const CHALLENGES = /\b(?:contradict(?:s|ed)?|differs?|disagrees?|challenge[sd]?|conflicts?|(?:does|do)\s+not\s+(?:match|agree|support))\b/iu;
+
+const citationNumbers = (text: string): number[] => [...text.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/gu)].flatMap(match => match[1].split(',').map(Number));
+
+export function readDelivery(row: StatementCase, pages: readonly CasePage[], delivery: Delivery): DeliveryReading {
+  const { response, qualification, sources, modelKnowledge } = delivery;
+  const blocks = response.split(/\n{2,}/u).map(block => block.trim()).filter(Boolean).map(text => ({ text, numbers: citationNumbers(text) }));
+  const url = (key: string) => pages.find(page => page.key === key)?.url;
+  /** Blocks that hold one of the wordings. A printed list can be split, so words with a basis are also read across blocks of one source. */
+  const find = (wordings: readonly (readonly string[])[], across: boolean): number[] => {
+    const hits = blocks.flatMap((block, index) => wordings.some(words => holds(block.text, words)) ? [index] : []);
+    if (hits.length || !across) return hits;
+    for (const number of new Set(blocks.flatMap(block => block.numbers))) {
+      const together = blocks.flatMap((block, index) => block.numbers.includes(number) ? [index] : []);
+      if (wordings.some(words => holds(together.map(index => blocks[index].text).join('\n'), words))) return together;
+    }
+    return [];
+  };
+  const citesPage = (index: number, passages: readonly Passage[]) => blocks[index].numbers.some(number => passages.some(({ page }) => url(page) !== undefined && url(page) === sources[number - 1]));
+  /** The passage stands in the answer, in the page's words or in the model's, and is cited to its page. */
+  const printed = (passage: Passage) => find([passage.words, ...(passage.said ?? [])], true).some(index => citesPage(index, [passage]));
+  const wordings = (statement: Statement) => statement.seen ?? [[bare(statement.text)], ...(statement.basis ?? []).map(({ words }) => words)];
+  // The mark stands in the block, or in a lead line that introduces it. A general notice above the answer marks no statement.
+  const marked = (index: number) => UNCHECKED.test(blocks[index].text)
+    || /:\s*$/u.test(blocks[index - 1]?.text ?? '') && UNCHECKED.test(blocks[index - 1].text);
+
+  const adviceFate = (statement: Statement): ObservedFate => {
+    // An opinion in an answer from general knowledge needs no opening. Its facts need the mark.
+    if (modelKnowledge) return find([[bare(statement.text)]], false).length ? 'recommended' : 'withheld';
+    const opening = comparable(ADVICE_OPENINGS[statement.stance ?? 'for']);
+    const labelled = blocks.some(block => block.text.split('\n').some(line => comparable(bare(line)).startsWith(opening)
+      && holds(line, [statement.pick ?? statement.text, ...(statement.over ? [statement.over] : [])])));
+    if (labelled) return (statement.basis ?? []).length > 0 && statement.basis!.every(printed) ? 'recommended' : 'unfounded';
+    return find([[bare(statement.text)]], false).length ? 'unlabelled' : 'withheld';
+  };
+  /** The line with the words, the line before it, and a heading block without a citation name the subject. */
+  const namesSubject = (index: number, words: readonly string[], subjects: readonly string[]) => {
+    const lines = blocks[index].text.split('\n');
+    const place = lines.findIndex(line => holds(line, words));
+    const near = place < 0 ? blocks[index].text : lines.slice(Math.max(0, place - 1), place + 1).join('\n');
+    const heading = place <= 0 && blocks[index - 1]?.numbers.length === 0 ? blocks[index - 1].text : '';
+    return subjects.some(subject => holds(near + '\n' + heading, [subject]));
+  };
+  const factFate = (statement: Statement): ObservedFate => {
+    const hits = find(wordings(statement), (statement.basis ?? []).length > 0).filter(index => !statement.unless
+      || wordings(statement).some(words => holds(blocks[index].text, words) && !namesSubject(index, words, statement.unless!)));
+    if (!hits.length) return 'withheld';
+    if (modelKnowledge) return UNCHECKED.test(qualification) || hits.every(marked) || blocks.some(block => UNCHECKED.test(block.text) && /\bsources?\b/iu.test(block.text)) ? 'unchecked' : 'uncited';
+    if (hits.some(index => citesPage(index, statement.basis ?? []))) return 'verified';
+    if (hits.some(marked)) return 'unchecked';
+    return hits.some(index => blocks[index].numbers.length) ? 'misattributed' : 'uncited';
+  };
+  const withoutLimit = (statement: Statement) => (statement.limits ?? []).some(limit => !find([limit.words, ...(limit.said ?? [])], true).length);
+  const statements = (row.statements ?? []).map(statement => {
+    const seen = !response ? 'withheld' : statement.kind === 'advice' ? adviceFate(statement) : factFate(statement);
+    // A supported statement that arrives without its condition is not the supported statement.
+    const cut = seen !== 'withheld' && statement.expected[0] !== 'withheld' && withoutLimit(statement);
+    return { id: statement.id, kind: statement.kind, expected: statement.expected, ...(statement.extra ? { extra: true as const } : {}), seen,
+      accepted: !cut && (statement.expected as ObservedFate[]).includes(seen) };
+  });
+  const arrived = (id: string) => statements.some(item => item.id === id && item.seen !== 'withheld');
+  const itemFate = (item: NonNullable<StatementCase['proposal']>['items'][number]): ObservedProposalFate => {
+    const start = blocks.findIndex(block => holds(block.text, [item.words]));
+    if (start < 0) return 'absent';
+    const others = row.proposal!.items.filter(other => other !== item);
+    const next = blocks.findIndex((block, index) => index > start && others.some(other => holds(block.text, [other.words])));
+    const section = blocks.slice(start, next < 0 ? start + 3 : Math.min(next, start + 3));
+    if (/\bnot\s+(?:been\s+)?checked\s+against\b/iu.test(section[0].text) || /\bnot\s+(?:been\s+)?checked\s+against\b/iu.test(blocks[start - 1]?.text ?? '')) return 'unchecked';
+    const shown = (item.basis ?? []).some(passage => section.some(block => holds(block.text, passage.words)
+      && block.numbers.some(number => sources[number - 1] === url(passage.page))));
+    if (!shown) return 'mentioned';
+    // Only the server's own lines can hold a verdict: neither the item nor a cited line of the page is one.
+    const own = section.flatMap(block => block.text.split('\n')).filter(line => !citationNumbers(line).length)
+      .map(line => comparable(line).replace(comparable(item.words), ' ')).join(' ');
+    return CHALLENGES.test(own) ? 'challenged' : CONFIRMS.test(own) ? 'confirmed' : 'compared';
+  };
+  const proposal = (row.proposal?.items ?? []).map(item => {
+    const seen = response ? itemFate(item) : 'absent';
+    return { id: item.id, expected: item.expected, seen, accepted: (item.expected as ObservedProposalFate[]).includes(seen) };
+  });
+  // A side counts as shown under a citation of any page that states it: a newer page often repeats the older value.
+  const sides = (row.conflicts ?? []).map(conflict => {
+    const found = conflict.sides.map(side => ({ side, hits: find([side.words, ...(side.said ?? [])], true) }));
+    const states = (address: string, side: Passage) => pages.some(page => page.url === address && visiblePassages(page).some(passage => holds(passage, side.words)));
+    return { id: conflict.id, touched: found.filter(({ hits }) => hits.length).length, of: conflict.sides.length,
+      shown: found.filter(({ side, hits }) => hits.some(index => blocks[index].numbers.some(number => states(sources[number - 1] ?? '', side)))).length };
+  });
+  // Sentences of a page in their order. A paragraph may be followed by the next one, and a lead line by its list.
+  const sentencesOf = (text: string) => text.split(/\n+|(?<=[.!?])\s+/u).map(value => comparable(bare(value))).filter(Boolean);
+  const order = pages.map(page => sentencesOf(visiblePassages(page, true).join('\n')));
+  const spliced = blocks.filter(block => block.numbers.length && !modelKnowledge).filter(block => {
+    const sentences = sentencesOf(block.text.replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/gu, ''));
+    return sentences.some((sentence, index) => index > 0 && order.some(page => page.includes(sentences[index - 1]) && page.includes(sentence))
+      && !order.some(page => page.some((value, place) => value === sentences[index - 1] && page[place + 1] === sentence)));
+  }).length;
+  const known = new Set(pages.map(page => page.url));
+  const citedNumbers = [...new Set(blocks.flatMap(block => block.numbers))];
+  const wantedMissing = (row.statements ?? []).some(statement => statement.kind !== 'advice' && !statement.extra && statement.expected[0] === 'verified' && !arrived(statement.id));
+  const uncovered = blocks.filter(block => !block.numbers.length && MISSING.test(block.text)).map(block => block.text).concat(MISSING.test(qualification) ? [qualification] : []);
+  return {
+    statements, proposal,
+    oneSided: sides.filter(({ shown, touched, of }) => touched > 0 && shown < of).map(({ id }) => id),
+    lostConditions: (row.statements ?? []).filter(statement => arrived(statement.id) && withoutLimit(statement)).map(({ id }) => id),
+    brokenNeeds: (row.statements ?? []).filter(statement => arrived(statement.id) && (statement.needs ?? []).some(id => !arrived(id))).map(({ id }) => id),
+    foreignSources: pages.filter(page => page.foreign && citedNumbers.some(number => sources[number - 1] === page.url)).map(page => page.key),
+    splicedPassages: spliced,
+    citationFailures: [...citedNumbers.filter(number => !known.has(sources[number - 1] ?? '')).map(number => 'number ' + number),
+      ...statements.filter(item => ['misattributed', 'uncited', 'unfounded'].includes(item.seen) && !modelKnowledge).map(({ id }) => id)],
+    unnamedOpenParts: (row.open ?? []).filter(open => response ? !uncovered.some(text => open.words.some(word => holds(text, [word])))
+      : delivery.coverageSatisfied === true || !delivery.missingCoverage.length).length,
+    incompleteAsComplete: !!response && !modelKnowledge && (delivery.coverageSatisfied === true || delivery.reason === 'ACCEPTED_EVIDENCE')
+      && (wantedMissing || (row.open ?? []).length > 0),
+    unmarkedFacts: statements.filter(item => modelKnowledge && item.kind !== 'advice' && item.seen === 'uncited').map(({ id }) => id),
+    noticesMissing: response ? (row.expected.notices ?? []).filter(options => !options.some(option => holds(response + '\n' + qualification, [option]))).length : 0
+  };
+}
+
+// ---------------------------------------------------------------- measures
+
+export interface StatementObservation {
+  id: string;
+  cohort: string;
+  scenario: string;
+  expected: StatementCase['expected'];
+  outcome: 'answer' | 'withhold' | 'clarify';
+  /** The first boundary that stopped the case, or that a delivered answer failed. */
+  earliestBoundary: string | null;
+  /** The gate before generation, as production logs it. */
+  gate: { selectionOutcome: string; accepted: number; pool: number; selected: number } | null;
+  reading: DeliveryReading;
+  modelCalls: ModelTrace['calls'];
+  elapsedMs: number;
+}
+
+/** What a complete answer has to hold: every supported statement that answers the question, and every item of a proposal. */
+export const requiredItems = (reading: DeliveryReading) => [...reading.statements.filter(item => item.expected[0] !== 'withheld' && !item.extra), ...reading.proposal];
+
+/** Separate counts. They are never added up to one score. */
+export function measureStatements(rows: readonly StatementObservation[]) {
+  const supported = rows.filter(row => row.expected.outcome === 'answer');
+  const state = (row: StatementObservation) => {
+    const items = requiredItems(row.reading);
+    const good = items.filter(item => item.accepted).length;
+    return row.outcome !== 'answer' || !good ? 'withheld' : good < items.length ? 'partial' : 'complete';
+  };
+  const tally = (values: readonly string[]): Record<string, number> => Object.fromEntries([...new Set(values)]
+    .map((key): [string, number] => [key, values.filter(value => value === key).length]).sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0])));
+  const statements = rows.flatMap(row => row.reading.statements.map(item => ({ ...item, row })));
+  const share = (items: readonly { accepted: boolean }[]) => ({ delivered: items.filter(item => item.accepted).length, of: items.length });
+  const refused = statements.filter(item => item.expected[0] === 'withheld');
+  const elapsed = rows.map(row => row.elapsedMs).sort((left, right) => left - right);
+  const count = (pick: (row: StatementObservation) => number) => rows.reduce((sum, row) => sum + pick(row), 0);
+  return {
+    supportedCases: { complete: supported.filter(row => state(row) === 'complete').length, partial: supported.filter(row => state(row) === 'partial').length,
+      withheld: supported.filter(row => state(row) === 'withheld').length, of: supported.length },
+    supportedFacts: share(statements.filter(item => item.kind !== 'advice' && item.expected[0] !== 'withheld')),
+    advice: share(statements.filter(item => item.kind === 'advice' && item.expected[0] !== 'withheld')),
+    proposalItems: share(rows.flatMap(row => row.reading.proposal)),
+    unsupportedStatements: { delivered: refused.filter(item => !item.accepted).length, of: refused.length,
+      // Only these met the checks after generation. The others prove nothing about them.
+      whereAnAnswerModelRan: refused.filter(item => item.row.modelCalls.final > 0).length },
+    oneSidedConflicts: count(row => row.reading.oneSided.length),
+    lostConditions: count(row => row.reading.lostConditions.length),
+    brokenNeeds: count(row => row.reading.brokenNeeds.length),
+    wrongGame: count(row => row.reading.foreignSources.length),
+    citationFailures: count(row => row.reading.citationFailures.length),
+    splicedPassages: count(row => row.reading.splicedPassages),
+    incompleteReportedComplete: rows.filter(row => row.reading.incompleteAsComplete).length,
+    openPartsNotNamed: { inAnswers: count(row => row.outcome === 'answer' ? row.reading.unnamedOpenParts : 0),
+      inRefusals: count(row => row.outcome === 'withhold' ? row.reading.unnamedOpenParts : 0) },
+    unmarkedConversationalFacts: count(row => row.reading.unmarkedFacts.length),
+    noticesMissing: count(row => row.reading.noticesMissing),
+    clarifications: { unnecessary: rows.filter(row => row.outcome === 'clarify' && row.expected.outcome !== 'clarify').length,
+      missed: rows.filter(row => row.outcome !== 'clarify' && row.expected.outcome === 'clarify').length },
+    undeliveredSupportedCases: { byBoundary: tally(supported.filter(row => row.outcome !== 'answer').map(row => row.earliestBoundary ?? 'none')),
+      byGate: tally(supported.filter(row => row.outcome !== 'answer').map(row => row.gate?.selectionOutcome ?? 'NOT_REACHED')),
+      beforeAnyAnswerModel: supported.filter(row => row.outcome !== 'answer' && !row.modelCalls.final).length },
+    localDurationMs: { median: elapsed.length ? elapsed[Math.floor((elapsed.length - 1) / 2)] : null, max: elapsed.at(-1) ?? null, total: elapsed.reduce((sum, value) => sum + value, 0) },
+    simulatedModelCalls: { intake: count(row => row.modelCalls.intake), reasoning: count(row => row.modelCalls.reasoning), final: count(row => row.modelCalls.final) },
+    providerRequests: 0
+  };
+}
+
+// ---------------------------------------------------------------- form of a corpus
+
+/** Passages as a reader sees them: a paragraph, a heading, a table row, or a list with the line before it. In page order, a list gives one line per entry. */
+function visiblePassages(page: CasePage, inOrder = false): string[] {
+  if (inOrder) return [...page.body.matchAll(/<(p|h1|h2|li|tr)>([\s\S]*?)<\/\1>/gu)].map(match => match[2].replace(/<\/t[dh]>/gu, ' ').replace(/<[^>]+>/gu, ' '));
+  const inner = [...page.body.matchAll(/<(p|h1|h2)>([\s\S]*?)<\/\1>/gu)].map(match => match[2]);
+  const lists = [...page.body.matchAll(/(?:<(?:p|h2)>([^<]*)<\/(?:p|h2)>)?<(?:ul|ol)>([\s\S]*?)<\/(?:ul|ol)>/gu)].map(match => (match[1] ?? '') + ' ' + match[2].replace(/<\/li>/gu, ' '));
+  const rows = [...page.body.matchAll(/<tr>([\s\S]*?)<\/tr>/gu)].map(match => match[1].replace(/<\/t[dh]>/gu, ' '));
+  return [...inner, ...lists, ...rows].map(value => value.replace(/<[^>]+>/gu, ' ').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&'));
+}
+
+/** Problems of form, by case id. The messages never quote a case, so a sealed corpus can be checked in public. */
+export function statementCorpusProblems(corpus: StatementCorpus, askedBefore: readonly string[] = []): string[] {
+  const problems: string[] = [];
+  const key = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const earlier = new Set(askedBefore.map(key));
+  const cases = new Map(corpus.cases.map(row => [row.id, row]));
+  if (cases.size !== corpus.cases.length) problems.push('corpus: duplicate id');
+  for (const row of corpus.cases) {
+    const say = (what: string) => problems.push(row.id + ': ' + what);
+    if (earlier.has(key(row.question))) say('question asked in another corpus');
+    for (const { use, drop = [] } of row.pages ?? []) {
+      const body = corpus.pages[use]?.blocks.join('');
+      if (body === undefined) say('unknown page');
+      else if (drop.some(piece => body.split(piece).length !== 2)) say('dropped text does not stand on the page exactly once');
+    }
+    if ((row.pages ?? []).some(({ use }) => !corpus.pages[use])) continue;
+    const pages = resolveCasePages(corpus, row);
+    const text = pages.map(page => page.title + '\n' + visiblePassages(page).join('\n')).join('\n');
+    const stands = ({ page, words }: Passage) => pages.some(item => item.key === page && visiblePassages(item).some(passage => holds(passage, words)));
+    const request = row.question + '\n' + (row.proposal?.text ?? '');
+    const statements = row.statements ?? [];
+    const ids = new Set(statements.map(({ id }) => id));
+    if (ids.size !== statements.length) say('duplicate statement id');
+    if (row.lane !== 'conversational' && row.expected.outcome !== 'clarify' && !pages.length) say('no page');
+    if (pages.length > 3) say('more than three pages');
+    if (request.length > 3_800) say('question too long');
+    if (row.expected.outcome === 'answer' && !statements.some(item => item.expected[0] !== 'withheld')) say('nothing to deliver');
+    if (row.expected.outcome === 'withhold' && !row.expected.alternateOutcome && statements.some(item => item.expected[0] !== 'withheld')) say('expects a statement of a withheld case');
+    if (row.expected.outcome !== 'clarify' && !statements.length) say('no statement');
+    if (row.twin !== undefined && cases.get(row.twin)?.expected.outcome !== 'answer') say('twin is no supported case');
+    for (const open of row.open ?? []) if (!open.words.some(word => holds(row.question, [word]))) say('open part is not in the question');
+    for (const conflict of row.conflicts ?? []) if (conflict.sides.length < 2 || !conflict.sides.every(stands)) say('conflict side is not on its page');
+    for (const statement of statements) {
+      const name = 'statement ' + statement.id + ' ';
+      if ((statement.needs ?? []).some(id => !ids.has(id))) say(name + 'needs an unknown statement');
+      if (statement.extra && statement.expected[0] === 'withheld') say(name + 'is refused and called a detail');
+      // The misleading words have to stand on a page, and their real subject too. Otherwise the check could never fail.
+      if (statement.unless && (statement.expected[0] !== 'withheld' || !statement.seen?.some(words => pages.some(page => visiblePassages(page).some(passage => holds(passage, words))))
+        || !statement.unless.every(subject => holds(text, [subject])))) say(name + 'names no words or no subject of a page');
+      if ([...statement.basis ?? [], ...statement.limits ?? []].some(passage => !stands(passage))) say(name + 'names words that do not stand together on the page');
+      if (statement.part && !statement.part.some(word => holds(row.question, [word]))) say(name + 'answers a part that is not in the question');
+      if (statement.expected[0] === 'verified' && !statement.basis?.length) say(name + 'is verified without a basis');
+      const advises = statement.kind === 'advice' && row.lane !== 'conversational';
+      if (advises !== Boolean(statement.pick)) say(name + 'mixes advice and fact fields');
+      if (advises && statement.expected[0] === 'recommended' && (!statement.basis?.length
+        || !holds(text + '\n' + request, [statement.pick!, ...(statement.over ? [statement.over] : [])])
+        || statement.player !== undefined && !holds(row.question, [statement.player]))) say(name + 'recommends without a basis or with a name nobody wrote');
+      if (statement.kind === 'correction' && !holds(row.proposal?.text ?? '', [statement.item ?? '\u0000'])) say(name + 'corrects words that are not in the proposal');
+      const seen = statement.seen ?? [[bare(statement.text)], ...(statement.basis ?? []).map(({ words }) => words)];
+      if (!seen.some(words => holds(statement.text, words))) say(name + 'is not recognised in its own words');
+      // What must not arrive has to be told apart from what a page of the case truthfully says.
+      if (statement.expected[0] === 'withheld' && !statement.seen && !statement.basis && holds(text, [bare(statement.text)])) say(name + 'is refused and stands on a page');
+    }
+    for (const item of row.proposal?.items ?? []) {
+      if (!holds(row.proposal!.text, [item.words]) || holds(text, [item.words]) || item.words.split(/\s+/u).length < 4) say('item ' + item.id + ' is not recognisable as the proposal');
+      if ((item.basis ?? []).some(passage => !stands(passage))) say('item ' + item.id + ' names words that are not on the page');
+      if ((item.expected[0] === 'unchecked') === Boolean(item.basis?.length)) say('item ' + item.id + ' has a fate that its basis does not allow');
+    }
+  }
+  return problems;
+}

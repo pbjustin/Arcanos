@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T21:38:56.562Z",
+  "generatedAt": "2026-12-28T08:44:18.338Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -5308,6 +5308,9 @@
           "relativePath": "tests/gaming-unrequested-base-edition.test.ts"
         },
         {
+          "relativePath": "tests/gaming-v7-acceptance.integration.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-verified-selection-regression.test.ts"
         },
         {
@@ -6581,6 +6584,9 @@
         },
         {
           "relativePath": "tests/testUtils/gamingResolvedSourceHarness.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/gamingStatementAcceptance.ts"
         },
         {
           "relativePath": "tests/testUtils/gamingStructuredResourceFixtures.ts"

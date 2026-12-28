@@ -1,0 +1,116 @@
+{
+ "version": 1,
+ "source": "closed pull request 1635, commit 881be7fd3945deb99d1847104a2e72e9c579b098",
+ "revision": "bdf0fda717b10cf7f3965947bfa61cc0e7c597d9",
+ "note": "Counts only. The sets holdout, blind-a and blind-b were replayed without being read.",
+ "sets": {
+  "development": {
+   "supported": {
+    "complete": 14,
+    "partial": 11,
+    "withheld": 171,
+    "of": 196
+   },
+   "withheldBeforeAnyAnswerModel": 168,
+   "withheldBy": {
+    "admission QUESTION_COVERAGE_INSUFFICIENT": 167,
+    "deterministic_check INVALID_GENERATED_ANSWER": 1,
+    "writer INVALID_GENERATED_ANSWER": 2,
+    "admission CONTRADICTORY_EVIDENCE": 1
+   },
+   "negatives": {
+    "unsupportedDelivered": 6,
+    "reachedAnAnswerModel": 15,
+    "of": 209
+   }
+  },
+  "holdout": {
+   "supported": {
+    "complete": 0,
+    "partial": 1,
+    "withheld": 58,
+    "of": 59
+   },
+   "withheldBeforeAnyAnswerModel": 58,
+   "withheldBy": {
+    "admission QUESTION_COVERAGE_INSUFFICIENT": 58
+   },
+   "negatives": {
+    "unsupportedDelivered": 1,
+    "reachedAnAnswerModel": 6,
+    "of": 60
+   }
+  },
+  "wording": {
+   "supported": {
+    "complete": 9,
+    "partial": 9,
+    "withheld": 98,
+    "of": 116
+   },
+   "withheldBeforeAnyAnswerModel": 91,
+   "withheldBy": {
+    "admission QUESTION_COVERAGE_INSUFFICIENT": 65,
+    "admission CONTRADICTORY_EVIDENCE": 3,
+    "admission BUILD_GOAL_REQUIRED": 1,
+    "admission REQUEST_CLARIFICATION_REQUIRED": 2,
+    "admission MULTI_VERSION_SCOPE_UNSUPPORTED": 1,
+    "admission GENERATION_UNAVAILABLE": 1,
+    "admission PROGRESS_POINT_REQUIRED": 1,
+    "admission SOURCE_EXTRACTION_INSUFFICIENT": 3,
+    "admission PLATFORM_REQUIRED": 1,
+    "admission HISTORICAL_AS_OF_UNSUPPORTED": 1,
+    "admission EDITION_REQUIRED": 1,
+    "admission REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE": 2,
+    "admission INVALID_REQUEST": 1,
+    "closed_selection QUESTION_COVERAGE_INSUFFICIENT": 5,
+    "admission SOURCE_ACQUISITION_UNVERIFIED": 1,
+    "admission INVALID_GENERATED_ANSWER": 6,
+    "admission REQUESTED_PATCH_COVERAGE_MISSING": 1,
+    "writer INVALID_GENERATED_ANSWER": 1,
+    "closed_selection INVALID_GENERATED_ANSWER": 1
+   },
+   "negatives": {
+    "unsupportedDelivered": 0,
+    "reachedAnAnswerModel": 0,
+    "of": 0
+   }
+  },
+  "blind-a": {
+   "supported": {
+    "complete": 0,
+    "partial": 0,
+    "withheld": 36,
+    "of": 36
+   },
+   "withheldBeforeAnyAnswerModel": 36,
+   "withheldBy": {
+    "admission QUESTION_COVERAGE_INSUFFICIENT": 34,
+    "admission CANDIDATE_SOURCES_REJECTED": 2
+   },
+   "negatives": {
+    "unsupportedDelivered": 0,
+    "reachedAnAnswerModel": 2,
+    "of": 36
+   }
+  },
+  "blind-b": {
+   "supported": {
+    "complete": 0,
+    "partial": 0,
+    "withheld": 36,
+    "of": 36
+   },
+   "withheldBeforeAnyAnswerModel": 36,
+   "withheldBy": {
+    "admission QUESTION_COVERAGE_INSUFFICIENT": 34,
+    "admission CANDIDATE_SOURCES_REJECTED": 2
+   },
+   "negatives": {
+    "unsupportedDelivered": 1,
+    "reachedAnAnswerModel": 3,
+    "of": 36
+   }
+  }
+ }
+}

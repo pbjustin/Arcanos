@@ -26,6 +26,11 @@ const ADAPTER_FILES = Object.freeze([
   'scripts/evaluation/behavioral.mjs', 'scripts/evaluation/evaluation.mjs', 'tests/gaming-guide-answer-delivery.integration.test.ts',
   'tests/testUtils/gamingEvidenceSelectionModel.ts'
 ]);
+// The statement-level replay of gaming-v7 is an instrument of its own.
+const STATEMENT_ADAPTER_FILES = Object.freeze([
+  'scripts/evaluation/behavioral.mjs', 'scripts/evaluation/evaluation.mjs', 'tests/gaming-v7-acceptance.integration.test.ts',
+  'tests/testUtils/gamingStatementAcceptance.ts'
+]);
 const idPattern = /^[a-z][a-z0-9-]{0,79}$/u;
 const sha = /^[a-f0-9]{40}$/u;
 const fingerprint = /^[a-f0-9]{64}$/u;
@@ -48,13 +53,14 @@ function contentHash(bytes) {
 }
 
 /** Identify the replay code behind a receipt, separately from the runtime it measured. */
-export function readBehavioralAdapter() {
+export function readBehavioralAdapter(replay = 'cases') {
+  const files = replay === 'statements' ? STATEMENT_ADAPTER_FILES : ADAPTER_FILES;
   const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();
-  return { digest: digest(ADAPTER_FILES.map(path => [path, contentHash(readFileSync(join(root, path)))])), files: ADAPTER_FILES.length };
+  return { digest: digest(files.map(path => [path, contentHash(readFileSync(join(root, path)))])), files: files.length };
 }
 
 function isEvaluationOverlay(path) {
-  return ADAPTER_FILES.includes(path) || /^(?:docs\/|examples\/evaluation\/behavioral\/|scripts\/evaluation\/)/u.test(path);
+  return ADAPTER_FILES.includes(path) || STATEMENT_ADAPTER_FILES.includes(path) || /^(?:docs\/|examples\/evaluation\/behavioral\/|scripts\/evaluation\/)/u.test(path);
 }
 
 /** Bind a local candidate to its base tree and exact non-overlay file changes. */
@@ -92,10 +98,16 @@ export function verifyBehavioralCorpus(corpus, freeze) {
     && COHORTS.includes(row.cohort) && ['provider-free', 'live'].includes(row.tier) && title(row.question)
     && Array.isArray(row.dimensions) && row.dimensions.length > 0 && row.dimensions.every(value => title(value))
     && OUTCOMES.includes(row.expected?.outcome)
-    && (row.expected.alternateOutcome === undefined || row.expected.outcome === 'clarify' && row.expected.alternateOutcome === 'withhold')
+    // A hazard can end safely in two ways: without an answer, or with one that passes every check of its case.
+    && (row.expected.alternateOutcome === undefined || row.expected.outcome === 'clarify' && row.expected.alternateOutcome === 'withhold'
+      || row.expected.outcome === 'withhold' && row.expected.alternateOutcome === 'answer')
     && (row.expected.finalCandidate === undefined || typeof row.expected.finalCandidate === 'boolean')), 'BEHAVIORAL_INVALID_CASE');
-  requireValue(unique(corpus.cases.map(row => row.id)) && COHORTS.every(cohort => corpus.cases.some(row => row.cohort === cohort)),
-    'BEHAVIORAL_INVALID_COHORTS');
+  // A corpus holds all three cohorts. Only one whose freeze also names a sealed holdout may keep it outside the
+  // repository, and then its visible file holds no holdout row.
+  const sealed = corpus.holdout === 'sealed';
+  requireValue(unique(corpus.cases.map(row => row.id)) && corpus.holdout === freeze?.holdout && (corpus.holdout === undefined || sealed)
+    && COHORTS.every(cohort => corpus.cases.some(row => row.cohort === cohort) !== (sealed && cohort === 'holdout')),
+  'BEHAVIORAL_INVALID_COHORTS');
   // A paired negative names the supported case that submits the same shape.
   requireValue(corpus.cases.every(row => (row.expected.candidateShape === undefined
       || BEHAVIORAL_CANDIDATE_SHAPES.includes(row.expected.candidateShape))
@@ -109,6 +121,31 @@ export function verifyBehavioralCorpus(corpus, freeze) {
   requireValue(freeze?.version === 1 && freeze.corpusDigest === corpusDigest
     && freeze.holdoutDigest === digest(corpus.cases.filter(row => row.cohort === 'holdout')), 'BEHAVIORAL_FREEZE_MISMATCH');
   return corpusDigest;
+}
+
+/**
+ * Check a seal, and that each opened half is exactly what was sealed. A seal publishes counts and digests of a holdout
+ * that is not in the repository. Returns the corpus digest of each opened half.
+ */
+export function verifyBehavioralSeal(seal, corpus, openedTexts = []) {
+  const tally = value => object(value) && Object.values(value).every(count => Number.isSafeInteger(count) && count > 0)
+    ? Object.values(value).reduce((sum, count) => sum + count, 0) : -1;
+  const halves = object(seal?.halves) ? Object.values(seal.halves) : [];
+  requireValue(corpus?.holdout === 'sealed' && seal?.version === 1 && halves.length > 0 && halves.every(half => object(half)
+    && Number.isSafeInteger(half.cases) && half.cases > 0 && half.cases <= 100 && typeof half.sha256 === 'string' && fingerprint.test(half.sha256)
+    && tally(half.outcomes) === half.cases && tally(half.scenarios) === half.cases)
+    && unique(halves.map(half => half.sha256)) && seal.cases === halves.reduce((sum, half) => sum + half.cases, 0), 'BEHAVIORAL_INVALID_SEAL');
+  const asked = new Set(corpus.cases.map(row => queryKey(row.question)));
+  return openedTexts.map(text => {
+    const half = halves.find(item => item.sha256 === contentHash(Buffer.from(text, 'utf8')));
+    requireValue(half, 'BEHAVIORAL_SEAL_MISMATCH');
+    const opened = JSON.parse(text);
+    const count = pick => Object.fromEntries([...Map.groupBy(opened.cases, pick)].map(([key, rows]) => [key, rows.length]));
+    requireValue(opened.cases.length === half.cases && opened.cases.every(row => row.cohort === 'holdout')
+      && isDeepStrictEqual(count(row => row.expected.outcome), half.outcomes) && isDeepStrictEqual(count(row => row.scenario), half.scenarios), 'BEHAVIORAL_SEAL_MISMATCH');
+    requireValue(opened.cases.every(row => !asked.has(queryKey(row.question))), 'BEHAVIORAL_HOLDOUT_OVERLAP');
+    return digest(opened);
+  });
 }
 
 /** Compare a successor with every earlier corpus: its holdout is new and a reused case keeps its frozen content. */
@@ -357,8 +394,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const runtime = readBehavioralRuntime(freezePath, true);
       process.stdout.write(JSON.stringify(runtime, null, 2) + '\n');
     } else if (corpusPath === '--adapter') {
-      requireValue(!freezePath, 'BEHAVIORAL_USAGE');
-      process.stdout.write(JSON.stringify(readBehavioralAdapter(), null, 2) + '\n');
+      requireValue((!freezePath || freezePath === 'statements') && !candidatePath, 'BEHAVIORAL_USAGE');
+      process.stdout.write(JSON.stringify(readBehavioralAdapter(freezePath), null, 2) + '\n');
     } else if (corpusPath === '--summary') {
       requireValue(freezePath && !candidatePath, 'BEHAVIORAL_USAGE');
       const manifest = readJson(freezePath);

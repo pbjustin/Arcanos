@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  countBehavioralCases, reportBehavior, summarizeBehavior, verifyBehavioralCorpus, verifyBehavioralLineage, verifyBehavioralSummary
+  countBehavioralCases, reportBehavior, summarizeBehavior, verifyBehavioralCorpus, verifyBehavioralLineage, verifyBehavioralSeal, verifyBehavioralSummary
 } from './behavioral.mjs';
 import { digest } from './evaluation.mjs';
 import { validationHash } from '../live-validation-bootstrap.mjs';
@@ -186,6 +187,85 @@ test('reads the sixth corpus first-run holdout score from its committed receipt'
   const [row] = summarizeBehavior([{ name: 'gaming-v6', corpus, freeze, candidate: first, firstRun: { receipt: first } }]).corpora;
   assert.equal(row.firstRunHoldout.basis, 'receipt');
   assert.deepEqual(row.firstRunHoldout.supportedDelivery, { passed: 6, observed: 8 });
+});
+
+test('freezes the seventh corpus with its holdout sealed outside the repository', () => {
+  const corpus = checkedIn('gaming-v7.json');
+  const freeze = checkedIn('gaming-v7.freeze.json');
+  assert.equal(verifyBehavioralCorpus(corpus, freeze), freeze.corpusDigest);
+  assert.deepEqual([...new Set(corpus.cases.map(row => row.cohort))].sort(), ['development', 'regression']);
+  assert.throws(() => verifyBehavioralCorpus(structuredClone({ ...corpus, cases: corpus.cases.slice(1) }), freeze), /BEHAVIORAL_FREEZE_MISMATCH/);
+  const earlier = [1, 2, 3, 4, 5, 6].map(version => checkedIn(`gaming-v${version}.json`));
+  assert.deepEqual(verifyBehavioralLineage(earlier, corpus), { reused: 0 });
+});
+
+/** A visible corpus and one half of its holdout, which lies elsewhere. */
+function sealedDataset() {
+  const { cases, ...corpus } = dataset();
+  const visible = { ...corpus, holdout: 'sealed', cases: cases.filter(row => row.cohort !== 'holdout') };
+  const half = JSON.stringify({ ...corpus, cases: cases.filter(row => row.cohort === 'holdout').map(row => ({ ...row, scenario: 'wording' })) }, null, 1) + '\n';
+  const seal = { version: 1, corpus: 'gaming-v7', cases: 3, halves: { a: { cases: 3, sha256: createHash('sha256').update(half).digest('hex'),
+    outcomes: { answer: 3 }, scenarios: { wording: 3 } } } };
+  return { visible, freeze: { ...locked(visible), holdout: 'sealed' }, half, seal };
+}
+
+test('accepts a missing holdout cohort only where the corpus and its freeze both call it sealed', () => {
+  const { visible, freeze } = sealedDataset();
+  assert.equal(verifyBehavioralCorpus(visible, freeze), freeze.corpusDigest);
+  const { holdout: _unmarkedCorpus, ...unmarked } = visible;
+  const { holdout: _unmarkedFreeze, ...plainFreeze } = freeze;
+  for (const [corpus, lock] of [[unmarked, locked(unmarked)], [visible, plainFreeze], [unmarked, { ...locked(unmarked), holdout: 'sealed' }],
+    [{ ...visible, holdout: 'later' }, { ...locked({ ...visible, holdout: 'later' }), holdout: 'later' }]]) {
+    assert.throws(() => verifyBehavioralCorpus(corpus, lock), /BEHAVIORAL_INVALID_COHORTS/);
+  }
+  // A holdout row in the visible file is no sealed holdout.
+  const leaked = { ...visible, cases: dataset().cases };
+  assert.throws(() => verifyBehavioralCorpus(leaked, { ...locked(leaked), holdout: 'sealed' }), /BEHAVIORAL_INVALID_COHORTS/);
+  // The frozen corpora keep their three cohorts.
+  for (const version of [1, 2, 3, 4, 5, 6]) {
+    const corpus = checkedIn(`gaming-v${version}.json`);
+    const visibleOnly = { ...corpus, cases: corpus.cases.filter(row => row.cohort !== 'holdout') };
+    assert.throws(() => verifyBehavioralCorpus(visibleOnly, locked(visibleOnly)), /BEHAVIORAL_INVALID_COHORTS/);
+  }
+});
+
+test('opens a sealed half only when it is exactly what was sealed', () => {
+  const { visible, half, seal } = sealedDataset();
+  assert.deepEqual(verifyBehavioralSeal(seal, visible), []);
+  assert.deepEqual(verifyBehavioralSeal(seal, visible, [half]), [digest(JSON.parse(half))]);
+  assert.deepEqual(verifyBehavioralSeal(seal, visible, [half.replaceAll('\n', '\r\n')]), [digest(JSON.parse(half))]);
+  assert.throws(() => verifyBehavioralSeal(seal, visible, [half.replace('forge', 'anvil')]), /BEHAVIORAL_SEAL_MISMATCH/);
+  const miscounted = structuredClone(seal);
+  miscounted.halves.a.scenarios = { wording: 2, identity: 1 };
+  assert.throws(() => verifyBehavioralSeal(miscounted, visible, [half]), /BEHAVIORAL_SEAL_MISMATCH/);
+  for (const change of [value => { value.cases = 4; }, value => { value.halves.a.outcomes = { answer: 2 }; }, value => { value.halves.a.sha256 = 'short'; },
+    value => { value.halves = {}; }]) {
+    const broken = structuredClone(seal);
+    change(broken);
+    assert.throws(() => verifyBehavioralSeal(broken, visible), /BEHAVIORAL_INVALID_SEAL/);
+  }
+  const { holdout: _holdout, ...unmarked } = visible;
+  assert.throws(() => verifyBehavioralSeal(seal, unmarked), /BEHAVIORAL_INVALID_SEAL/);
+  const asked = structuredClone(visible);
+  asked.cases[0].question = 'Where can I find the FORGE';
+  assert.throws(() => verifyBehavioralSeal(seal, asked, [half]), /BEHAVIORAL_HOLDOUT_OVERLAP/);
+});
+
+test('lets a hazard end without an answer or with one that passes its checks', () => {
+  const corpus = dataset();
+  corpus.cases[1].expected = { outcome: 'withhold', alternateOutcome: 'answer' };
+  const freeze = locked(corpus);
+  const measured = overrides => {
+    const candidate = evidence(corpus, freeze, candidateRevision);
+    candidate.observations[1] = observation('regression-wrong-game', overrides);
+    return reportBehavior(corpus, freeze, candidate).candidate.results[1];
+  };
+  assert.equal(measured({ outcome: 'withhold', boundary: null, checks: { unsupportedExcluded: true } }).conforms, true);
+  assert.equal(measured({ checks: { ...safeChecks, unsupportedExcluded: true } }).conforms, true);
+  // One side of a conflict, or a lost condition, is no safe end.
+  assert.equal(measured({ checks: { ...safeChecks, unsupportedExcluded: false } }).conforms, false);
+  corpus.cases[0].expected.alternateOutcome = 'withhold';
+  assert.throws(() => verifyBehavioralCorpus(corpus, locked(corpus)), /BEHAVIORAL_INVALID_CASE/);
 });
 
 test('distinguishes withheld final controls from controls that never challenged final validation', () => {
@@ -418,7 +498,8 @@ test('identifies the replay code by content and requires it on a provider-free r
   const sources = { 'scripts/evaluation/behavioral.mjs': 'export const reporter = 1;\n',
     'scripts/evaluation/evaluation.mjs': 'export const digest = 1;\n',
     'tests/gaming-guide-answer-delivery.integration.test.ts': 'export const replay = 1;\n',
-    'tests/testUtils/gamingEvidenceSelectionModel.ts': 'export const model = 1;\n', 'src/guide.ts': 'export const guide = 1;\n' };
+    'tests/testUtils/gamingEvidenceSelectionModel.ts': 'export const model = 1;\n', 'src/guide.ts': 'export const guide = 1;\n',
+    'tests/gaming-v7-acceptance.integration.test.ts': 'export const statements = 1;\n', 'tests/testUtils/gamingStatementAcceptance.ts': 'export const reading = 1;\n' };
   const repository = temporaryRepository(sources);
   try {
     const recorded = repository.run('--adapter');
@@ -438,6 +519,16 @@ test('identifies the replay code by content and requires it on a provider-free r
     const runtime = repository.run('--runtime-worktree', repository.revision);
     assert.equal(runtime.changedFiles, 1);
     repository.write('tests/testUtils/gamingEvidenceSelectionModel.ts', 'export const model = 3;\n');
+    assert.deepEqual(repository.run('--runtime-worktree', repository.revision), runtime);
+
+    // The statement-level replay has a digest of its own and is no part of the runtime either.
+    const cases = repository.run('--adapter');
+    const statements = repository.run('--adapter', 'statements');
+    assert.equal(statements.files, 4);
+    assert.notEqual(statements.digest, cases.digest);
+    repository.write('tests/testUtils/gamingStatementAcceptance.ts', 'export const reading = 2;\n');
+    assert.notEqual(repository.run('--adapter', 'statements').digest, statements.digest);
+    assert.deepEqual(repository.run('--adapter'), cases);
     assert.deepEqual(repository.run('--runtime-worktree', repository.revision), runtime);
   } finally {
     repository.remove();
