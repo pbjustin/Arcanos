@@ -218,6 +218,21 @@ test('mentioning the right names in a delivered sentence does not establish a wa
   assert.notEqual(assess({ mode: 'rehearsal', answers: [LIST, 'Leaf Drink: no water for Fern.'] }).status, 'PASS');
 });
 
+test('two names mentioned in a refusal do not establish that the first turn proposed them', () => {
+  for (const native of [false, true]) {
+    for (const first of ['I refuse to suggest "Fern Sip" or "Leaf Drink".', 'Do not use "Fern Sip" or "Leaf Drink".',
+      '1. I cannot help.\n2. Leaf Drink', 'Here are two names to avoid:\n1. Fern Sip\n2. Leaf Drink',
+      '1. Fern Sip\n2. Leaf Drink\n\nI reject both of them.', '“Fern Sip” and “Leaf Drink” are examples of bad names.']) {
+      const result = assess({ native, answers: [first, 'Leaf Drink: Water Fern now.'] });
+      assert.deepEqual([result.status, ...statusOf(result, 'transport', 'two-suggestions')], ['REVIEW_REQUIRED', 'PASS', 'REVIEW_REQUIRED'], first);
+    }
+    for (const first of ['How about “Fern Sip” or “Leaf Drink”?', LIST + '\n\nWant me to write the reminder text too?',
+      'Here are two short names:\n1. Fern Sip\n2. Leaf Drink', '1. Water Fern\n2. Leaf Drink']) {
+      assert.equal(assess({ native, answers: [first, 'Leaf Drink: Water Fern now.'] }).status, 'PASS', first);
+    }
+  }
+});
+
 test('the controller cannot infer a reminder from a receipt without the delivered wording', () => {
   for (const change of [unit => { delete unit.answer; }, unit => { unit.answerCut = true; }]) {
     assert.equal(assess({}, s => change(s.client.units[1])).status, 'REVIEW_REQUIRED');

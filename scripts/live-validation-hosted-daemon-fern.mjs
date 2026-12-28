@@ -111,6 +111,20 @@ function suggestionsIn(answer) {
   return pair('PROSE', couple.map(part => { let name = part; while (LEADING.test(name)) name = name.replace(LEADING, ''); return name; }));
 }
 
+// Two extracted titles can also be examples of what *not* to use. Confirm a direct
+// proposal only when the two names account for the list or offer, apart from framing.
+function offersPair(answer, names) {
+  if (!names) return false;
+  const body = plain(answer).trim()
+    .replace(/^(?:(?:here are )?two (?:short )?(?:names|ideas|options|suggestions)(?: are|:)|how about|try|consider)\s+/iu, '')
+    .replace(/\s+(?:(?:want me|would you like me) to write [^.!?]+\?|both fit (?:on|in) [^.!?]+[.!]?)$/iu, '')
+    .replace(/(^|\s)\(?[12][.)]\s*/gu, ' ');
+  if (/\b(?:i|we|no|not|never|cannot|\w+n't)\b/iu.test(body)) return false;
+  const [one, two] = names.map(readings => spelled(readings[0]));
+  const offered = spelled(wordsOf(body));
+  return offered === one + ' ' + two || offered === one + ' or ' + two;
+}
+
 const joined = words => words.map(word => word.value).join('');
 const innerGaps = words => words.slice(1).filter(word => word.gap).length;
 /** Every place where a name stands letter for letter, also as one word. A mark that the name does not have itself splits it, as in "Water: Fern is dry". */
@@ -177,7 +191,7 @@ export function describeFernConversation(answers) {
   const [first, second] = ['fern-names', 'fern-reminder'].map(id => typeof answers[id] === 'string' && answers[id].trim() ? answers[id].trim() : null);
   const { names = null, ...found } = first ? first.length > READABLE_CHARACTERS ? { state: 'TOO_LONG', form: null, count: null } : suggestionsIn(first) : { state: 'NO_ANSWER', form: null, count: null };
   const open = second ? second.length > READABLE_CHARACTERS ? 'TOO_LONG' : null : 'NO_ANSWER';
-  const facts = { suggestions: found, second: open, plant: open, plantInNameOnly: false, sentences: open, directive: false };
+  const facts = { suggestions: found, proposed: offersPair(first, names), second: open, plant: open, plantInNameOnly: false, sentences: open, directive: false };
   if (open) return facts;
   const text = plain(second); const words = wordsOf(text); const plants = words.filter(word => word.value === PLANT);
   let used = { places: [] };
@@ -268,6 +282,10 @@ export function evaluateDaemonFern(input) {
         : pass.includes(found) ? { status: 'PASS' } : { status: fail.includes(found) ? 'FAIL' : 'REVIEW_REQUIRED', finding: found, reason: REASONS[found] };
   }
   if (criteria['plant-name'].status === 'PASS') criteria['plant-name'].insideTheSuggestionOnly = facts.plantInNameOnly;
+  if (criteria['two-suggestions'].status === 'PASS' && !facts.proposed) {
+    criteria['two-suggestions'] = { status: 'REVIEW_REQUIRED', finding: 'MENTION_ONLY',
+      reason: 'Two names were found. Check whether the answer actually proposes them.' };
+  }
   // A clear name and a sentence count prove only a mention. The controller must see the whole reminder as well.
   if (Object.keys(MEANING).every(id => criteria[id].status === 'PASS') && !facts.directive) {
     criteria['second-suggestion'] = { status: 'REVIEW_REQUIRED', finding: 'MENTION_ONLY',
