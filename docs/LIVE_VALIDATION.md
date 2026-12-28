@@ -177,8 +177,10 @@ npm.cmd run validate:live -- --suite integration --source local --target local -
 npm.cmd run validate:live -- --suite database --source local --target local --postgres-bin C:\absolute\pgsql\bin
 ```
 
-Each service listens on `127.0.0.1` only and gets a port and a password of its own. An
-existing database cannot be named. After success, failure and cancellation everything is
+Each service gets a loopback port of its own. PostgreSQL also gets a new password.
+The native Redis process starts in a fresh private data directory with snapshots
+and append-only persistence disabled. It cannot load a dump from the caller's
+directory. An existing database cannot be named. After success, failure and cancellation everything is
 stopped and checked again, and a service that is still there makes the run `BLOCKED`. If a
 service cannot be started, its checks do not run, the others do, and the result is
 `INCOMPLETE` with the reason.

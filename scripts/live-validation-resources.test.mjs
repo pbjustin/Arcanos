@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import childProcess from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -138,6 +140,55 @@ test('PostgreSQL programs are not interrupted in the middle of a step', () => wi
 
   const refusing = async (program, args) => { if (args[0] === '--version') return { stdout: 'postgres (PostgreSQL) 18.6' }; throw Object.assign(new Error('exit code 1'), { code: 1 }); };
   await assert.rejects(startValidationResources({ needs: ['postgres'], directory: path.join(directory, 'services'), postgresBin: programs, execute: refusing }), { code: UNAVAILABLE, message: /refuses to run as root/u });
+}));
+
+test('native Redis starts empty beside an ambient dump and removes only its private data on every exit', t => withDirectory(async directory => {
+  const cwd = process.cwd(); const { spawn } = childProcess;
+  const dump = path.join(directory, 'dump.rdb'); writeFileSync(dump, 'synthetic data');
+  const services = path.join(directory, 'private services'); const record = path.join(directory, 'seen.json');
+  const start = signal => startValidationResources({ needs: ['redis'], directory: services, signal, redisBin: process.execPath,
+    execute: async () => ({ stdout: 'Redis server v=7.4.1' }) });
+  // Run a real child on every platform. Like Redis, it looks for a dump even if periodic saving was disabled.
+  const server = `const fs = require('node:fs'); const path = require('node:path'); const args = process.argv.slice(2);
+    const option = key => args[args.indexOf('--' + key) + 1]; const dir = path.resolve(args.includes('--dir') ? option('dir') : '.');
+    fs.writeFileSync(process.argv[1], JSON.stringify({ cwd: process.cwd(), dir, files: fs.readdirSync(dir) }));
+    require('node:net').createServer(socket => socket.on('error', () => {}).on('data', () => socket.end('+PONG\\r\\n'))).listen(Number(option('port')), option('bind'));`;
+  const abort = new AbortController(); let mode = 'serve'; let args; let data;
+  try {
+    process.chdir(directory);
+    childProcess.spawn = (program, flags, options) => {
+      args = flags; data = options.cwd;
+      if (mode === 'failure') throw new Error('synthetic startup failure');
+      const script = mode === 'serve' ? server : mode === 'exit' ? 'process.exit(1)' : 'setInterval(() => {}, 1000)';
+      const child = spawn(program, ['-e', script, '--', record, ...flags], options);
+      if (mode === 'cancel') abort.abort();
+      return child;
+    };
+    syncBuiltinESMExports();
+    const directories = new Set();
+    for (let i = 0; i < 2; i += 1) {
+      const launched = await start();
+      try {
+        const observed = JSON.parse(readFileSync(record, 'utf8'));
+        assert.deepEqual(observed.files, [], 'no ambient dump or previous validation files');
+        assert.deepEqual([observed.cwd, observed.dir, path.dirname(data)], [data, data, services]);
+        if (process.platform !== 'win32') assert.equal(statSync(data).mode & 0o077, 0);
+        for (const [flag, value] of [['--dir', data], ['--bind', '127.0.0.1'], ['--save', ''], ['--appendonly', 'no']]) assert.equal(args[args.indexOf(flag) + 1], value);
+        directories.add(data); writeFileSync(path.join(data, 'dump.rdb'), 'validation data');
+      } finally { assert.deepEqual(await launched.stop(), { status: 'PASS', stopped: ['redis'], failures: [] }); }
+      assert.equal(existsSync(data), false);
+    }
+    assert.equal(directories.size, 2);
+    const errors = { failure: /synthetic startup failure/u, exit: { code: UNAVAILABLE, message: /stopped during startup/u },
+      timeout: { code: UNAVAILABLE, message: /did not answer/u }, cancel: { code: 'LIVE_VALIDATION_CANCELLED' } };
+    for (mode of Object.keys(errors)) {
+      let tick = 0; const clock = mode === 'timeout' ? t.mock.method(Date, 'now', () => tick += 100_000) : null;
+      try { await assert.rejects(start(abort.signal), errors[mode]); } finally { clock?.mock.restore(); }
+      assert.equal(existsSync(data), false, mode);
+      assert.deepEqual(readdirSync(services), [], mode);
+    }
+    assert.equal(readFileSync(dump, 'utf8'), 'synthetic data');
+  } finally { childProcess.spawn = spawn; syncBuiltinESMExports(); process.chdir(cwd); }
 }));
 
 test('a missing image is fetched once, by its digest', () => withDirectory(async directory => {

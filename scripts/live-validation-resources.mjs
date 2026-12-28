@@ -7,7 +7,7 @@
  */
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -48,8 +48,12 @@ const PROTOCOLS = {
   redis: { request: 'PING\r\n', answers: reply => reply?.startsWith('+PONG') === true }
 };
 const answers = async (kind, port) => PROTOCOLS[kind].answers(await converse(port, PROTOCOLS[kind].request));
-async function waitUntilReady(kind, port, signal) {
-  for (const deadline = Date.now() + START_TIMEOUT_MS; !await answers(kind, port); await delay(250, undefined, { signal })) {
+async function waitUntilReady(kind, port, signal, child) {
+  for (const deadline = Date.now() + START_TIMEOUT_MS; ; await delay(250, undefined, { signal })) {
+    const ready = await answers(kind, port);
+    signal?.throwIfAborted();
+    if (child) requireResource(child.pid && child.exitCode === null && child.signalCode === null, 'The disposable Redis stopped during startup.');
+    if (ready) return;
     requireResource(Date.now() < deadline, `The disposable ${kind} did not answer on loopback within ${START_TIMEOUT_MS / 1_000} seconds.`);
   }
 }
@@ -146,15 +150,27 @@ async function startPostgresPrograms({ postgresBin, data, user, password, signal
   }
 }
 
-async function startRedisProgram({ redisBin, signal, execute, own }) {
+async function startRedisProgram({ redisBin, directory, signal, execute, own }) {
   requireResource(existsSync(redisBin), `There is no redis-server at ${redisBin}.`);
   const version = await majorVersion(redisBin, /v=(\d+)\./u, { signal, execute });
   requireResource(version === SUPPORTED.redis, `${redisBin} is Redis ${version || 'of an unknown version'}. The suites need version ${SUPPORTED.redis}.`);
   const port = await freePort();
-  const child = spawn(redisBin, ['--bind', HOST, '--port', String(port), '--save', '', '--appendonly', 'no'], { env: inherited(), windowsHide: true, stdio: 'ignore' });
-  const exited = new Promise(resolve => { child.once('exit', resolve); child.once('error', resolve); });
-  own(async () => { child.kill('SIGKILL'); await Promise.race([exited, delay(10_000)]); return await answers('redis', port) ? ['redis:listener'] : []; });
-  await waitUntilReady('redis', port, signal);
+  // Even with saving disabled, Redis reads an existing dump.rdb on startup. Never start it in the caller's directory.
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const data = mkdtempSync(path.resolve(directory, 'redis-'));
+  let child; let exited;
+  own(async () => {
+    const failures = [];
+    if (child?.pid) {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      if (!await Promise.race([exited, delay(10_000, false, { ref: false })])) failures.push('redis:process');
+    }
+    return removeDirectory(data) ? failures : [...failures, 'redis:files'];
+  });
+  child = spawn(path.resolve(redisBin), ['--bind', HOST, '--port', String(port), '--dir', data, '--save', '', '--appendonly', 'no'],
+    { cwd: data, env: inherited(), windowsHide: true, stdio: 'ignore' });
+  exited = new Promise(resolve => { child.once('close', () => resolve(true)); child.once('error', () => { /* Read back the process at startup and cleanup. */ }); });
+  await waitUntilReady('redis', port, signal, child);
   return { port, how: { via: 'programs', major: version } };
 }
 
@@ -209,7 +225,7 @@ export async function startValidationResources({ needs, directory, containerEngi
       ? postgresBin ? await startPostgresPrograms({ ...common, postgresBin, data: path.join(directory, name), user, password })
         : await startContainer(kind, { ...common, engine: containerEngine, name, port: 5432, command: ['postgres'], prepare: [['createdb', '-U', user, SUITE_MIGRATION_DATABASE_NAME]],
           environment: { POSTGRES_USER: user, POSTGRES_PASSWORD: password, POSTGRES_DB: SUITE_DATABASE_NAME } })
-      : redisBin ? await startRedisProgram({ ...common, redisBin })
+      : redisBin ? await startRedisProgram({ ...common, redisBin, directory })
         : await startContainer(kind, { ...common, engine: containerEngine, name, port: 6379, command: ['redis-server', '--save', '', '--appendonly', 'no'], environment: {} });
     service.port = port;
     describe.push({ id, ...how, address: HOST });

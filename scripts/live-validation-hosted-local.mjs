@@ -7,7 +7,7 @@
  */
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { createConnection, createServer } from 'node:net';
 import path from 'node:path';
@@ -58,17 +58,27 @@ export async function startLocalRedis({ program, major, directory }) {
   const { stdout } = await execute(program, ['--version'], { env: system(), windowsHide: true, timeout: 15_000 });
   requireHosted(Number(/ v=(\d+)\./u.exec(stdout)?.[1]) === major, required);
   const port = await freePort(SERVICE_HOST); const password = hostedSecret();
-  const child = spawn(program, ['-'], { cwd: directory, env: system(), windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
-  const exited = new Promise(resolve => { child.once('exit', resolve); child.once('error', resolve); });
-  const stop = async () => { child.kill('SIGKILL'); await exited; };
-  child.stdin.on('error', () => { /* It ended at once. The loop below notices. */ });
-  child.stdin.end(`bind ${SERVICE_HOST}\nport ${port}\nrequirepass ${password}\nsave ""\nappendonly no\n`);
-  for (const deadline = Date.now() + 30_000; await refused(port, SERVICE_HOST); await delay(100)) {
-    if (Date.now() < deadline && child.exitCode === null && child.pid) continue;
-    await stop();
-    requireHosted(false, required);
+  // The topology directory may already contain a dump. Resolve Redis's data directory inside an empty private child.
+  const data = mkdtempSync(path.resolve(directory, 'redis-'));
+  let child; let exited;
+  const stop = async () => {
+    if (child?.pid && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await exited;
+    return removeHostedDirectory(data);
+  };
+  try {
+    child = spawn(path.resolve(program), ['-'], { cwd: data, env: system(), windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+    exited = new Promise(resolve => { child.once('exit', resolve); child.once('error', resolve); });
+    child.stdin.on('error', () => { /* It ended at once. The loop below notices. */ });
+    child.stdin.end(`bind ${SERVICE_HOST}\nport ${port}\nrequirepass ${password}\ndir .\nsave ""\nappendonly no\n`);
+    for (const deadline = Date.now() + 30_000; await refused(port, SERVICE_HOST); await delay(100)) {
+      requireHosted(Date.now() < deadline && child.exitCode === null && child.signalCode === null && child.pid, required);
+    }
+    return { url: `redis://default:${password}@${SERVICE_HOST}:${port}`, port, stop };
+  } catch (error) {
+    requireHosted(await stop(), required, 'redis-files');
+    throw error;
   }
-  return { url: `redis://default:${password}@${SERVICE_HOST}:${port}`, port, stop };
 }
 
 export function createLocalHostedTopology({ controllerRoot, candidateRoot, controllerSha, candidateSha, treeSha, profile, publicKey, directory, postgresBin, redisBin }) {
@@ -164,7 +174,7 @@ export function createLocalHostedTopology({ controllerRoot, candidateRoot, contr
       const failures = [];
       for (const role of ['ingress', 'candidate', 'guard']) await kill(role).catch(() => failures.push(role));
       if (cluster) await postgres('pg_ctl', ['-D', cluster, '-m', 'immediate', '-w', 'stop']).catch(() => { /* It may have ended already. The check below decides. */ });
-      await redis?.stop();
+      if (redis && !await redis.stop()) failures.push('redis-files');
       for (const [name, port] of Object.entries(ports)) if (!await refused(port, ['postgres', 'redis'].includes(name) ? SERVICE_HOST : HOST)) failures.push(`${name}-listener`);
       // The ledger stays with the receipts. The database, its content and the backend's state do not.
       for (const name of ['postgres', 'candidate', 'manifests']) {
