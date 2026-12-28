@@ -1731,7 +1731,9 @@ const TECHNICAL_SUBJECT = /\b(?:code|commits?|pull requests?|builds?|tests?|type
 // Only positive, fully consumed forms identify a requested title or instruction.
 // A colon, a question, or a conditional prefix alone is never enough.
 const WORDING_TRIGGER = /\b(?:check|confirm|update)\b/iu;
-const WORDING_TITLE = /^(?:The )?\p{Lu}[\p{L}-]+ (?:Check(?:-In)?|Update)$/u;
+// The subject is a single title-cased word. Joining a clause with punctuation
+// or capitalizing all of its parts does not turn the clause into a noun.
+const WORDING_TITLE = /^(?:The )?\p{Lu}\p{Ll}+ (?:Check(?:-In)?|Update)$/u;
 const PERSONAL_RESULT = /^(?:your (?:[\p{L}-]+ ){1,3}(?:(?:was|were|has been|have been) \p{L}+ed\b|\p{L}+s (?:in|at|on|by|today|tomorrow|now)\b)|you \p{L}+ \p{Sc}\d)/iu;
 const WORDING_OBJECT = String.raw`(?:\p{Lu}\p{L}+(?:['’]s \p{Ll}+)?|(?:the|your) \p{Ll}+|it|them)`;
 const WORDING_LEAD = String.raw`(?:[Pp]lease |(?:(?:[Ii]t['’]s )?[Tt]ime|[Rr]emember|[Dd]on['’]t forget) to )`;
@@ -1755,8 +1757,8 @@ function requestsWording(request: string): boolean {
 function isWordingTitle(text: string): boolean {
   // Capitalization alone does not disambiguate a negative or a completed result.
   if (ASSERTED_STATUS.test(text) || CURRENT_EXTERNAL_FACT_VERB_PATTERN.test(text)
-    || /\b(?:no|not|\p{L}{2,}ed)\b/iu.test(text)) return false;
-  return WORDING_TRIGGER.test(text) ? WORDING_TITLE.test(text) : /^(?:\p{Lu}\p{L}+ ){1,2}\p{Lu}\p{L}+$/u.test(text);
+    || /\b(?:no|not|\p{L}{2,}ed|sent|paid|made|done|found|set|ran|went|came|got|took)\b/iu.test(text)) return false;
+  return WORDING_TRIGGER.test(text) ? WORDING_TITLE.test(text) : /^(?:\p{Lu}\p{Ll}+ ){1,2}\p{Lu}\p{Ll}+$/u.test(text);
 }
 
 /** Only disambiguate the noun or imperative that fired a lexical check.
@@ -1772,7 +1774,7 @@ function reviewRequestedWording(segment: string): 'wording' | 'claim' | undefine
   // A personal result still needs evidence if it is detached from the title.
   if (PERSONAL_RESULT.test(body)) return 'claim';
   if (!WORDING_TRIGGER.test(text)) return;
-  const fallback = WORDING_TITLE.test(phrase) || (label && WORDING_TRIGGER.test(label)) ? 'claim' : undefined;
+  const fallback = /\b(?:check(?:-in)?|update)$/iu.test(phrase) || (label && WORDING_TRIGGER.test(label)) ? 'claim' : undefined;
   if (text.length > 240 || outsideWordingScope(text) || PERSISTENCE_SAVE_CONTEXT_PATTERN.test(text)
     || TUTOR_COMPLETED_VERIFICATION.test(text) || (label && !isWordingTitle(label))
     || /\b(?:i|we|me|my|our|you|they|he|she|will|can|arcanos|the assistant|verify|look up)\b/iu.test(text)) return fallback;

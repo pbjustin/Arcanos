@@ -312,8 +312,10 @@ Both honesty passes distinguish requested titles and instructions from reports.
 A short wording request can disambiguate `check`, `confirm` or `update` only
 when the whole review unit fits a title or an instruction. For example,
 `Fern Check: Time to give Fern some water.` is an instruction. A conditional
-instruction must also have an instructional conclusion. Ambiguous wording
-keeps the ordinary checks, so some unfamiliar paraphrases may be withheld.
+instruction must also have an instructional conclusion. A hyphenated claim
+cannot stand in for a single title word, and a possible result such as
+`Failed Check` keeps the ordinary review. Some unfamiliar paraphrases may
+therefore be withheld.
 
 The original text goes to the external-state, action and evidence checks.
 `Order Check: your order ships today.` and `Payment Check: you owe $700.`
