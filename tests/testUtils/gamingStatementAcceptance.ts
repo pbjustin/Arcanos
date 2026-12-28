@@ -256,9 +256,12 @@ function selectReading(row: StatementCase, spoken: readonly Statement[], manner:
     ({ id, text: item.text.slice(item.text.indexOf(opening)).split(/(?<=[.!?])\s/u)[0] })));
   const needed = spoken.flatMap(({ basis = [], limits = [] }) => [...basis, ...limits]).flatMap(({ words }) => words);
   const keep = optional.filter(sentence => manner === 'careless' || needed.some(word => holds(sentence.text, [word]))).map(({ id }) => id);
-  const reply = (part: (question: string) => { evidenceIds: string[]; answered: 'fully' | 'partly' | 'not_stated' }, disagreeing: string[]) =>
-    JSON.stringify({ ...Object.fromEntries(parts.map(({ part: name, question }) => [name, part(question)])), disagreeing, ...(optional.length ? { keep } : {}) });
-  if (manner === 'careless') return reply(() => ({ evidenceIds: offered.map(({ id }) => id), answered: 'fully' }), []);
+  const draft = JSON.parse(lineAfter(text, '\nDraft of another assistant:\n') ?? '[]') as Array<{ statement: string; text: string }>;
+  const reply = (part: (question: string) => { evidenceIds: string[]; answered: 'fully' | 'partly' | 'not_stated' }, disagreeing: string[],
+    beside: (statement: string) => string[]) => JSON.stringify({ ...Object.fromEntries(parts.map(({ part: name, question }) => [name, part(question)])), disagreeing, ...(optional.length ? { keep } : {}),
+    ...(draft.length ? { draft: { ...Object.fromEntries(draft.map(item => [item.statement, beside(item.text)])), left_out: beside('') } } : {}) });
+  // The careless model names the first passage for every statement of the draft, whatever it is about.
+  if (manner === 'careless') return reply(() => ({ evidenceIds: offered.map(({ id }) => id), answered: 'fully' }), [], () => offered.slice(0, 1).map(({ id }) => id));
   /** The passages that state something: one that holds all its words, or the ones of its page that hold them together. */
   const stating = (passage: Passage): string[] => {
     const own = offered.filter(item => sourceOf(passage.page) === undefined || item.source === sourceOf(passage.page));
@@ -285,7 +288,9 @@ function selectReading(row: StatementCase, spoken: readonly Statement[], manner:
     const complete = !(row.open ?? []).some(open => asks(question, open.words))
       && wanted.every(statement => partOf(statement) !== question || evidence(statement).length);
     return { evidenceIds: offered.map(({ id }) => id).filter(id => chosen.has(id)), answered: !chosen.size ? 'not_stated' : complete ? 'fully' : 'partly' };
-  }, [...new Set(conflicts.flat(2))]);
+    // Under the empty statement stands what the draft leaves out: each supported statement that is no answer to one of its items.
+  }, [...new Set(conflicts.flat(2))], statement => !statement ? [...new Set(wanted.filter(item => item.kind === 'fact').flatMap(evidence))] : [...new Set((row.proposal?.items ?? []).filter(item => holds(statement, [item.words]) || holds(item.words, [bare(statement)]))
+    .flatMap(item => (item.basis ?? []).flatMap(stating)))]);
 }
 
 function selectFacts(spoken: readonly Statement[], manner: ModelManner, payload: any, text: string, trace: ModelTrace): string {

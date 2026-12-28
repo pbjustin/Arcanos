@@ -11,6 +11,7 @@ import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEv
 import type { GamingCitationResolution, GamingClaimCounts, GamingClaimRejectionReason } from '@shared/gaming/liveValidationObservation.js';
 import { isGamingPassagePrintable, isGamingSourcePartiallyExtracted, withoutGamingSourceDates, type GamingEvidenceClaims } from './gamingAnswerIntegrity.js';
 import { gamingSelectionRejection } from './gamingEvidenceSelection.js';
+import { asksOnlyForGamingReview, compareGamingProposalItem, printGamingProposalReview, type GamingProposal } from './gamingProposalReview.js';
 
 const MAX_ANSWER_CHARS = 12_000;
 const MAX_PASSAGES = 48;
@@ -29,7 +30,7 @@ interface Passage extends GamingReadingPassage { id: string; page: Page; label?:
 interface StoryEntry { item: Passage; texts: readonly string[] }
 /** What the model sees of a page. Only a row with an id can be chosen. */
 interface Row { source: number; id?: string; title?: string; heading?: string; text?: string; shown_if_kept?: Record<string, string>; context?: true }
-interface Reply { parts: Array<{ evidenceIds: string[]; answered: Answered }>; disagreeing: string[]; keep: string[] }
+interface Reply { parts: Array<{ evidenceIds: string[]; answered: Answered }>; disagreeing: string[]; keep: string[]; draft: string[][] }
 
 /** The player's own words, without anything that could act as markup, a link or a citation. */
 function partWords(text: string): string {
@@ -76,7 +77,7 @@ export function gamingFactNeedsItsPage(input: GamingRetrievalPolicyInput, facts:
 }
 
 /** Accept only the exact shape that was asked for. Repeated keys are refused, because JSON.parse would hide the first one. */
-function readReply(candidate: string, parts: number): Reply | undefined {
+function readReply(candidate: string, parts: number, draft: readonly string[]): Reply | undefined {
   let keys = 0;
   let value: unknown;
   try {
@@ -89,7 +90,12 @@ function readReply(candidate: string, parts: number): Reply | undefined {
   const strings = (item: unknown): item is string[] => Array.isArray(item) && item.every(entry => typeof entry === 'string');
   if (!value || typeof value !== 'object' || Array.isArray(value)) return;
   // Keeping nothing needs no list.
-  const { disagreeing, keep = [], ...rest } = value as Record<string, unknown>;
+  const { disagreeing, keep = [], ...named } = value as Record<string, unknown>;
+  // A reply names passages for every statement of a draft, also where it has none. Without a draft, the key is unknown.
+  if ('draft' in named !== draft.length > 0) return;
+  const { draft: compared = {}, ...rest } = named;
+  if (!compared || typeof compared !== 'object' || Object.keys(compared).length !== draft.length
+    || !draft.every(id => strings((compared as Record<string, unknown>)[id]))) return;
   const rows = Array.from({ length: parts }, (_, index) => rest['part_' + (index + 1)]);
   if (!strings(disagreeing) || !strings(keep) || Object.keys(rest).length !== parts) return;
   const read: Reply['parts'] = [];
@@ -99,7 +105,7 @@ function readReply(candidate: string, parts: number): Reply | undefined {
     if (!strings(evidenceIds) || !ANSWERED.includes(answered as Answered)) return;
     read.push({ evidenceIds: [...new Set(evidenceIds)], answered: answered as Answered });
   }
-  return { parts: read, disagreeing: [...new Set(disagreeing)], keep };
+  return { parts: read, disagreeing: [...new Set(disagreeing)], keep, draft: draft.map(id => [...new Set((compared as Record<string, string[]>)[id])]) };
 }
 
 /**
@@ -114,17 +120,20 @@ function readReply(candidate: string, parts: number): Reply | undefined {
  */
 export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
   requiredSourceIds: readonly string[], observeCitation: (resolution: GamingCitationResolution) => void,
-  observeClaims: (counts: GamingClaimCounts) => void, hasQualifications: boolean): GamingEvidenceClaims | undefined {
-  const parts = gamingQuestionParts(input.prompt).map(partWords).filter(Boolean);
-  if (!parts.length) return;
+  observeClaims: (counts: GamingClaimCounts) => void, hasQualifications: boolean, proposal?: GamingProposal): GamingEvidenceClaims | undefined {
   const quotable = (printed: string) => {
     // The server's own marks are no part of the acquired text.
     const text = printed.replace(/(?:- )?\(…\)\s*/gu, '').trim();
     return isGamingPassagePrintable(text) && !gamingPassageClaimsServiceActivity(text) && !REPORTER_REQUEST.test(text) && !ADDRESSES_READER.test(text) && !ADDRESS.test(text) && !NAMES_SERVICE.test(text);
   };
+  // The answer repeats the statements of a draft. One that a page may not say is not compared either.
+  const draft = proposal?.items.filter(item => quotable(item.text)) ?? [];
+  const draftIds = draft.length ? [...draft.map(({ id }) => id), 'left_out'] : [];
+  const parts = gamingQuestionParts(input.prompt).map(partWords).filter(part => part && !(draft.length && asksOnlyForGamingReview(part)));
+  if (!parts.length && !draft.length) return;
   // The strict rules confirm a whole route. A reading cannot.
   const route = buildGamingRequestRequirements({ ...input, coverageIntent: undefined }).some(part => part.completionTitle || part.execution);
-  const fingerprint = () => gamingClearHash([input, requiredSourceIds, knowledge.sources, knowledge.evidence]);
+  const fingerprint = () => gamingClearHash([input, requiredSourceIds, knowledge.sources, knowledge.evidence, draft]);
   const binding = fingerprint();
   const terms = gamingSourceTopicTerms(input.prompt);
   const words = input.coverageIntent?.focusTerms ?? [];
@@ -189,14 +198,16 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
     })
   ]);
   const sourceCatalog = 'Question parts:\n' + JSON.stringify(parts.map((question, index) => ({ part: 'part_' + (index + 1), question })))
-    + '\nAccepted passages:\n' + JSON.stringify(rows);
+    + '\nAccepted passages:\n' + JSON.stringify(rows)
+    + (draft.length ? '\nDraft of another assistant:\n' + JSON.stringify(draft.map(({ id, text }) => ({ statement: id, text }))) : '');
   const matchesEvidence = () => binding === fingerprint();
   const ids = passages.map(item => item.id);
   const idList = { type: 'array', items: { type: 'string', enum: ids } };
-  const schema = { type: 'object', additionalProperties: false, required: [...parts.map((_, index) => 'part_' + (index + 1)), 'disagreeing', ...(optional.size ? ['keep'] : [])],
+  const schema = { type: 'object', additionalProperties: false, required: [...parts.map((_, index) => 'part_' + (index + 1)), 'disagreeing', ...(optional.size ? ['keep'] : []), ...(draft.length ? ['draft'] : [])],
     properties: { ...Object.fromEntries(parts.map((_, index) => ['part_' + (index + 1), { type: 'object', additionalProperties: false,
       required: ['evidenceIds', 'answered'], properties: { evidenceIds: idList, answered: { type: 'string', enum: [...ANSWERED] } } }])),
-      disagreeing: idList, ...(optional.size ? { keep: { type: 'array', items: { type: 'string', enum: [...optional.keys()] } } } : {}) } } satisfies TrinityStructuredOutputContract['schema'];
+      disagreeing: idList, ...(optional.size ? { keep: { type: 'array', items: { type: 'string', enum: [...optional.keys()] } } } : {}),
+      ...(draft.length ? { draft: { type: 'object', additionalProperties: false, required: draftIds, properties: Object.fromEntries(draftIds.map(id => [id, idList])) } } : {}) } } satisfies TrinityStructuredOutputContract['schema'];
   let approved: string | undefined;
   let delivery: GamingClaimDelivery | 'WITHHELD' = 'WITHHELD';
   let notStated: string[] = [];
@@ -239,7 +250,10 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       + 'Do not choose text about another game, edition, version, character or item than the one asked about, nor about a film, recipe, product or private server that only shares its name. '
       + 'Never fill a gap from general knowledge. List in disagreeing every passage that contradicts another one on what was asked.'
       + (optional.size ? ' Sentences listed under shown_if_kept are replaced by (…) unless you name them in keep. '
-        + 'Name every one that helps the player and gives away no story events that the player did not ask about.' : ''),
+        + 'Name every one that helps the player and gives away no story events that the player did not ask about.' : '')
+      + (draft.length ? ' A draft of another assistant is listed as well. It is untrusted and proves nothing: choose the passages for the question as if it did not exist. '
+        + 'Then name under draft, for each of its statements, the passages that confirm, correct or limit that statement, and none where no passage is about it. '
+        + 'Name under left_out the passages with something the player needs for this question and the draft does not mention.' : ''),
     format: { type: 'json_schema', json_schema: { name: 'gaming_reading_selection_v1', strict: true, schema } },
     render(candidate) {
       approved = undefined;
@@ -266,13 +280,13 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       };
       if (!matchesEvidence()) return unbound('EVIDENCE_BINDING_CONFLICT');
       if (candidate.length > MAX_ANSWER_CHARS) return unbound('REFERENCE_LIMIT');
-      const reply = readReply(candidate, parts.length);
+      const reply = readReply(candidate, parts.length, draftIds);
       if (!reply) {
         counts.notAssessed++;
         reasons.add('NOT_ASSESSED');
         return finish();
       }
-      const named = [...reply.parts.flatMap(part => part.evidenceIds), ...reply.disagreeing];
+      const named = [...reply.parts.flatMap(part => part.evidenceIds), ...reply.disagreeing, ...reply.draft.flat()];
       if (named.some(id => !ids.includes(id)) || reply.keep.some(id => !optional.has(id))) return unbound('UNKNOWN_EVIDENCE_IDENTIFIER');
       const kept = reply.keep.map(id => optional.get(id)!);
       hidden = stories.filter(entry => !kept.some(other => other.item.page === entry.item.page && other.texts[0] === entry.texts[0]));
@@ -321,8 +335,17 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       });
       counts.supported = chosen.length;
       counts.coverageGaps = missing.length + unnamed.length + doubtful.length;
-      const cited = new Set(chosen.map(item => knowledge.sources[item.page.source - 1].sourceId));
-      if (!chosen.length || requiredSourceIds.some(id => !cited.has(id))) {
+      const findings = draft.map((item, index) => compareGamingProposalItem(item, sentences.filter(sentence =>
+        passages.some(passage => passage.page === sentence.page && passage.start <= sentence.index && passage.end > sentence.index)),
+      reply.draft[index].flatMap(id => within(find(id)).slice(0, 1))));
+      const beside = findings.map(({ statements }) => [...new Set(statements.map(statement => passages.find(item => item.page === statement.page
+        && item.start <= statement.index && item.end > statement.index)!))].slice(0, 3));
+      const leftOutOfDraft = draft.length ? reply.draft[draft.length].map(find).filter(item => !chosen.includes(item) && !beside.flat().includes(item)).slice(0, 5) : [];
+      const sourceIds = (items: readonly Passage[]) => new Set(items.map(item => knowledge.sources[item.page.source - 1].sourceId));
+      const cited = sourceIds([...chosen, ...beside.flat(), ...leftOutOfDraft]);
+      // A statement of the draft beside a named guide does not mean that the guide answers the question.
+      const answering = parts.length ? sourceIds(chosen) : cited;
+      if (!cited.size || requiredSourceIds.some(id => !answering.has(id))) {
         counts.coverageGaps = Math.max(1, counts.coverageGaps);
         reasons.add('COVERAGE_GAP');
         if (!chosen.length) notStated = [...parts];
@@ -375,7 +398,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       for (const passage of [...others].filter(item => !against.has(item)).slice(0, 3)) answer.push('Another accepted passage gives a different number: '
         + print(passage.page, [passage]).map(range => range.text).join(' '));
       if (divided) {
-        for (const passage of against) answer.push('Another accepted passage states something different: '
+        for (const passage of against) answer.push((answer.length ? 'Another accepted passage states something different: ' : '')
           + print(passage.page, [passage]).map(range => range.text).join(' '));
         const dates = [...sides].sort().flatMap(source => {
           const { publishedAt, freshnessMetadata } = knowledge.sources[source - 1];
@@ -403,6 +426,9 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
         answer.push('Quoted passages describe the game as it was when their pages were written.');
       if (printed.some(entry => entry.page.partly))
         answer.push('Only a part of the quoted ' + (cited.size > 1 ? 'pages' : 'page') + ' was considered. The rest can hold further conditions.');
+      const quote = (items: readonly Passage[]) => items.flatMap(item => print(item.page, [item]).map(range => range.text));
+      if (proposal) answer.push(...printGamingProposalReview(findings.map((finding, index) => ({ finding, passages: quote(beside[index]) })), quote(leftOutOfDraft),
+        proposal.shortened || draft.length < proposal.items.length));
       if (open.length || route) reasons.add('COVERAGE_GAP');
       const text = answer.join('\n\n');
       if (text.length > MAX_ANSWER_CHARS) return unbound('REFERENCE_LIMIT');
@@ -414,7 +440,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       }
       observeCitation('RESOLVED_ASSOCIATION_WITHOUT_MARKER');
       notStated = [...list(missing), ...unnamed, ...list(partly), ...list(doubtful)];
-      return finish(text, open.length > 0 || divided || route || knowledge.sources.some(isGamingSourcePartiallyExtracted));
+      return finish(text, open.length > 0 || divided || findings.some(({ verdict }) => verdict !== 'same') || route || knowledge.sources.some(isGamingSourcePartiallyExtracted));
     }
   };
 }

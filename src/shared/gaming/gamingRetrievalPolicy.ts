@@ -3270,20 +3270,21 @@ const READABLE_PART_KEYS = new Set(['requirement', 'terms', 'procedure', 'relati
 const READABLE_RELATIONS = new Set([undefined, 'function', 'strategy', 'location', 'subject']);
 
 /** The reading of a request, where every part can be read. A player who asked to
- * limit spoilers keeps the strict route, which filters single sentences. */
-export function gamingReadingIntent(input: GamingRetrievalPolicyInput): GamingCoverageIntent | undefined {
+ * limit spoilers keeps the strict route, which filters single sentences. A draft
+ * to review replaces the parts. Its words support nothing, and they choose sections only for a player who allows spoilers. */
+export function gamingReadingIntent(input: GamingRetrievalPolicyInput, draft?: string): GamingCoverageIntent | undefined {
   const bound = boundGamingCoverageIntent(input);
   const unreadable = (part: GamingRequestRequirement) => part.procedure === 'prerequisite' || !READABLE_RELATIONS.has(part.relation)
     || Object.keys(part).some(key => !READABLE_PART_KEYS.has(key));
-  if (bound && !bound.reading && (bound.conditionalOutcome || !bound.hintedSubject && bound.requirements.some(unreadable))) return;
+  if (draft === undefined && bound && !bound.reading && (bound.conditionalOutcome || !bound.hintedSubject && bound.requirements.some(unreadable))) return;
   if (input.spoilerMode !== 'full' && (![undefined, 'default'].includes(input.contextOrigins?.spoilerTolerance)
     || /\bspoil/iu.test([input.prompt, ...input.constraints ?? []].join('\n')))) return;
   const open = { ...input, coverageIntent: undefined };
-  if (gamingRequestRequirementLimitExceeded(open) || gamingRequestScopeUnresolved(open)) return;
-  if (buildGamingRequestRequirements(open).some(unreadable)) return;
+  if (draft === undefined && (gamingRequestRequirementLimitExceeded(open) || gamingRequestScopeUnresolved(open)
+    || buildGamingRequestRequirements(open).some(unreadable))) return;
   return { question: input.prompt, game: input.game, requestedVersion: input.requestedVersion, mode: input.mode,
     // The words choose which sections are read. A hint of the frontend can add sections and cannot support a statement.
-    requirements: [], focusTerms: [...new Set([...buildGamingClaimCoverageTerms(open), ...(input.semanticTerms ?? [])])], reading: true };
+    requirements: [], focusTerms: [...new Set([...buildGamingClaimCoverageTerms(open), ...(input.semanticTerms ?? []), ...(input.spoilerMode === 'full' ? gamingSourceTopicTerms(draft ?? '').slice(0, 40) : [])])], reading: true };
 }
 
 function boundGamingCoverageIntent(input: GamingRetrievalPolicyInput): GamingCoverageIntent | undefined {

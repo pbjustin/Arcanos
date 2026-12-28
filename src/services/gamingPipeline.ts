@@ -673,6 +673,8 @@ export interface GamingPreparedEvidence {
   reviewGamingClaim?: import('@core/logic/trinityTypes.js').TrinityRunOptions['reviewGamingClaim'];
   gamingPatchSelection?: import('@core/logic/trinityTypes.js').GamingEvidenceSelection;
   gamingGameplaySelection?: import('./gamingGameplaySelection.js').GamingGameplaySelection;
+  /** An untrusted draft that a reading sets beside the accepted passages. Only the final stage sees it. */
+  proposal?: import('./gamingProposalReview.js').GamingProposal;
   /** Internal, actor/workflow-valid acquired receipts; never a public discovery hint. */
   suppliedGuides?: Array<{ requestedUrl: string; sourceId: string; publicUrl: string }>;
 }
@@ -1389,7 +1391,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     && isGamingReadingRequest(resolvedParams);
   const evidenceClaims = reading ? createGamingReadingSelection(resolvedParams, clearKnowledge,
     prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? [], observeCitationResolution,
-    counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0)
+    counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0, prepared?.proposal)
     : selectionCoverage ? createGamingEvidenceClaims(resolvedParams, clearKnowledge, selectionCoverage,
     prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? [], observeCitationResolution,
     counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0,

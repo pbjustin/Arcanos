@@ -45,6 +45,7 @@ import { filterGamingDocumentInstructionLine } from './gamingDocumentExtraction.
 import { createGamingPatchSelection } from './gamingPatchSelection.js';
 import { createGamingGameplaySelection, requiresGamingBoundExecution, requiresGamingGameplaySelection } from './gamingGameplaySelection.js';
 import { citedGamingReadingSources, gamingFactNeedsItsPage } from './gamingReadingSelection.js';
+import { readGamingProposal } from './gamingProposalReview.js';
 import { extractExplicitGamingVersions } from './gamingVersion.js';
 import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview, GAMING_MODEL_KNOWLEDGE_NOTICE, markGamingModelKnowledge,
   gamingAnswerQualifications, gamingQuestionRequestsCitations, gamingUnquotedText, hasGamingAnswerClaimCoverage, isGamingBroadOverview,
@@ -218,6 +219,8 @@ export interface GamingHybridDependencies {
   onCoverageRejected?: (decisions: GamingAnswerRequirementDecision[]) => void;
   discover: typeof discoverGamingSources;
   now: () => number;
+  /** Isolated experiment, never set by a public route: a draft of another assistant, to be set beside accepted passages. */
+  reviewTarget?: string;
 }
 
 export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDependencies> = {}) {
@@ -225,6 +228,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     ingest: createApprovedGamingHybridIngestion,
     generate: async (input, evidence) => (await import('./gamingPipeline.js')).runGameplayPipeline(input, evidence),
     discover: discoverGamingSources, now: Date.now, ...overrides };
+  const proposal = deps.reviewTarget === undefined ? undefined : readGamingProposal(deps.reviewTarget);
   // Transient request context only. Jobs/revisions remain in the existing durable pipeline.
   // A restart or another replica misses safely; it never grants additional artifact access.
   const workflows = new Map<string, Workflow>();
@@ -1083,6 +1087,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       ...(gamingGameplaySelection ? { gamingGameplaySelection } : {}),
       ...(gamingPatchSelection ? { gamingPatchSelection } : {}),
       ...(reviewGamingClaim ? { reviewGamingClaim } : {}),
+      ...(proposal && reading ? { proposal } : {}),
       interpretation: workflow.researchInterpretation,
       current: freshness.usable && !scopedNotice, allowSourceScopedDelivery: sourceScopedDelivery, qualification, scopedNotice, actorScopeHash: workflow.actor, advisoryFreshnessAllowed: advisoryAllowed,
       ...(ordinaryCoverage && { verifyTypedCoverageAtDelivery: true }),
@@ -1514,9 +1519,11 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         const title = requirements.length === 1 && requirements[0].completionTitle;
         if (title && gamingLexicalTokens(title).join(' ') === topicKey) procedureFocus = title;
       }
-      const coverageIntent = resolveGamingCoverageIntent({ ...request, requestedVersion: input.requestedVersion, procedureFocus },
-        structuredIntent?.topic, structuredIntent?.evidenceRequirements,
-        { interpretation: structuredIntent?.interpretation, suppliedGuide: guideUrls.length > 0 });
+      const coverageIntent = (proposal?.items.length && input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION
+        ? gamingReadingIntent({ ...request, requestedVersion: input.requestedVersion }, proposal.items.map(item => item.text).join(' ')) : undefined)
+        ?? resolveGamingCoverageIntent({ ...request, requestedVersion: input.requestedVersion, procedureFocus },
+          structuredIntent?.topic, structuredIntent?.evidenceRequirements,
+          { interpretation: structuredIntent?.interpretation, suppliedGuide: guideUrls.length > 0 });
       const key = hash([context.actorKey, input.idempotencyKey]);
       if (input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION && expiredQueries.has(key))
         return failure(context, 'WORKFLOW_EXPIRED', 409, undefined, input.contractVersion);

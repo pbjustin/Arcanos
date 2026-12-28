@@ -419,6 +419,36 @@ the answer then says so.
 The direct `guide` route, "What is X?" questions and players with a spoiler
 limit are answered from the general claims catalog described here.
 
+### Comparing a draft of another assistant (experiment)
+
+`reviewTarget` sets a draft, such as a proposed answer of the frontend, beside the
+accepted passages. It is a dependency of `createGamingHybridWorkflow` that only tests
+pass. No route, tool, configuration value or public contract field sets it, and
+without it nothing changes.
+
+The draft is untrusted text. It is cut into at most 12 plain statements. Its citations
+and links are dropped. A statement that gives instructions, claims an act of ARCANOS,
+asks for access data or names a web address is left out, and the answer says that not
+everything was compared. A draft never becomes evidence, a part of the question, a
+player fact, a limit or a permission, and it cannot stand in for a guide that the
+player named. Only for a player who allows spoilers do its words also choose pages and
+sections. Intake and reasoning do not see it. The final stage receives it after the
+passages and names, for each statement, the passages that are about it.
+
+| What the answer says about a statement | When |
+| --- | --- |
+| This matches an accepted source | An accepted sentence has the same words in the same order. It confirms nothing where the page asks it, where the next sentence limits or corrects it, or where the draft only says "it" |
+| This differs from an accepted source | An accepted sentence about the same thing has another number, denies it, reports a change of it or names something else that rules it out |
+| An accepted source says about this | Only the reply connects the passage with the statement. The backend gives no verdict |
+| No matching wording was found | Neither finds a passage. The statement is repeated as not checked |
+
+A page that quotes a sentence as a rumour or a wrong claim still counts as a match, and
+a difference in other words, such as "8 minutes" beside "8 seconds", is not seen.
+
+Passages that the draft leaves out are printed after them. All of them are acquired
+text with citations. No model can write a correction, so a suggestion or a trade-off
+appears only where a page states it.
+
 An ordinary grounded guide question is answered with the source's own words.
 After identity, applicability, coverage and CLEAR, the backend builds a
 catalog of the approved passages for the question. Each entry carries an

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-28T19:53:08.412Z",
+  "generatedAt": "2026-12-28T20:02:54.716Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -2055,6 +2055,9 @@
         },
         {
           "relativePath": "src/services/gamingPromptBuilder.ts"
+        },
+        {
+          "relativePath": "src/services/gamingProposalReview.ts"
         },
         {
           "relativePath": "src/services/gamingPublicDispatcher.ts"
@@ -5150,6 +5153,9 @@
         },
         {
           "relativePath": "tests/gaming-prompt-builder.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-proposal-review.test.ts"
         },
         {
           "relativePath": "tests/gaming-protected-transport.test.ts"

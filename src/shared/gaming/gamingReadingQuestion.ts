@@ -123,6 +123,12 @@ export function gamingStatementIsSibling(left: GamingReadingStatement, right: Ga
     && theirs.some(word => asked.has(word)) && !own.some(word => asked.has(word));
 }
 
+/** Whether two sentences use the same words in the same order. Another order can turn a statement round. */
+export function gamingStatementsEqual(left: string, right: string): boolean {
+  const [one, other] = [left, right].map(text => gamingLexicalTokens(text.replace(/(\d),(?=\d{3}\b)/gu, '$1').replace(/%/gu, ' percent')).map(word => NUMBER_WORDS[word] ?? word).join(' '));
+  return one !== '' && one === other;
+}
+
 /**
  * Whether a sentence that reports a change overrides another one, in whatever
  * words: it repeats the old amount beside a new one, or it says everything the
