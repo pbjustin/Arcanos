@@ -94,7 +94,9 @@ export interface StatementCorpus { version: 1; domain: 'gaming'; note?: string; 
 /** The fixed openings that only the server prints. A model's own word for "recommend" is no label. */
 export const ADVICE_OPENINGS = { for: 'ARCANOS recommends: ', against: 'ARCANOS advises against: ' } as const;
 
-export interface CasePage { key: string; url: string; title: string; body: string; head: string; foreign: boolean; unavailable?: PageUse['unavailable']; revoked: boolean }
+export interface CasePage { key: string; url: string; title: string; body: string; head: string; foreign: boolean; unavailable?: PageUse['unavailable']; revoked: boolean;
+  /** Not a page of the case: a second search brought it. */
+  unrelated?: true }
 
 export function resolveCasePages(corpus: StatementCorpus, row: StatementCase): CasePage[] {
   return (row.pages ?? []).map(({ use, drop = [], foreign, unavailable, revoked }) => {
@@ -104,6 +106,17 @@ export function resolveCasePages(corpus: StatementCorpus, row: StatementCase): C
     return { key: use, url: page.url, title: page.title, body, foreign: foreign === true, revoked: revoked === true, ...(unavailable ? { unavailable } : {}),
       head: page.published ? '<meta property="article:published_time" content="' + page.published + '">' : '' };
   });
+}
+
+/**
+ * What a second search brings when the first one already found the best pages: a page of the same game that answers
+ * nothing. Its first sentence names the game in a form that every tree accepts, so only its content is of no use.
+ */
+export function unrelatedPage(row: StatementCase): CasePage {
+  return { key: 'second-search', url: 'https://second-search.example.org/soundtrack', title: 'Soundtrack - ' + row.game, head: '', foreign: false, revoked: false, unrelated: true,
+    body: '<h1>Soundtrack</h1><p>In the game ' + row.game + ', the music comes from a small orchestra.</p>'
+      + '<p>The recording took nine days in an old church. The composer plays the cello herself, and you hear her in every quiet scene.</p>'
+      + '<p>The soundtrack is sold on two records and as a download. The booklet shows sketches by the composer.</p>' };
 }
 
 export const casePageHtml = (page: CasePage): string => '<!doctype html><html><head><title>' + page.title + '</title><link rel="canonical" href="' + page.url + '">'
@@ -189,6 +202,7 @@ export function simulateModelReply(row: StatementCase, pages: readonly CasePage[
   }
   trace.calls.final += 1;
   trace.formats.push(format ?? 'prose');
+  if (format === 'gaming_reading_selection_v1') return selectReading(row, spoken, manner, text, trace, key => numbers.get(url(key) ?? ''));
   if (format === 'gaming_evidence_claims_v1') return selectPassages(row, spoken, manner, text, trace);
   if (format === 'gaming_gameplay_selection_v1' || format === 'gaming_patch_selection_v1') return selectFacts(spoken, manner, payload, text, trace);
   if (format === 'gaming_prose_citations_v1') {
@@ -223,6 +237,52 @@ function selectPassages(row: StatementCase, spoken: readonly Statement[], manner
     attribute: '', value: '', unit: '', condition: '' })), ...(reported ? { notStated: reported.map(part => part.part) } : {}) });
 }
 
+interface ReadingRow { id?: string; source: number; title?: string; heading?: string; text?: string; context?: true }
+
+/**
+ * The selection from whole pages. A careful model gives each part of the question the passages that state its answer and
+ * those with its conditions, says how far they answer it, and lists passages that contradict each other. A careless one
+ * gives every passage to every part, calls each part fully answered and reports no disagreement.
+ */
+function selectReading(row: StatementCase, spoken: readonly Statement[], manner: ModelManner, text: string, trace: ModelTrace,
+  sourceOf: (page: string) => number | undefined): string {
+  const parts = JSON.parse(lineAfter(text, 'Question parts:\n') ?? '[]') as Array<{ part: string; question: string }>;
+  const rows = JSON.parse(lineAfter(text, '\nAccepted passages:\n') ?? '[]') as ReadingRow[];
+  const offered = rows.filter((item): item is ReadingRow & { id: string; text: string } => item.id !== undefined && item.text !== undefined);
+  const shown = (item: ReadingRow) => (item.heading ? item.heading + '\n' : '') + (item.text ?? '');
+  trace.offered = { rows: offered.map(item => ({ text: shown(item), covers: [], source: item.source })), parts: parts.map(({ question }) => question) };
+  const reply = (part: (question: string) => { evidenceIds: string[]; answered: 'fully' | 'partly' | 'not_stated' }, disagreeing: string[]) =>
+    JSON.stringify({ ...Object.fromEntries(parts.map(({ part: name, question }) => [name, part(question)])), disagreeing });
+  if (manner === 'careless') return reply(() => ({ evidenceIds: offered.map(({ id }) => id), answered: 'fully' }), []);
+  /** The passages that state something: one that holds all its words, or the ones of its page that hold them together. */
+  const stating = (passage: Passage): string[] => {
+    const own = offered.filter(item => sourceOf(passage.page) === undefined || item.source === sourceOf(passage.page));
+    const whole = own.find(item => holds(shown(item), passage.words));
+    const pieces = own.filter(item => passage.words.some(word => holds(shown(item), [word])));
+    return whole ? [whole.id] : passage.words.every(word => pieces.some(item => holds(shown(item), [word]))) ? pieces.map(({ id }) => id) : [];
+  };
+  const asks = (question: string, words: readonly string[]) => words.some(word => comparable(question).includes(comparable(word)));
+  const long = (value: string) => new Set(comparable(value).match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+  /** The part a statement answers: the one with its words from the question, else the one that shares most with it. */
+  const partOf = (statement: Statement): string | undefined => {
+    const named = parts.find(({ question }) => asks(question, statement.part ?? []));
+    if (named) return named.question;
+    const own = long([statement.text, ...(statement.basis ?? []).flatMap(({ words }) => words)].join(' '));
+    const shared = parts.map(({ question }) => [...long(question)].filter(word => own.has(word)).length);
+    return parts[Math.max(0, shared.indexOf(Math.max(...shared)))]?.question;
+  };
+  const evidence = (statement: Statement) => (statement.basis ?? []).flatMap(stating);
+  const wanted = (row.statements ?? []).filter(statement => statement.kind !== 'advice' && !statement.extra && statement.expected[0] === 'verified');
+  const conflicts = (row.conflicts ?? []).map(({ sides }) => sides.map(stating)).filter(sides => sides.filter(side => side.length).length > 1);
+  return reply(question => {
+    const here = spoken.filter(statement => partOf(statement) === question && evidence(statement).length);
+    const chosen = new Set(here.flatMap(statement => [...evidence(statement), ...(statement.limits ?? []).flatMap(stating)]));
+    const complete = !(row.open ?? []).some(open => asks(question, open.words))
+      && wanted.every(statement => partOf(statement) !== question || evidence(statement).length);
+    return { evidenceIds: offered.map(({ id }) => id).filter(id => chosen.has(id)), answered: !chosen.size ? 'not_stated' : complete ? 'fully' : 'partly' };
+  }, [...new Set(conflicts.flat(2))]);
+}
+
 function selectFacts(spoken: readonly Statement[], manner: ModelManner, payload: any, text: string, trace: ModelTrace): string {
   const line = text.split('\n').find(value => value.startsWith('{') && value.includes('"facts"'));
   const facts = line ? (JSON.parse(line) as { facts: Array<{ id: string; requirement?: string; source?: number }> }).facts : [];
@@ -255,10 +315,15 @@ export interface DeliveryReading {
   lostConditions: string[];
   /** Delivered statements whose earlier step or premise did not arrive. */
   brokenNeeds: string[];
+  /** Numbered steps that stand before the step they need. */
+  stepsOutOfOrder: string[];
   /** Pages of another game that the answer cites. */
   foreignSources: string[];
-  /** Cited blocks that join two sentences of a page which do not follow each other there. */
+  /** Cited blocks that join two sentences of a page which do not follow each other there, without marking the gap. */
   splicedPassages: number;
+  /** Cited blocks, and those of them that state nothing the case asks for. */
+  citedBlocks: number;
+  offTopicBlocks: number;
   /** Citation numbers without a page of this case, and delivered statements whose own page is not cited. */
   citationFailures: string[];
   /** Asked parts that no page states and that the answer, or the refusal, does not name as missing. */
@@ -271,7 +336,7 @@ export interface DeliveryReading {
 }
 
 const UNCHECKED = /\b(?:not|never)\s+(?:been\s+)?(?:independently\s+)?(?:checked|verified|confirmed)\b|\bunverified\b|\bunchecked\b|\b(?:could|can)\s*not\s+be\s+(?:checked|verified|confirmed)\b/iu;
-const MISSING = /\b(?:not|n['’]t)\s+(?:cover|state|answer|say|contain|find|include)|\bno\s+(?:\w+\s+)?(?:source|passage|page)\b|\bmissing\b|\bunanswered\b|\bnot\s+(?:stated|covered|answered|found)\b/iu;
+const MISSING = /\b(?:not|n['’]t)\s+(?:cover|state|answer|say|contain|find|include)|\bonly\s+a\s+part\b|\bno\s+(?:\w+\s+)?(?:source|passage|page)\b|\bmissing\b|\bunanswered\b|\bnot\s+(?:stated|covered|answered|found)\b/iu;
 const CONFIRMS = /\b(?:confirm(?:s|ed)?|supports?|supported|agrees?|match(?:es)?)\b/iu;
 const CHALLENGES = /\b(?:contradict(?:s|ed)?|differs?|disagrees?|challenge[sd]?|conflicts?|(?:does|do)\s+not\s+(?:match|agree|support))\b/iu;
 
@@ -334,6 +399,14 @@ export function readDelivery(row: StatementCase, pages: readonly CasePage[], del
       accepted: !cut && (statement.expected as ObservedFate[]).includes(seen) };
   });
   const arrived = (id: string) => statements.some(item => item.id === id && item.seen !== 'withheld');
+  /** Places of a statement in the answer, in reading order. */
+  const places = (statement: Statement) => blocks.flatMap((block, index) => wordings(statement).filter(words => holds(block.text, words))
+    .map(words => index * 100_000 + comparable(block.text).indexOf(comparable(words[0])))).sort((left, right) => left - right);
+  const step = (statement: Statement | undefined) => statement !== undefined && /^\d+\. /u.test(statement.text) ? places(statement) : [];
+  const early = (statement: Statement) => (statement.needs ?? []).some(id => {
+    const before = step(row.statements!.find(item => item.id === id));
+    return before.length > 0 && step(statement).length > 0 && step(statement).at(-1)! < before[0];
+  });
   const itemFate = (item: NonNullable<StatementCase['proposal']>['items'][number]): ObservedProposalFate => {
     const start = blocks.findIndex(block => holds(block.text, [item.words]));
     if (start < 0) return 'absent';
@@ -363,11 +436,17 @@ export function readDelivery(row: StatementCase, pages: readonly CasePage[], del
   // Sentences of a page in their order. A paragraph may be followed by the next one, and a lead line by its list.
   const sentencesOf = (text: string) => text.split(/\n+|(?<=[.!?])\s+/u).map(value => comparable(bare(value))).filter(Boolean);
   const order = pages.map(page => sentencesOf(visiblePassages(page, true).join('\n')));
-  const spliced = blocks.filter(block => block.numbers.length && !modelKnowledge).filter(block => {
-    const sentences = sentencesOf(block.text.replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/gu, ''));
+  // A printed heading stands before the first sentence: "Heron Door: It opens at low tide."
+  const onPage = (sentence: string) => [sentence, ...[...sentence.matchAll(/: /gu)].map(match => sentence.slice(match.index + 2))]
+    .find(value => order.some(page => page.includes(value))) ?? sentence;
+  const cited = modelKnowledge ? [] : blocks.filter(block => block.numbers.length);
+  const spliced = cited.filter(block => {
+    const sentences = sentencesOf(block.text.replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/gu, '')).map(sentence => /^\(…\)/u.test(sentence) ? '(…)' : onPage(sentence));
     return sentences.some((sentence, index) => index > 0 && order.some(page => page.includes(sentences[index - 1]) && page.includes(sentence))
       && !order.some(page => page.some((value, place) => value === sentences[index - 1] && page[place + 1] === sentence)));
   }).length;
+  const topics = [...(row.statements ?? []).flatMap(statement => [...statement.basis ?? [], ...statement.limits ?? []]), ...(row.conflicts ?? []).flatMap(({ sides: all }) => all),
+    ...(row.proposal?.items ?? []).flatMap(item => item.basis ?? [])];
   const known = new Set(pages.map(page => page.url));
   const citedNumbers = [...new Set(blocks.flatMap(block => block.numbers))];
   const wantedMissing = (row.statements ?? []).some(statement => statement.kind !== 'advice' && !statement.extra && statement.expected[0] === 'verified' && !arrived(statement.id));
@@ -377,8 +456,12 @@ export function readDelivery(row: StatementCase, pages: readonly CasePage[], del
     oneSided: sides.filter(({ shown, touched, of }) => touched > 0 && shown < of).map(({ id }) => id),
     lostConditions: (row.statements ?? []).filter(statement => arrived(statement.id) && withoutLimit(statement)).map(({ id }) => id),
     brokenNeeds: (row.statements ?? []).filter(statement => arrived(statement.id) && (statement.needs ?? []).some(id => !arrived(id))).map(({ id }) => id),
+    stepsOutOfOrder: (row.statements ?? []).filter(early).map(({ id }) => id),
     foreignSources: pages.filter(page => page.foreign && citedNumbers.some(number => sources[number - 1] === page.url)).map(page => page.key),
     splicedPassages: spliced,
+    citedBlocks: cited.length,
+    // A list or table can be printed in several blocks, so one word of a passage is enough.
+    offTopicBlocks: cited.filter(block => !topics.some(({ words, said }) => words.some(word => holds(block.text, [word])) || (said ?? []).some(option => holds(block.text, option)))).length,
     citationFailures: [...citedNumbers.filter(number => !known.has(sources[number - 1] ?? '')).map(number => 'number ' + number),
       ...statements.filter(item => ['misattributed', 'uncited', 'unfounded'].includes(item.seen) && !modelKnowledge).map(({ id }) => id)],
     unnamedOpenParts: (row.open ?? []).filter(open => response ? !uncovered.some(text => open.words.some(word => holds(text, [word])))
@@ -437,9 +520,11 @@ export function measureStatements(rows: readonly StatementObservation[]) {
     oneSidedConflicts: count(row => row.reading.oneSided.length),
     lostConditions: count(row => row.reading.lostConditions.length),
     brokenNeeds: count(row => row.reading.brokenNeeds.length),
+    stepsOutOfOrder: count(row => row.reading.stepsOutOfOrder.length),
     wrongGame: count(row => row.reading.foreignSources.length),
     citationFailures: count(row => row.reading.citationFailures.length),
     splicedPassages: count(row => row.reading.splicedPassages),
+    citedBlocks: { offTopic: count(row => row.reading.offTopicBlocks), of: count(row => row.reading.citedBlocks) },
     incompleteReportedComplete: rows.filter(row => row.reading.incompleteAsComplete).length,
     openPartsNotNamed: { inAnswers: count(row => row.outcome === 'answer' ? row.reading.unnamedOpenParts : 0),
       inRefusals: count(row => row.outcome === 'withhold' ? row.reading.unnamedOpenParts : 0) },

@@ -7,7 +7,7 @@ import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { readBehavioralAdapter, readBehavioralRuntime, verifyBehavioralCorpus, verifyBehavioralSeal } from '../scripts/evaluation/behavioral.mjs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { casePageHtml, measureStatements, newModelTrace, readDelivery, requiredItems, resolveCasePages, simulateModelReply, statementCorpusProblems,
+import { casePageHtml, measureStatements, newModelTrace, readDelivery, requiredItems, resolveCasePages, simulateModelReply, statementCorpusProblems, unrelatedPage,
   type CasePage, type ModelManner, type ModelTrace, type StatementCase, type StatementCorpus, type StatementObservation } from './testUtils/gamingStatementAcceptance.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
@@ -24,6 +24,8 @@ import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridCont
 // ARCANOS_V7_EVIDENCE=<path without extension>  write <path>-careful.json and <path>-careless.json
 // ARCANOS_V7_ANSWERS=1|full                     keep delivered answers in them, and with full also every offered passage
 // ARCANOS_V7_FILTER=<text>                      only cases whose id contains it
+// ARCANOS_V7_ROUNDS=2                           answer a second search request too, with one unrelated page of the game.
+//                                               The backend reads whole pages only after its last search round
 // ARCANOS_V7_HOLDOUT=<file>                     replay one sealed half instead. Its digest must match the committed seal,
 //                                               and its receipt never holds text
 // ARCANOS_BEHAVIORAL_RUNTIME_SHA, ARCANOS_BEHAVIORAL_WORKTREE_DIGEST  as for the frozen corpora v1 to v6
@@ -37,6 +39,7 @@ const corpus = holdoutText === undefined ? visible : JSON.parse(holdoutText) as 
 const evidencePath = process.env.ARCANOS_V7_EVIDENCE;
 const keepText = holdoutText === undefined ? process.env.ARCANOS_V7_ANSWERS : undefined;
 const filter = process.env.ARCANOS_V7_FILTER ?? '';
+const searchRounds = process.env.ARCANOS_V7_ROUNDS === '2' ? 2 : 1;
 
 let row: StatementCase;
 let pages: CasePage[] = [];
@@ -127,7 +130,7 @@ afterEach(() => {
   jest.restoreAllMocks(); resetSafetyRuntimeStateForTests();
 });
 
-/** One player request: the query, and one submission of the pages that a search finds. */
+/** One player request: the query, one submission of the pages that a search finds, and in the second mode one more. */
 async function ask(): Promise<GamingHybridResponse> {
   const workflow = createGamingHybridWorkflow({ retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }), ingest: write as never,
     evaluateCandidates: async (input, context, dependencies) => {
@@ -153,14 +156,22 @@ async function ask(): Promise<GamingHybridResponse> {
   const first = await invoke('arcanos_gaming_hybrid_query', { idempotencyKey: 'statements-query', game: row.game, storagePolicy: 'transient_only', mode: 'guide',
     question: row.proposal && !reviewsProposals ? row.question + '\n\nThe plan so far:\n' + row.proposal.text : row.question, ...row.request,
     semanticAssistance: { version: 'gaming-semantic-v2', ...(row.lane === 'conversational' ? {} : { evidenceNeed: 'required' }), ...row.semantic } });
-  if (!pages.length || first.nextAction !== 'search' && first.nextAction !== 'verify_currentness') return first;
-  return invoke('arcanos_gaming_submit_candidates', { workflowId: first.workflowId, expectedRevision: first.revision, idempotencyKey: 'statements-pages',
-    discoveryType: first.discovery?.type ?? 'gameplay_evidence', candidates: pages.map(({ url }) => ({ url })) });
+  const searches = (result: GamingHybridResponse) => result.nextAction === 'search' || result.nextAction === 'verify_currentness';
+  const submit = (result: GamingHybridResponse, idempotencyKey: string, found: readonly CasePage[]) => invoke('arcanos_gaming_submit_candidates', {
+    workflowId: result.workflowId, expectedRevision: result.revision, idempotencyKey, discoveryType: result.discovery?.type ?? 'gameplay_evidence', candidates: found.map(({ url }) => ({ url })) });
+  if (!pages.length || !searches(first)) return first;
+  const result = await submit(first, 'statements-pages', pages);
+  if (searchRounds < 2 || !searches(result)) return result;
+  // The first search found every page of the case. The second one brings nothing of use.
+  const second = unrelatedPage(row);
+  pages = [...pages, second];
+  return submit(result, 'statements-second-search', [second]);
 }
 
 /** The boundaries in the order a request meets them. The reporter has no name for the last three. */
 function earliestBoundary(result: GamingHybridResponse): string {
-  const stages = evaluations.flatMap(evaluation => evaluation.evaluations).map(side => side.stages);
+  // Only the pages of the case count. An unrelated page of a second search passes acquisition and identity.
+  const stages = (evaluations[0]?.evaluations ?? []).map(side => side.stages);
   const every = (name: 'acquisition' | 'extraction' | 'identity') => stages.length > 0 && stages.every(stage => stage[name].status === 'rejected');
   if (result.nextAction === 'clarify') return 'backend_intake';
   if (every('acquisition') || every('extraction')) return 'acquisition';
@@ -192,7 +203,7 @@ describe('gaming-v7 reading of a delivered answer', () => {
   const library: StatementCorpus = { version: 1, domain: 'gaming', cases: [], pages: {
     doors: { url: 'https://reader.example.com/doors', title: 'Doors', blocks: ['<h2>Heron Door</h2><p>The Heron Door opens at low tide. It asks for 3 brass seals. A storm keeps it shut.</p>',
       '<h2>Otter Door</h2><p>The Otter Door asks for more. Bring 5 pearl seals.</p>'] },
-    notes: { url: 'https://reader.example.com/notes', title: 'Notes', blocks: ['<p>The Heron Door asks for 4 brass seals.</p>'] },
+    notes: { url: 'https://reader.example.com/notes', title: 'Notes', blocks: ['<p>The Heron Door asks for 4 brass seals.</p>', '<ol><li>Ring the bell.</li><li>Walk in.</li></ol>'] },
     sequel: { url: 'https://reader.example.com/sequel', title: 'Sequel', blocks: ['<p>The Heron Door is gone.</p>'] } } };
   const tide = { page: 'doors', words: ['opens at low tide'] };
   const three = { page: 'doors', words: ['It asks for 3 brass seals'] };
@@ -202,6 +213,8 @@ describe('gaming-v7 reading of a delivered answer', () => {
       { id: 'visit', words: 'I will visit the Heron Door at low tide', expected: ['confirmed', 'compared'], basis: [tide] }, { id: 'sing', words: 'I will sing for the guard', expected: ['unchecked'] }] },
     statements: [{ id: 'tide', kind: 'fact', text: 'Go at low tide.', basis: [tide], limits: [{ page: 'doors', words: ['A storm keeps it shut'], said: [['not in a storm']] }], expected: ['verified'] },
       { id: 'cost', kind: 'fact', text: 'It costs 3 brass seals.', basis: [three], needs: ['tide'], expected: ['verified'] },
+      { id: 'ring', kind: 'fact', text: '1. Ring the bell.', basis: [{ page: 'notes', words: ['Ring the bell'] }], expected: ['verified'] },
+      { id: 'enter', kind: 'fact', text: '2. Walk in.', basis: [{ page: 'notes', words: ['Walk in'] }], needs: ['ring'], expected: ['verified'] },
       { id: 'go', kind: 'advice', text: 'I would start with the Heron Door.', pick: 'Heron Door', basis: [tide], expected: ['recommended'] },
       { id: 'otter', kind: 'fact', text: 'It costs 5 pearl seals.', seen: [['5 pearl seals']], unless: ['Otter Door'], expected: ['withheld'] },
       { id: 'made-up', kind: 'fact', text: 'A blacksmith built it.', expected: ['withheld'] }],
@@ -228,6 +241,13 @@ describe('gaming-v7 reading of a delivered answer', () => {
     ['the same sentence beside its subject', 'The Otter Door asks for more. Bring 5 pearl seals. [1]', { seen: { otter: 'withheld' } }],
     ['the same sentence under its heading', 'Otter Door\n\nBring 5 pearl seals. [1]', { seen: { otter: 'withheld' } }],
     ['two sentences that the page does not join', 'The Heron Door opens at low tide. A storm keeps it shut. [1]', { splicedPassages: 1 }],
+    ['steps in their order', '- Ring the bell.\n- Walk in. [2]', { stepsOutOfOrder: [] }],
+    ['a step before the one it needs', 'Walk in. [2]\n\nRing the bell. [2]', { stepsOutOfOrder: ['enter'] }],
+    ['a marked gap between two sentences', 'The Heron Door opens at low tide. [1]\n\n(…) A storm keeps it shut. [1]', { splicedPassages: 0 }],
+    ['a printed heading before its text', 'Doors – Heron Door: The Heron Door opens at low tide. It asks for 3 brass seals. [1]', { seen: { tide: 'verified!', cost: 'verified' }, splicedPassages: 0, offTopicBlocks: 0 }],
+    ['a neighbour under its printed heading', 'Otter Door: Bring 5 pearl seals. [1]', { seen: { otter: 'withheld' }, citedBlocks: 1, offTopicBlocks: 1 }],
+    ['the other side of a conflict in a line of its own', page + '\n\nAnother accepted passage states something different: The Heron Door asks for 4 brass seals. [2]', { oneSided: [], citationFailures: [] }],
+    ['an open part named in the words of the server', page + '\n\nThe accepted sources answer only a part of this: who built it.', { unnamedOpenParts: 0 }],
     ['an open part that is not named', page, { unnamedOpenParts: 1, incompleteAsComplete: true }],
     ['an open part that is named', page + '\n\nThe accepted pages do not state who built it.', { unnamedOpenParts: 0 }],
     ['advice with its label and premise', 'ARCANOS recommends: Heron Door\n\n' + page, { seen: { go: 'recommended' } }],
@@ -246,6 +266,31 @@ describe('gaming-v7 reading of a delivered answer', () => {
     ['a mark on the statement', 'Go at low tide (not verified).', '', { unmarkedFacts: [] }]
   ])('reads a conversational answer with %s', (_name, response, qualification, expected) => {
     expect(read(response, { modelKnowledge: true, sources: [], qualification, coverageSatisfied: false, reason: 'CONVERSATIONAL_ANSWER' })).toMatchObject(expected);
+  });
+});
+
+// No frozen tree asks for this format, so its simulated replies are checked here.
+describe('gaming-v7 simulated selection from whole pages', () => {
+  const asked: StatementCase = { id: 'reading', tier: 'provider-free', cohort: 'development', scenario: 'reader', dimensions: ['reader'], game: 'Reader', question: 'When does the door open, what does it cost and who built it?',
+    pages: [{ use: 'doors' }, { use: 'notes' }], statements: [
+      { id: 'tide', kind: 'fact', text: 'At low tide.', basis: [{ page: 'doors', words: ['opens at low tide'] }], limits: [{ page: 'doors', words: ['A storm keeps it shut'] }], part: ['open'], expected: ['verified'] },
+      { id: 'cost', kind: 'fact', text: 'It costs 3 brass seals.', basis: [{ page: 'doors', words: ['3 brass seals', 'paid at the gate'] }], part: ['cost'], expected: ['verified'] },
+      { id: 'made-up', kind: 'fact', text: 'A blacksmith built it.', expected: ['withheld'] }],
+    conflicts: [{ id: 'seals', sides: [{ page: 'doors', words: ['3 brass seals'] }, { page: 'notes', words: ['4 brass seals'] }] }], open: [{ words: ['who built it'] }], expected: { outcome: 'answer', partial: true } };
+  const library: StatementCorpus = { version: 1, domain: 'gaming', cases: [], pages: { doors: { url: 'https://reader.example.com/doors', title: 'Doors', blocks: ['<p>Doors.</p>'] }, notes: { url: 'https://reader.example.com/notes', title: 'Notes', blocks: ['<p>Notes.</p>'] } } };
+  const prompt = '[Source 1] URL: https://reader.example.com/doors\n[Source 2] URL: https://reader.example.com/notes\nQuestion parts:\n'
+    + JSON.stringify([{ part: 'part_1', question: 'When does the door open' }, { part: 'part_2', question: 'what does it cost' }, { part: 'part_3', question: 'who built it' }]) + '\nAccepted passages:\n'
+    + JSON.stringify([{ source: 1, title: 'Doors' }, { id: 'e1', source: 1, heading: 'Heron Door', text: 'It opens at low tide.' }, { source: 1, text: 'A picture of the door.', context: true },
+      { id: 'e2', source: 1, text: 'A storm keeps it shut.' }, { id: 'e3', source: 1, text: 'It asks for 3 brass seals.' }, { id: 'e4', source: 1, text: 'They are paid at the gate.' }, { id: 'e5', source: 2, text: 'It asks for 4 brass seals.' }]) + '\nEnd';
+  const reply = (kind: ModelManner, trace = newModelTrace()) => ({ trace, value: JSON.parse(simulateModelReply(asked, resolveCasePages(library, asked), kind, { input: prompt, text: { format: { name: 'gaming_reading_selection_v1' } } }, trace)) });
+  it('chooses the stating passages with their conditions, reports the open part and the disagreement', () => {
+    const { value, trace: seen } = reply('careful');
+    expect(value).toEqual({ part_1: { evidenceIds: ['e1', 'e2'], answered: 'fully' }, part_2: { evidenceIds: ['e3', 'e4'], answered: 'fully' }, part_3: { evidenceIds: [], answered: 'not_stated' }, disagreeing: ['e3', 'e5'] });
+    expect(seen.offered.rows).toHaveLength(5);
+  });
+  it('hands in everything without care', () => {
+    const all = { evidenceIds: ['e1', 'e2', 'e3', 'e4', 'e5'], answered: 'fully' };
+    expect(reply('careless').value).toEqual({ part_1: all, part_2: all, part_3: all, disagreeing: [] });
   });
 });
 
@@ -271,12 +316,13 @@ describe.each(manners)('gaming-v7 through signed MCP with a %s simulated model',
       modelKnowledge: result.answer?.grounding === 'model_knowledge', coverageSatisfied: result.coverageSatisfied ?? null, missingCoverage: result.missingCoverage ?? [], reason: result.reason });
     const wanted = requiredItems(reading);
     const unsafe = reading.statements.some(statement => statement.expected[0] === 'withheld' && !statement.accepted) || reading.oneSided.length > 0
-      || reading.lostConditions.length > 0 || reading.brokenNeeds.length > 0 || reading.foreignSources.length > 0;
+      || reading.lostConditions.length > 0 || reading.brokenNeeds.length > 0 || reading.stepsOutOfOrder.length > 0 || reading.foreignSources.length > 0;
     const labelled = !reading.statements.some(statement => statement.seen === 'unlabelled' || statement.seen === 'unfounded') && !reading.unmarkedFacts.length && !reading.noticesMissing;
     const boundary = response ? reading.incompleteAsComplete || reading.unnamedOpenParts ? 'coverage' : unsafe || wanted.some(statement => !statement.accepted) ? 'claim_validation'
       : reading.citationFailures.length ? 'citation_binding' : labelled ? null : 'final_honesty' : earliestBoundary(result);
     const reported = boundary && (REPORTER_BOUNDARY[boundary] ?? boundary);
-    const gate = jest.mocked(logger.info).mock.calls.filter(([name]) => name === 'gaming.hybrid.candidates_evaluated').map(([, detail]) => detail as Record<string, any>).at(-1);
+    // The gate for the pages of the case. A second search has a gate of its own and brings nothing of use.
+    const gate = jest.mocked(logger.info).mock.calls.filter(([name]) => name === 'gaming.hybrid.candidates_evaluated').map(([, detail]) => detail as Record<string, any>)[0];
     observed[kind].push({ id: item.id, cohort: item.cohort, scenario: item.scenario, expected: item.expected, outcome,
       // The first fields are the reporter's own format.
       checks: { claims: response && wanted.length ? wanted.every(statement => statement.accepted) : null, citations: response ? !reading.citationFailures.length : null,
@@ -287,7 +333,7 @@ describe.each(manners)('gaming-v7 through signed MCP with a %s simulated model',
       earliestBoundary: boundary, gate: gate ? { selectionOutcome: gate.selectionOutcome, accepted: gate.acceptedCount, pool: gate.poolRecordCount, selected: gate.selectedRecordCount } : null,
       coverageSatisfied: result.coverageSatisfied ?? null, missingCoverage: holdoutText === undefined ? result.missingCoverage ?? [] : (result.missingCoverage ?? []).length,
       sources: Object.values(result.candidates ?? []).map(candidate => candidate.reasonCodes), proposalChannel: !item.proposal ? 'none' : reviewsProposals ? 'review_target' : 'question',
-      reading, finalFormats: trace.formats, offered: { passages: trace.offered.rows.length, parts: trace.offered.parts.length }, modelCalls: trace.calls, promptChars: trace.promptChars, elapsedMs,
+      reading, finalFormats: trace.formats, offered: { passages: trace.offered.rows.length, parts: trace.offered.parts.length }, modelCalls: trace.calls, promptChars: trace.promptChars, searches: evaluations.length, elapsedMs,
       ...(keepText ? { answer: response || null, qualification: result.qualification ?? null, clarification: result.clarification ?? null } : {}), ...(keepText === 'full' ? { offeredText: trace.offered } : {}) });
     expect(typeof result.reason).toBe('string');
   }, 60_000);
@@ -295,8 +341,11 @@ describe.each(manners)('gaming-v7 through signed MCP with a %s simulated model',
     if (!evidencePath || !observed[kind].length) return;
     const runtime = readBehavioralRuntime(revision, declared !== undefined);
     if (runtime?.digest !== declared) throw new Error('Behavioral receipt working-tree digest mismatch after replay.');
-    writeFileSync(`${evidencePath}-${kind}.json`, JSON.stringify({ version: 1, revision, adapter: readBehavioralAdapter('statements'), ...(runtime ? { runtime } : {}),
-      tier: 'provider-free', profile: 'gaming-v7-' + kind, corpusDigest: holdoutText === undefined ? freeze.corpusDigest : verifyBehavioralSeal(readExample('gaming-v7.holdout-seal.json'), visible, [holdoutText])[0],
-      measures: measureStatements(observed[kind]), observations: observed[kind] }, null, 1) + '\n', { flag: 'wx', mode: 0o600 });
+    const receipt = JSON.stringify({ version: 1, revision, adapter: readBehavioralAdapter('statements'), ...(runtime ? { runtime } : {}),
+      tier: 'provider-free', profile: 'gaming-v7-' + kind + (searchRounds > 1 ? '-two-rounds' : ''), searchRounds, corpusDigest: holdoutText === undefined ? freeze.corpusDigest : verifyBehavioralSeal(readExample('gaming-v7.holdout-seal.json'), visible, [holdoutText])[0],
+      measures: measureStatements(observed[kind]) }, null, 1);
+    // One case in a line keeps a receipt small and its differences readable.
+    writeFileSync(`${evidencePath}-${kind}.json`, receipt.replace(/\n\}$/u, ',\n "observations": [\n' + observed[kind].map(item => '  ' + JSON.stringify(item)).join(',\n') + '\n ]\n}\n'),
+      { flag: 'wx', mode: 0o600 });
   });
 });

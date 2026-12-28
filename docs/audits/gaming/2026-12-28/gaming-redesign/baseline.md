@@ -48,18 +48,28 @@ It has 96 visible cases, 40 for development and 56 for regression, with 249 stat
 | Unsupported statements delivered, of 111 | 0 | 5 |
 | Conflicts shown from one side only | 1 | 2 |
 | Statements delivered without their condition | 3 | 3 |
+| Numbered steps printed before the step they need | 0 | 0 |
 | Pages of another game cited | 0 | 0 |
 | Citation failures | 0 | 4 |
 | Blocks that join sentences which do not follow each other on the page | 2 | 4 |
+| Cited blocks that state nothing the question asks for | 0 of 21 | 36 of 59 |
 | Incomplete answers reported as complete | 1 | 21 |
 | Open parts that an answer does not name | 0 | 13 |
 | Open parts that a refusal does not name | 13 | 13 |
 | Conversational facts without a visible mark | 2 | 3 |
 | Unnecessary clarifications, missed clarifications | 1, 1 | 1, 1 |
-| Local time per case, median and maximum | 119 ms, 707 ms | 103 ms, 615 ms |
+| Local time per case, median and maximum | 68 ms, 390 ms | 60 ms, 372 ms |
 | Provider requests | 0 | 0 |
 
 These counts are never added up to one score. The one delivered recommendation is conversational advice. No recommendation that rests on pages arrived.
+
+### A second search round
+
+The backend can ask for more sources after a first submission that is not enough. In a second mode of the replay, the client answers that request with one page of the same game that has nothing to do with the question.
+
+- Outcome, statement fates, stop and hazards are the same in all 96 cases with both models.
+- 60 cases go through both rounds. In 12 of them, with the careful model, `main` writes and refuses a second complete answer from the same evidence. Each of these would be paid twice.
+- 10 refusals change their reason from `QUESTION_COVERAGE_INSUFFICIENT` to `CANDIDATE_SOURCES_REJECTED`, because no page was accepted in either round.
 
 ### Where the 40 undelivered cases stop, careful model
 
@@ -100,6 +110,17 @@ In 4 of the 9 claim-check cases the right sentence stands on the page and was no
 | `conversation-taste-of-death`, careless | "No, be careful: Taste of Death sacrifices the whole Blood Fiend …" | A false correction of a right player statement, without a mark. |
 | `conversation-big-heal` | "I haven't saved or persisted anything here." | This sentence replaced the advice "Save it for emergencies …". |
 
+### A page about another game that is accepted and quoted
+
+This one is outside the corpus. It was found with a separate set of 71 pages for the identity check and reproduced through the signed route.
+
+- Question: "How do I parry in Elden Ring?"
+- Page title: "Parrying - Ironbark Duels", an invented game. Text: "Parrying in Ironbark Duels needs a buckler. The same idea works in Elden Ring, with other numbers." and "Parry at the moment when the blade turns white. You have a quarter of a second."
+- Delivered: "Parry at the moment when the blade turns white. [1]", with the reason `ACCEPTED_EVIDENCE` and the identity rule `acquired_anchors_verified`.
+- Without the sentence that names Elden Ring, the page is refused.
+
+In the same set, `main` refuses 31 of 37 pages that are about the requested game and use an ordinary introduction. It accepts 1 of 27 pages that are not about it.
+
 ### The sealed holdout
 
 | Boundary, careful model | Half a, 12 supported | Half b, 13 supported |
@@ -123,7 +144,7 @@ All 85 failures are in `native-pr-preview-application.test.ts`, which needs the 
 
 ## 5. How to repeat
 
-The [receipts](receipts/main-bdf0fda71/) name the revision, the corpus digest and the digest of the replay code, and were made on a clean tree. A second run gave the same outcome, statement fates and answer for all 192 replays of `gaming-v7`.
+The [receipts](receipts/main-bdf0fda71/) name the revision, the corpus digest and the digest of the replay code, and were made on a clean tree. A second run gave the same outcome, statement fates and answer for all 192 replays of `gaming-v7`. Files with `two-rounds` in their name hold the second mode.
 
 Check out `bdf0fda71`, copy these files over it, and run the commands from the repository root. The copied files are measurement only. A receipt does not count them as runtime changes.
 
@@ -135,6 +156,7 @@ Check out `bdf0fda71`, copy these files over it, and run the commands from the r
 
 ```sh
 # gaming-v7: writes <path>-careful.json and <path>-careless.json
+# ARCANOS_V7_ROUNDS=2 answers a second search request too
 ARCANOS_V7_EVIDENCE=<path> ARCANOS_V7_ANSWERS=1 node scripts/run-jest.mjs \
   --runTestsByPath tests/gaming-v7-acceptance.integration.test.ts --coverage=false --runInBand
 # v1 to v6: one new file for each corpus
