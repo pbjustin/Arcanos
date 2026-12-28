@@ -73,7 +73,8 @@ test('the controller verifies process and test evidence against its own catalog,
     const valid = { passed: 1, failed: 0, skipped: 0, ...(tests === 'jest' ? { files: 1 } : {}) };
     for (const change of [{ exitCode: 1 }, { exitCode: undefined }, { killedBy: 'SIGTERM' }, { cancelled: true }, { status: 'NOT_RUN', optional: true },
       { tests: undefined }, { tests: null }, { tests: 'invalid' }, { tests: { passed: 1 } }, ...(tests === 'jest' ? [{ tests: { passed: 1, failed: 0, skipped: 0 } }] : []),
-      ...[{ passed: 0 }, { failed: 1 }, { errors: 1 }, { failed: -1 }, { passed: '1' }, { skipped: 0.5 }, { files: 0 }].map(counts => ({ tests: { ...valid, ...counts } }))]) {
+      ...[{ passed: 0 }, { failed: 1 }, { errors: 1 }, { cancelled: 1 }, { cancelled: -1 }, { total: 0 },
+        { failed: -1 }, { passed: '1' }, { skipped: 0.5 }, { files: 0 }, { files: 5 }].map(counts => ({ tests: { ...valid, ...counts } }))]) {
       for (const project of [false, true]) {
         const result = evaluate(id, change, project);
         assert.equal(result.status, 'FAILED', id + JSON.stringify(change));

@@ -72,7 +72,7 @@ export function projectSuiteReceipt(value) {
       ...(check?.killedBy === undefined ? {} : { killedBy: word(check.killedBy, /^SIG[A-Z0-9]{2,8}$/u) }),
       ...(check?.cancelled === undefined || check.cancelled === false ? {} : { cancelled: true }),
       exitCode: Number.isSafeInteger(check?.exitCode) ? check.exitCode : null, elapsedMs: count(check?.elapsedMs), evidenceSha256: word(check?.evidenceSha256, /^[a-f0-9]{64}$/u),
-      ...(check?.tests === undefined ? {} : { tests: Object.fromEntries(['passed', 'failed', 'skipped', 'files', 'errors']
+      ...(check?.tests === undefined ? {} : { tests: Object.fromEntries(['passed', 'failed', 'skipped', 'files', 'errors', 'cancelled', 'total']
         .filter(key => Object.hasOwn(check.tests ?? {}, key)).map(key => [key, count(check.tests[key])])) }) })) };
 }
 

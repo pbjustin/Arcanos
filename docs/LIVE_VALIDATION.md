@@ -207,9 +207,11 @@ give the same result.
 | `CANCELLED` | The run was stopped | 1 |
 | `INCOMPLETE` | Something mandatory did not run, for example because a service was not available | 1 |
 
-Test commands need a zero exit and consistent runner counts. A failed test or
-execution error fails the check even with a zero exit. Missing, malformed or
-contradictory counts and a run with no passing tests cannot establish success.
+Test commands need a zero exit and consistent runner counts. Jest suite and
+assertion details must agree with its totals when present. The same applies to
+pytest collection counts. A failed test, cancellation or execution error
+prevents a pass even with a zero exit. Missing, malformed or contradictory
+counts and a run with no passing tests cannot establish success.
 The hosted controller checks the receipt against its own suite catalog. Build,
 lint and other commands without test counters still use their process result.
 A test command that ran no test counts as `BLOCKED`, whatever its exit code says. A check that

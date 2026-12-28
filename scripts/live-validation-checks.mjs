@@ -165,6 +165,26 @@ export function createRevisionGuard({ directory, commitSha, readState = readRevi
 const counter = value => Number.isSafeInteger(value) && value >= 0;
 const invalidCounts = () => ({ passed: null, failed: null, skipped: null });
 
+/** If Jest supplied individual results, they must support the summary. Do not retain their names or messages. */
+function agreesWithJestDetails(report) {
+  const suites = report.testResults;
+  if (suites === undefined) return true;
+  if (!Array.isArray(suites) || suites.length !== report.numTotalTestSuites) return false;
+  let passed = 0; let pending = 0; let todo = 0; let skippedFiles = 0;
+  for (const suite of suites) {
+    if (!['passed', 'focused', 'skipped'].includes(suite?.status) || suite.testExecError || !Array.isArray(suite.assertionResults)) return false;
+    if (suite.status === 'skipped') skippedFiles += 1;
+    for (const assertion of suite.assertionResults) {
+      if (assertion?.status === 'passed' && suite.status !== 'skipped') passed += 1;
+      else if (assertion?.status === 'todo') todo += 1;
+      else if (['pending', 'skipped', 'disabled'].includes(assertion?.status)) pending += 1;
+      else return false;
+    }
+  }
+  return passed === report.numPassedTests && pending === report.numPendingTests && todo === report.numTodoTests
+    && skippedFiles === report.numPendingTestSuites;
+}
+
 /** Read the one runner summary, without turning missing or malformed counters into successful zeros. */
 export function readTestCounts(kind, { output = '', reportFile } = {}) {
   if (kind === 'jest') {
@@ -177,7 +197,7 @@ export function readTestCounts(kind, { output = '', reportFile } = {}) {
       if (counts.failed) return counts;
       if (r.success !== true || r.wasInterrupted || r.numFailedTestSuites !== 0 || ![r.numPassedTestSuites, r.numPendingTestSuites, r.numTotalTests].every(counter)
         || r.numPassedTestSuites + r.numPendingTestSuites !== counts.files || r.numPassedTestSuites < 1
-        || r.numTotalTests !== counts.passed + counts.skipped) return invalidCounts();
+        || r.numTotalTests !== counts.passed + counts.skipped || counts.files > r.numTotalTests || !agreesWithJestDetails(r)) return invalidCounts();
       return counts;
     } catch { return { passed: 0, failed: 0, skipped: 0 }; }
   }
@@ -209,6 +229,12 @@ export function readTestCounts(kind, { output = '', reportFile } = {}) {
       const match = /^(\d+) (passed|failed|skipped|errors?|warnings?|xfailed|xpassed|deselected|rerun)$/u.exec(entry);
       if (!match || !record(match[2], match[1])) return invalidCounts();
     }
+    const collection = text.split(/\r?\n/u).filter(line => /^collected\b/u.test(line));
+    if (collection.length) {
+      const match = /^collected (\d+) items?\b/u.exec(collection[0]);
+      const total = ['passed', 'skipped', 'failed', 'xfailed', 'xpassed', 'deselected'].reduce((n, key) => n + (fields[key] ?? 0), 0);
+      if (collection.length !== 1 || !match || !counter(total) || total !== Number(match[1])) return invalidCounts();
+    }
     return { passed: fields.passed ?? 0, failed: (fields.failed ?? 0) + (fields.error ?? 0) + (fields.errors ?? 0),
       skipped: (fields.skipped ?? 0) + (fields.xfailed ?? 0) };
   }
@@ -225,9 +251,11 @@ export function verifyCheckResult(result, kind) {
   const { tests } = result;
   if (!kind && tests === undefined) return result;
   if (!tests || ![tests.passed, tests.failed, tests.skipped].every(counter)
-    || (tests.errors !== undefined && !counter(tests.errors))
+    || [tests.errors, tests.cancelled, tests.total].some(value => value !== undefined && !counter(value))
     || ((kind === 'jest' || tests.files !== undefined) && (!counter(tests.files) || tests.files === 0))) return invalid();
-  if (tests.failed || tests.errors) return { ...result, status: 'FAILED', code: 'LIVE_VALIDATION_CHECK_TESTS_FAILED' };
+  if (tests.failed || tests.errors || tests.cancelled) return { ...result, status: 'FAILED', code: 'LIVE_VALIDATION_CHECK_TESTS_FAILED' };
+  const total = tests.passed + tests.skipped;
+  if (!counter(total) || (tests.total !== undefined && tests.total !== total) || tests.files > total) return invalid();
   return tests.passed ? result : { ...result, status: 'BLOCKED', code: 'LIVE_VALIDATION_CHECK_RAN_NO_TESTS' };
 }
 

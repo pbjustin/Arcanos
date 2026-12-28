@@ -207,6 +207,18 @@ test('only valid, consistent runner summaries and a successful exit establish a 
       assert.notEqual(await outcome(tests, evidence, processResult), 'PASS');
     }
   }
+  const details = [{ status: 'focused', assertionResults: [{ status: 'passed' }, { status: 'passed' }, { status: 'pending' }] }];
+  assert.equal(await outcome('jest', { ...jest, testResults: details }), 'PASS');
+  assert.equal(await outcome('pytest', 'collected 3 items / 1 deselected / 2 selected\n2 passed, 1 deselected in 0.25s'), 'PASS');
+  for (const bad of ['collected 0 items\n1 passed in 0.25s', 'collected 3 items\n1 passed, 1 skipped in 0.2s']) {
+    assert.notEqual(await outcome('pytest', bad), 'PASS', bad);
+  }
+  for (const bad of [{ numPassedTestSuites: 5, numTotalTestSuites: 5 }, { testResults: [] }, { testResults: null },
+    { testResults: [{ ...details[0], status: 'failed' }] }, { testResults: [{ ...details[0], testExecError: {} }] },
+    { testResults: [{ status: 'passed', assertionResults: [{ status: 'failed' }] }] },
+    { testResults: [{ status: 'passed', assertionResults: [{ status: 'passed' }] }] }]) {
+    assert.notEqual(await outcome('jest', { ...jest, ...bad }), 'PASS', JSON.stringify(bad));
+  }
   for (const bad of ['', '# pass 1', node.replace('# fail 0\n', ''), node.replace('fail 0', 'fail -1'),
     node.replace('skipped 1', 'skipped 1.5'), node.replace('tests 3', 'tests 4'), node + '# fail 0', node.replace('pass 2', 'pass 9007199254740992')]) {
     assert.notEqual(await outcome('node', bad), 'PASS', bad);
