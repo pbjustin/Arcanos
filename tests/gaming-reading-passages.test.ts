@@ -484,6 +484,15 @@ describe('sentences that cannot both hold', () => {
     expect(gamingStatementsDisagree(say(left), say(right, 2), subject)).toBe(expected);
   });
 
+  it.each([
+    ['another order', 'Amber Shrines need 2 wood and 3 stone.', 'Amber Shrines need 3 stone and 2 wood.', false],
+    ['amounts that changed places', 'Amber Shrines need 2 wood and 3 stone.', 'Amber Shrines need 2 stone and 3 wood.', true],
+    ['one other amount', 'Amber Shrines need 2 wood and 3 stone.', 'Amber Shrines need 3 stone and 4 wood.', true],
+    ['places that changed their prices', 'Amber Shrines cost 10 pearls in the harbor and 20 on the isle.', 'Amber Shrines cost 20 pearls in the harbor and 10 on the isle.', true]
+  ])('reads which amount belongs to what: %s', (_name, left, right, expected) => {
+    expect(gamingStatementsDisagree(say(left), say(right, 2), subject)).toBe(expected);
+  });
+
   it('does not set two topics of one page against each other', () => {
     const rounds = gamingQuestionSubject('How many pearls does a finished round of the Tide Trials pay?');
     expect(gamingStatementsDisagree(say('Each finished round pays 40 pearls.', 1, 'Tide Trials'), say('Each finished round pays 65 pearls.', 1, 'Ember Trials'), rounds)).toBe(false);

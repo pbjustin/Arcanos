@@ -163,7 +163,11 @@ export function gamingStatementsDisagree(left: GamingReadingStatement, right: Ga
   const one = readStatement(left.text);
   const other = readStatement(right.text);
   if (!one || !other || one.words !== other.words || one.names !== other.names || one.numbers.length !== other.numbers.length) return false;
-  const differs = one.numbers.some((value, index) => value !== other.numbers[index]);
+  // "2 wood and 3 stone" says the same as "3 stone and 2 wood", and not the same as "2 stone and 3 wood".
+  const [here, there] = [left, right].map(item => amountsOf(item.text));
+  const counted = (amounts: Map<string, Set<number>>, word: string) => [...(amounts.get(word) ?? [])].filter(amount => one.numbers.some(value => parseFloat(value) === amount)).sort().join();
+  const differs = [...one.numbers].sort().join() !== [...other.numbers].sort().join()
+    || one.words.split(' ').some(word => counted(here, word) !== counted(there, word));
   return differs !== (one.negative !== other.negative);
 }
 
