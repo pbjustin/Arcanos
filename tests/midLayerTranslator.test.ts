@@ -38,11 +38,15 @@ describe('mid layer shaping keeps the whole answer', () => {
   });
 
   it.each([
+    ['Hi, summarize?'],
+    ['Hey, explain!'],
+    ['Hello\nContinue.'],
     ['Hi! My plant is named Fern. Suggest two short names for its watering reminder.'],
     ['Hey, how should I water my fern?'],
     ['Good morning. Give me four short tips for my fern.']
   ])('answers a request after a greeting in full: %s', userMessage => {
     const answer = 'Water it twice a week. Use soft water. Keep the soil moist. Avoid direct sun.';
+    expect(MidLayerTranslator.detectIntentFromUserMessage(userMessage)).not.toBe('greeting');
     expect(shape(userMessage, answer)).toBe(answer);
   });
 
@@ -54,6 +58,52 @@ describe('mid layer shaping keeps the whole answer', () => {
 });
 
 describe('mid layer leads', () => {
+  it.each([
+    'Here is your shortlist\n\nfern sip: water fern\nleaf drink: water leaf',
+    'Here is your shortlist\r\nfern sip: water fern\r\nleaf drink: water leaf',
+    'Here is your shortlist\n\n1. fern sip: water fern\n2. leaf drink: water leaf',
+    'Here is your shortlist\n\n- fern sip: water fern\n- leaf drink: water leaf',
+    'Here is your shortlist\n\n**fern sip**: water fern\n\n**leaf drink**: water leaf',
+    'Based on your choices\n\nfern sip: water fern',
+    'Here is your fern sip: water fern.',
+    'Here is the leaf-drink reminder: water leaf.',
+    'Here is my recommendation for today: water the fern.',
+    'Here is your appointment at 10:30: take a notebook.',
+    'Here is your shortlist\n\n“it is time”: keep the title.',
+    'Here is your shortlist\n\n‘it is time’: keep the title.',
+    'Here is your shortlist\n\n`it is time`: keep the label.',
+    'Here is your shortlist\n\n**it is time**: a lowercase name.',
+    'Here is your shortlist\n\n1. certainly: short and direct\n2. it is time: a reminder',
+    'Here is your shortlist\n\n```md\n### Answer\nIt is 10:30\n```',
+    'Here is your shortlist\n\n~~~txt\nsource verification: example\nIt is tea-time\n~~~',
+    'Here is your shortlist\n\n```js\n// ### Audit Summary\nDo not edit\n```',
+    'Here is the “garden update”: check at 10:30.',
+    'Here is my “it is time” reminder: give the fern a drink.',
+    'fern sip',
+    'Here is your plan\n\n```txt\nfern sip:    water fern\n\n\nIt is 10:30.\n```',
+    'Hi, Fern! Here are two ideas.\n\n1. fern sip\n2. leaf drink\n\nWant me to write a reminder too?'
+  ])('keeps ambiguous leads and their content intact: %s', raw => {
+    expect(shape(NAMES, raw)).toBe(raw);
+    expect(MidLayerTranslator.translate({ raw }, 'default', { preserveCoreResponse: true })).toBe(raw);
+  });
+
+  it('preserves lowercase names and Markdown indentation after a definite lead', () => {
+    const answer = 'fern sip: water fern  \n    - water at 10:30\n\nleaf drink: water leaf';
+    expect(shape(NAMES, 'Here is the list:\n\n' + answer)).toBe(answer);
+  });
+
+  it('retains the evidence attribution and its qualification in Core', () => {
+    const raw = 'Based on the report: 4 checks passed.\n\nSource verification: no independent verification was performed.';
+    expect(MidLayerTranslator.translate({ raw }, 'fact', { preserveCoreResponse: true })).toBe(raw);
+    expect(shape('Hi, summarize?', raw)).toBe(raw);
+  });
+
+  it('keeps the code but still removes an actual audit tail outside the fence', () => {
+    const code = '```md\n### Answer\nExample\n```';
+    const raw = '### Answer\n' + code + '\n\n### Audit Summary\nInternal';
+    expect(shape(NAMES, raw)).toBe(code);
+  });
+
   it.each([
     ['Here is your one-sentence reminder: Leaf Drink, time to water Fern.', 'Leaf Drink, time to water Fern.'],
     ['Here is the plan - water Fern twice a week.', 'Water Fern twice a week.'],

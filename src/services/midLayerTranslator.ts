@@ -88,21 +88,28 @@ const HUMAN_CONTENT_MARKERS = [
   '### Narrative Output',
 ];
 
-// Preamble patterns: remove "Understood. Here is your..." style intros.
-// Only plain lowercase words form a removable lead. A name, a quotation or another
-// clause before the delimiter belongs to the answer. "One-sentence" and "10:30" hold no delimiter.
-const PLAIN_LEAD = String.raw`(?:\s+[\p{Ll}\d][\p{Ll}\d:'’-]*(?<!:)){0,8}\s*(?::(?=\s)|—|\s[-–](?=\s))\s*`;
+// A removable introduction names the format, with its delimiter on the same line.
+// Other words, even all-lowercase words, may be a title or a recommendation.
+const LEAD_END = String.raw`[ \t]*(?::(?=\s)|—|[ \t][-–](?=\s))[ \t]*`;
 const PREAMBLE_PATTERNS: RegExp[] = [
-  /^understood(?:[.!]\s*|\s*[,;:—–-]\s*)/i,
-  new RegExp('^[Hh]ere is (?:your|the|my)' + PLAIN_LEAD, 'u'),
+  /^understood(?:[.!]|[ \t]*[,;:—–-])(?=\s|$)[ \t]*/i,
+  new RegExp(String.raw`^[Hh]ere is (?:your|the|my) (?:(?:one-sentence |\d{1,2}:\d{2} )?reminder|plan|suggestion|list|shortlist|answer|summary)` + LEAD_END, 'u'),
 ];
-const BASED_ON_PREAMBLE = new RegExp('^[Bb]ased on' + PLAIN_LEAD, 'u');
+const BASED_ON_PREAMBLE = new RegExp('^[Bb]ased on (?:the|your) (?:(?:supplied|provided) )?(?:report|numbers|data)' + LEAD_END, 'u');
+// Literal phrases can contain words that the prose formatter would contract or remove.
+const LITERAL_CONTENT = /^[ \t]*(?:`{3,}|~{3,})|["“][^"”\n]+["”]|(?:^|[\s(])['‘][^'’\n]+['’]|`[^`\n]+`|(\*{1,2}|_{1,2})[^\n*_]+\1/mu;
+const LIST_LABEL = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+[^:\r\n]+:[ \t]/mu;
+
+// Marker offsets must still point into the original text. A heading in a code sample is literal.
+function proseForMarkers(text: string): string {
+  return text.replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*\r?$/gmu, block => ' '.repeat(block.length));
+}
 
 // Intent detection keywords
 const INTENT_KEYWORDS: Record<Intent, RegExp[]> = {
   // Only a message that is nothing but a greeting. A request after "Hi" is a request.
   greeting: [
-    /^(?:hi|hello|hey|sup|yo|what['’]?s up|howdy|good (?:morning|afternoon|evening))(?:[\s,]{1,5}[\p{L}'’-]{1,30})?[\s\p{P}\p{S}]{0,20}$/iu,
+    /^(?:hi|hello|hey|sup|yo|what['’]?s up|howdy|good (?:morning|afternoon|evening))(?:[ \t,]+(?:there|arcanos))?[\s\p{P}\p{S}]{0,20}$/iu,
   ],
   fact: [
     /\b(what is|who is|when did|where is|how many|how much|define|what are)\b/i,
@@ -130,9 +137,10 @@ export class MidLayerTranslator {
    */
   static translate(output: SystemOutput, intent?: Intent, { preserveCoreResponse = false } = {}): string {
     const resolvedIntent = intent ?? this.detectIntent(output.raw);
-    let text = this.stripSystemContent(output.raw, preserveCoreResponse);
+    const preserveAttribution = preserveCoreResponse || output.raw.split('\n').some(line => PUBLIC_VERIFICATION_LIMIT.test(line.trim()));
+    let text = this.stripSystemContent(output.raw, preserveAttribution);
     // An answer that is only a lead, such as "Understood.", is still the answer.
-    text = this.stripPreamble(text, preserveCoreResponse) || text;
+    text = this.stripPreamble(text, preserveAttribution) || text;
 
     // Step 5: If stripping removed everything, the output was pure system junk.
     // Return a natural fallback rather than an empty string.
@@ -140,8 +148,8 @@ export class MidLayerTranslator {
       return this.getFallbackForIntent(resolvedIntent);
     }
 
-    // Tone and whitespace shaping can collapse Core comparisons and their qualifications.
-    if (preserveCoreResponse || resolvedIntent === 'code') return text;
+    // Keep literal wording and code intact even when the user's intent was prose.
+    if (preserveCoreResponse || resolvedIntent === 'code' || LITERAL_CONTENT.test(text) || LIST_LABEL.test(text)) return text;
 
     // Step 6: Humanize contractions
     text = this.humanize(text);
@@ -152,7 +160,7 @@ export class MidLayerTranslator {
 
   /** Inspect internal artifacts without applying preamble or presentation edits. */
   static hasCoreSystemArtifacts(text: string): boolean {
-    return this.stripSystemContent(text, true) !== text.replace(/\n{3,}/gu, '\n\n').trim();
+    return this.stripSystemContent(text, true) !== text.trim();
   }
 
   private static stripSystemContent(text: string, preserveCoreResponse: boolean): string {
@@ -207,8 +215,9 @@ export class MidLayerTranslator {
    * If known human-content markers exist, take content after them.
    */
   private static extractHumanContent(raw: string): string {
+    const prose = proseForMarkers(raw);
     for (const marker of HUMAN_CONTENT_MARKERS) {
-      const idx = raw.indexOf(marker);
+      const idx = prose.indexOf(marker);
       if (idx !== -1) {
         return raw.substring(idx + marker.length).trim();
       }
@@ -220,9 +229,10 @@ export class MidLayerTranslator {
    * Cut everything after system tail markers (audit summaries, compliance blocks).
    */
   private static cutSystemTail(text: string): string {
+    const prose = proseForMarkers(text);
     let result = text;
     for (const marker of SYSTEM_TAIL_MARKERS) {
-      const idx = result.indexOf(marker);
+      const idx = prose.indexOf(marker);
       if (idx !== -1) {
         result = result.substring(0, idx);
       }
@@ -237,16 +247,14 @@ export class MidLayerTranslator {
   private static removeSystemLines(text: string, preserveCoreResponse: boolean): string {
     const lines = text.split('\n');
     const kept: string[] = [];
-    let inCodeBlock = false;
+    let fence: string | undefined;
 
     for (const line of lines) {
       // Preserve code blocks entirely
-      if (line.trimStart().startsWith('```')) {
-        inCodeBlock = !inCodeBlock;
-        kept.push(line);
-        continue;
-      }
-      if (inCodeBlock) {
+      const delimiter = line.trimStart().match(/^(?:`{3,}|~{3,})/u)?.[0];
+      if (fence || delimiter) {
+        if (!fence) fence = delimiter;
+        else if (delimiter?.startsWith(fence) && delimiter === line.trim()) fence = undefined;
         kept.push(line);
         continue;
       }
@@ -273,8 +281,7 @@ export class MidLayerTranslator {
       kept.push(line);
     }
 
-    // Collapse 3+ blank lines into 2
-    return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    return kept.join('\n').trim();
   }
 
   /**
@@ -313,8 +320,8 @@ export class MidLayerTranslator {
         /^certainly!\s+|\b(?:certainly|it is important to note that|in conclusion|as an ai|as a language model)\b,?(?=[^.!?\n\p{L}\p{N}]*[\p{L}\p{N}])/gimu,
         ''
       )
-      // Line breaks separate list items and paragraphs. Never join them.
-      .replace(/[^\S\r\n]{2,}/g, ' ')
+      // Close gaps within prose, preserving Markdown indentation and hard breaks.
+      .replace(/(?<=\S)[^\S\r\n]{2,}(?=\S)/g, ' ')
       .trim();
   }
 
@@ -339,7 +346,8 @@ export class MidLayerTranslator {
   }
 
   private static capitalize(text: string): string {
-    if (!text) return '';
+    // A short title or an initial label can be deliberately lowercase.
+    if (!text || /^[^.!?\r\n]+(?::\s|\r?\n|$)/u.test(text)) return text;
     return text.charAt(0).toUpperCase() + text.slice(1);
   }
 }
