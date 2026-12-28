@@ -1,4 +1,6 @@
-# ARCANOS Gaming redesign: Phase 0 findings, 2026-12-28
+# ARCANOS Gaming redesign, 2026-12-28
+
+This page holds the findings of Phase 0, before any change. What was built and measured afterwards stands in the records of the later phases.
 
 Read at `main` `bdf0fda717b10cf7f3965947bfa61cc0e7c597d9`. Its `src/` and `packages/` equal the running production revision `10f9aa677`.
 
@@ -7,6 +9,10 @@ Read at `main` `bdf0fda717b10cf7f3965947bfa61cc0e7c597d9`. Its `src/` and `packa
 | [Production behavior](production-behavior.md) | 30 days of existing logs, sanitized | `OBSERVED_PRODUCTION`, `INFERRED` |
 | [Baseline](baseline.md) | Provider-free results on `main` | `HISTORICAL_RECORDED_FIXTURE`, `SYNTHETIC_REPRODUCTION` |
 | This page | Conclusions, architecture and causes in code | Code, and `SYNTHETIC_REPRODUCTION` where a probe is named |
+| [Phase 2](phase-2.md) | Claim-level validation and partial delivery: results, reviews, limits | `HISTORICAL_RECORDED_FIXTURE`, `SYNTHETIC_REPRODUCTION` |
+| [Phases 3 and 4](phase-3-4.md) | Search through Tavily, and the isolated review of a draft | `SYNTHETIC_REPRODUCTION` |
+| [Phase 5](phase-5.md) | Five approaches on the same questions, and the recommended one | `SYNTHETIC_REPRODUCTION` |
+| [Live acceptance](live-acceptance-plan.md) | Plan, limits and criteria. Not executed | none |
 
 Production observations and local results are never added together. No provider, search provider, database or production endpoint was used.
 

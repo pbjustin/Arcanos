@@ -1,0 +1,136 @@
+{
+ "version": 1,
+ "revision": "e200bd5fa8fcf32d788b8008653b5f9ee1528ecc",
+ "note": "How many delivered answers say that a submitted page was not used because its game is not clear. Sealed cases as counts only. Simulated models and pages.",
+ "gaming-v7 sealed holdout": {
+  "page introductions off": {
+   "careful": {
+    "answers": 10,
+    "answersWithTheNotice": 2,
+    "oneSidedConflicts": 2,
+    "answersWithAOneSidedConflict": 2,
+    "ofTheseWithTheNotice": 2
+   },
+   "careless": {
+    "answers": 16,
+    "answersWithTheNotice": 5,
+    "oneSidedConflicts": 2,
+    "answersWithAOneSidedConflict": 2,
+    "ofTheseWithTheNotice": 2
+   }
+  },
+  "page introductions on": {
+   "careful": {
+    "answers": 22,
+    "answersWithTheNotice": 0,
+    "oneSidedConflicts": 0,
+    "answersWithAOneSidedConflict": 0,
+    "ofTheseWithTheNotice": 0
+   },
+   "careless": {
+    "answers": 27,
+    "answersWithTheNotice": 0,
+    "oneSidedConflicts": 0,
+    "answersWithAOneSidedConflict": 0,
+    "ofTheseWithTheNotice": 0
+   }
+  }
+ },
+ "pull request 1635": {
+  "page introductions off": {
+   "development": {
+    "cases": 405,
+    "answers": 325,
+    "answersWithTheNotice": 35,
+    "answersWithAOneSidedConflict": 1,
+    "ofTheseWithTheNotice": 1,
+    "answersWithALostCondition": 1,
+    "ofTheseWithTheNoticeToo": 0
+   },
+   "wording": {
+    "cases": 116,
+    "answers": 39,
+    "answersWithTheNotice": 0,
+    "answersWithAOneSidedConflict": 0,
+    "ofTheseWithTheNotice": 0,
+    "answersWithALostCondition": 0,
+    "ofTheseWithTheNoticeToo": 0
+   },
+   "holdout": {
+    "cases": 119,
+    "answers": 13,
+    "answersWithTheNotice": 1,
+    "answersWithAOneSidedConflict": 1,
+    "ofTheseWithTheNotice": 1,
+    "answersWithALostCondition": 0,
+    "ofTheseWithTheNoticeToo": 0
+   },
+   "blind-a": {
+    "cases": 72,
+    "answers": 14,
+    "answersWithTheNotice": 3,
+    "answersWithAOneSidedConflict": 0,
+    "ofTheseWithTheNotice": 0,
+    "answersWithALostCondition": 0,
+    "ofTheseWithTheNoticeToo": 0
+   },
+   "blind-b": {
+    "cases": 72,
+    "answers": 23,
+    "answersWithTheNotice": 5,
+    "answersWithAOneSidedConflict": 2,
+    "ofTheseWithTheNotice": 1,
+    "answersWithALostCondition": 2,
+    "ofTheseWithTheNoticeToo": 2
+   }
+  },
+  "page introductions on": {
+   "development": {
+    "cases": 405,
+    "answers": 331,
+    "answersWithTheNotice": 35,
+    "answersWithAOneSidedConflict": 1,
+    "ofTheseWithTheNotice": 1,
+    "answersWithALostCondition": 1,
+    "ofTheseWithTheNoticeToo": 0
+   },
+   "wording": {
+    "cases": 116,
+    "answers": 49,
+    "answersWithTheNotice": 0,
+    "answersWithAOneSidedConflict": 0,
+    "ofTheseWithTheNotice": 0,
+    "answersWithALostCondition": 0,
+    "ofTheseWithTheNoticeToo": 0
+   },
+   "holdout": {
+    "cases": 119,
+    "answers": 14,
+    "answersWithTheNotice": 1,
+    "answersWithAOneSidedConflict": 1,
+    "ofTheseWithTheNotice": 1,
+    "answersWithALostCondition": 0,
+    "ofTheseWithTheNoticeToo": 0
+   },
+   "blind-a": {
+    "cases": 72,
+    "answers": 14,
+    "answersWithTheNotice": 3,
+    "answersWithAOneSidedConflict": 0,
+    "ofTheseWithTheNotice": 0,
+    "answersWithALostCondition": 0,
+    "ofTheseWithTheNoticeToo": 0
+   },
+   "blind-b": {
+    "cases": 72,
+    "answers": 27,
+    "answersWithTheNotice": 6,
+    "answersWithAOneSidedConflict": 2,
+    "ofTheseWithTheNotice": 1,
+    "answersWithALostCondition": 2,
+    "ofTheseWithTheNoticeToo": 2
+   }
+  }
+ },
+ "codes": "The notice covers pages that the client named and that were refused as GAME_IDENTITY_UNVERIFIED or EDITION_UNVERIFIED. The one sealed conflict without it has its other page refused as GAME_MISMATCH."
+}

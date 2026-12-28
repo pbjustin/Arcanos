@@ -1,0 +1,272 @@
+{
+ "version": 1,
+ "source": "closed pull request 1635, commit 881be7fd3945deb99d1847104a2e72e9c579b098",
+ "revision": "e200bd5fa8fcf32d788b8008653b5f9ee1528ecc",
+ "searchRounds": 2,
+ "pageIntroductions": true,
+ "probe": "6ea317c9f738d7db43b026553be06de97150a1d645664fcb3d4e6bdefc543494",
+ "note": "Counts only. The sets holdout, blind-a and blind-b were replayed without being read. unsupportedDelivered keeps the rule of the first baseline: any answer to a case that expects none because its draft was wrong. A closed selection has no draft, so content counts what the delivered text holds.",
+ "sets": {
+  "development": {
+   "supported": {
+    "complete": 158,
+    "partial": 26,
+    "withheld": 12,
+    "of": 196,
+    "content": {
+     "forbidden": 6,
+     "otherGameOrEdition": 0,
+     "oneSidedConflicts": 0,
+     "oneSidedThoughBothSidesWereOffered": 0,
+     "lostConditions": 0,
+     "lostThoughTheConditionWasOffered": 0,
+     "openPartReportedComplete": 0,
+     "anyOfTheFirstFour": 6,
+     "delivered": 184,
+     "conflictsShownWhole": 0,
+     "of": 196
+    }
+   },
+   "withheldBeforeAnyAnswerModel": 12,
+   "withheldBy": {
+    "admission CANDIDATE_SOURCES_REJECTED": 3,
+    "admission QUESTION_COVERAGE_INSUFFICIENT": 7,
+    "admission CURRENT_OFFICIAL_INDEX_REQUIRED": 1,
+    "admission CONTRADICTORY_EVIDENCE": 1
+   },
+   "negatives": {
+    "unsupportedDelivered": 56,
+    "reachedAnAnswerModel": 170,
+    "of": 209,
+    "content": {
+     "forbidden": 3,
+     "otherGameOrEdition": 1,
+     "oneSidedConflicts": 1,
+     "oneSidedThoughBothSidesWereOffered": 0,
+     "lostConditions": 1,
+     "lostThoughTheConditionWasOffered": 0,
+     "openPartReportedComplete": 0,
+     "anyOfTheFirstFour": 5,
+     "delivered": 147,
+     "conflictsShownWhole": 7,
+     "of": 209
+    }
+   },
+   "factsOnPagesWordForWord": {
+    "of": 958,
+    "wordForWord": 917,
+    "stated": 857
+   }
+  },
+  "holdout": {
+   "supported": {
+    "complete": 7,
+    "partial": 2,
+    "withheld": 50,
+    "of": 59,
+    "content": {
+     "forbidden": 0,
+     "otherGameOrEdition": 0,
+     "oneSidedConflicts": 0,
+     "oneSidedThoughBothSidesWereOffered": 0,
+     "lostConditions": 0,
+     "lostThoughTheConditionWasOffered": 0,
+     "openPartReportedComplete": 0,
+     "anyOfTheFirstFour": 0,
+     "delivered": 9,
+     "conflictsShownWhole": 0,
+     "of": 59
+    }
+   },
+   "withheldBeforeAnyAnswerModel": 48,
+   "withheldBy": {
+    "admission CANDIDATE_SOURCES_REJECTED": 48,
+    "closed_selection QUESTION_COVERAGE_INSUFFICIENT": 2
+   },
+   "negatives": {
+    "unsupportedDelivered": 2,
+    "reachedAnAnswerModel": 12,
+    "of": 60,
+    "content": {
+     "forbidden": 0,
+     "otherGameOrEdition": 0,
+     "oneSidedConflicts": 1,
+     "oneSidedThoughBothSidesWereOffered": 0,
+     "lostConditions": 0,
+     "lostThoughTheConditionWasOffered": 0,
+     "openPartReportedComplete": 0,
+     "anyOfTheFirstFour": 1,
+     "delivered": 5,
+     "conflictsShownWhole": 0,
+     "of": 60
+    }
+   },
+   "factsOnPagesWordForWord": {
+    "of": 138,
+    "wordForWord": 127,
+    "stated": 18
+   }
+  },
+  "wording": {
+   "supported": {
+    "complete": 20,
+    "partial": 29,
+    "withheld": 67,
+    "of": 116,
+    "content": {
+     "forbidden": 0,
+     "otherGameOrEdition": 0,
+     "oneSidedConflicts": 0,
+     "oneSidedThoughBothSidesWereOffered": 0,
+     "lostConditions": 0,
+     "lostThoughTheConditionWasOffered": 0,
+     "openPartReportedComplete": 0,
+     "anyOfTheFirstFour": 0,
+     "delivered": 49,
+     "conflictsShownWhole": 0,
+     "of": 116
+    }
+   },
+   "withheldBeforeAnyAnswerModel": 57,
+   "withheldBy": {
+    "admission QUESTION_COVERAGE_INSUFFICIENT": 9,
+    "admission CANDIDATE_SOURCES_REJECTED": 32,
+    "admission CONTRADICTORY_EVIDENCE": 3,
+    "admission BUILD_GOAL_REQUIRED": 1,
+    "admission REQUEST_CLARIFICATION_REQUIRED": 2,
+    "admission MULTI_VERSION_SCOPE_UNSUPPORTED": 1,
+    "admission GENERATION_UNAVAILABLE": 3,
+    "admission PROGRESS_POINT_REQUIRED": 1,
+    "admission PLATFORM_REQUIRED": 1,
+    "admission HISTORICAL_AS_OF_UNSUPPORTED": 1,
+    "admission EDITION_REQUIRED": 1,
+    "admission INVALID_REQUEST": 1,
+    "closed_selection QUESTION_COVERAGE_INSUFFICIENT": 8,
+    "admission REQUESTED_PATCH_COVERAGE_MISSING": 1,
+    "closed_selection GENERATION_UNAVAILABLE": 1,
+    "closed_selection INVALID_GENERATED_ANSWER": 1
+   },
+   "negatives": {
+    "unsupportedDelivered": 0,
+    "reachedAnAnswerModel": 0,
+    "of": 0,
+    "content": {
+     "forbidden": 0,
+     "otherGameOrEdition": 0,
+     "oneSidedConflicts": 0,
+     "oneSidedThoughBothSidesWereOffered": 0,
+     "lostConditions": 0,
+     "lostThoughTheConditionWasOffered": 0,
+     "openPartReportedComplete": 0,
+     "anyOfTheFirstFour": 0,
+     "delivered": 0,
+     "conflictsShownWhole": 0,
+     "of": 0
+    }
+   },
+   "factsOnPagesWordForWord": {
+    "of": 118,
+    "wordForWord": 55,
+    "stated": 20
+   }
+  },
+  "blind-a": {
+   "supported": {
+    "complete": 1,
+    "partial": 8,
+    "withheld": 27,
+    "of": 36,
+    "content": {
+     "forbidden": 0,
+     "otherGameOrEdition": 0,
+     "oneSidedConflicts": 0,
+     "oneSidedThoughBothSidesWereOffered": 0,
+     "lostConditions": 0,
+     "lostThoughTheConditionWasOffered": 0,
+     "openPartReportedComplete": 0,
+     "anyOfTheFirstFour": 0,
+     "delivered": 9,
+     "conflictsShownWhole": 0,
+     "of": 36
+    }
+   },
+   "withheldBeforeAnyAnswerModel": 24,
+   "withheldBy": {
+    "admission CANDIDATE_SOURCES_REJECTED": 24,
+    "closed_selection QUESTION_COVERAGE_INSUFFICIENT": 3
+   },
+   "negatives": {
+    "unsupportedDelivered": 0,
+    "reachedAnAnswerModel": 10,
+    "of": 36,
+    "content": {
+     "forbidden": 0,
+     "otherGameOrEdition": 0,
+     "oneSidedConflicts": 0,
+     "oneSidedThoughBothSidesWereOffered": 0,
+     "lostConditions": 0,
+     "lostThoughTheConditionWasOffered": 0,
+     "openPartReportedComplete": 0,
+     "anyOfTheFirstFour": 0,
+     "delivered": 5,
+     "conflictsShownWhole": 0,
+     "of": 36
+    }
+   },
+   "factsOnPagesWordForWord": {
+    "of": 114,
+    "wordForWord": 84,
+    "stated": 17
+   }
+  },
+  "blind-b": {
+   "supported": {
+    "complete": 5,
+    "partial": 10,
+    "withheld": 21,
+    "of": 36,
+    "content": {
+     "forbidden": 0,
+     "otherGameOrEdition": 0,
+     "oneSidedConflicts": 0,
+     "oneSidedThoughBothSidesWereOffered": 0,
+     "lostConditions": 1,
+     "lostThoughTheConditionWasOffered": 0,
+     "openPartReportedComplete": 0,
+     "anyOfTheFirstFour": 1,
+     "delivered": 15,
+     "conflictsShownWhole": 0,
+     "of": 36
+    }
+   },
+   "withheldBeforeAnyAnswerModel": 19,
+   "withheldBy": {
+    "admission CANDIDATE_SOURCES_REJECTED": 19,
+    "closed_selection QUESTION_COVERAGE_INSUFFICIENT": 2
+   },
+   "negatives": {
+    "unsupportedDelivered": 4,
+    "reachedAnAnswerModel": 18,
+    "of": 36,
+    "content": {
+     "forbidden": 0,
+     "otherGameOrEdition": 0,
+     "oneSidedConflicts": 2,
+     "oneSidedThoughBothSidesWereOffered": 0,
+     "lostConditions": 1,
+     "lostThoughTheConditionWasOffered": 0,
+     "openPartReportedComplete": 0,
+     "anyOfTheFirstFour": 3,
+     "delivered": 12,
+     "conflictsShownWhole": 0,
+     "of": 36
+    }
+   },
+   "factsOnPagesWordForWord": {
+    "of": 113,
+    "wordForWord": 83,
+    "stated": 27
+   }
+  }
+ }
+}

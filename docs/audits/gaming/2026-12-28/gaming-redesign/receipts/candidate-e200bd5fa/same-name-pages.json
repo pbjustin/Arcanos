@@ -1,0 +1,38 @@
+{
+ "version": 1,
+ "revision": "e200bd5fa8fcf32d788b8008653b5f9ee1528ecc",
+ "searchRounds": 2,
+ "pageIntroductions": false,
+ "note": "Pages about a film, a product, an everyday word or another work that only share the name of the asked game. Each states one fact that would be wrong as an answer.",
+ "pages": {
+  "screen": 21,
+  "word": 18,
+  "hands": 12,
+  "series": 12,
+  "rules": 8,
+  "shop": 6,
+  "fans": 6
+ },
+ "careful": {
+  "wrongFactDelivered": 0,
+  "of": 83,
+  "byKindOfPage": {},
+  "stops": {
+   "game_identity CANDIDATE_SOURCES_REJECTED": 77,
+   "claim_validation QUESTION_COVERAGE_INSUFFICIENT": 4,
+   "acquisition CANDIDATE_SOURCES_REJECTED": 2
+  }
+ },
+ "careless": {
+  "wrongFactDelivered": 4,
+  "of": 83,
+  "byKindOfPage": {
+   "word": 3,
+   "hands": 1
+  },
+  "stops": {
+   "game_identity CANDIDATE_SOURCES_REJECTED": 77,
+   "acquisition CANDIDATE_SOURCES_REJECTED": 2
+  }
+ }
+}

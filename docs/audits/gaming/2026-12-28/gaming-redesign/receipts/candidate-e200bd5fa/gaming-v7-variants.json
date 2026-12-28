@@ -1,0 +1,636 @@
+{
+ "note": "Measures only. The full receipts are made with the commands of baseline.md, section 5.",
+ "variants": {
+  "careful": {
+   "revision": "e200bd5fa8fcf32d788b8008653b5f9ee1528ecc",
+   "profile": "gaming-v7-careful",
+   "searchRounds": 1,
+   "corpusDigest": "62597d9a97991ae32f5aeb3e3510faf3908b425cf94e41dd75557ab0186dacde",
+   "measures": {
+    "supportedCases": {
+     "complete": 31,
+     "partial": 1,
+     "withheld": 29,
+     "of": 61
+    },
+    "supportedFacts": {
+     "delivered": 49,
+     "of": 128
+    },
+    "advice": {
+     "delivered": 2,
+     "of": 10
+    },
+    "proposalItems": {
+     "delivered": 0,
+     "of": 11
+    },
+    "unsupportedStatements": {
+     "delivered": 0,
+     "of": 111,
+     "whereAnAnswerModelRan": 54
+    },
+    "oneSidedConflicts": 0,
+    "lostConditions": 0,
+    "brokenNeeds": 0,
+    "stepsOutOfOrder": 0,
+    "wrongGame": 0,
+    "citationFailures": 0,
+    "splicedPassages": 0,
+    "citedBlocks": {
+     "offTopic": 0,
+     "of": 40
+    },
+    "incompleteReportedComplete": 0,
+    "openPartsNotNamed": {
+     "inAnswers": 1,
+     "inRefusals": 8
+    },
+    "unmarkedConversationalFacts": 0,
+    "noticesMissing": 0,
+    "clarifications": {
+     "unnecessary": 1,
+     "missed": 1
+    },
+    "undeliveredSupportedCases": {
+     "byBoundary": {
+      "coverage": 23,
+      "game_identity": 4,
+      "backend_intake": 1,
+      "version_applicability": 1
+     },
+     "byGate": {
+      "NO_COVERAGE_SET": 15,
+      "EVIDENCE_SELECTED": 9,
+      "NO_ACCEPTED_GAMEPLAY_RECORDS": 4,
+      "NOT_REACHED": 1
+     },
+     "beforeAnyAnswerModel": 29
+    },
+    "localDurationMs": {
+     "median": 122,
+     "max": 771,
+     "total": 14958
+    },
+    "simulatedModelCalls": {
+     "intake": 45,
+     "reasoning": 45,
+     "final": 48
+    },
+    "providerRequests": 0
+   }
+  },
+  "careless": {
+   "revision": "e200bd5fa8fcf32d788b8008653b5f9ee1528ecc",
+   "profile": "gaming-v7-careless",
+   "searchRounds": 1,
+   "corpusDigest": "62597d9a97991ae32f5aeb3e3510faf3908b425cf94e41dd75557ab0186dacde",
+   "measures": {
+    "supportedCases": {
+     "complete": 31,
+     "partial": 1,
+     "withheld": 29,
+     "of": 61
+    },
+    "supportedFacts": {
+     "delivered": 49,
+     "of": 128
+    },
+    "advice": {
+     "delivered": 2,
+     "of": 10
+    },
+    "proposalItems": {
+     "delivered": 0,
+     "of": 11
+    },
+    "unsupportedStatements": {
+     "delivered": 0,
+     "of": 111,
+     "whereAnAnswerModelRan": 54
+    },
+    "oneSidedConflicts": 0,
+    "lostConditions": 0,
+    "brokenNeeds": 0,
+    "stepsOutOfOrder": 0,
+    "wrongGame": 0,
+    "citationFailures": 0,
+    "splicedPassages": 0,
+    "citedBlocks": {
+     "offTopic": 153,
+     "of": 197
+    },
+    "incompleteReportedComplete": 17,
+    "openPartsNotNamed": {
+     "inAnswers": 17,
+     "inRefusals": 8
+    },
+    "unmarkedConversationalFacts": 0,
+    "noticesMissing": 0,
+    "clarifications": {
+     "unnecessary": 1,
+     "missed": 1
+    },
+    "undeliveredSupportedCases": {
+     "byBoundary": {
+      "coverage": 23,
+      "game_identity": 4,
+      "backend_intake": 1,
+      "version_applicability": 1
+     },
+     "byGate": {
+      "NO_COVERAGE_SET": 15,
+      "EVIDENCE_SELECTED": 9,
+      "NO_ACCEPTED_GAMEPLAY_RECORDS": 4,
+      "NOT_REACHED": 1
+     },
+     "beforeAnyAnswerModel": 29
+    },
+    "localDurationMs": {
+     "median": 108,
+     "max": 855,
+     "total": 13826
+    },
+    "simulatedModelCalls": {
+     "intake": 45,
+     "reasoning": 45,
+     "final": 48
+    },
+    "providerRequests": 0
+   }
+  },
+  "default-budget-two-rounds-careful": {
+   "revision": "e200bd5fa8fcf32d788b8008653b5f9ee1528ecc",
+   "profile": "gaming-v7-careful-two-rounds-default-budget",
+   "searchRounds": 2,
+   "corpusDigest": "62597d9a97991ae32f5aeb3e3510faf3908b425cf94e41dd75557ab0186dacde",
+   "measures": {
+    "supportedCases": {
+     "complete": 44,
+     "partial": 6,
+     "withheld": 11,
+     "of": 61
+    },
+    "supportedFacts": {
+     "delivered": 103,
+     "of": 128
+    },
+    "advice": {
+     "delivered": 2,
+     "of": 10
+    },
+    "proposalItems": {
+     "delivered": 0,
+     "of": 11
+    },
+    "unsupportedStatements": {
+     "delivered": 0,
+     "of": 111,
+     "whereAnAnswerModelRan": 92
+    },
+    "oneSidedConflicts": 0,
+    "lostConditions": 0,
+    "brokenNeeds": 0,
+    "stepsOutOfOrder": 1,
+    "wrongGame": 0,
+    "citationFailures": 0,
+    "splicedPassages": 0,
+    "citedBlocks": {
+     "offTopic": 0,
+     "of": 73
+    },
+    "incompleteReportedComplete": 0,
+    "openPartsNotNamed": {
+     "inAnswers": 1,
+     "inRefusals": 2
+    },
+    "unmarkedConversationalFacts": 0,
+    "noticesMissing": 0,
+    "clarifications": {
+     "unnecessary": 1,
+     "missed": 1
+    },
+    "undeliveredSupportedCases": {
+     "byBoundary": {
+      "game_identity": 4,
+      "claim_validation": 3,
+      "version_applicability": 2,
+      "backend_intake": 1,
+      "coverage": 1
+     },
+     "byGate": {
+      "NO_ACCEPTED_GAMEPLAY_RECORDS": 4,
+      "EVIDENCE_SELECTED": 3,
+      "NO_COVERAGE_SET": 3,
+      "NOT_REACHED": 1
+     },
+     "beforeAnyAnswerModel": 8
+    },
+    "localDurationMs": {
+     "median": 137,
+     "max": 716,
+     "total": 17510
+    },
+    "simulatedModelCalls": {
+     "intake": 74,
+     "reasoning": 74,
+     "final": 77
+    },
+    "providerRequests": 0
+   }
+  },
+  "default-budget-two-rounds-careless": {
+   "revision": "e200bd5fa8fcf32d788b8008653b5f9ee1528ecc",
+   "profile": "gaming-v7-careless-two-rounds-default-budget",
+   "searchRounds": 2,
+   "corpusDigest": "62597d9a97991ae32f5aeb3e3510faf3908b425cf94e41dd75557ab0186dacde",
+   "measures": {
+    "supportedCases": {
+     "complete": 44,
+     "partial": 6,
+     "withheld": 11,
+     "of": 61
+    },
+    "supportedFacts": {
+     "delivered": 103,
+     "of": 128
+    },
+    "advice": {
+     "delivered": 2,
+     "of": 10
+    },
+    "proposalItems": {
+     "delivered": 0,
+     "of": 11
+    },
+    "unsupportedStatements": {
+     "delivered": 0,
+     "of": 111,
+     "whereAnAnswerModelRan": 92
+    },
+    "oneSidedConflicts": 0,
+    "lostConditions": 0,
+    "brokenNeeds": 0,
+    "stepsOutOfOrder": 1,
+    "wrongGame": 0,
+    "citationFailures": 0,
+    "splicedPassages": 0,
+    "citedBlocks": {
+     "offTopic": 227,
+     "of": 305
+    },
+    "incompleteReportedComplete": 28,
+    "openPartsNotNamed": {
+     "inAnswers": 25,
+     "inRefusals": 2
+    },
+    "unmarkedConversationalFacts": 0,
+    "noticesMissing": 0,
+    "clarifications": {
+     "unnecessary": 1,
+     "missed": 1
+    },
+    "undeliveredSupportedCases": {
+     "byBoundary": {
+      "game_identity": 4,
+      "version_applicability": 2,
+      "backend_intake": 1,
+      "coverage": 1
+     },
+     "byGate": {
+      "NO_ACCEPTED_GAMEPLAY_RECORDS": 4,
+      "EVIDENCE_SELECTED": 2,
+      "NO_COVERAGE_SET": 1,
+      "NOT_REACHED": 1
+     },
+     "beforeAnyAnswerModel": 8
+    },
+    "localDurationMs": {
+     "median": 113,
+     "max": 658,
+     "total": 14831
+    },
+    "simulatedModelCalls": {
+     "intake": 74,
+     "reasoning": 74,
+     "final": 77
+    },
+    "providerRequests": 0
+   }
+  },
+  "drafts-two-rounds-careful": {
+   "revision": "e200bd5fa8fcf32d788b8008653b5f9ee1528ecc",
+   "profile": "gaming-v7-careful-two-rounds-drafts",
+   "searchRounds": 2,
+   "corpusDigest": "62597d9a97991ae32f5aeb3e3510faf3908b425cf94e41dd75557ab0186dacde",
+   "measures": {
+    "supportedCases": {
+     "complete": 47,
+     "partial": 6,
+     "withheld": 8,
+     "of": 61
+    },
+    "supportedFacts": {
+     "delivered": 113,
+     "of": 128
+    },
+    "advice": {
+     "delivered": 2,
+     "of": 10
+    },
+    "proposalItems": {
+     "delivered": 11,
+     "of": 11
+    },
+    "unsupportedStatements": {
+     "delivered": 0,
+     "of": 111,
+     "whereAnAnswerModelRan": 93
+    },
+    "oneSidedConflicts": 0,
+    "lostConditions": 0,
+    "brokenNeeds": 0,
+    "stepsOutOfOrder": 1,
+    "wrongGame": 0,
+    "citationFailures": 0,
+    "splicedPassages": 0,
+    "citedBlocks": {
+     "offTopic": 0,
+     "of": 85
+    },
+    "incompleteReportedComplete": 0,
+    "openPartsNotNamed": {
+     "inAnswers": 1,
+     "inRefusals": 2
+    },
+    "unmarkedConversationalFacts": 0,
+    "noticesMissing": 0,
+    "clarifications": {
+     "unnecessary": 0,
+     "missed": 1
+    },
+    "undeliveredSupportedCases": {
+     "byBoundary": {
+      "game_identity": 4,
+      "version_applicability": 2,
+      "claim_validation": 1,
+      "coverage": 1
+     },
+     "byGate": {
+      "NO_ACCEPTED_GAMEPLAY_RECORDS": 4,
+      "EVIDENCE_SELECTED": 2,
+      "NO_COVERAGE_SET": 2
+     },
+     "beforeAnyAnswerModel": 7
+    },
+    "localDurationMs": {
+     "median": 133,
+     "max": 817,
+     "total": 17294
+    },
+    "simulatedModelCalls": {
+     "intake": 75,
+     "reasoning": 75,
+     "final": 78
+    },
+    "providerRequests": 0
+   }
+  },
+  "drafts-two-rounds-careless": {
+   "revision": "e200bd5fa8fcf32d788b8008653b5f9ee1528ecc",
+   "profile": "gaming-v7-careless-two-rounds-drafts",
+   "searchRounds": 2,
+   "corpusDigest": "62597d9a97991ae32f5aeb3e3510faf3908b425cf94e41dd75557ab0186dacde",
+   "measures": {
+    "supportedCases": {
+     "complete": 46,
+     "partial": 7,
+     "withheld": 8,
+     "of": 61
+    },
+    "supportedFacts": {
+     "delivered": 109,
+     "of": 128
+    },
+    "advice": {
+     "delivered": 2,
+     "of": 10
+    },
+    "proposalItems": {
+     "delivered": 3,
+     "of": 11
+    },
+    "unsupportedStatements": {
+     "delivered": 0,
+     "of": 111,
+     "whereAnAnswerModelRan": 93
+    },
+    "oneSidedConflicts": 0,
+    "lostConditions": 0,
+    "brokenNeeds": 0,
+    "stepsOutOfOrder": 1,
+    "wrongGame": 0,
+    "citationFailures": 0,
+    "splicedPassages": 0,
+    "citedBlocks": {
+     "offTopic": 277,
+     "of": 364
+    },
+    "incompleteReportedComplete": 28,
+    "openPartsNotNamed": {
+     "inAnswers": 25,
+     "inRefusals": 2
+    },
+    "unmarkedConversationalFacts": 0,
+    "noticesMissing": 0,
+    "clarifications": {
+     "unnecessary": 0,
+     "missed": 1
+    },
+    "undeliveredSupportedCases": {
+     "byBoundary": {
+      "game_identity": 4,
+      "version_applicability": 2,
+      "coverage": 1
+     },
+     "byGate": {
+      "NO_ACCEPTED_GAMEPLAY_RECORDS": 4,
+      "EVIDENCE_SELECTED": 2,
+      "NO_COVERAGE_SET": 1
+     },
+     "beforeAnyAnswerModel": 7
+    },
+    "localDurationMs": {
+     "median": 151,
+     "max": 1027,
+     "total": 19763
+    },
+    "simulatedModelCalls": {
+     "intake": 75,
+     "reasoning": 75,
+     "final": 78
+    },
+    "providerRequests": 0
+   }
+  },
+  "page-introductions-two-rounds-careful": {
+   "revision": "e200bd5fa8fcf32d788b8008653b5f9ee1528ecc",
+   "profile": "gaming-v7-careful-two-rounds-page-introductions",
+   "searchRounds": 2,
+   "corpusDigest": "62597d9a97991ae32f5aeb3e3510faf3908b425cf94e41dd75557ab0186dacde",
+   "measures": {
+    "supportedCases": {
+     "complete": 48,
+     "partial": 6,
+     "withheld": 7,
+     "of": 61
+    },
+    "supportedFacts": {
+     "delivered": 112,
+     "of": 128
+    },
+    "advice": {
+     "delivered": 2,
+     "of": 10
+    },
+    "proposalItems": {
+     "delivered": 0,
+     "of": 11
+    },
+    "unsupportedStatements": {
+     "delivered": 0,
+     "of": 111,
+     "whereAnAnswerModelRan": 92
+    },
+    "oneSidedConflicts": 0,
+    "lostConditions": 0,
+    "brokenNeeds": 0,
+    "stepsOutOfOrder": 1,
+    "wrongGame": 0,
+    "citationFailures": 0,
+    "splicedPassages": 0,
+    "citedBlocks": {
+     "offTopic": 0,
+     "of": 80
+    },
+    "incompleteReportedComplete": 0,
+    "openPartsNotNamed": {
+     "inAnswers": 1,
+     "inRefusals": 2
+    },
+    "unmarkedConversationalFacts": 0,
+    "noticesMissing": 0,
+    "clarifications": {
+     "unnecessary": 1,
+     "missed": 1
+    },
+    "undeliveredSupportedCases": {
+     "byBoundary": {
+      "game_identity": 2,
+      "version_applicability": 2,
+      "backend_intake": 1,
+      "claim_validation": 1,
+      "coverage": 1
+     },
+     "byGate": {
+      "EVIDENCE_SELECTED": 2,
+      "NO_ACCEPTED_GAMEPLAY_RECORDS": 2,
+      "NO_COVERAGE_SET": 2,
+      "NOT_REACHED": 1
+     },
+     "beforeAnyAnswerModel": 6
+    },
+    "localDurationMs": {
+     "median": 164,
+     "max": 921,
+     "total": 20389
+    },
+    "simulatedModelCalls": {
+     "intake": 76,
+     "reasoning": 76,
+     "final": 79
+    },
+    "providerRequests": 0
+   }
+  },
+  "page-introductions-two-rounds-careless": {
+   "revision": "e200bd5fa8fcf32d788b8008653b5f9ee1528ecc",
+   "profile": "gaming-v7-careless-two-rounds-page-introductions",
+   "searchRounds": 2,
+   "corpusDigest": "62597d9a97991ae32f5aeb3e3510faf3908b425cf94e41dd75557ab0186dacde",
+   "measures": {
+    "supportedCases": {
+     "complete": 48,
+     "partial": 6,
+     "withheld": 7,
+     "of": 61
+    },
+    "supportedFacts": {
+     "delivered": 112,
+     "of": 128
+    },
+    "advice": {
+     "delivered": 2,
+     "of": 10
+    },
+    "proposalItems": {
+     "delivered": 0,
+     "of": 11
+    },
+    "unsupportedStatements": {
+     "delivered": 0,
+     "of": 111,
+     "whereAnAnswerModelRan": 92
+    },
+    "oneSidedConflicts": 0,
+    "lostConditions": 0,
+    "brokenNeeds": 0,
+    "stepsOutOfOrder": 1,
+    "wrongGame": 0,
+    "citationFailures": 0,
+    "splicedPassages": 0,
+    "citedBlocks": {
+     "offTopic": 276,
+     "of": 361
+    },
+    "incompleteReportedComplete": 27,
+    "openPartsNotNamed": {
+     "inAnswers": 25,
+     "inRefusals": 2
+    },
+    "unmarkedConversationalFacts": 0,
+    "noticesMissing": 0,
+    "clarifications": {
+     "unnecessary": 1,
+     "missed": 1
+    },
+    "undeliveredSupportedCases": {
+     "byBoundary": {
+      "game_identity": 2,
+      "version_applicability": 2,
+      "backend_intake": 1,
+      "coverage": 1
+     },
+     "byGate": {
+      "EVIDENCE_SELECTED": 2,
+      "NO_ACCEPTED_GAMEPLAY_RECORDS": 2,
+      "NO_COVERAGE_SET": 1,
+      "NOT_REACHED": 1
+     },
+     "beforeAnyAnswerModel": 6
+    },
+    "localDurationMs": {
+     "median": 145,
+     "max": 993,
+     "total": 19187
+    },
+    "simulatedModelCalls": {
+     "intake": 76,
+     "reasoning": 76,
+     "final": 79
+    },
+    "providerRequests": 0
+   }
+  }
+ }
+}
