@@ -26,6 +26,7 @@ const {
   buildGamingDiscoveryQueries,
   clearGamingDiscoveryCache,
   discoverGamingSources,
+  gamingSearchIdentity,
   GAMING_SOURCE_ADMISSION_POLICY_VERSION,
   sanitizeGamingDiscoveryCandidateUrl
 } = await import('../src/services/gamingSourceDiscovery.js');
@@ -45,7 +46,9 @@ const DISCOVERY_ENV_KEYS = [
   'ARCANOS_GAMING_DISCOVERY_QUERY_CACHE_TTL_MS',
   'ARCANOS_GAMING_DISCOVERY_SEARCH_RESULT_LIMIT',
   'ARCANOS_GAMING_DISCOVERY_TIMEOUT_MS',
-  'BRAVE_SEARCH_API_KEY'
+  'ARCANOS_GAMING_DISCOVERY_MAX_PROVIDER_RESPONSE_BYTES',
+  'BRAVE_SEARCH_API_KEY',
+  'TAVILY_API_KEY'
 ] as const;
 
 function makeResult(overrides: Partial<GamingSearchResult> = {}): GamingSearchResult {
@@ -1024,5 +1027,338 @@ describe('gaming open-web source discovery', () => {
       charCount: expect.any(Number),
       termCount: expect.any(Number)
     }));
+  });
+
+  describe('Brave and Tavily behind the same interface', () => {
+    const credential = 'synthetic-search-fixture-only';
+    const credentialName = { brave: 'BRAVE_SEARCH_API_KEY', tavily: 'TAVILY_API_KEY' } as const;
+    type ProviderId = keyof typeof credentialName;
+    const page = { title: 'Moonring beginner progression guide', url: 'https://moonring.community/guides/beginner-progression' };
+    const excerpt = 'Moonring progression guidance explains equipment, routes, combat, and useful early upgrades.';
+    const found = (id: ProviderId): unknown => id === 'brave' ? { web: { results: [{ ...page, description: excerpt }] } }
+      : { results: [{ ...page, content: excerpt }] };
+    function use(id: ProviderId) {
+      process.env.ARCANOS_GAMING_DISCOVERY_PROVIDER = id;
+      process.env[credentialName[id]] = credential;
+    }
+    /** Replace the HTTP boundary. No request can leave the process. */
+    function serve(respond: (url: string, init: RequestInit) => Response | Promise<Response>) {
+      return jest.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => respond(String(url), init!));
+    }
+    const json = (value: unknown, init: ResponseInit = {}) => new Response(typeof value === 'string' ? value : JSON.stringify(value),
+      { headers: { 'content-type': 'application/json' }, ...init });
+
+    it('sends Tavily one basic search and keeps only locations, titles and excerpts', async () => {
+      use('tavily');
+      const request = serve(() => json({ query: 'echo', answer: 'GENERATED ANSWER', response_time: 0.4,
+        results: [{ ...page, content: excerpt, score: 0.98765, raw_content: 'RAW PAGE' }] }));
+      const result = await discoverGamingSources(guideInput());
+
+      expect(request).toHaveBeenCalledTimes(1);
+      const [url, init] = request.mock.calls[0];
+      expect(String(url)).toBe('https://api.tavily.com/search');
+      expect(init).toMatchObject({ method: 'POST', redirect: 'error', signal: expect.any(AbortSignal) });
+      expect(JSON.parse(String(init!.body))).toEqual({ query: buildGamingDiscoveryQuery(guideInput()), max_results: 8,
+        search_depth: 'basic', include_answer: false, include_raw_content: false });
+      expect(Object.fromEntries(new Headers(init!.headers))).toEqual({ accept: 'application/json',
+        'content-type': 'application/json', authorization: `Bearer ${credential}` });
+      expect(result).toMatchObject({ searchProvider: 'tavily', searchResultCount: 1, candidateCount: 1 });
+      expect(result.candidates[0]).toMatchObject({ ...page, snippet: excerpt, provider: 'tavily', providerRank: 1 });
+      expect(JSON.stringify(result)).not.toMatch(/GENERATED ANSWER|RAW PAGE|0\.98765|synthetic-search/u);
+    });
+
+    it.each([
+      [undefined, 'https://api.search.brave.com/'], ['brave', 'https://api.search.brave.com/'], [' Tavily ', 'https://api.tavily.com/']
+    ])('selects the provider for the setting %j when both keys exist', async (setting, origin) => {
+      use('brave'); use('tavily');
+      if (setting === undefined) delete process.env.ARCANOS_GAMING_DISCOVERY_PROVIDER;
+      else process.env.ARCANOS_GAMING_DISCOVERY_PROVIDER = setting;
+      const request = serve(url => json(found(url.startsWith('https://api.tavily.com/') ? 'tavily' : 'brave')));
+      expect((await discoverGamingSources(guideInput())).candidateCount).toBe(1);
+      expect(request.mock.calls.map(([url]) => new URL(String(url)).origin + '/')).toEqual([origin]);
+    });
+
+    it.each([
+      ['an unknown provider name', 'serpapi', ['brave', 'tavily'], undefined],
+      ['Tavily with only a Brave key', 'tavily', ['brave'], 'tavily'],
+      ['Brave with only a Tavily key', 'brave', ['tavily'], 'brave']
+    ] as const)('sends nothing and never substitutes a provider for %s', async (_label, setting, keys, reported) => {
+      for (const id of keys) process.env[credentialName[id]] = credential;
+      process.env.ARCANOS_GAMING_DISCOVERY_PROVIDER = setting;
+      const request = serve(() => { throw new Error('No provider may be called.'); });
+      const result = await discoverGamingSources(guideInput());
+      expect(result).toMatchObject({ candidates: [], discoveryFailureReason: 'DISCOVERY_PROVIDER_UNCONFIGURED' });
+      expect(result.searchProvider).toBe(reported);
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    describe.each(['brave', 'tavily'] as const)('%s failures', id => {
+      it.each<[string, () => Response | Promise<Response>]>([
+        ['a refused key', () => json({ detail: credential }, { status: 401 })],
+        ['a spent plan', () => json({}, { status: 432 })],
+        ['a rate limit', () => json({}, { status: 429 })],
+        ['a page instead of JSON', () => new Response('<html></html>', { headers: { 'content-type': 'text/html' } })],
+        ['broken JSON', () => json('{"results":[')],
+        ['a result list that is no list', () => json({ web: { results: 'none' }, results: 'none' })],
+        ['an answer above the byte limit', () => json({ ...found(id) as object, padding: 'x'.repeat(4_096) })],
+        ['a broken connection', () => Promise.reject(new TypeError(`fetch failed for ${credential}`))]
+      ])('reports %s once, without a retry, a cached failure or a leaked key', async (_label, respond) => {
+        use(id);
+        process.env.ARCANOS_GAMING_DISCOVERY_MAX_PROVIDER_RESPONSE_BYTES = '2048';
+        const logs = (['info', 'warn', 'error'] as const).map(level => jest.spyOn(logger, level).mockImplementation(() => undefined));
+        const request = serve(respond);
+        const result = await discoverGamingSources(guideInput());
+        expect(result).toMatchObject({ candidates: [], searchProvider: id, discoveryFailureReason: 'DISCOVERY_PROVIDER_ERROR',
+          searchQuerySummary: { providerRequests: 1 } });
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify([result, ...logs.map(log => log.mock.calls)])).not.toContain(credential);
+        request.mockImplementation(async () => json(found(id)));
+        expect((await discoverGamingSources(guideInput())).candidateCount).toBe(1);
+      });
+
+      it('ends a stalled request at the discovery deadline', async () => {
+        use(id);
+        process.env.ARCANOS_GAMING_DISCOVERY_TIMEOUT_MS = '1';
+        process.env.ARCANOS_GAMING_DISCOVERY_BUDGET_MS = '1';
+        const request = serve((_url, init) => new Promise((_resolve, reject) => {
+          init.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+        }));
+        const result = await discoverGamingSources(guideInput());
+        expect(result).toMatchObject({ discoveryFailureReason: 'DISCOVERY_PROVIDER_TIMEOUT', searchQuerySummary: { providerRequests: 1 } });
+        expect(request.mock.calls[0][1]!.signal!.aborted).toBe(true);
+      });
+    });
+
+    it('does not read a missing Tavily result list as a search without results', async () => {
+      use('tavily');
+      const request = serve(() => json({ detail: 'changed response shape' }));
+      expect((await discoverGamingSources(guideInput())).discoveryFailureReason).toBe('DISCOVERY_PROVIDER_ERROR');
+      request.mockImplementation(async () => json({ results: [] }));
+      expect((await discoverGamingSources(guideInput())).discoveryFailureReason).toBe('DISCOVERY_NO_RESULTS');
+    });
+
+    it('counts one Tavily credit for each request that was sent and none for the cache', async () => {
+      use('tavily');
+      const request = serve(() => json(found('tavily')));
+      const input = guideInput({ prompt: 'How do I upgrade the iron shield?', queryVariants: true });
+      expect((await discoverGamingSources(input)).searchQuerySummary).toMatchObject({ providerRequests: 2, credits: 2 });
+      const repeated = await discoverGamingSources(input);
+      expect(repeated).toMatchObject({ discoveryCacheHit: true, searchQuerySummary: { providerRequests: 0, credits: 0 } });
+      expect(request).toHaveBeenCalledTimes(2);
+
+      use('brave');
+      request.mockImplementation(async () => json(found('brave')));
+      const brave = await discoverGamingSources(input);
+      expect(brave).toMatchObject({ discoveryCacheHit: false, searchQuerySummary: { providerRequests: 2 } });
+      expect(brave.searchQuerySummary).not.toHaveProperty('credits');
+    });
+  });
+
+  describe('equal searches, the request allowance and the open part', () => {
+    const question = 'How do I open the copper gate, and where do I find the brass handle?';
+    const queriesOf = (search: ReturnType<typeof jest.fn>) => search.mock.calls.map(call => (call[0] as GamingSearchRequest).query);
+
+    it('answers the same words in another order or with other filler words from the cache', async () => {
+      const { provider, search } = makeProvider(async () => [makeResult()]);
+      const first = guideInput({ prompt: 'How do I open the copper gate?', provider, queryVariants: true });
+      await discoverGamingSources(first);
+      expect(search).toHaveBeenCalledTimes(2);
+      for (const prompt of ['The copper gate: how do I open it?', 'HOW DO I   OPEN THE COPPER GATE', 'Hi there! Please tell me how I can open the copper gate. Thanks!']) {
+        expect(gamingSearchIdentity({ ...first, prompt })).toBe(gamingSearchIdentity(first));
+        expect((await discoverGamingSources({ ...first, prompt })).discoveryCacheHit).toBe(true);
+      }
+      expect(search).toHaveBeenCalledTimes(2);
+      for (const other of [{ prompt: 'How do I open the silver gate?' }, { platform: 'PC' }, { requestedVersion: '1.2' }, { game: 'Dinkum' }])
+        expect(gamingSearchIdentity({ ...first, ...other })).not.toBe(gamingSearchIdentity(first));
+    });
+
+    it('sends no more requests than the caller has left and still uses the cache at zero', async () => {
+      const { provider, search } = makeProvider(async () => [makeResult()]);
+      const input = guideInput({ prompt: 'How do I open the copper gate?', provider, queryVariants: true });
+      const refused = await discoverGamingSources({ ...input, maxProviderRequests: 0 });
+      expect(refused).toMatchObject({ candidates: [], discoveryCacheHit: false, discoveryFailureReason: 'DISCOVERY_BUDGET_EXHAUSTED',
+        searchQuerySummary: { providerRequests: 0 } });
+      expect((await discoverGamingSources({ ...input, maxProviderRequests: -1 })).discoveryFailureReason).toBe('DISCOVERY_BUDGET_EXHAUSTED');
+      expect(search).not.toHaveBeenCalled();
+      expect((await discoverGamingSources({ ...input, maxProviderRequests: 1 })).searchQuerySummary).toMatchObject({ providerRequests: 1 });
+      expect(search).toHaveBeenCalledTimes(1);
+      expect(await discoverGamingSources({ ...input, maxProviderRequests: 0 })).toMatchObject({ candidateCount: 1,
+        discoveryCacheHit: true, searchQuerySummary: { providerRequests: 0 } });
+      expect(search).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks for the open part by itself and takes the whole question from the cache', async () => {
+      const gate = makeResult({ url: 'https://a.example/moonring/gate', title: 'Moonring copper gate guide', snippet: 'Open the Moonring copper gate at dusk.' });
+      const handle = makeResult({ url: 'https://b.example/moonring/handle', title: 'Moonring brass handle guide', snippet: 'Find the Moonring brass handle.' });
+      const { provider, search } = makeProvider(async request => request.query.includes('gate') ? [gate] : [handle]);
+      const input = guideInput({ prompt: question, provider, queryVariants: true });
+      await discoverGamingSources(input);
+      const whole = queriesOf(search);
+      expect(whole).toHaveLength(2);
+
+      const next = await discoverGamingSources({ ...input, openTerms: ['brass', 'handle', 'requested', 'thorgrim'] });
+      expect(queriesOf(search).slice(2)).toEqual(['Moonring brass handle guide']);
+      expect(next).toMatchObject({ discoveryCacheHit: false, searchQuerySummary: { providerRequests: 1 } });
+      // The page about the open part leads although the provider ranked both first.
+      expect(next.candidates.map(candidate => candidate.url)).toEqual([handle.url, gate.url]);
+    });
+
+    it.each([
+      ['every part is open', ['open', 'copper', 'gate', 'find', 'brass', 'handle']],
+      ['the open part has no word of the question', ['requested', 'topic', '2']], ['nothing is known to be open', undefined]
+    ])('repeats the question as it was when %s', async (_label, openTerms) => {
+      const { provider, search } = makeProvider(async () => [makeResult()]);
+      const input = guideInput({ prompt: question, provider, queryVariants: true });
+      await discoverGamingSources(input);
+      expect((await discoverGamingSources({ ...input, openTerms })).discoveryCacheHit).toBe(true);
+      expect(search).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('what reaches a search provider', () => {
+    const topic = ['copper', 'gate'];
+    async function sent(input: Partial<GamingDiscoveryInput>) {
+      clearGamingDiscoveryCache();
+      const { provider, search } = makeProvider(async () => []);
+      await discoverGamingSources(guideInput({ prompt: 'How do I open the copper gate?', queryVariants: true, ...input, provider }));
+      for (const [request] of search.mock.calls as Array<[GamingSearchRequest]>)
+        expect(Object.keys(request).sort()).toEqual(['freshnessPreference', 'game', 'mode', 'query', 'resultLimit', 'signal']);
+      return search.mock.calls.map(call => (call[0] as GamingSearchRequest).query);
+    }
+    const ask = 'How do I open the copper gate?';
+
+    // Every person, place and account is invented. The query must be the one of the bare question.
+    it.each([
+      ['an introduction', `Hi, I'm Orlin Vask. ${ask}`], ['a name after "it is"', `Hey, it's Tamsin again. ${ask}`],
+      ['a name after "this is"', `This is Tamsin Quill. ${ask}`], ['a name without a verb', `Tamsin here! ${ask}`],
+      ['a signature', `${ask} Thanks, Tamsin`], ['a signature in lines', `${ask}\n\nBest regards\nTamsin Quill\nNettle & Byrne`],
+      ['a signature after a dash', 'How do I open the copper gate - Tamsin'], ['a name in lower case', 'hi im orlin vask, how do i open the copper gate'],
+      ['a lower-case name in the question', 'how do i open the copper gate, my name is orlin'],
+      ['a name before a comma', "I'm Orlin, how do I open the copper gate?"], ['a name before a dash', "It's Orlin from the Tuesday raid - how do I open the copper gate?"],
+      ['age and place', `I'm a 14 year old from Brackwater. ${ask}`], ['a child', 'My son Wren wants to know: how do I open the copper gate?'],
+      ['a former partner', `My ex Corvin plays too. ${ask}`], ['a relative and a habit', `Grandma Iselin and I play every Sunday in Brackwater. ${ask}`],
+      ['an employer', `My boss at Nettle & Byrne will be angry if I stay up. ${ask}`], ['a doctor', `Dr. Fenwick says I should play less. ${ask}`],
+      ['a gamertag', `My gamertag is xX_Orlin_Xx. ${ask}`], ['a handle', `I am @orlinvask on the stream. ${ask}`],
+      ['a friend code', `My friend code is SW-1234-5678-9012. ${ask}`], ['a player tag', `Add me, Orlin#21345. ${ask}`],
+      ['an e-mail address', `Write to orlin.vask@example.test. ${ask}`], ['an e-mail address in words', `My mail is orlin dot vask at example dot test. ${ask}`],
+      ['an e-mail address in the introduction', "I'm Orlin (orlin.vask@example.test), how do I open the copper gate?"],
+      ['a telephone number', `Call me on 0171 555 0192. ${ask}`], ['an order', `My order 4711-0815 never came. ${ask}`],
+      ['a home address', `I live at 12 Fennel Row in Reedhaven. ${ask}`], ['an account and a session', `My account Orlin#1234 is stuck. My session id is 7f3a9c. ${ask}`],
+      ['a workflow', `Continue workflow 11111111-2222-4333-8444-555555555555. ${ask}`], ['a file path', `My save is in C:\\Users\\orlin.vask\\AppData. ${ask}`],
+      ['a statement with the word order of a question', `She told me what Tamsin did that weekend at the clinic. ${ask}`],
+      ['a request to nobody', `Tell nobody that I am pregnant. ${ask}`], ['a place of residence', 'Where I live it is late, how do I open the copper gate?'],
+      ['advice about an illness', `My doctor explained how to live with diabetes. ${ask}`], ['a finding', `The clinic told me what is wrong with my liver. ${ask}`],
+      ['an illness', `I have epilepsy and take pills. ${ask}`], ['an illness before a comma', 'I weigh 140 kilos and get dizzy, how do I open the copper gate?'],
+      ['a sentence without its subject', `Was at the hospital yesterday. ${ask}`], ['an exclamation', `What a day at the Brackwater clinic. ${ask}`],
+      ['a sleepless night', "Can't sleep since my divorce, how do I open the copper gate?"],
+      ['a call for help', `Help, my daughter Wren deleted my save. ${ask}`], ['a clause about someone', 'When my wife sleeps, how do I open the copper gate?'],
+      ['a separation', `Since my divorce I play at night. ${ask}`], ['a wish', `I need money for my surgery. ${ask}`],
+      ['an earlier conversation', `As I told you yesterday, my wife is pregnant and we moved to Reedhaven. ${ask}`],
+      ['casual typing', 'got fired today lol. how do i open the copper gate'], ['another language', `Me llamo Tamsin y vivo en Brackwater. ${ask}`],
+      ['a different game', `I also play Elden Ring with my wife. ${ask}`],
+      ['a session in the question', 'How do I open the copper gate, session 7f3a9c?'], ['an identifier in the question', 'How do I open the copper gate 7f3a9c2b1d4e8a90?'],
+      ['handles in the question', 'How do I open the copper gate @orlin_plays Orlin#1234?'], ['a password in the question', 'How do I open the copper gate with the password swordfish?'],
+      ['a server in the question', 'How do I open the copper gate at 203.0.113.77:25565?'], ['a path in the question', 'How do I open the copper gate in D:\\Orlin Vask\\Saves?']
+    ])('sends only the question without %s', async (_label, prompt) => {
+      const withoutQuestion = (queries: string[]) => queries.map(query => query.replace(/\bpassword\b/u, '').replace(/\s+/gu, ' '));
+      expect(withoutQuestion(await sent({ prompt }))).toEqual(['Moonring open copper gate guide', 'Moonring open copper gate mechanics guide']);
+      expect(withoutQuestion(await sent({ prompt, semanticTerms: topic }))).toEqual(['Moonring copper gate open guide', 'Moonring copper gate open mechanics guide']);
+    });
+
+    it.each([
+      ['a pasted chat', `User: my wife left me\nAssistant: I am sorry to hear that\nUser: ${ask}`, 'copper gate open'],
+      ['a third person before a colon', 'Make Iselin Quill happy: how do I open the copper gate?', 'copper gate open'],
+      ['an exclamation before a comma', 'What a day at the Brackwater clinic, how do I open the copper gate?', 'copper gate open'],
+      ['a sentence without its subject before a comma', 'was sick all week, how do i open the copper gate?', 'copper gate open'],
+      ['a message without a question', 'My ex Corvin always wins at the copper gate and I cry at night', 'copper gate'],
+      ['a message in telegram style', 'Need copper gate, daughter Wren has birthday tomorrow', 'copper gate'],
+      ['casual typing', 'got fired today lol. anyway how do i open the copper gate', 'copper gate open'],
+      ['a casual question after a remark', 'my knee hurts lol. which copper gate should i open', 'copper gate open'],
+      ['a question mark that opens the question', 'Soy Tamsin, ¿cómo abro el copper gate?', 'copper gate'],
+      ['a greeting without a question mark', 'hello im Tamsin from Reedhaven i need help with the copper gate', 'copper gate'],
+      ['an introduction in another language', 'Ich bin Tamsin aus Brackwater, wie geht das copper gate auf?', 'copper gate']
+    ])('sends only the topic and the question for %s when the frontend names a topic', async (_label, prompt, words) => {
+      expect((await sent({ prompt, semanticTerms: topic }))[0]).toBe(`Moonring ${words} guide`);
+    });
+
+    it.each([
+      ['The Lampwright keeps killing me. Give me a plan for his second phase.', 'Lampwright strategy', 'lampwright plan second phase'],
+      ['I am stuck at the Tide Queen. How do I dodge her lantern sweep?', 'Tide Queen', 'tide queen dodge lantern sweep'],
+      ['I just found the Moss Blade. Which stats should I level for this weapon?', 'Moss Blade scaling', 'moss blade stats level weapon'],
+      ['I am in Fennel Marsh with a Sentinel. Which ring should I use first here?', 'Fennel Marsh Sentinel ring', 'fennel marsh sentinel ring'],
+      ['My ancient seeds never sprout. What am I doing wrong with them?', 'ancient seeds growth', 'ancient seeds wrong'],
+      ['I want to befriend the Ferrywoman. Which gifts should I bring?', 'Ferrywoman gifts', 'ferrywoman gifts bring'],
+      ['The mines are too hard. What should I bring to level 80?', 'mines preparation', 'mines bring level 80'],
+      ['I reached the Drowned Chapel. Where do I go after that?', 'Drowned Chapel next area', 'drowned chapel'],
+      ['The Bell Warden destroys me. Can I parry his fire sword?', 'Bell Warden parry', 'bell warden parry fire sword'],
+      ['Lampwright. Tips?', 'Lampwright strategy', 'lampwright'],
+      ['Compare the Moss Blade and the Tide Hook. Tell me which one scales better.', 'Moss Blade Tide Hook scaling', 'moss blade tide hook scales better'],
+      ['I need a lot of iron. How do I build an automatic farm for it?', 'iron farm', 'iron automatic farm'],
+      ['I missed the Ferrywoman at the ruins. Does her quest still work?', 'Ferrywoman quest', 'ferrywoman quest'],
+      ['What should I pack, how do I drain the stairs, and what does the Lampwright hate?', 'Lampwright', 'pack drain stairs lampwright hate'],
+      ['When exactly do I press the button for a guard counter, and why bother?', 'guard counter', 'press button guard counter'],
+      ['Is the Moss Blade any good?', 'Moss Blade', 'moss blade'],
+      ['Я застрял у медных ворот. Как их открыть?', 'медных ворот', 'медных ворот']
+    ])('keeps the subject that the frontend names: %s', async (prompt, named, words) => {
+      const query = (await sent({ prompt, semanticTerms: named.toLowerCase().split(' ') }))[0].split(' ');
+      expect(words.split(' ').filter(word => !query.includes(word))).toEqual([]);
+    });
+
+    it.each([
+      ['Spectral Walk: what does it do, and what does the second press do?', 'spectral walk second press'],
+      ['When I reach the copper gate, what do I do?', 'copper gate'], ['If I pick the Sentinel, which stats should I level?', 'sentinel stats level'],
+      ['The copper gate, how do I open it?', 'copper gate open'], ['In Fennel Marsh, where do I find the brass handle?', 'fennel marsh brass handle'],
+      ['copper gate walkthrough', 'copper gate'], ["I can't get past the copper gate.", 'copper gate'], ['How do I open the copper gate? Include the keybindings.', 'open copper gate keybindings']
+    ])('keeps the subject in the sentence of the question without a named topic: %s', async (prompt, words) => {
+      const query = (await sent({ prompt }))[0].split(' ');
+      expect(words.split(' ').filter(word => !query.includes(word))).toEqual([]);
+    });
+
+    it.each(['How do I revive my friend Orlin Vask?', 'How do I revive my little brother Orlin?', 'How do I revive my ex-husband Orlin Vask?',
+      'How do I revive our guild called Orlin Vask?', 'How do I revive my mother Orlin?', 'How do I revive my friend OrlinV_1990?'])('removes the name beside someone the player mentions: %s', async prompt => {
+      expect((await sent({ prompt })).join(' ')).not.toMatch(/orlin|vask|1990/iu);
+    });
+
+    it('leaves out what only an earlier statement names when the frontend names no topic', async () => {
+      // A boss and a friend look the same there, so neither is sent. The host can still search.
+      expect((await sent({ prompt: 'I am stuck at the Tide Queen. How do I dodge her sweep?' }))[0]).toBe('Moonring dodge her sweep guide');
+      expect((await sent({ prompt: 'I play with Orlin Vask from work. How do I revive him?' }))[0]).toBe('Moonring revive him guide');
+    });
+
+    it.each([
+      ['My wife is ill, can the game run offline?', 'run offline'], ["I'm 13 and pregnant, is the season pass refundable?", 'season pass refundable'],
+      ['Does the Moss Blade scale with arcane or should I use the Tide Hook?', 'moss blade scale arcane tide hook'],
+      ['How much does the season pass cost and when does it end?', 'much season pass cost end'], ["just started. what's the best early weapon", 's early weapon'],
+      ['What is the best str/dex/faith split for the Moss Blade?', 'str dex faith split moss blade'], ['How do I load ~/orlin?', 'load']
+    ])('starts where the question starts, and keeps all of it: %s', async (prompt, words) => {
+      expect((await sent({ prompt }))[0]).toBe(`Moonring ${words} guide`);
+    });
+
+    it('sends nothing when only the name of the game would be left', async () => {
+      // No sentence asks and no topic is named. The host can still search.
+      expect(await sent({ prompt: 'I need the brass handle. Thanks a lot.' })).toEqual([]);
+      expect(await sent({ prompt: 'I need the brass handle. Thanks a lot.', semanticTerms: ['brass', 'handle'] })).toEqual(['Moonring brass handle guide', 'Moonring brass handle mechanics guide']);
+    });
+
+    it('keeps a command of the game and finds a named topic in the plural', async () => {
+      expect((await sent({ prompt: 'What does /unstuck do at the copper gate?' }))[0]).toContain('unstuck');
+      expect((await sent({ prompt: 'I like the copper gates. How do I open them?', semanticTerms: topic }))[0]).toContain('copper gates');
+    });
+
+    it('sends no player constraint and no word that only the frontend wrote', async () => {
+      expect(await sent({ constraints: ['my guild leader Iselin hates archers', 'No consumables'],
+        semanticTerms: ['orlin', 'copper', 'divorce'] })).toEqual(['Moonring copper open gate guide', 'Moonring copper open gate mechanics guide']);
+    });
+
+    it('keeps an account name out of the query for the open part', async () => {
+      const prompt = 'How do I open the copper gate and find the brass handle with my account Orlin?';
+      const queries = await sent({ prompt, openTerms: ['brass', 'handle', 'account', 'orlin'] });
+      expect(queries).toEqual(['Moonring open copper gate brass handle guide', 'Moonring brass handle guide']);
+    });
+
+    it('keeps the requested platform, edition, version, class and area', async () => {
+      const [query] = await sent({ platform: 'PC', edition: 'Anniversary', requestedVersion: 'build20261109-retail', class: 'Sentinel', currentArea: 'Ember Quay' });
+      expect(query).toBe('Moonring Anniversary PC build20261109-retail open copper gate ember quay sentinel guide');
+    });
   });
 });

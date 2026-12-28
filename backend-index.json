@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-28T19:41:34.566Z",
+  "generatedAt": "2026-12-28T19:53:08.412Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -5312,6 +5312,9 @@
         },
         {
           "relativePath": "tests/gaming-structured-supplied-rag.integration.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-tavily-discovery.integration.test.ts"
         },
         {
           "relativePath": "tests/gaming-trinity-generation-budget.test.ts"

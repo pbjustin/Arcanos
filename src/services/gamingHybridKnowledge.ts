@@ -51,7 +51,7 @@ import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, c
   requiresGamingEvidenceClaims,
   type GamingAnswerRequirementDecision } from './gamingAnswerIntegrity.js';
 import { getGamingWebContextMaxChars, getGamingConfiguredStageTimeoutMs, getGamingExecutionBudget } from './gamingConfig.js';
-import { buildGamingDiscoveryQueries, discoverGamingSources, sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js';
+import { buildGamingDiscoveryQueries, discoverGamingSources, gamingSearchIdentity, sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js';
 import { evaluateGamingHybridCandidates, createApprovedGamingHybridIngestion, selectGamingHybridEvidence,
   selectGamingHybridAcceptedEvidence, assertGamingHybridEvidenceMembership, type GamingHybridAcceptedCandidate,
   type GamingHybridRetainedCandidate, gamingHybridAuthorityBindings, assertGamingHybridAuthorityCurrent,
@@ -80,6 +80,8 @@ type Workflow = {
   researchInterpretation?: ReturnType<typeof gamingResearchInterpretation>;
   revision: number; closed?: boolean; activeOperationKey?: string;
   acquisitionWorkMs: number; submittedUrls: Set<string>; attemptedAcquisitionUrls: Set<string>;
+  /** Those of the submitted pages that the backend's own search found. The host cannot know them. */
+  backendUrls: Set<string>;
   backendAcquisitionAllowanceMs?: number;
   round: number; currentnessRound: number; accepted: GamingHybridAcceptedCandidate[]; operations: Map<string, Operation>;
   retained?: GamingHybridRetainedCandidate[];
@@ -137,6 +139,13 @@ function candidateSubmissionUrl(value: string): string {
   const admission = sanitizeGamingDiscoveryCandidateUrl(value);
   // Rejected input keeps its original identity and must still reach normal candidate rejection.
   return normalizeGamingHybridCandidateUrl(!admission.rejected && admission.url ? admission.url : value);
+}
+/** The host may not repeat its own page. One that the backend found is only not examined twice. */
+function candidateSubmissionDenial(workflow: Workflow, candidates: ReadonlyArray<{ url: string }>): string | undefined {
+  const urls = candidates.map(candidate => candidateSubmissionUrl(candidate.url));
+  return urls.some(url => workflow.submittedUrls.has(url) && !workflow.backendUrls.has(url)) ? 'CANDIDATE_URL_ALREADY_SUBMITTED'
+    : new Set([...workflow.submittedUrls, ...urls]).size > GAMING_HYBRID_V2_LIMITS.totalCandidateUrls
+      || workflow.acquisitionWorkMs >= GAMING_HYBRID_V2_LIMITS.totalCandidateTimeoutMs ? 'ACQUISITION_BUDGET_EXHAUSTED' : undefined;
 }
 const normalizedBudgetValue = (value: unknown): unknown => typeof value === 'string'
   ? value.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase()
@@ -520,7 +529,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           nextSubmissionCandidateLimit: permitted ? Math.min(LIMITS.candidates, type === 'currentness_verification' ? LIMITS.candidates : urlsRemaining) : 0,
           remainingTotalAcquisitionMs: acquisitionRemaining, remainingCandidateUrls: urlsRemaining } : {}), ...(reviewedSources?.length ? { reviewedSources } : {}) } } };
   }
-  function candidateAcquisitionOutcome(result: GamingHybridResult, decisions: GamingHybridResponse['candidates']): GamingHybridResult {
+  function candidateAcquisitionOutcome(result: GamingHybridResult, all: GamingHybridResponse['candidates'], workflow: Workflow): GamingHybridResult {
+    // A page that the backend had found before says nothing new about the evidence. Its first decision does.
+    const decisions = all?.filter(item => !workflow.backendUrls.size || !item.reasonCodes.includes('DUPLICATE_URL'));
     const acquisitionReasons = new Set(['INVALID_URL', 'URL_BLOCKED', 'REDIRECT_NOT_ALLOWED', 'SOURCE_FETCH_FAILED',
       'SOURCE_INACCESSIBLE', 'SOURCE_TIMEOUT', 'FETCH_BUDGET_EXHAUSTED', 'RESOLVED_SOURCE_IDENTITY_MISMATCH']);
     if (!result.body.answer && !result.body.evidenceSelected && decisions?.length
@@ -1308,6 +1319,36 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     workflow.operations.set(key, { hash: digest, promise });
     return promise;
   }
+  type Discovered = Awaited<ReturnType<typeof deps.discover>>;
+  /** Requests sent to a search provider. The entry belongs to the search and not to the workflow, so that
+   * the same question in another order or with other filler words cannot start the allowance again. */
+  const searchSpend = new Map<string, { requests: number; expiresAt: number }>();
+  const SEARCH_REQUESTS = { perRound: 2, perSearch: 4 } as const;
+  function searchSpendFor(actor: string, search: string): { requests: number } {
+    for (const [key, entry] of searchSpend) if (deps.now() >= entry.expiresAt) searchSpend.delete(key);
+    const key = hash([actor, search]);
+    const entry = searchSpend.get(key) ?? { requests: 0, expiresAt: deps.now() + LIMITS.workflowTtlMs };
+    searchSpend.set(key, entry);
+    return entry;
+  }
+  /** The player's words for the parts that no accepted page covers. A label such as "requested topic 2" holds none. */
+  function openSearchTerms(workflow: Workflow, body: GamingHybridResponse): string[] {
+    if (body.gapAssessmentStatus !== 'assessed') return [];
+    const parts = [workflow.pipeline, { ...workflow.pipeline, coverageIntent: undefined }].flatMap(buildGamingRequestRequirements);
+    return (body.missingCoverage ?? []).flatMap(gap => parts.find(part => part.requirement === gap)?.terms ?? gamingLexicalTokens(gap));
+  }
+  /** One record per granted search. It holds codes, counts and a hash, never a question, a query or a URL. */
+  function recordSearch(context: GamingHybridCallContext, workflow: Workflow, grant: GamingHybridResponse,
+    found: Partial<Discovered>, submittedCandidateCount: number): void {
+    const reason = found.discoveryFailureReason;
+    logger.info('gaming.discovery.search', { requestId: context.requestId, workflowId: workflow.id,
+      searchProvider: found.searchProvider, trigger: grant.reason, round: workflow.round + 1, openPartCount: grant.missingCoverage?.length,
+      searchQueryHash: found.searchQueryHash, discoveryCacheHit: found.discoveryCacheHit === true,
+      providerRequests: found.searchQuerySummary?.providerRequests ?? 0, credits: found.searchQuerySummary?.credits,
+      searchResultCount: found.searchResultCount ?? 0, submittedCandidateCount, discoveryElapsedMs: found.discoveryElapsedMs ?? 0,
+      outcome: (reason && { DISCOVERY_PROVIDER_ERROR: 'failed', DISCOVERY_PROVIDER_TIMEOUT: 'timeout', DISCOVERY_BUDGET_EXHAUSTED: 'budget_exhausted',
+        DISCOVERY_DISABLED: 'not_configured', DISCOVERY_PROVIDER_UNCONFIGURED: 'not_configured' }[reason as string]) ?? 'ok', discoveryFailureReason: reason });
+  }
   async function discoverForQuery(context: GamingHybridCallContext, workflow: Workflow, initial: GamingHybridResult): Promise<GamingHybridResult> {
     if (workflow.pipeline.conversation || workflow.input.contractVersion !== GAMING_HYBRID_V2_CONTRACT_VERSION
       || !getEnvBoolean('ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED', false)
@@ -1316,6 +1357,15 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     if (generationReserveMs === undefined) return initial;
     return protect(context, workflow, async () => {
       let result = initial;
+      const intent = typeof workflow.researchInterpretation === 'object' ? workflow.researchInterpretation : undefined;
+      const search = { game: workflow.input.game, prompt: redactString(workflow.input.question),
+        mode: workflow.pipeline.mode, edition: workflow.pipeline.edition, platform: workflow.pipeline.platform,
+        // The topic and the goals can let a word of the player out. The free interpretation may repeat private ones.
+        semanticTerms: gamingSemanticTerms([intent?.topic ?? '', ...(intent?.evidenceRequirements ?? [])]),
+        currentArea: workflow.pipeline.currentArea, class: workflow.pipeline.class, constraints: workflow.pipeline.constraints,
+        requestedVersion: workflow.input.requestedVersion,
+        patchSensitive: classifyGamingQuestionFreshness(workflow.pipeline) !== 'stable'
+          && !(workflow.input.requestedVersion && GAMING_HISTORICAL_SCOPE.test(workflow.input.question)) };
       // Each iteration uses a grant already issued by answer(), and submits through
       // the same actor/revision/idempotency/accounting gate as host URL hints.
       for (let round = 0; round < GAMING_HYBRID_V2_LIMITS.discoveryRounds; round += 1) {
@@ -1326,32 +1376,36 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         const automaticWorkMs = remainingMs === null ? null : Math.max(0, remainingMs - generationReserveMs);
         // Return the already-issued host grant rather than close this workflow
         // through an HTTP timeout after spending its acquisition allowance.
-        if (automaticWorkMs !== null && automaticWorkMs <= 0) break;
+        if (automaticWorkMs !== null && automaticWorkMs <= 0) {
+          recordSearch(context, workflow, result.body, { discoveryFailureReason: 'DISCOVERY_BUDGET_EXHAUSTED' }, 0);
+          break;
+        }
+        const spend = searchSpendFor(workflow.actor, gamingSearchIdentity(search));
         const revision = workflow.revision;
         const key = `backend-search:${revision}`;
         if (workflow.activeOperationKey) return failure(context, 'SUBMISSION_IN_PROGRESS', 409, workflow);
         workflow.activeOperationKey = key;
         const searchAbort = automaticWorkMs === null ? undefined : createLinkedAbortController({
           timeoutMs: automaticWorkMs, parentSignal: context.signal });
-        let discovered: Awaited<ReturnType<typeof deps.discover>>;
+        // Reserve before the request leaves, so that parallel questions cannot share one remainder.
+        const reserved = Math.min(SEARCH_REQUESTS.perRound, SEARCH_REQUESTS.perSearch - spend.requests);
+        spend.requests += reserved;
+        let discovered: Discovered;
         try {
-          discovered = await deps.discover({ game: workflow.input.game, prompt: redactString(workflow.input.question),
-            mode: workflow.pipeline.mode, edition: workflow.pipeline.edition, platform: workflow.pipeline.platform,
-            semanticTerms: workflow.pipeline.semanticTerms,
-            currentArea: workflow.pipeline.currentArea, class: workflow.pipeline.class, constraints: workflow.pipeline.constraints,
-            requestedVersion: workflow.input.requestedVersion,
-            patchSensitive: classifyGamingQuestionFreshness(workflow.pipeline) !== 'stable'
-              && !(workflow.input.requestedVersion && GAMING_HISTORICAL_SCOPE.test(workflow.input.question)),
-            queryVariants: true, refreshSearch: workflow.round > 0, signal: searchAbort?.signal ?? context.signal,
+          discovered = await deps.discover({ ...search, queryVariants: true, openTerms: openSearchTerms(workflow, result.body),
+            maxProviderRequests: reserved, refreshSearch: workflow.round > 0, signal: searchAbort?.signal ?? context.signal,
             excludedUrls: [...new Set([...workflow.submittedUrls, ...workflow.attemptedAcquisitionUrls])] });
         } finally {
           searchAbort?.cleanup();
           if (workflow.activeOperationKey === key) workflow.activeOperationKey = undefined;
         }
+        spend.requests += (discovered.searchQuerySummary?.providerRequests ?? 0) - reserved;
+        const record = (submitted: number) => recordSearch(context, workflow, result.body, discovered, submitted);
+        const expired = deps.now() - workflow.createdAt >= Math.min(LIMITS.workflowTtlMs,
+          GAMING_FRESHNESS_DEFAULTS[classifyGamingQuestionFreshness(workflow.pipeline)]);
+        if (context.signal?.aborted || expired || discovered.discoveryFailureReason) record(0);
         context.signal?.throwIfAborted();
-        if (deps.now() - workflow.createdAt >= Math.min(LIMITS.workflowTtlMs,
-          GAMING_FRESHNESS_DEFAULTS[classifyGamingQuestionFreshness(workflow.pipeline)]))
-          return failure(context, 'WORKFLOW_EXPIRED', 409, workflow);
+        if (expired) return failure(context, 'WORKFLOW_EXPIRED', 409, workflow);
         if (discovered.discoveryFailureReason) {
           // Host search remains available. A provider failure grants no acquisition
           // attempt and is never reported as a completed discovery or missing fact.
@@ -1367,12 +1421,13 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           seen.add(url);
           return [{ url: admission.url }];
         }).slice(0, result.body.discovery.nextSubmissionCandidateLimit ?? 0);
-        if (!candidates.length) break;
         const afterSearchMs = getRequestRemainingMs();
         const acquisitionMs = afterSearchMs === null ? LIMITS.candidateTimeoutMs
           : Math.min(LIMITS.candidateTimeoutMs, Math.max(0, afterSearchMs - generationReserveMs));
-        if (acquisitionMs <= 0) break;
+        record(acquisitionMs > 0 ? candidates.length : 0);
+        if (!candidates.length || acquisitionMs <= 0) break;
         workflow.backendAcquisitionAllowanceMs = acquisitionMs;
+        for (const { url } of candidates) workflow.backendUrls.add(candidateSubmissionUrl(url));
         try {
           result = await api.candidates({ contractVersion: GAMING_HYBRID_V2_CONTRACT_VERSION,
             workflowId: workflow.id, expectedRevision: revision, idempotencyKey: key,
@@ -1540,7 +1595,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           const result = await answer(context, workflow, knowledge, retained?.freshness);
           result.body.candidates ??= workflow.candidateDecisions ?? workflow.last?.candidates;
           return result;
-        }).finally(() => { if (workflow.activeOperationKey === operationKey) workflow.activeOperationKey = undefined; });
+        }).finally(() => { if (workflow.activeOperationKey === operationKey) workflow.activeOperationKey = undefined; })
+          // The reply can complete a question that still has no evidence. Its rounds and requests continue, they do not restart.
+          .then(result => result.body.nextAction === 'search' ? discoverForQuery(context, workflow, result) : result);
         queries.set(key, { workflowId: workflow.id, operation: { hash: hash(input), promise } });
         return promise;
       }
@@ -1617,7 +1674,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       if (!parsed.data.platform && questionScope.platform)
         playerContext.contextOrigins = { ...playerContext.contextOrigins, platform: 'question' };
       const workflow: Workflow = { id: randomUUID(), actor, budgetKey, createdAt: deps.now(), input, researchInterpretation,
-        revision: 0, acquisitionWorkMs: 0, submittedUrls: new Set(), attemptedAcquisitionUrls: new Set(),
+        revision: 0, acquisitionWorkMs: 0, submittedUrls: new Set(), attemptedAcquisitionUrls: new Set(), backendUrls: new Set(),
         round: 0, currentnessRound: 0, accepted: [], operations: new Map(),
         pipeline: { ...playerContext, game: input.game, prompt: input.question, ...(semanticTerms?.length ? { semanticTerms } : {}),
           ...(procedureFocus ? { procedureFocus } : {}),
@@ -1664,11 +1721,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       }
       const anticipatedDiscovery = input.discoveryType ?? workflow.pendingDiscovery;
       if (v2 && !existing && anticipatedDiscovery === 'gameplay_evidence') {
-        const urls = input.candidates.map(candidate => candidateSubmissionUrl(candidate.url));
-        if (urls.some(url => workflow.submittedUrls.has(url))) return failure(context, 'CANDIDATE_URL_ALREADY_SUBMITTED', 409, workflow);
-        if (workflow.submittedUrls.size + new Set(urls).size > GAMING_HYBRID_V2_LIMITS.totalCandidateUrls
-          || workflow.acquisitionWorkMs >= GAMING_HYBRID_V2_LIMITS.totalCandidateTimeoutMs)
-          return failure(context, 'ACQUISITION_BUDGET_EXHAUSTED', 409, workflow);
+        const denial = candidateSubmissionDenial(workflow, input.candidates);
+        if (denial) return failure(context, denial, 409, workflow);
       }
       const discoveryType: DiscoveryType = input.discoveryType
         ?? (workflow.currentnessOperationKey === input.idempotencyKey ? 'currentness_verification'
@@ -1682,7 +1736,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         if (submission?.key === input.idempotencyKey) {
           const result = await answer(context, workflow, submission.knowledge, submission.freshness);
           result.body.candidates = submission.decisions;
-          return candidateAcquisitionOutcome(result, result.body.candidates);
+          return candidateAcquisitionOutcome(result, result.body.candidates, workflow);
         }
         const attempt = resolveGamingHybridCandidateAttempt({ operationKey: currentness ? workflow.currentnessOperationKey : workflow.candidateOperationKey,
           requestedKey: input.idempotencyKey, round: currentness ? workflow.currentnessRound : workflow.round,
@@ -1697,12 +1751,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           return failure(context, 'EVIDENCE_REVALIDATION_REQUIRED', 409, workflow);
         if (v2 && attempt === 'begin') {
           if (!currentness) {
-            const urls = input.candidates.map(candidate => candidateSubmissionUrl(candidate.url));
-            if (urls.some(url => workflow.submittedUrls.has(url))) return failure(context, 'CANDIDATE_URL_ALREADY_SUBMITTED', 409, workflow);
-            if (workflow.submittedUrls.size + new Set(urls).size > GAMING_HYBRID_V2_LIMITS.totalCandidateUrls
-              || workflow.acquisitionWorkMs >= GAMING_HYBRID_V2_LIMITS.totalCandidateTimeoutMs)
-              return failure(context, 'ACQUISITION_BUDGET_EXHAUSTED', 409, workflow);
-            for (const url of urls) workflow.submittedUrls.add(url);
+            const denial = candidateSubmissionDenial(workflow, input.candidates);
+            if (denial) return failure(context, denial, 409, workflow);
+            for (const { url } of input.candidates) workflow.submittedUrls.add(candidateSubmissionUrl(url));
           }
           workflow.revision += 1;
           workflow.pendingDiscovery = undefined;
@@ -1732,12 +1783,16 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
             ...(v2 ? { protocolVersion: GAMING_HYBRID_V2_CONTRACT_VERSION } : {}) },
           { ...context, workflowId: workflow.id, storagePolicy: workflow.input.storagePolicy,
             retainUnverified: workflow.input.storagePolicy === 'ask_before_store',
+            ...(previousAcquisitionUrls ? { examined: (url: string) => workflow.backendUrls.has(candidateSubmissionUrl(url))
+              && previousAcquisitionUrls.has(candidateSubmissionUrl(url)) } : {}),
             ...(v2 ? { onRequestUrl: (url: string) => {
               const admission = sanitizeGamingDiscoveryCandidateUrl(url);
               if (admission.url && !admission.rejected) {
                 const identity = candidateSubmissionUrl(admission.url);
                 if (previousAcquisitionUrls?.has(identity)) throw new Error('Source acquisition was already attempted.');
                 workflow.attemptedAcquisitionUrls.add(identity);
+                // The response names the address behind a redirect, so the host can name that one too.
+                if (workflow.backendAcquisitionAllowanceMs !== undefined) workflow.backendUrls.add(identity);
               }
             } } : {}),
             ...(v2 ? { maxElapsedMs: acquisitionAllowanceMs } : {}) });
@@ -1807,7 +1862,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
             expiresAt: new Date(workflow.createdAt + Math.min(LIMITS.workflowTtlMs,
               GAMING_FRESHNESS_DEFAULTS[classifyGamingQuestionFreshness(workflow.pipeline)])).toISOString() }));
         }
-        return candidateAcquisitionOutcome(result, publicDecisions);
+        return candidateAcquisitionOutcome(result, publicDecisions, workflow);
       }).finally(() => { if (reservedOperation && workflow.activeOperationKey === operationKey) workflow.activeOperationKey = undefined; });
     },
     async ingest(payload: unknown, context: GamingHybridCallContext): Promise<GamingHybridResult> {

@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { logger } from "@platform/logging/structuredLogging.js";
 import { getEnv } from "@platform/runtime/env.js";
 import { GAMING_BUILD_RESOURCE_HARD_LIMITS } from "@services/gamingBuildResourceSchema.js";
-import { buildGamingRetrievalTerms, prioritizeGamingTerms } from "@shared/gaming/gamingRetrievalPolicy.js";
+import { buildGamingRetrievalTerms, gamingLexicalTokens, prioritizeGamingTerms } from "@shared/gaming/gamingRetrievalPolicy.js";
 import { gamingRegistryLiteralPattern } from "@shared/gaming/gamingGameRegistry.js";
 import type { GamingPlayerContext } from "@shared/gaming/gamingPlayerContext.js";
 import {
@@ -57,6 +57,8 @@ export interface GamingSearchResult {
 export interface GamingSearchProvider {
   readonly id: string;
   readonly version: string;
+  /** Billing units that one request can use, where the provider bills in credits. */
+  readonly creditsPerRequest?: number;
   isConfigured(): boolean;
   search(input: GamingSearchRequest): Promise<GamingSearchResult[]>;
 }
@@ -90,8 +92,12 @@ export interface GamingDiscoveryInput extends Pick<GamingPlayerContext, "class" 
   excludedUrls?: readonly string[];
   /** Evaluate two targeted queries within the same result and wall-clock ceilings. */
   queryVariants?: boolean;
-  /** A caller-owned recovery grant can request new hints instead of replaying the query cache. */
+  /** A caller-owned recovery grant can request new hints once every cached hint was tried. */
   refreshSearch?: boolean;
+  /** Words of the parts still open. One query variation asks for those that the question holds. */
+  openTerms?: readonly string[];
+  /** What the caller may still send. A query that the cache can answer is not a request. */
+  maxProviderRequests?: number;
 }
 
 export interface GamingDiscoveryResult {
@@ -102,6 +108,9 @@ export interface GamingDiscoveryResult {
     charCount: number;
     termCount: number;
     freshnessPreference: GamingSearchFreshnessPreference;
+    /** Requests that left the process, failed ones included. Zero when the cache answered. */
+    providerRequests: number;
+    credits?: number;
   };
   searchResultCount: number;
   candidateCount: number;
@@ -117,10 +126,11 @@ type GamingDiscoveryCacheEntry = {
   results: GamingSearchResult[];
 };
 
-type BraveSearchApiResult = {
+type SearchApiResult = {
   title?: unknown;
   url?: unknown;
   description?: unknown;
+  content?: unknown;
   page_age?: unknown;
   age?: unknown;
 };
@@ -133,6 +143,8 @@ type BraveSearchApiResponse = {
 
 const BRAVE_SEARCH_ENDPOINT = "https://api.search.brave.com/res/v1/web/search";
 const BRAVE_PROVIDER_VERSION = "brave-web-v1";
+const TAVILY_SEARCH_ENDPOINT = "https://api.tavily.com/search";
+const TAVILY_PROVIDER_VERSION = "tavily-search-basic-v1";
 const MAX_SEARCH_QUERY_CHARS = 180;
 const MAX_SEARCH_RESULT_URL_CHARS = 2_048;
 const MAX_SEARCH_TITLE_CHARS = 240;
@@ -264,6 +276,59 @@ export function buildGamingDiscoveryQueries(input: GamingDiscoveryInput): string
   }
   const secondary = topic.length ? `${scope} ${topic.join(" ")} ${suffix}`.replace(/\s+/gu, " ").trim() : primary;
   return [...new Set([primary, secondary].filter(Boolean))];
+}
+
+const AUXILIARY = "(?:am|is|are|was|were|do|does|did|can|could|will|would|should|has|have)";
+const PRONOUN = "(?:i|you|we|he|she|it|they|there|this|that|these|those)";
+const INTRODUCED = String.raw`(?:^|[,:;–—-]\s+)\W*(?:please\s+)?`;
+/** Where a sentence starts to ask: at the word order of a question ("how do I"), or at a request at its beginning or after
+ * an introduction. A statement that only holds "how to ..." or "what she did that night" asks nothing. */
+const QUESTION = new RegExp(String.raw`\b(?=(?:how|what|which|who|whose|where|when|why)\s+(?:\p{L}+\s+){0,3}${AUXILIARY}\s+(?:i|you|we|he|she|it|they)\b)|^\W*(?=(?:what|where|how|who)['’]s\s+the\b)`
+  + String.raw`|${INTRODUCED}(?=${AUXILIARY}\s+${PRONOUN}\b|(?:tell\s+(?:me|us)|explain|show|describe|list|give|compare|recommend|suggest|find|plan|include|cover)\b)`, "iu");
+/** Before a question mark, the first word is enough: "can the game run offline?". Not so in "What a day", "Can't sleep" or "Where I live". */
+const ASKED = new RegExp(String.raw`${INTRODUCED}(?=(?:how|what|which|who|whose|where|why)\b(?!['’]|\s+(?:an?|my|our|${PRONOUN})\b)|when\s+(?:exactly\s+)?${AUXILIARY}\b`
+  + String.raw`|(?:can|could|should|would|will|do|does|is|are|has)\b(?!['’]|\s+(?:not|be|been|have|never|love|like)\b))`, "iu");
+/** "I weigh ..." is about the player. "When I reach the gate" belongs to the question. */
+const ABOUT_THE_PLAYER = /\b(?:im|my|me|mine|we|us|our|here|it['’]?s|this\s+is)\b|\bi(?:['’]m|\s+(?:am|was|had))\b|^(?!\W*(?:when|if|after|before|once|while|until)\b).*\bi\b/iu;
+const CAPITALIZED_NAME = String.raw`\p{Lu}[\p{L}\p{N}_'’-]*(?:\s+\p{Lu}[\p{L}'’-]*)*`;
+/** Private details that a question itself can hold: names of people and signatures, handles and
+ * identifiers, account data and passwords, file paths and network addresses. */
+const PRIVATE_DETAILS = [
+  new RegExp(String.raw`(?<=\b(?:[Ii]['’]m|[Ii]\s+am|(?:[Mm]y|[Oo]ur)\s+(?:[\p{Ll}\d-]+\s+){0,3}(?:ex-)?(?:(?:girl|boy)?friend|partner|wife|husband|son|daughter|brother|sister|mother|father|mum|mom|dad|cousin|nephew|niece|uncle|aunt|roommate|colleague|character|guild|clan|team)(?:\s+is)?(?:\s+(?:called|named))?)\s+)${CAPITALIZED_NAME}`, "gu"),
+  new RegExp(String.raw`\s[-–—]\s*${CAPITALIZED_NAME}\s*$`, "gmu"),
+  /\b(?:my\s+name(?:\s+is|['’]s)|call\s+me)\s+[\p{L}'’-]+|[\w.-]{1,40}#\d+|(?<!\S)@\S+|\b(?=[a-z-]*\d)[\da-z]{2,}(?:-[\da-z]{4,}){2,}\b|\b(?=[a-z_]*\d)(?=\d*[a-z_])\w{12,}\b/giu,
+  /(?<=\b(?:account|session|workflow)\s+(?:(?:id|key|number)\s+)?(?:is\s+)?)(?=\S*\d)\S+|(?<=\b(?:(?:with\s+the|my|our)\s+pass(?:word|code)|pass(?:word|code)\s+is)\s+)\S+/giu,
+  // A command such as "/sit" and a list such as "str/dex/faith" belong to the game.
+  /\S*\\\S*|(?<!\S)(?:(?:~|[a-z]:)\/|\/[^\s/]+\/)\S*|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/giu
+];
+
+/** The only request that a search provider receives: the public scope, the question itself, and those
+ * other words of the player that the frontend names as the topic or a goal. Statements stay here. What
+ * introduces a question stays here too, unless no topic is named and it says nothing about the player:
+ * it may hold the subject then. A private word inside the question cannot be told from a word of the game. */
+function publicSearchRequest(input: GamingDiscoveryInput): GamingDiscoveryInput {
+  const sentences = input.prompt.split(/(?<=[.!?])\s+|[\r\n]+/u).filter(Boolean);
+  const form = (word: string) => word.replace(/(?<=\p{L}{3})s$/u, "");
+  const topic = new Set((input.semanticTerms ?? []).flatMap(gamingLexicalTokens).map(form));
+  const named = [...new Set(gamingLexicalTokens(input.prompt))].filter(word => topic.has(form(word)));
+  const asked = sentences.flatMap(sentence => {
+    const starts = [QUESTION, ...(/\?\W*$/u.test(sentence) ? [ASKED] : [])].flatMap(pattern => { const start = pattern.exec(sentence); return start ? [start.index + start[0].length] : []; });
+    let from = starts.length ? Math.min(...starts) : -1;
+    // A question mark asks as well, and so does a message of a single sentence.
+    if (from < 0 && (sentences.length === 1 || /\?\W*$/u.test(sentence)))
+      from = Math.max(sentence.search(/\b(?:how|what|which|who|whose|where|when|why)\b/iu), named.length ? -1 : 0);
+    if (from < 0) return [];
+    return [named.length || ABOUT_THE_PLAYER.test(sentence.slice(0, from)) ? sentence.slice(from) : sentence];
+  });
+  return { ...input, constraints: undefined,
+    prompt: PRIVATE_DETAILS.reduce((text, detail) => text.replace(detail, " "), [named.join(" "), ...asked].join("\n")) };
+}
+
+const sameSearchWords = (query: string): string => query.toLowerCase().split(" ").sort().join(" ");
+
+/** One search, whatever filler words a question has and in which order it names its topic. */
+export function gamingSearchIdentity(input: GamingDiscoveryInput): string {
+  return sameSearchWords(buildGamingDiscoveryQuery(publicSearchRequest(input)));
 }
 
 export function sanitizeGamingDiscoveryCandidateUrl(rawUrl: string): GamingSourceAdmissionResult {
@@ -467,25 +532,40 @@ async function readBoundedResponseText(response: Response, maxBytes: number): Pr
   }
 }
 
-function normalizeBraveResults(payload: BraveSearchApiResponse, limit: number): GamingSearchResult[] {
-  const rawResults = payload.web?.results;
+/** Send one search and read its bounded JSON answer. The caller's signal ends it; nothing is retried. */
+async function fetchSearchDocument(endpoint: string | URL, init: RequestInit): Promise<unknown> {
+  const response = await fetch(endpoint, { ...init, redirect: "error" });
+  if (!response.ok) {
+    throw Object.assign(new Error(`Gaming discovery provider request failed with status ${response.status}.`), { status: response.status });
+  }
+  const contentType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+  if (contentType !== "application/json") {
+    throw new Error("Gaming discovery provider returned an unsupported content type.");
+  }
+  const rawBody = await readBoundedResponseText(response, getGamingDiscoveryMaxProviderResponseBytes());
+  try {
+    return JSON.parse(rawBody);
+  } catch {
+    throw new Error("Gaming discovery provider returned invalid JSON.");
+  }
+}
+
+/** Keep a location with its title and excerpt. A provider's own score or answer is not read. */
+function normalizeSearchResults(rawResults: unknown, limit: number, provider: string): GamingSearchResult[] {
   if (!Array.isArray(rawResults)) {
-    if (rawResults === undefined) {
-      return [];
-    }
     throw new Error("Gaming discovery provider returned an invalid result list.");
   }
   return rawResults.slice(0, limit).flatMap((rawResult, index): GamingSearchResult[] => {
     if (!rawResult || typeof rawResult !== "object") {
       return [];
     }
-    const item = rawResult as BraveSearchApiResult;
+    const item = rawResult as SearchApiResult;
     const url = typeof item.url === "string" ? item.url.trim() : "";
     const title = safeSearchText(item.title, MAX_SEARCH_TITLE_CHARS);
     if (!url || !title) {
       return [];
     }
-    const snippet = safeSearchText(item.description, MAX_SEARCH_SNIPPET_CHARS);
+    const snippet = safeSearchText(item.description ?? item.content, MAX_SEARCH_SNIPPET_CHARS);
     const publishedAt = parseDate(item.page_age ?? item.age);
     return [{
       url,
@@ -493,7 +573,7 @@ function normalizeBraveResults(payload: BraveSearchApiResponse, limit: number): 
       ...(snippet ? { snippet } : {}),
       ...(publishedAt ? { publishedAt } : {}),
       providerRank: index + 1,
-      provider: "brave"
+      provider
     }];
   });
 }
@@ -517,31 +597,39 @@ export function createBraveGamingSearchProvider(): GamingSearchProvider {
       if (input.freshnessPreference === "current") {
         endpoint.searchParams.set("freshness", "py");
       }
-      const response = await fetch(endpoint, {
+      const payload = await fetchSearchDocument(endpoint, {
         headers: {
           accept: "application/json",
           "x-subscription-token": credential
         },
-        redirect: "error",
         signal: input.signal
-      });
-      if (!response.ok) {
-        const error = new Error(`Gaming discovery provider request failed with status ${response.status}.`);
-        Object.assign(error, { status: response.status });
-        throw error;
+      }) as BraveSearchApiResponse;
+      const results = payload.web?.results;
+      return results === undefined ? [] : normalizeSearchResults(results, input.resultLimit, "brave");
+    }
+  };
+}
+
+/** Tavily basic search. Its answer and page-content options stay off, so it can only name pages. */
+export function createTavilyGamingSearchProvider(): GamingSearchProvider {
+  return {
+    id: "tavily",
+    version: TAVILY_PROVIDER_VERSION,
+    creditsPerRequest: 1,
+    isConfigured: () => Boolean(getEnv("TAVILY_API_KEY")?.trim()),
+    async search(input): Promise<GamingSearchResult[]> {
+      const credential = getEnv("TAVILY_API_KEY")?.trim();
+      if (!credential) {
+        throw new Error("Gaming discovery search provider is not configured.");
       }
-      const contentType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
-      if (contentType !== "application/json") {
-        throw new Error("Gaming discovery provider returned an unsupported content type.");
-      }
-      const rawBody = await readBoundedResponseText(response, getGamingDiscoveryMaxProviderResponseBytes());
-      let payload: BraveSearchApiResponse;
-      try {
-        payload = JSON.parse(rawBody) as BraveSearchApiResponse;
-      } catch {
-        throw new Error("Gaming discovery provider returned invalid JSON.");
-      }
-      return normalizeBraveResults(payload, input.resultLimit);
+      const payload = await fetchSearchDocument(TAVILY_SEARCH_ENDPOINT, {
+        method: "POST",
+        headers: { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${credential}` },
+        body: JSON.stringify({ query: input.query, max_results: input.resultLimit, search_depth: "basic",
+          include_answer: false, include_raw_content: false }),
+        signal: input.signal
+      }) as { results?: unknown } | null;
+      return normalizeSearchResults(payload?.results, input.resultLimit, "tavily");
     }
   };
 }
@@ -550,7 +638,9 @@ function resolveConfiguredProvider(override?: GamingSearchProvider): GamingSearc
   if (override) {
     return override;
   }
-  return getGamingDiscoveryProvider() === "brave" ? createBraveGamingSearchProvider() : undefined;
+  const configured = getGamingDiscoveryProvider();
+  return configured === "tavily" ? createTavilyGamingSearchProvider()
+    : configured === "brave" ? createBraveGamingSearchProvider() : undefined;
 }
 
 function safeProviderIdentifier(value: string): string {
@@ -689,51 +779,76 @@ export async function discoverGamingSources(input: GamingDiscoveryInput): Promis
 
   const patchSensitive = input.patchSensitive === true || input.mode === "meta";
   const freshnessPreference: GamingSearchFreshnessPreference = patchSensitive ? "current" : "stable";
-  const query = buildGamingDiscoveryQuery({ ...input, patchSensitive });
+  const request = publicSearchRequest({ ...input, patchSensitive });
+  const query = buildGamingDiscoveryQuery(request);
   if (!query) {
     return emptyDiscoveryResult(startedAt, "DISCOVERY_NO_RESULTS", { searchProvider: providerId });
   }
   const resultLimit = getGamingDiscoverySearchResultLimit();
-  const queries = input.queryVariants ? buildGamingDiscoveryQueries({ ...input, patchSensitive }).slice(0, resultLimit) : [query];
+  // Where the rest is covered, ask for the open part by itself. The whole question
+  // stays the first query, which the cache can then answer.
+  const allTerms = buildQueryTopicTerms(request);
+  // A query with the name of the game alone cannot answer what was held back.
+  if (!patchSensitive && !allTerms.length && buildQueryTopicTerms(input).length) return emptyDiscoveryResult(startedAt, "DISCOVERY_NO_RESULTS", { searchProvider: providerId });
+  const openTerms = allTerms.filter(term => input.openTerms?.includes(term));
+  const openQuery = openTerms.length ? buildGamingDiscoveryQuery({ ...request, prompt: openTerms.join(" ") }) : query;
+  const asksOpenPart = input.queryVariants === true && resultLimit > 1 && sameSearchWords(openQuery) !== sameSearchWords(query);
+  const topicTerms = asksOpenPart ? openTerms : allTerms;
+  const queries = asksOpenPart ? [query, openQuery] : input.queryVariants ? buildGamingDiscoveryQueries(request).slice(0, resultLimit) : [query];
   const queryHash = createHash("sha256").update(queries.length === 1 ? query : JSON.stringify(queries)).digest("hex");
-  const querySummary = {
+  const querySummary: NonNullable<GamingDiscoveryResult["searchQuerySummary"]> = {
     charCount: queries.reduce((count, item) => count + item.length, 0),
     termCount: queries.reduce((count, item) => count + tokenize(item).length, 0),
-    freshnessPreference
+    freshnessPreference,
+    providerRequests: 0,
+    ...(provider.creditsPerRequest === undefined ? {} : { credits: 0 })
   };
-  const cacheKey = createHash("sha256").update(JSON.stringify({
-    provider: providerId,
-    version: provider.version,
-    game: input.game?.trim().toLowerCase() ?? "",
-    mode: input.mode,
-    queries,
-    resultLimit,
-    freshnessPreference
-  })).digest("hex");
   const now = Date.now();
-  const cached = discoveryCache.get(cacheKey);
-  let searchResults: GamingSearchResult[];
-  let cacheHit = false;
-  if (!input.refreshSearch && cached && cached.expiresAt > now) {
-    searchResults = cloneSearchResults(cached.results);
-    cacheHit = true;
-  } else {
+  // Variations partition the existing result ceiling. Each has its own cache entry,
+  // whatever the order of its words, so an answered query is not paid for again.
+  const plans = queries.map((plannedQuery, index) => {
+    const limit = Math.floor(resultLimit / queries.length) + (index < resultLimit % queries.length ? 1 : 0);
+    const cacheKey = createHash("sha256").update(JSON.stringify({
+      provider: providerId,
+      version: provider.version,
+      game: input.game?.trim().toLowerCase() ?? "",
+      mode: input.mode,
+      query: sameSearchWords(plannedQuery),
+      limit,
+      freshnessPreference
+    })).digest("hex");
+    const cached = discoveryCache.get(cacheKey);
+    return { query: plannedQuery, limit, cacheKey, results: cached && cached.expiresAt > now ? cloneSearchResults(cached.results) : undefined };
+  });
+  const identities = (rawUrl: string) => {
+    const admission = sanitizeGamingDiscoveryCandidateUrl(rawUrl);
+    return admission.url && !admission.rejected ? [gamingSourceAcquisitionIdentity(admission.url)] : [];
+  };
+  const excludedUrls = new Set((input.excludedUrls ?? []).flatMap(identities));
+  // A recovery without a known open part has no better query, so it asks again, but only for lack of cached hints.
+  if (input.refreshSearch && !asksOpenPart && !plans.some(plan => plan.results?.some(({ url }) => identities(url).some(identity => !excludedUrls.has(identity)))))
+    for (const plan of plans) plan.results = undefined;
+  const open = plans.filter(plan => !plan.results).slice(0, Math.max(0, input.maxProviderRequests ?? plans.length));
+  const cacheHit = !open.length;
+  if (cacheHit && !plans.some(plan => plan.results)) return emptyDiscoveryResult(startedAt, "DISCOVERY_BUDGET_EXHAUSTED",
+    { searchProvider: providerId, searchQueryHash: queryHash, searchQuerySummary: querySummary });
+  if (!cacheHit) {
     const timeoutMs = Math.min(getGamingDiscoveryTimeoutMs(), getGamingDiscoveryBudgetMs());
     const discoveryAbort = createDiscoveryAbort(input.signal, timeoutMs);
     try {
-      // Variations partition the existing result ceiling and share one deadline.
-      // They are independent searches, never retries after transport failures.
-      const perQueryLimits = queries.map((_item, index) => Math.floor(resultLimit / queries.length)
-        + (index < resultLimit % queries.length ? 1 : 0));
-      const providerResults = await Promise.all(queries.map((plannedQuery, index) => runProviderSearchWithAbort(provider, {
-        query: plannedQuery,
+      // Variations share one deadline. They are independent searches, never retries
+      // after transport failures. A request counts when it is sent, whatever comes back.
+      querySummary.providerRequests = discoveryAbort.signal.aborted ? 0 : open.length;
+      if (provider.creditsPerRequest !== undefined) querySummary.credits = querySummary.providerRequests * provider.creditsPerRequest;
+      const providerResults = await Promise.all(open.map(plan => runProviderSearchWithAbort(provider, {
+        query: plan.query,
         ...(input.game ? { game: input.game } : {}),
         mode: input.mode,
         freshnessPreference,
-        resultLimit: perQueryLimits[index],
+        resultLimit: plan.limit,
         signal: discoveryAbort.signal
       })));
-      const normalizedResults = providerResults.map((results, index) => normalizeProviderResults(results, perQueryLimits[index]));
+      const normalizedResults = providerResults.map((results, index) => normalizeProviderResults(results, open[index].limit));
       if (normalizedResults.some(results => results === undefined)) {
         return emptyDiscoveryResult(startedAt, "DISCOVERY_PROVIDER_ERROR", {
           searchProvider: providerId,
@@ -741,11 +856,13 @@ export async function discoverGamingSources(input: GamingDiscoveryInput): Promis
           searchQuerySummary: querySummary
         });
       }
-      searchResults = normalizedResults.flatMap(results => results ?? []);
-      pruneDiscoveryCache(now);
-      discoveryCache.set(cacheKey, {
-        expiresAt: now + getGamingDiscoveryQueryCacheTtlMs(input.mode, patchSensitive),
-        results: cloneSearchResults(searchResults)
+      open.forEach((plan, index) => {
+        plan.results = normalizedResults[index]!;
+        pruneDiscoveryCache(now);
+        discoveryCache.set(plan.cacheKey, {
+          expiresAt: now + getGamingDiscoveryQueryCacheTtlMs(input.mode, patchSensitive),
+          results: cloneSearchResults(plan.results)
+        });
       });
     } catch (error) {
       discoveryAbort.cancel();
@@ -760,6 +877,7 @@ export async function discoverGamingSources(input: GamingDiscoveryInput): Promis
       discoveryAbort.cleanup();
     }
   }
+  const searchResults = plans.flatMap(plan => plan.results ?? []);
 
   if (searchResults.length === 0) {
     return emptyDiscoveryResult(startedAt, "DISCOVERY_NO_RESULTS", {
@@ -771,12 +889,7 @@ export async function discoverGamingSources(input: GamingDiscoveryInput): Promis
   }
 
   const rankingStartedAt = Date.now();
-  const topicTerms = buildQueryTopicTerms(input);
   const deduped = new Map<string, GamingSearchResult>();
-  const excludedUrls = new Set((input.excludedUrls ?? []).flatMap(url => {
-    const admission = sanitizeGamingDiscoveryCandidateUrl(url);
-    return admission.url && !admission.rejected ? [gamingSourceAcquisitionIdentity(admission.url)] : [];
-  }));
   let rejectedCandidateCount = 0;
   for (const result of searchResults) {
     const normalizedUrl = sanitizeGamingDiscoveryCandidateUrl(result.url);

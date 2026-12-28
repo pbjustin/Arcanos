@@ -145,9 +145,9 @@ export function getGamingCanaryAuditEnabled(): boolean {
     && getEnvBoolean("ARCANOS_GAMING_CANARY_AUDIT_ENABLED", false);
 }
 
-export function getGamingDiscoveryProvider(): "brave" | undefined {
+export function getGamingDiscoveryProvider(): "brave" | "tavily" | undefined {
   const provider = getEnv("ARCANOS_GAMING_DISCOVERY_PROVIDER", "brave").trim().toLowerCase();
-  return provider === "brave" ? provider : undefined;
+  return provider === "brave" || provider === "tavily" ? provider : undefined;
 }
 
 export function getGamingDiscoverySearchResultLimit(): number {

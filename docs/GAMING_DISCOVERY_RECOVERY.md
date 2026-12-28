@@ -53,11 +53,19 @@ an explanation and no search grant or narrower host hint. Valid scoped hints ret
 edition, platform and version. Index/category pages
 and topic-free landing pages rank below relevant guide hints, and explicitly
 different numbered installments are excluded. These remain negative ranking
-hints, never positive verification. During an already granted recovery, backend
-search refreshes provider hints rather than reusing an exhausted cached result
-set. It excludes submitted URLs and sanitized admitted acquisition destinations,
-including failed redirects. Failed work is still charged; there is no new retry
-allowance, crawler or access-control bypass.
+hints, never positive verification. Where accepted evidence covers only part of a
+question, backend search asks for the open part by itself. The whole question stays
+the other query, which the cache answers in a granted recovery. If the open part is
+unknown, a recovery first uses cached hints that were not tried before. It refreshes
+provider hints only when the cached result set is exhausted. It excludes submitted
+URLs and sanitized admitted acquisition destinations, including failed redirects.
+Failed work is still charged; there is no new retry allowance, crawler or
+access-control bypass.
+
+A frontend cannot know which pages the backend's own search has already submitted.
+A page that both name is reported as `DUPLICATE_URL` and is not acquired twice. The
+round counts, and the workflow goes on with the pages it has. A frontend that repeats
+its own page still receives `CANDIDATE_URL_ALREADY_SUBMITTED`.
 
 For guide requests with an explicit version and historical/as-of wording, backend
 discovery allows older dated hints through the recency filter. Acquired evidence
@@ -83,6 +91,82 @@ with accepted evidence and unspent acquisition allowance intact. A later host
 submission uses the same workflow/revision; this does not grant a new round or
 extend the absolute workflow TTL. Requests without an inherited deadline keep
 the existing discovery/acquisition bounds.
+
+### Search providers
+
+`ARCANOS_GAMING_DISCOVERY_PROVIDER` selects `brave` (default) or `tavily`. Both share
+one interface, one deadline, the response size limit and the rule that nothing is
+retried or redirected. An unknown name or a missing key sends nothing and reports
+`DISCOVERY_PROVIDER_UNCONFIGURED`.
+
+Tavily receives `POST https://api.tavily.com/search` with `query`, `max_results`,
+`search_depth: "basic"`, `include_answer: false` and `include_raw_content: false`. Its
+score is not read. A title and an excerpt only rank a URL. ARCANOS then acquires the
+page, and a statement that only the excerpt makes cannot be delivered.
+
+A query holds the game, edition, platform, requested version, class and current area,
+and words of the player from two places only:
+
+- The question itself, from the word where it starts to ask.
+- Other words of the message that the frontend names in `topic` or
+  `evidenceRequirements`. The free `interpretation` cannot name a word, because it may
+  repeat private ones.
+
+No other statement is sent, and neither are player constraints, role, progress or the
+conversation. The question itself also loses names given as "my friend ...",
+signatures, handles, e-mail addresses, passwords, account, session and workflow
+identifiers, file paths and network addresses.
+
+This filter has limits:
+
+- Any other private word inside the question cannot be told from a word of the game.
+- The scope fields are sent as the frontend filled them.
+- Without a named topic, a subject that only an earlier sentence holds is not searched.
+  "I am stuck at (a boss). How do I dodge her?" and "I play with (a friend). How do I
+  revive him?" have the same form, so neither name is sent. The direct Gaming route
+  never names a topic.
+- Without a named topic, a message of several sentences in which none asks, such as
+  "I need ... Thanks!", names no subject either. If only the name of the game would be
+  left, nothing is sent and host search continues.
+- Without a named topic, an introduction such as "The copper gate, how do I ..." is
+  sent if it says nothing about the player, and so is a message of one sentence.
+- Questions, introductions and names are recognised by English wording. In another
+  language only the question mark and the named topic help.
+
+| Limit | Value |
+| --- | --- |
+| Queries in a round | 2 |
+| Requests for one search and actor in ten minutes | 4 |
+| Equal queries, in any word order | Answered from the cache for two hours, or five minutes if patch-sensitive. Only a granted recovery that has tried every cached page asks again |
+
+A workflow has two rounds, so it never sends more than four requests. A clarification
+reply can start its first search and continues the same rounds. The request count
+belongs to the words of the search, so a retry, a new idempotency key, another word
+order and other filler words continue it too. A question with other topic words is
+another search. Only the existing limits for each actor bound those: eight open
+workflows, and 24 operations in five minutes. A spent allowance reports
+`DISCOVERY_BUDGET_EXHAUSTED` and leaves host search available.
+
+Each granted search writes one `gaming.discovery.search` record with provider, trigger,
+round, number of open parts, cache use, requests, credits, results, submitted
+candidates, elapsed time, a query hash and an outcome: `ok`, `failed`, `timeout`,
+`budget_exhausted` or `not_configured`. `budget_exhausted` also covers a request
+without enough time left to search. The record holds no question, query or URL. Credits
+count each Tavily request that was sent, failed ones included. The provider's own
+account is authoritative.
+
+No backend search runs for a conversational request, a covered question or supplied guide
+URLs. A current-patch question needs the official source, which the host is asked for.
+Contradictory pages start no search either: all accepted pages stay in the pool, so
+another page cannot settle the matter, and a [reading](GAMING_GUIDE_ASSISTANCE.md#reading-accepted-pages-whole)
+shows both sides instead.
+
+Every test replaces the provider's HTTP response, and no request was made to Tavily.
+These points need a separately authorised live check: the bearer form of the
+authentication header, the field names in the request and the response, the credits for
+a basic search and for a failed one, the response time against the four-second limit,
+and the quality of the results. Results without a date also cannot be dropped as too
+old for a patch-sensitive question.
 
 ARCANOS independently acquires source content and checks identity, integrity,
 relevance, applicability and provenance through the existing document resolver,

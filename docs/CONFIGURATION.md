@@ -23,6 +23,15 @@ configuration and search failures leave host discovery available and report the
 actual limitation. Query retries do not rerun discovery. No production change is
 needed to validate this disabled option.
 
+`ARCANOS_GAMING_DISCOVERY_PROVIDER` selects that provider: `brave` (default, with
+`BRAVE_SEARCH_API_KEY`) or `tavily` (with `TAVILY_API_KEY`). It has an effect only
+while discovery is enabled. Another name or a missing key sends nothing, and one
+provider never replaces the other. One search may send four provider requests in
+ten minutes. A query holds the question itself and the topic that the frontend names,
+and no other statement of the player. See
+[search providers](GAMING_DISCOVERY_RECOVERY.md#search-providers) for the limits of
+that rule, what is counted and what no test here can establish.
+
 Automatic work preserves a mode-aware generation admission target under the
 existing request deadline and operator caps. With default guide settings, the
 38-second hybrid HTTP route yields its host-search grant; the 60-second MCP
@@ -2465,8 +2474,8 @@ This table mirrors high-impact runtime keys and active operator controls in `.en
 | `WEB_SEARCH_MAX_TRAVERSAL_PAGES` | `2` | Maximum pages traversed. |
 | `WEB_SEARCH_SAME_DOMAIN_ONLY` | `true` | Restrict traversal to the result domain. |
 | `WEB_SEARCH_TRAVERSAL_LINK_LIMIT` | `3` | Maximum links followed per traversal step. |
-| `BRAVE_SEARCH_API_KEY` | empty | Optional Brave Search provider key. |
-| `TAVILY_API_KEY` | empty | Optional Tavily provider key. |
+| `BRAVE_SEARCH_API_KEY` | empty | Optional Brave Search provider key. Gaming discovery uses it when its provider is `brave`. |
+| `TAVILY_API_KEY` | empty | Optional Tavily provider key. Gaming discovery uses it when its provider is `tavily`. |
 | `SERPAPI_API_KEY` | empty | Optional SerpAPI provider key. |
 | `SEARXNG_BASE_URL` | empty | Optional SearXNG instance URL. |
 ## Optional private ChatGPT Core resource

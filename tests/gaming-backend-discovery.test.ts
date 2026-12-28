@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { createGamingHybridWorkflow } from '../src/services/gamingHybridKnowledge.js';
 import { GAMING_HYBRID_CONTRACT_VERSION, GAMING_HYBRID_V2_CONTRACT_VERSION as contractVersion,
   GAMING_HYBRID_V2_LIMITS } from '../src/shared/gaming/gamingHybridContract.js';
-import type { GamingDiscoveryResult } from '../src/services/gamingSourceDiscovery.js';
+import type { GamingDiscoveryResult, GamingSearchRequest, GamingSearchResult } from '../src/services/gamingSourceDiscovery.js';
 import { clearGamingDiscoveryCache, discoverGamingSources } from '../src/services/gamingSourceDiscovery.js';
+import { logger } from '../src/platform/logging/structuredLogging.js';
 import { runWithRequestAbortContext } from '@arcanos/runtime';
 
 const context = { actorKey: 'backend-search-fixture-actor', requestId: 'backend-search-fixture-request' };
@@ -352,5 +353,212 @@ describe('opt-in backend discovery uses the existing v2 workflow', () => {
     expect(result.body).toMatchObject({ revision: 0, nextAction: 'search', discovery: {
       continuationRequired: true, remainingCandidateUrls: 6, remainingTotalAcquisitionMs: 24_000 } });
     expect(discover).not.toHaveBeenCalled(); expect(evaluateCandidates).not.toHaveBeenCalled();
+  });
+});
+
+describe('what starts a backend search, what it may spend and what it records', () => {
+  const discoveryFlag = 'ARCANOS_GAMING_DISCOVERY_ENABLED';
+  let previousDiscovery: string | undefined;
+  let info: ReturnType<typeof jest.spyOn>;
+  beforeEach(() => {
+    previousDiscovery = process.env[discoveryFlag]; process.env[discoveryFlag] = 'true';
+    clearGamingDiscoveryCache();
+    info = jest.spyOn(logger, 'info').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks(); clearGamingDiscoveryCache();
+    if (previousDiscovery === undefined) delete process.env[discoveryFlag]; else process.env[discoveryFlag] = previousDiscovery;
+  });
+  const records = () => info.mock.calls.flatMap(([event, data]: any[]) => event === 'gaming.discovery.search' ? [data] : []);
+  function stored(...texts: string[]) {
+    const fetchedAt = new Date().toISOString();
+    const source = (index: number) => ({ sourceId: 'source-' + index, url: 'https://guides.example.org/stored-' + index });
+    return { context: '', sourceKnown: true, sources: texts.map((snippet, index) => ({ ...source(index), sourceType: 'supplied', fetchedAt, snippet })),
+      evidence: texts.map((text, index) => ({ sourceId: source(index).sourceId, publicUrl: source(index).url, revisionId: 'revision-' + index,
+        recordId: 'record-' + index, recordType: 'guide' as const, text, lexicalScore: 1, combinedScore: 1, provenance: { fetchedAt } })) };
+  }
+  /** The real discovery. Only the provider's own request is replaced. */
+  function searching(respond: (request: GamingSearchRequest) => Promise<GamingSearchResult[]>) {
+    const search = jest.fn(respond);
+    const run = setup();
+    run.discover.mockImplementation((async (input: Parameters<typeof discoverGamingSources>[0]) => discoverGamingSources({ ...input,
+      provider: { id: 'allowance-fixture', version: 'v1', creditsPerRequest: 1, isConfigured: () => true, search } })) as never);
+    return { ...run, search, queries: () => search.mock.calls.map(([request]) => request.query) };
+  }
+  const hit = (path: string): GamingSearchResult => ({ url: `https://guides.example/${path}`, title: 'Lantern Voyage copper gate guide',
+    snippet: 'Open the Lantern Voyage copper gate.', providerRank: 1, provider: 'allowance-fixture' });
+  const conversation = { version: 'gaming-semantic-v2', interpretation: 'The player describes how they like to play.' } as const;
+
+  it.each([
+    ['a stated preference', { question: 'I like slow, careful play. Should I stay with a shield or try two swords?', semanticAssistance: conversation },
+      empty, { nextAction: 'answer', reason: 'CONVERSATIONAL_ANSWER' }],
+    ['a strategic choice without a new fact', { question: 'Should I explore first or rush the story if I get bored easily?', semanticAssistance: conversation },
+      empty, { nextAction: 'answer', reason: 'CONVERSATIONAL_ANSWER' }],
+    ['a question that stored evidence covers', {}, stored('Open the copper gate using the copper key. Turn the copper key twice and wait until the copper gate opens.'),
+      { coverageSatisfied: true }],
+    ['a page that the player named', { question: 'Use https://supplied.example/guide to explain the copper gate.' },
+      empty, { nextAction: 'search', reason: 'REQUIRED_SUPPLIED_GUIDE_UNAVAILABLE' }],
+    ['a claim about the current patch', { game: 'Elden Ring', question: 'What did the latest Elden Ring patch change about combat balance?' },
+      empty, { nextAction: 'verify_currentness', discovery: { type: 'currentness_verification' } }],
+    ['stored evidence that may be outdated', { semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'current_patch' } },
+      stored('Open the copper gate using the copper key. Turn the copper key twice and wait until the copper gate opens.'),
+      { nextAction: 'verify_currentness', reason: 'CURRENT_OFFICIAL_INDEX_REQUIRED', discovery: { type: 'currentness_verification' } }],
+    ['stored pages that contradict each other', { question: 'How much does the north bridge toll cost?' },
+      stored('The north bridge toll costs six brass coins per crossing.', 'The north bridge toll costs 9 brass coins per crossing.'),
+      { nextAction: 'stop', reason: 'CONTRADICTORY_EVIDENCE' }]
+  ])('sends no web search for %s', async (_label, request, knowledge, expected) => {
+    const discover = jest.fn(async () => discovered());
+    const generate = jest.fn<any>(async () => ({ ok: true, route: 'gaming', mode: 'guide',
+      data: { response: 'Stay with the shield if you like careful play.', sources: [] } }));
+    const workflow = createGamingHybridWorkflow({ retrieve: async () => knowledge as never, discover, generate });
+    expect((await workflow.query({ ...query, ...request }, context)).body).toMatchObject(expected);
+    expect(discover).not.toHaveBeenCalled();
+    expect(records()).toEqual([]);
+  });
+
+  it('lets the topic and the goals name words of the player, and never the interpretation', async () => {
+    const question = 'My wife Tamsin is ill. I am stuck at the Tide Queen. How do I dodge her lantern sweep?';
+    const named = async (semanticAssistance: Record<string, unknown>) => {
+      clearGamingDiscoveryCache();
+      const run = searching(async () => []);
+      await run.workflow.query({ ...query, question, semanticAssistance: { evidenceNeed: 'required', ...semanticAssistance } }, context);
+      return run.queries()[0];
+    };
+    const interpretation = 'The wife Tamsin is ill, and the player wants to dodge the sweep of the Tide Queen.';
+    expect(await named({ version: 'gaming-semantic-v2', topic: 'Tide Queen', interpretation })).toBe('"Lantern Voyage" tide queen dodge her sweep guide');
+    expect(await named({ version: 'gaming-semantic-v2', evidenceRequirements: ['dodge the Tide Queen'], interpretation })).toBe('"Lantern Voyage" dodge tide queen her sweep guide');
+    expect(await named({ version: 'gaming-semantic-v2', interpretation })).toBe('"Lantern Voyage" dodge her sweep guide');
+    expect(await named({ version: 'gaming-semantic-v1', interpretation })).toBe('"Lantern Voyage" dodge her sweep guide');
+  });
+
+  it('asks only for the part that stored evidence leaves open', async () => {
+    const run = searching(async () => []);
+    const workflow = createGamingHybridWorkflow({ discover: run.discover, evaluateCandidates: run.evaluateCandidates,
+      retrieve: async () => stored('Open the copper gate using the copper key. Turn the copper key twice and wait until the copper gate opens.') as never });
+    const result = await workflow.query({ ...query, question: 'How do I open the copper gate, and where do I find the brass handle?' }, context);
+    expect(result.body.missingCoverage).toEqual(['requested location']);
+    expect(run.queries()).toEqual(['"Lantern Voyage" open copper gate brass handle guide', '"Lantern Voyage" brass handle guide']);
+    expect(records()).toMatchObject([{ openPartCount: 1, providerRequests: 2, outcome: 'ok', discoveryFailureReason: 'DISCOVERY_NO_RESULTS' }]);
+  });
+
+  it('takes pages that were not tried yet from the cache before it asks again', async () => {
+    const run = searching(async ({ query: text }) => text.includes('mechanics') ? [hit('d'), hit('e')] : [hit('a'), hit('b'), hit('c')]);
+    await run.workflow.query(query, context);
+    expect(run.evaluateCandidates.mock.calls.map(([input]: any[]) => input.candidates.length)).toEqual([3, 2]);
+    expect(records()).toMatchObject([{ round: 1, providerRequests: 2, submittedCandidateCount: 3 },
+      { round: 2, discoveryCacheHit: true, providerRequests: 0, credits: 0, submittedCandidateCount: 2, outcome: 'ok' }]);
+    expect(run.search).toHaveBeenCalledTimes(2);
+  });
+
+  it('records one entry for each search with its cost and without a question, query or URL', async () => {
+    const run = searching(async ({ query: text }) => text.includes('mechanics') ? [hit('second')] : [hit('first')]);
+    const { body } = await run.workflow.query({ ...query, question: "I'm Thorgrim. How do I open the copper gate?" }, context);
+    const common = { requestId: context.requestId, workflowId: body.workflowId, searchProvider: 'allowance-fixture',
+      openPartCount: expect.any(Number), searchQueryHash: expect.stringMatching(/^[a-f0-9]{64}$/u), discoveryElapsedMs: expect.any(Number),
+      outcome: 'ok', discoveryFailureReason: undefined };
+    // Both pages failed, so the granted recovery asks again. That spends the rest of the allowance.
+    expect(records()).toEqual([
+      { ...common, trigger: 'QUESTION_COVERAGE_INSUFFICIENT', round: 1, discoveryCacheHit: false, providerRequests: 2, credits: 2,
+        searchResultCount: 2, submittedCandidateCount: 2 },
+      { ...common, trigger: 'SOURCE_ACQUISITION_UNVERIFIED', round: 2, discoveryCacheHit: false, providerRequests: 2, credits: 2,
+        searchResultCount: 2, submittedCandidateCount: 0, outcome: 'ok', discoveryFailureReason: 'DISCOVERY_ALL_CANDIDATES_REJECTED' }
+    ]);
+    expect(JSON.stringify(records())).not.toMatch(/copper|gate|thorgrim|lantern|https?:|guides\.example/iu);
+    expect(run.search).toHaveBeenCalledTimes(4);
+    // The same question in other words finds the pages in the cache and cannot buy another recovery.
+    await run.workflow.query({ ...query, idempotencyKey: 'recorded-reworded', question: 'The copper gate: how do I open it?' }, context);
+    expect(records().slice(2)).toMatchObject([{ round: 1, discoveryCacheHit: true, providerRequests: 0, submittedCandidateCount: 2 },
+      { round: 2, providerRequests: 0, outcome: 'budget_exhausted' }]);
+    expect(run.search).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([
+    ['DISCOVERY_PROVIDER_ERROR', 'failed'], ['DISCOVERY_PROVIDER_TIMEOUT', 'timeout'], ['DISCOVERY_BUDGET_EXHAUSTED', 'budget_exhausted'],
+    ['DISCOVERY_PROVIDER_UNCONFIGURED', 'not_configured'], ['DISCOVERY_DISABLED', 'not_configured'], ['DISCOVERY_NO_RESULTS', 'ok'],
+    ['DISCOVERY_ALL_CANDIDATES_REJECTED', 'ok'], ['DISCOVERY_LOW_QUALITY', 'ok']
+  ] as const)('records %s as %s', async (discoveryFailureReason, outcome) => {
+    const { workflow, discover } = setup();
+    discover.mockResolvedValue({ ...discovered([]), discoveryFailureReason });
+    await workflow.query(query, context);
+    expect(records()).toMatchObject([{ outcome, discoveryFailureReason, submittedCandidateCount: 0 }]);
+  });
+
+  it('records a granted search that the remaining request time does not allow', async () => {
+    const { workflow, discover } = setup();
+    const controller = new AbortController();
+    await runWithRequestAbortContext({ controller, signal: controller.signal,
+      deadlineAt: Date.now() + 21_500, timeoutMs: 38_000 }, () => workflow.query(query, context));
+    expect(discover).not.toHaveBeenCalled();
+    expect(records()).toMatchObject([{ round: 1, outcome: 'budget_exhausted', providerRequests: 0, submittedCandidateCount: 0 }]);
+  });
+
+  it.each(['cancelled', 'expired'] as const)('still records what a %s search has spent', async outcome => {
+    const controller = new AbortController();
+    const run = searching(async () => {
+      if (outcome === 'cancelled') controller.abort(); else run.advance(600_001);
+      return [hit('late')];
+    });
+    await run.workflow.query(query, { ...context, signal: controller.signal });
+    expect(records()).toMatchObject([{ providerRequests: 2, credits: 2, submittedCandidateCount: 0 }]);
+    expect(run.evaluateCandidates).not.toHaveBeenCalled();
+  });
+
+  it('gives one search four requests, whatever key, filler words or word order asks again', async () => {
+    const run = searching(async () => { throw new Error('unavailable'); });
+    const ask = async (question: string, idempotencyKey: string, actorKey = context.actorKey) =>
+      (await run.workflow.query({ ...query, question, idempotencyKey }, { ...context, actorKey })).body;
+    const first = await ask('How do I open the copper gate?', 'allowance-first');
+    expect(first).toMatchObject({ nextAction: 'search', reason: 'DISCOVERY_PROVIDER_ERROR' });
+    expect(run.search).toHaveBeenCalledTimes(2);
+    // An equal question under a new key, and a retry, return the same workflow.
+    expect((await ask('how do I open  the copper gate?', 'allowance-new-key')).workflowId).toBe(first.workflowId);
+    expect((await ask('How do I open the copper gate?', 'allowance-first')).workflowId).toBe(first.workflowId);
+    expect(run.search).toHaveBeenCalledTimes(2);
+    // Other wording starts another workflow and still finds the same allowance.
+    const reworded = await ask('The copper gate: how do I open it?', 'allowance-reworded');
+    expect(reworded.workflowId).not.toBe(first.workflowId);
+    expect(run.search).toHaveBeenCalledTimes(4);
+    const refused = await ask('Hello! Please tell me how to open the copper gate.', 'allowance-reworded-again');
+    expect(run.search).toHaveBeenCalledTimes(4);
+    // The host may still search. Only the automatic search has ended.
+    expect(refused).toMatchObject({ nextAction: 'search', reason: 'DISCOVERY_BUDGET_EXHAUSTED', discovery: { continuationRequired: true, remainingCandidateUrls: 6 } });
+    expect(records().map((record: any) => record.outcome)).toEqual(['failed', 'failed', 'budget_exhausted']);
+
+    await ask('How do I open the silver gate?', 'allowance-other-search');
+    expect(run.search).toHaveBeenCalledTimes(6);
+    await ask('How do I open the copper gate?', 'allowance-other-actor', 'another-fixture-actor');
+    expect(run.search).toHaveBeenCalledTimes(8);
+    run.advance(GAMING_HYBRID_V2_LIMITS.workflowTtlMs);
+    await ask('Now, how can I open the copper gate?', 'allowance-later');
+    expect(run.search).toHaveBeenCalledTimes(10);
+  });
+
+  it('does not let parallel wordings spend the same remainder twice', async () => {
+    const run = searching(async () => { throw new Error('unavailable'); });
+    const wordings = ['How do I open the copper gate?', 'The copper gate: how do I open it?', 'Please tell me how to open the copper gate.',
+      'How can I open that copper gate?'];
+    const results = await Promise.all(wordings.map((question, index) => run.workflow.query({ ...query, question,
+      idempotencyKey: `allowance-parallel-${index}` }, context)));
+    expect(new Set(results.map(result => result.body.workflowId)).size).toBe(4);
+    expect(run.search).toHaveBeenCalledTimes(4);
+  });
+
+  it('searches after a clarification reply within the rounds and requests of the same workflow', async () => {
+    const run = searching(async ({ query: text }) => text.includes('equipment') ? [hit('sentinel-equipment')] : [hit('sentinel-build')]);
+    const request = { ...query, mode: 'build', question: 'Recommend a good build.' };
+    const asked = await run.workflow.query(request, context);
+    expect(asked.body).toMatchObject({ nextAction: 'clarify', reason: 'BUILD_GOAL_REQUIRED' });
+    expect(run.search).not.toHaveBeenCalled();
+    const reply = { ...request, class: 'Sentinel', idempotencyKey: 'clarified-search', workflowId: asked.body.workflowId, expectedRevision: asked.body.revision };
+    const result = await run.workflow.query(reply, context);
+    expect(result.body.workflowId).toBe(asked.body.workflowId);
+    expect(run.queries()[0]).toContain('sentinel');
+    expect(run.evaluateCandidates).toHaveBeenCalledTimes(1);
+    expect(records().map((record: any) => [record.round, record.providerRequests])).toEqual([[1, 2], [2, 2]]);
+    // The same reply again, or a reply without a pending question, sends nothing.
+    expect(await run.workflow.query(reply, context)).toEqual(result);
+    expect((await run.workflow.query({ ...reply, idempotencyKey: 'clarified-search-again', expectedRevision: result.body.revision }, context)).body.reason)
+      .toBe('CLARIFICATION_NOT_PENDING');
+    expect(run.search).toHaveBeenCalledTimes(4);
   });
 });

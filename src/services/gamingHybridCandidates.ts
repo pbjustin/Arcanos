@@ -195,6 +195,8 @@ export async function evaluateGamingHybridCandidates(
   context: { actorKey: string; requestId?: string; traceId?: string; workflowId?: string; signal?: AbortSignal; maxElapsedMs?: number;
     /** Negative deduplication only; invoked by protected acquisition after hop admission. */
     onRequestUrl?: (url: string) => void;
+    /** Tells whether the backend's own search has brought this page to the workflow before. */
+    examined?: (url: string) => boolean;
     /** Owned workflow intent; an absent policy stays transient and database-free. */
     storagePolicy?: GamingHybridStoragePolicy;
     /** Server-derived from the owned workflow's explicit storage policy. */
@@ -288,7 +290,7 @@ export async function evaluateGamingHybridCandidates(
         && !isReviewedOfficialCurrentnessSource((dependencies.sourcePolicy ?? assessGamingSourcePolicy)(publicUrl, input.game))) {
         reject('REVIEWED_OFFICIAL_CURRENTNESS_SOURCE_REQUIRED'); continue;
       }
-      if (seen.has(publicUrl)) { reject('DUPLICATE_URL'); continue; }
+      if (seen.has(publicUrl) || context.examined?.(admission.url)) { reject('DUPLICATE_URL'); continue; }
       seen.add(publicUrl);
       if (Date.now() >= deadlineAt) { reject('FETCH_BUDGET_EXHAUSTED'); continue; }
       const gameKeys = gamingSourceAuthorityGameKeys(input.game, input.edition);
