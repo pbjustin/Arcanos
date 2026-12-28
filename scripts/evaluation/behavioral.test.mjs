@@ -197,6 +197,10 @@ test('freezes the seventh corpus with its holdout sealed outside the repository'
   assert.throws(() => verifyBehavioralCorpus(structuredClone({ ...corpus, cases: corpus.cases.slice(1) }), freeze), /BEHAVIORAL_FREEZE_MISMATCH/);
   const earlier = [1, 2, 3, 4, 5, 6].map(version => checkedIn(`gaming-v${version}.json`));
   assert.deepEqual(verifyBehavioralLineage(earlier, corpus), { reused: 0 });
+  // Only counts and digests of the holdout are public.
+  const seal = checkedIn('gaming-v7.holdout-seal.json');
+  assert.deepEqual(verifyBehavioralSeal(seal, corpus), []);
+  assert.deepEqual(Object.keys(seal).sort(), ['cases', 'corpus', 'halves', 'version']);
 });
 
 /** A visible corpus and one half of its holdout, which lies elsewhere. */

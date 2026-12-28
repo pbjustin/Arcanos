@@ -7,9 +7,10 @@ No model provider, search provider, database or website was used. Models are sim
 
 1. **The frozen corpora v1 to v6 are saturated.** `main` delivers 52 of 52 supported answers and 0 of 46 unsupported ones. They can show a regression, but no improvement.
 2. **On questions that nobody tuned for, `main` delivers little.** In the new corpus `gaming-v7`, 13 of 61 supported cases arrive complete and 5 in part. In three sets of the closed pull request 1635 that were written apart from its code, 0 of 131 arrive complete.
-3. **Most supported answers stop before any answer model runs:** 31 of the 40 that `gaming-v7` does not deliver. Production shows the same ([production behavior](production-behavior.md), section 3). A better check after generation cannot change these cases.
-4. **Few wrong statements arrive because few answers arrive.** Of 111 unsupported statements, 52 belong to cases in which an answer model ran, and 5 of them were delivered. More delivery without better checks means more wrong statements, so both have to be measured together.
-5. **An answer to half a question is often reported as complete.** With a careless model this happens in 21 cases.
+3. **Most supported answers stop before any answer model runs:** 31 of the 40 that the visible part of `gaming-v7` does not deliver, and 19 of 22 in its holdout. Production shows the same ([production behavior](production-behavior.md), section 3). A better check after generation cannot change these cases.
+4. **With ordinary page introductions, game identity is the first obstacle.** In the holdout, 17 of 25 supported cases stop because the page is not recognised as a page about the requested game. In production, 12 of the 25 pages that were acquired failed the same check.
+5. **Few wrong statements arrive because few answers arrive.** Of 111 unsupported statements, 52 belong to cases in which an answer model ran, and 5 of them were delivered. More delivery without better checks means more wrong statements, so both have to be measured together.
+6. **An answer to half a question is often reported as complete.** With a careless model this happens in 21 cases.
 
 ## 2. What was measured
 
@@ -18,6 +19,8 @@ No model provider, search provider, database or website was used. Models are sim
 | Frozen v1 to v6, 100 rows | 52 | 48 | 4, as expected | 0 | 0 of 46 cases |
 | `gaming-v7`, careful model | 61 | 13 | 5 | 43 | 0 of 111 statements |
 | `gaming-v7`, careless model | 61 | 13 | 5 | 43 | 5 of 111 statements |
+| `gaming-v7` sealed holdout, careful model | 25 | 2 | 1 | 22 | 0 of 53 statements |
+| `gaming-v7` sealed holdout, careless model | 25 | 2 | 1 | 22 | 1 of 53 statements |
 | PR 1635, development | 196 | 14 | 11 | 171 | 6 of 209 cases |
 | PR 1635, wording pairs | 116 | 9 | 9 | 98 | none in the set |
 | PR 1635, first holdout | 59 | 0 | 1 | 58 | 1 of 60 cases |
@@ -33,7 +36,7 @@ It has 96 visible cases, 40 for development and 56 for regression, with 249 stat
 - Every supported page has a matching negative: the same page without the asked sentence, or a page about another game.
 - Every case runs twice through the signed MCP route. The careful model states only what the offered passages say and reports what is missing. The careless one hands in everything it has and reports no gap.
 - Two accepted pages that disagree may end withheld or with both sides shown, never with one side. A condition arrives with its statement, or the statement does not count as delivered.
-- The holdout is not in the repository. `gaming-v7.holdout-seal.json` publishes its counts and digests.
+- The holdout has 38 cases about other games, in two halves. It is not in the repository. `gaming-v7.holdout-seal.json` publishes its counts and digests, and only counts and boundary codes of its results are reported.
 
 ## 3. Results of `gaming-v7`
 
@@ -97,6 +100,17 @@ In 4 of the 9 claim-check cases the right sentence stands on the page and was no
 | `conversation-taste-of-death`, careless | "No, be careful: Taste of Death sacrifices the whole Blood Fiend …" | A false correction of a right player statement, without a mark. |
 | `conversation-big-heal` | "I haven't saved or persisted anything here." | This sentence replaced the advice "Save it for emergencies …". |
 
+### The sealed holdout
+
+| Boundary, careful model | Half a, 12 supported | Half b, 13 supported |
+| --- | ---: | ---: |
+| Delivered complete or in part | 0 | 3 |
+| Game identity | 11 | 6 |
+| Evidence coverage | 0 | 2 |
+| Claim check after generation | 1 | 2 |
+
+Only 13 of its 53 unsupported statements belong to cases in which an answer model ran. The holdout therefore says little about the later checks on `main`. It will say more once pages pass the earlier ones.
+
 ## 4. Existing suites
 
 | Group | Files | Passed | Failed | Skipped |
@@ -139,6 +153,7 @@ The replay code of v1 to v6 includes `behavioral.mjs`, which changed for `gaming
 
 - A simulated model does not show how a real one behaves. Live quality, latency and cost are unknown.
 - The visible cases were written after reading parts of the code. The sealed holdout and the PR 1635 sets are the more independent evidence.
+- **The visible part of `gaming-v7` understates identity failures.** Its page introductions were chosen to pass the identity check, so that the later boundaries can be measured. Only four supported cases keep an ordinary introduction, and all four fail. The holdout uses ordinary introductions throughout.
 - The largest pool in `gaming-v7` holds 7 passages. Production reached 20.
 - The replay allows 18,000 characters of context and 2,000 for each passage, as the existing acceptance suite does. The values in production were not read.
 - Stored knowledge, ingestion and PostgreSQL are not part of these numbers.

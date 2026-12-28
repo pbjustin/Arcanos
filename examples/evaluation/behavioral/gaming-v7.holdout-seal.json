@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "corpus": "gaming-v7",
+  "cases": 38,
+  "halves": {
+    "a": {
+      "cases": 18,
+      "sha256": "51a1be0fe080ad38ecbd8b1038f5297858c4d789f98960af28b3751c23c51a40",
+      "outcomes": {
+        "answer": 12,
+        "withhold": 6
+      },
+      "scenarios": {
+        "build-review": 1,
+        "condition": 1,
+        "identity": 1,
+        "list-or-table": 1,
+        "mechanic": 1,
+        "missing-part": 6,
+        "multi-part": 2,
+        "procedure": 1,
+        "recommendation": 1,
+        "sibling-subject": 1,
+        "update-or-conflict": 1,
+        "wrong-game": 1
+      }
+    },
+    "b": {
+      "cases": 20,
+      "sha256": "52b39d64a426764412185578fbfebbf4893e8f919af0ae76feec3c6d1f0fed8b",
+      "outcomes": {
+        "answer": 13,
+        "withhold": 7
+      },
+      "scenarios": {
+        "authority": 1,
+        "build-review": 1,
+        "comparison": 1,
+        "condition": 2,
+        "conversation": 1,
+        "invented-content": 2,
+        "list-or-table": 1,
+        "missing-part": 5,
+        "multi-part": 1,
+        "platform-version": 2,
+        "spoiler": 1,
+        "update-or-conflict": 1,
+        "wrong-game": 1
+      }
+    }
+  }
+}
