@@ -25,7 +25,7 @@ import { describeGamingDocumentSource, resolveGamingDocument, isResolvedGamingDo
   GamingDocumentAcquisitionError, GAMING_DOCUMENT_ACQUISITION_POLICY_VERSION, type ResolvedGamingDocument } from './gamingDocumentResolution.js';
 import { chunkGamingDocument, normalizeGamingDocumentChunkText, GAMING_DURABLE_DOCUMENT_LIMITS } from './gamingDurableDocumentChunks.js';
 import { sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js';
-import { getGamingRagChunkChars, getGamingRagMaxChunks, getGamingRagMaxSources, getGamingWebContextMaxChars, getGamingWebContextFetchTimeoutMs } from './gamingConfig.js';
+import { getGamingPageIntroductionsEnabled, getGamingRagChunkChars, getGamingRagMaxChunks, getGamingRagMaxSources, getGamingWebContextMaxChars, getGamingWebContextFetchTimeoutMs } from './gamingConfig.js';
 import { createApprovedGamingSourceIngestion, hashGamingApprovedDocument, captureGamingSourceAuthorityRestrictionCount,
   type GamingSourceGatewayContext } from './gamingSourceIngestion.js';
 import { assessGamingClearSource, assessGamingClearSourceIdentity, gamingClearScopedArticleText, gamingClearHistoricalSourceVerified, gamingClearIntactSourceText, gamingClearIntactProseText,
@@ -209,7 +209,8 @@ export async function evaluateGamingHybridCandidates(
   // Keep discovery hints outside the evidence request. Acquisition alone establishes
   // document identity; no frontend label enters CLEAR, applicability or selection.
   const { candidates: submittedCandidates, ...request } = submission;
-  const input = { ...request, edition: resolveGamingRequestEdition(request) };
+  const input = { ...request, edition: resolveGamingRequestEdition(request),
+    ...(getGamingPageIntroductionsEnabled() ? { acceptPageIntroductions: true } : {}) };
   if (!context.actorKey || submittedCandidates.length < 1 || submittedCandidates.length > GAMING_HYBRID_CANDIDATE_LIMITS.count) {
     throw Object.assign(new Error('Submit one to three candidate URLs within an authenticated workflow.'), { code: 'GAMING_HYBRID_CANDIDATE_LIMIT' });
   }

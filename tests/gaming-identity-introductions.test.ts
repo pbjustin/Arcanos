@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 
 const http = jest.fn();
@@ -28,7 +28,10 @@ async function judge(game: string, title: string, heading: string, paragraphs: r
 const known = 'Stardew Valley', unlisted = 'Hollow Knight', numbered = 'Lantern Row 3', invented = 'Ashen Orchard', oneWord = 'Tidewright';
 const games = [known, unlisted, numbered, invented];
 const everywhere = <Case extends readonly unknown[]>(cases: readonly Case[], names: readonly string[] = games) => names.flatMap(game => cases.map(item => [game, ...item] as const));
-beforeEach(() => { http.mockReset(); jest.spyOn(logger, 'info').mockImplementation(() => undefined); });
+// The switch is off by default. Only what follows from an introduction needs it.
+const accept = (value: string) => { process.env.ARCANOS_GAMING_PAGE_INTRODUCTIONS_ENABLED = value; };
+beforeEach(() => { accept('true'); http.mockReset(); jest.spyOn(logger, 'info').mockImplementation(() => undefined); });
+afterAll(() => { delete process.env.ARCANOS_GAMING_PAGE_INTRODUCTIONS_ENABLED; });
 
 describe('a page that introduces itself as a page about the requested game', () => {
   it.each(everywhere([
@@ -124,9 +127,21 @@ describe('a page that introduces itself as a page about the requested game', () 
   });
 });
 
-describe('a page that only mentions the requested game', () => {
-  // The other name is in no registry, so nothing but the page itself can say that it is a game.
-  const other = 'Harbour Lane', t = 'Beehives';
+describe('the switch', () => {
+  it.each(games)('is needed before an introduction proves that a page is about %s', async game => {
+    const page = [game, `Beehives - ${game} Guide`, 'Beehives', [`I have played ${game} for ten years and still get stung.`]] as const;
+    expect((await judge(...page)).belongs).toBe(true);
+    accept('false');
+    expect((await judge(...page)).belongs).toBe(false);
+    delete process.env.ARCANOS_GAMING_PAGE_INTRODUCTIONS_ENABLED;
+    expect((await judge(...page)).belongs).toBe(false);
+  });
+});
+
+// The other name is in no registry, so nothing but the page itself can say that it is a game.
+const other = 'Harbour Lane', t = 'Beehives';
+describe.each(['on', 'off'])('a page that only mentions the requested game, with the switch %s', setting => {
+  beforeEach(() => accept(setting === 'on' ? 'true' : 'false'));
   it.each(everywhere<readonly [string, string, string, string]>([
     ['carries an idea over', `${t} - ${other}`, t, `${t} in ${other} need no flowers. The same idea works in GAME, with other numbers.`],
     ['contrasts without a contrast word', `${t} - ${other}`, t, `${t} in ${other} need no flowers. In GAME, they do.`],
@@ -168,6 +183,9 @@ describe('a page that only mentions the requested game', () => {
     expect((await judge(game, title.replaceAll('GAME', game), heading.replaceAll('GAME', game), [opening.replaceAll('GAME', game)])).belongs).toBe(false);
   });
 
+});
+
+describe('a title that names the requested game', () => {
   it.each(everywhere<readonly [string, string]>([
     ['nothing in the text', 'Beehives are popular in many places.'], ['a quotation', 'A reader wrote: "I love the beehives of GAME." We do not know that game.'], ['a denial', 'This page is not about GAME.'],
     ['a question from a reader', 'Someone asked us about GAME.'], ['the name of the site', 'Welcome to our GAME beekeeping guide.'], ['a group of players', 'GAME players can buy a beehive from the smith.'], ['a time adjective', 'In early GAME, bees are rare.']

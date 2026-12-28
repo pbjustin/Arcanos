@@ -26,6 +26,10 @@ import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridCont
 // ARCANOS_V7_FILTER=<text>                      only cases whose id contains it
 // ARCANOS_V7_ROUNDS=2                           answer a second search request too, with one unrelated page of the game.
 //                                               The backend reads whole pages only after its last search round
+// ARCANOS_V7_BUDGET=default                     the evidence budget of a deployment that sets no budget variable
+// ARCANOS_V7_DRAFTS=1                           hand the proposal of a case to the isolated draft review, which no public
+//                                               route reaches. Without it the proposal stands in the question, as a player writes it
+// ARCANOS_GAMING_PAGE_INTRODUCTIONS_ENABLED     the switch of the backend itself. A receipt names it when it is on
 // ARCANOS_V7_HOLDOUT=<file>                     replay one sealed half instead. Its digest must match the committed seal,
 //                                               and its receipt never holds text
 // ARCANOS_BEHAVIORAL_RUNTIME_SHA, ARCANOS_BEHAVIORAL_WORKTREE_DIGEST  as for the frozen corpora v1 to v6
@@ -40,6 +44,8 @@ const evidencePath = process.env.ARCANOS_V7_EVIDENCE;
 const keepText = holdoutText === undefined ? process.env.ARCANOS_V7_ANSWERS : undefined;
 const filter = process.env.ARCANOS_V7_FILTER ?? '';
 const searchRounds = process.env.ARCANOS_V7_ROUNDS === '2' ? 2 : 1;
+const defaultBudget = process.env.ARCANOS_V7_BUDGET === 'default';
+const pageIntroductions = process.env.ARCANOS_GAMING_PAGE_INTRODUCTIONS_ENABLED === 'true';
 
 let row: StatementCase;
 let pages: CasePage[] = [];
@@ -87,10 +93,12 @@ const { logger, aiLogger } = await import('../src/platform/logging/structuredLog
 const { resetSafetyRuntimeStateForTests } = await import('../src/services/safety/runtimeState.js');
 
 // A proposal has no public field. A tree that can review one takes it as an internal input of the workflow.
-const reviewsProposals = readFileSync(new URL('../src/services/gamingHybridKnowledge.ts', import.meta.url), 'utf8').includes('reviewTarget');
+const reviewsProposals = process.env.ARCANOS_V7_DRAFTS === '1'
+  && readFileSync(new URL('../src/services/gamingHybridKnowledge.ts', import.meta.url), 'utf8').includes('reviewTarget');
 const environment: Record<string, string> = { FINETUNED_MODEL_ID: 'ft:gpt-4.1:synthetic:heldout-gaming',
   ARCANOS_GAMING_RAG_ENABLED: 'false', ARCANOS_GAMING_DISCOVERY_ENABLED: 'true', ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED: 'false',
-  ARCANOS_GAMING_CURATED_SOURCES_JSON: '[]', ARCANOS_GAMING_WEB_CONTEXT_CHARS: '18000', ARCANOS_GAMING_RAG_CHUNK_CHARS: '2000' };
+  ARCANOS_GAMING_CURATED_SOURCES_JSON: '[]', ...(defaultBudget ? {} : { ARCANOS_GAMING_WEB_CONTEXT_CHARS: '18000', ARCANOS_GAMING_RAG_CHUNK_CHARS: '2000' }) };
+if (defaultBudget) for (const name of ['ARCANOS_GAMING_WEB_CONTEXT_CHARS', 'ARCANOS_GAMING_RAG_CHUNK_CHARS']) delete process.env[name];
 const auth = { CHATGPT_GAMING_ENABLED: 'true', CHATGPT_GAMING_ISSUER: 'https://statements-issuer.invalid/',
   CHATGPT_GAMING_RESOURCE: 'https://statements-resource.invalid/chatgpt/gaming/mcp',
   CHATGPT_GAMING_JWKS_URL: 'https://statements-issuer.invalid/jwks', CHATGPT_GAMING_OWNER_SUBJECT: 'statements-owner' };
@@ -342,7 +350,8 @@ describe.each(manners)('gaming-v7 through signed MCP with a %s simulated model',
     const runtime = readBehavioralRuntime(revision, declared !== undefined);
     if (runtime?.digest !== declared) throw new Error('Behavioral receipt working-tree digest mismatch after replay.');
     const receipt = JSON.stringify({ version: 1, revision, adapter: readBehavioralAdapter('statements'), ...(runtime ? { runtime } : {}),
-      tier: 'provider-free', profile: 'gaming-v7-' + kind + (searchRounds > 1 ? '-two-rounds' : ''), searchRounds, corpusDigest: holdoutText === undefined ? freeze.corpusDigest : verifyBehavioralSeal(readExample('gaming-v7.holdout-seal.json'), visible, [holdoutText])[0],
+      tier: 'provider-free', profile: 'gaming-v7-' + kind + (searchRounds > 1 ? '-two-rounds' : '') + (defaultBudget ? '-default-budget' : '') + (reviewsProposals ? '-drafts' : '')
+        + (pageIntroductions ? '-page-introductions' : ''), searchRounds, corpusDigest: holdoutText === undefined ? freeze.corpusDigest : verifyBehavioralSeal(readExample('gaming-v7.holdout-seal.json'), visible, [holdoutText])[0],
       measures: measureStatements(observed[kind]) }, null, 1);
     // One case in a line keeps a receipt small and its differences readable.
     writeFileSync(`${evidencePath}-${kind}.json`, receipt.replace(/\n\}$/u, ',\n "observations": [\n' + observed[kind].map(item => '  ' + JSON.stringify(item)).join(',\n') + '\n ]\n}\n'),

@@ -135,6 +135,11 @@ export function getGamingDiscoveryEnabled(): boolean {
   return getEnvBoolean("ARCANOS_GAMING_DISCOVERY_ENABLED", false);
 }
 
+/** Whether a page's own title and opening can prove which game it is about. Such a page can also just share the name. */
+export function getGamingPageIntroductionsEnabled(): boolean {
+  return getEnvBoolean("ARCANOS_GAMING_PAGE_INTRODUCTIONS_ENABLED", false);
+}
+
 export function getGamingCanaryAuditEnabled(): boolean {
   const railwayEnvironment = (
     getEnv("RAILWAY_ENVIRONMENT_NAME")

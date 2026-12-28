@@ -73,6 +73,8 @@ export interface GamingStoredKnowledgeInput extends GamingPlayerContext {
   coverageIntent?: GamingCoverageIntent;
   /** Server-only v2 requirement-aware selection. Never a public discovery hint. */
   requireRequestCoverage?: boolean;
+  /** Server-only switch: a page's own title and opening can prove which game it is about. */
+  acceptPageIntroductions?: boolean;
   /** Server-only preservation of explicitly required supplied sources. */
   requiredSourceIds?: readonly string[];
   /** Original backend-intake supplied guides, separate from discovery hints. */

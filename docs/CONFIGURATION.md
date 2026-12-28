@@ -23,6 +23,12 @@ configuration and search failures leave host discovery available and report the
 actual limitation. Query retries do not rerun discovery. No production change is
 needed to validate this disabled option.
 
+`ARCANOS_GAMING_PAGE_INTRODUCTIONS_ENABLED` defaults to `false`. When enabled, a
+hybrid v2 page can show by its own title and opening sentence which game it is about
+([how](GAMING_GUIDE_ASSISTANCE.md#pages-that-introduce-themselves)). More ordinary
+guides are accepted then, and so are pages that only share the game's name. Enable it
+only after a live check that the final model does not quote such a page.
+
 `ARCANOS_GAMING_DISCOVERY_PROVIDER` selects that provider: `brave` (default, with
 `BRAVE_SEARCH_API_KEY`) or `tavily` (with `TAVILY_API_KEY`). It has an effect only
 while discovery is enabled. Another name or a missing key sends nothing, and one

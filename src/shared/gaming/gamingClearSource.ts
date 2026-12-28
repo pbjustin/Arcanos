@@ -392,7 +392,7 @@ function readGamingPageIntroduction(page: { title: string; heading: string; open
 
 /** Acquired labels are assertions, never independent proof. Complete names preserve edition distinctions. */
 export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDocument, 'text' | 'metadata' | 'publicUrl'> & Partial<Pick<ResolvedGamingDocument, 'evidenceUnits'>>,
-  input: Pick<GamingStoredKnowledgeInput, 'game' | 'edition' | 'prompt' | 'mode' | 'requestedVersion'>,
+  input: Pick<GamingStoredKnowledgeInput, 'game' | 'edition' | 'prompt' | 'mode' | 'requestedVersion' | 'acceptPageIntroductions'>,
   policy: GamingSourcePolicyAssessment, allowScopedArticle = false): GamingSourceIdentityAssessment {
   let gameIdentityVerified = false;
   const result = (status: GamingSourceIdentityAssessment['status'], reason: string, ruleId: string,
@@ -459,7 +459,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
   const blocks = gameScoped.status === 'projected' ? document.text : source;
   const pageHeadings = [document.metadata.title ?? '', ...(document.metadata.headings?.split(/\s+\|\s+/u) ?? [])];
   const pageNames = pageHeadings.slice(0, 2).join('\n'), requestedName = gamingNamePattern(requestedNames), flat = document.text;
-  if (new RegExp(requestedName, 'iu').test(pageNames) && !sharesGamingTitle(pageNames, requestedName))
+  if (input.acceptPageIntroductions && new RegExp(requestedName, 'iu').test(pageNames) && !sharesGamingTitle(pageNames, requestedName))
     document = { ...document, text: closeGamingHeadings(flat, blocks, pageHeadings, requestedName) };
   const headingClosed = document.text !== flat;
   const bodyScopes = acquiredBodySubjects(document.text, titledNames);
@@ -599,11 +599,13 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     ? acquiredArticle.slice(acquiredTitle.length) : topicDefinitions;
   const authoredPreview = readGamingAuthoredReleasePreview(previewProse);
   const introducing = blocks.slice(topicOffset, topicOffset + 8_000).replace(/[^\n]/g, (_unit, offset: number) => topicDefinitions[offset]);
+  // What an introduction rules out always counts. What it proves counts only where the server accepts it.
   const introduction = readGamingPageIntroduction({ title: acquiredTitle ?? '', heading: leadingHeading ?? '', prose: introducing,
     opening: introducing.slice(0, 800).split('\n\n', 1)[0].split('\n')
       .filter(line => line.trim() && line !== acquiredTitle && !units.some(unit => unit.text.includes(line))).join('\n').trimStart() },
   requestedNames, requestedGameMatches, value => buildGamingRetrievalTerms({ game: input.game, mode: input.mode, prompt: value })
     .requestTerms.map(term => term.replace(/s$/u, '')));
+  const introduced = input.acceptPageIntroductions === true && introduction.named;
   if (authoredPreview && (!sourceGameMatches(authoredPreview[1]) || authoredPreview[2] && !sourceGameMatches(authoredPreview[2])))
     return result('conflict', 'GAME_MISMATCH', 'gaming.identity.authored_preview_owner_conflict', 'body_scope');
 
@@ -816,7 +818,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
         && !acquiredTopicSubject(bodySubject)
         && !embeddedPredicate
         // The page's own title gives the whole name, so an unquoted lowercase word after it is the rest of the sentence.
-        && !(introduction.owned && !explicitGameScope && !/^in\s+["“'‘`]/iu.test(document.text.slice(index, index + 20))
+        && !(input.acceptPageIntroductions && introduction.owned && !explicitGameScope && !/^in\s+["“'‘`]/iu.test(document.text.slice(index, index + 20))
           && /^\p{Lu}/u.test(bodySubject) && /^\s+\p{Ll}/u.test(bodySubject.replace(new RegExp(`^${requestedName}`, 'iu'), '')))
         && !/^and-(?:gives|provides|explains|describes)(?:-|$)/u.test(qualifier))
         familyScopeAmbiguous = true;
@@ -943,7 +945,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
       && independentBodyScope);
   const ordinaryWordProof = !gamingIdentityNeedsExplicitContext(input.game)
     || primarySubjects.some(subject => subject.namedGameScope && sourceGameMatches(subject.text)) || localRecordAnchor
-    || sourceAliases.has(normalizeGamingComparableIdentity(input.game)) || introduction.named;
+    || sourceAliases.has(normalizeGamingComparableIdentity(input.game)) || introduced;
   const applicability = extractGamingFreshnessMetadata(document, input);
   const currentness = applicability.currentnessMetadata;
   // Reviewed adapters parse independent release/version/platform records from
@@ -967,7 +969,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     && identityProse.slice(0, 2_000).includes(articleLead)
     && hasCorroboratingGuideLead(articleLead, guideTopic, input.game);
   const existingAnchors = metadataAnchor && (proseAnchor || reviewedDeclaredAssociation) || acquiredBodyScope;
-  const anchorsVerified = Boolean((existingAnchors || introduction.named || articleScopeAnchor) && ordinaryWordProof);
+  const anchorsVerified = Boolean((existingAnchors || introduced || articleScopeAnchor) && ordinaryWordProof);
   gameIdentityVerified = Boolean(scopeScanComplete && anchorsVerified && !unresolvedOwner
     && !clippedPrimaryHeading && !uncertainArticleGame);
   // A definitive acquired applicability contradiction remains terminal without
@@ -1026,7 +1028,7 @@ export function assessGamingClearSourceIdentity(document: Pick<ResolvedGamingDoc
     }
   }
   // An introduction shows whose name a page carries, not that the page is about the game itself.
-  return result('verified', !existingAnchors && introduction.named ? 'ACQUIRED_INTRODUCTION_IDENTITY'
+  return result('verified', !existingAnchors && introduced ? 'ACQUIRED_INTRODUCTION_IDENTITY'
     : !existingAnchors && articleScopeAnchor ? 'ACQUIRED_ARTICLE_SCOPE_IDENTITY'
     : acquiredBodyScope ? 'ACQUIRED_BODY_SCOPE_IDENTITY' : ordinaryTitle ? 'ACQUIRED_TITLE_AND_PASSAGE_IDENTITY'
       : 'ACQUIRED_METADATA_AND_BODY_IDENTITY', 'gaming.identity.acquired_anchors_verified', 'acquired_anchors');

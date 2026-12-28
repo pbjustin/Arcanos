@@ -1008,7 +1008,7 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ['src/shared/gaming/gamingSourceAcquisitionPreviewFixture.ts', '1c943c7e72b7919ca99db84126517518898e414f1117873eb903f56cb52614a4'],
   ['src/shared/gaming/gamingClearPreviewFixture.ts', '22fb0d74db10914e6098db13668d3763a5fbd44cd9410f61e4ccda3603e2f302'],
   ['src/shared/gaming/gamingClearPolicy.ts', '4942e39334384d4b01308a40ae5500a3a2c402923a7345f9fd2eba603127b8de'],
-  ['src/shared/gaming/gamingClearSource.ts', '572a992d50d3611145125c320b01dc6092d4efdd4c8b16a6fbd20b80986ecbe1'],
+  ['src/shared/gaming/gamingClearSource.ts', 'd514e24e9bcc9c89da861602867ae2d88dd691e820629482becc68948cfb82b8'],
   ['src/shared/gaming/gamingMaterialClaims.ts', '5535c315de837ab9c64ad0aafd5c85ee236729a4e3a7fd7fe7bd1359c0653621'],
   ['src/shared/gaming/gamingClearEvidence.ts', '71ec9cc58bd0eae7dd95b096cb43da86219951c03581ef5b4a21fb491022169f'],
   ['src/shared/gaming/gamingClearAnswerBinding.ts', '2f6d1353e2643ae471705f182415521b1a6548ca484c3e684d4920910f3d0f75'],
@@ -1032,7 +1032,7 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ['src/services/gamingDocumentExtraction.ts', '1bb7dd3a178545120ce9a3df476790bdb4d297e693f59081e577fde14419c883'],
   ['src/services/gamingDocumentChunks.ts', 'a758af0d49a08a3d81ac6d6191c437d4080ba481c158169a535f091d8e279815'],
   ['src/services/gamingDurableDocumentChunks.ts', 'f2d513130e91f0993e7d9367af276f96fc590bfe365d8f5639a65d48484d557d'],
-  ['src/shared/gaming/gamingStoredEvidenceCore.ts', 'f80f1e3241f6591ed7a781cf057764dec9fe62c92b297d9fa08640cb4c5b84cb'],
+  ['src/shared/gaming/gamingStoredEvidenceCore.ts', '8bf9cd4cce05d431b27df7791e70726bb921be258dc04d0342dbad437558c6f7'],
   ['src/shared/gaming/gamingReadingPassages.ts', '48febcb9f3de44d425231784ff48a32739f3cbe8ba09a3882322c6aee5fc0b27'],
   ['src/shared/gaming/gamingSourceAuthority.ts', 'ea2810e5581a63212582894db4b035db99de00525ff25fa2fc7f2d29d6164bdb'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/gaming/gamingDurableRagPreviewFixture.ts', '28b31099cf22c6aa98c74acfcc8f5b8d5d7ce7568bbf7931ac982a2979a971ee'],
