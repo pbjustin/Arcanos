@@ -10,9 +10,13 @@ import path from 'node:path';
 export function completedCheck(args, { captureJson, captureOutput } = {}, { revision, passed = 1, failed = 0, skipped = 0, observedTests = 1 } = {}) {
   const report = args?.find(arg => arg.startsWith('--outputFile='));
   if (report) writeFileSync(report.slice('--outputFile='.length), JSON.stringify({ numPassedTests: passed, numFailedTests: failed,
-    numRuntimeErrorTestSuites: 0, numPendingTests: skipped, numTodoTests: 0, numTotalTestSuites: 1 }));
+    numRuntimeErrorTestSuites: 0, numPendingTests: skipped, numTodoTests: 0, numTotalTestSuites: 1, numTotalTests: passed + failed + skipped,
+    numFailedTestSuites: failed ? 1 : 0, numPassedTestSuites: failed ? 0 : 1, numPendingTestSuites: 0, success: !failed, wasInterrupted: false }));
   return { status: failed ? 'FAILED' : 'PASS', exitCode: failed ? 1 : 0,
-    ...(captureOutput ? { output: `\u2139 pass ${passed}\n\u2139 fail ${failed}\n\u2139 skipped ${skipped}\n${failed} failed, ${passed} passed, ${skipped} skipped in 0.10s\n` } : {}),
+    ...(captureOutput ? { output: [
+      'ℹ tests ' + (passed + failed + skipped), 'ℹ suites 0', 'ℹ pass ' + passed, 'ℹ fail ' + failed, 'ℹ cancelled 0', 'ℹ skipped ' + skipped, 'ℹ todo 0',
+      failed + ' failed, ' + passed + ' passed, ' + skipped + ' skipped in 0.10s', ''
+    ].join('\n') } : {}),
     ...(captureJson ? { observation: { revision, evidenceMode: 'provider-free', acceptance: 'incomplete',
       runner: { status: 'completed', selectedTests: observedTests, observedTests, failedTests: 0 } } } : {}) };
 }

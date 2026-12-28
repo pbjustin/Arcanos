@@ -677,6 +677,22 @@ function assertOneVerdict({ report, jsonFile, markdownFile }, status, code) {
   assert.equal(line.message === undefined, succeeded, 'only a run that needs attention is explained');
 }
 
+test('a zero exit with failed tests fails the individual check, the report files, console and exit decision', async t => {
+  const f = fixture(t, undefined, ['--source', head]);
+  const passing = f.dependencies.runProcess;
+  f.dependencies.runProcess = async (program, argv, options) => {
+    const result = await passing(program, argv, options);
+    if (options.captureOutput) result.output = 'ℹ tests 2\nℹ suites 0\nℹ pass 1\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\n';
+    return result;
+  };
+  const run = await f.run(['--profile', 'core-regression', '--offline-only']);
+  assertOneVerdict(run, 'FAILED', 'OFFLINE_GATE_FAILED');
+  const check = run.report.offline.find(item => item.id === 'live-runtime-regressions');
+  assert.deepEqual([check.status, check.exitCode, check.tests.failed, run.report.checks.failed], ['FAILED', 0, 1, 1]);
+  assert.match(readFileSync(run.markdownFile, 'utf8'), /live-runtime-regressions \*\*FAILED\*\* .*1 failed/u);
+  assert.equal(f.seen.length, 0);
+});
+
 test('a mandatory failure, a missing result and a failed rehearsal can never read like a finished run', async t => {
   const f = fixture(t, undefined, ['--source', head]);
   const free = ['--profile', 'core-regression', '--offline-only'];

@@ -19,7 +19,7 @@ import { hostedResourcesSha256, hostedTargetSha256 } from './live-validation-hos
 import { createHostedControllerKey, hostedPublicKeyOf, openHostedCommand, readHostedPrivateKey, readHostedPublicKey } from './live-validation-hosted-wire.mjs';
 import { explainValidationCode } from './live-validation-messages.mjs';
 import { selectSuites } from './live-validation-suites.mjs';
-import { inspectUniversalPr, isFailedUniversalReport, parseUniversalLiveArguments, runUniversalLiveValidation } from './validate-live.mjs';
+import { inspectUniversalPr, isFailedUniversalReport, parseUniversalLiveArguments, runUniversalLiveValidation, universalSummary } from './validate-live.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE_SHA = 'b'.repeat(40);
@@ -411,6 +411,20 @@ test('a suite has one free plan, runs next to the candidate and is judged from i
   assert.deepEqual([failed.executions[0].status, failed.executions[0].receipt.failedCriteria, isFailedUniversalReport(failed)], ['FAILED', ['checks'], true]);
 });
 
+test('a contradictory hosted receipt fails the controller, both reports, console and exit decision', { timeout: 60_000 }, async t => {
+  const operator = await createOperator(t, { ...SUITE, definition: HOSTED_SUITE_DEFINITIONS.find(item => item.suite === 'core'),
+    select: ['--suite', 'core', '--source', 'main', '--target', 'railway'], client: suiteClient({ tests: { passed: 1, failed: 1, skipped: 0, files: 1 } }) });
+  const result = await operator.run('--authorize-plan', await operator.planOf('normal'));
+  const { report, jsonFile, markdownFile } = result;
+  const { receipt } = report.executions[0];
+  assert.deepEqual([receipt.client.checks[0].status, receipt.suiteVerdict.status, receipt.criteria.checks.status], ['FAILED', 'FAILED', 'FAIL']);
+  for (const view of [report, JSON.parse(readFileSync(jsonFile, 'utf8')), universalSummary(result)]) {
+    assert.deepEqual([view.status, view.code, isFailedUniversalReport(view)], ['FAILED', 'LIVE_VALIDATION_OFFLINE_GATE_FAILED', true]);
+  }
+  assert.match(readFileSync(markdownFile, 'utf8'), /Result \*\*FAILED\*\* \(LIVE_VALIDATION_OFFLINE_GATE_FAILED\)/u);
+  assert.equal(receipt.finalUsage.requests, 0);
+});
+
 test('a suite can also be rehearsed on this computer, and that is never called hosted', { timeout: 60_000 }, async t => {
   const made = []; const createLocalTopology = options => { let roles; made.push(options); return { kind: 'local', expected: { controllerSha: CONTROLLER_SHA, sourceSha256: 'e'.repeat(64) }, stop: async () => { await roles?.stop(); return { status: 'PASS', stopped: [], failures: [] }; },
     async start() { roles = await startRoles(t, { definitions: [SUITE.definition], profileId: SUITE.definition.id, controllerPublicKey: options.publicKey, createClient: () => ({ stop() {}, run: SUITE.client }) }); return roles.topology.start(); } }; };
@@ -516,6 +530,7 @@ test('the report, the exit code and the summary share one verdict, and a failed 
     [verdict('EXECUTION_COMPLETE', job('FAILED')), ['FAILED', 'REHEARSAL_FAILED', true]],
     [verdict('EXECUTION_COMPLETE', job('FAILED', null, { mode: 'paid' })), ['FAILED', 'EXECUTION_FAILED', true]],
     [verdict('EXECUTION_COMPLETE', job('FAILED', null, { receipt: { suiteVerdict: { code: 'LIVE_VALIDATION_OFFLINE_INCOMPLETE' } } })), ['FAILED', 'OFFLINE_INCOMPLETE', true]],
+    [verdict('EXECUTION_COMPLETE', job('FAILED', null, { receipt: { code: 'LIVE_VALIDATION_HOSTED_CRITERIA_FAILED', suiteVerdict: { status: 'PASS', code: 'LIVE_VALIDATION_OFFLINE_COMPLETE' } } })), ['FAILED', 'HOSTED_CRITERIA_FAILED', true]],
     [verdict('OFFLINE_COMPLETE', job('REHEARSED'), job('FAILED')), ['FAILED', 'REHEARSAL_FAILED', true]],
     [verdict('OFFLINE_COMPLETE', job('REHEARSED'), job('BLOCKED', 'LIVE_VALIDATION_HOSTED_CLIENT_INCOMPLETE')), ['BLOCKED', 'HOSTED_CLIENT_INCOMPLETE', true]],
     [verdict('HOSTED_REDIS_REQUIRED'), ['BLOCKED', 'HOSTED_REDIS_REQUIRED', true]],

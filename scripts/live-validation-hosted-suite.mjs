@@ -14,7 +14,7 @@ import { connect, createServer } from 'node:net';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { CANCELLED, createRevisionGuard, runChecks, verdictOfChecks } from './live-validation-checks.mjs';
+import { CANCELLED, createRevisionGuard, runChecks, verdictOfChecks, verifyCheckResult } from './live-validation-checks.mjs';
 import { HostedContractError, HOSTED_PLATFORM_CAPS, requireHosted } from './live-validation-hosted-contract.mjs';
 import { hostedCode } from './live-validation-hosted-wire.mjs';
 import { selectSuites, serviceEnvironment, SUITE_DATABASE_NAME, SUITE_MIGRATION_DATABASE_NAME, SUITES } from './live-validation-suites.mjs';
@@ -70,8 +70,10 @@ export function projectSuiteReceipt(value) {
       ...(Array.isArray(check?.covers) ? { covers: check.covers.map(item => word(item, /^[a-z][a-z0-9-]{0,40}$/u)).filter(Boolean).slice(0, 16) } : {}),
       // In a small container this names the reason: the system ended the command, most likely because memory ran out.
       ...(check?.killedBy === undefined ? {} : { killedBy: word(check.killedBy, /^SIG[A-Z0-9]{2,8}$/u) }),
+      ...(check?.cancelled === undefined || check.cancelled === false ? {} : { cancelled: true }),
       exitCode: Number.isSafeInteger(check?.exitCode) ? check.exitCode : null, elapsedMs: count(check?.elapsedMs), evidenceSha256: word(check?.evidenceSha256, /^[a-f0-9]{64}$/u),
-      ...(check?.tests ? { tests: Object.fromEntries(['passed', 'failed', 'skipped', 'files'].filter(key => key in check.tests).map(key => [key, count(check.tests[key])])) } : {}) })) };
+      ...(check?.tests === undefined ? {} : { tests: Object.fromEntries(['passed', 'failed', 'skipped', 'files', 'errors']
+        .filter(key => Object.hasOwn(check.tests ?? {}, key)).map(key => [key, count(check.tests[key])])) }) })) };
 }
 
 /**
@@ -125,19 +127,28 @@ export function startHostedSuiteClient({ profile, candidateSha, treeSha, directo
 /** The verdict of the trusted controller. It compares with its own catalog, so a check that is missing cannot pass unseen. */
 export function evaluateHostedSuite({ profile, summary }) {
   const { client, identity, finalUsage, usage, boundaries, candidate } = summary;
-  const expected = selectSuites([profile.suite]).checks.map(check => check.id);
-  const verdict = verdictOfChecks(client.checks);
+  const catalog = selectSuites([profile.suite], { platform: 'linux' }).checks;
+  const expected = catalog.map(check => check.id);
   const reported = client.checks.map(check => check.id);
-  const complete = expected.every(id => reported.filter(item => item === id).length === 1);
+  // The candidate cannot omit required counters or make a mandatory check optional.
+  const checks = client.checks.map(({ optional, ...result }) => {
+    const definition = catalog.find(check => check.id === result.id);
+    if (!definition || reported.indexOf(result.id) !== reported.lastIndexOf(result.id)) {
+      return { ...result, status: 'BLOCKED', code: 'LIVE_VALIDATION_CHECK_EVIDENCE_INVALID' };
+    }
+    return verifyCheckResult(definition.optional ? { ...result, optional: true } : result, definition.tests);
+  });
+  const missing = expected.filter(id => !reported.includes(id));
+  const verdict = verdictOfChecks([...checks, ...missing.map(id => ({ id, status: 'NOT_RUN' }))]);
   const met = (passed, facts = {}) => ({ status: passed ? 'PASS' : 'FAIL', ...facts });
   const criteria = {
-    checks: met(verdict.status === 'PASS' && complete, { verdict: verdict.status, ...verdict.checks, missing: expected.filter(id => !reported.includes(id)) }),
+    checks: met(verdict.status === 'PASS', { verdict: verdict.status, ...verdict.checks, missing }),
     'candidate-identity': met(client.unchanged === true && client.commitSha === summary.commitSha && client.treeSha === identity.candidate.treeSha && candidate?.exited === null),
     'no-provider': met(finalUsage?.requests === 0 && finalUsage.committedMicroUsd === 0 && usage?.submissions === 0 && Object.keys(usage.refusals ?? {}).length === 0),
     entrance: met(boundaries?.beforeAdmission === 401 && boundaries.unknownCredential === 401 && boundaries.unlistedRoute === 404)
   };
   const failed = Object.keys(criteria).filter(id => criteria[id].status !== 'PASS');
-  return { criteria, status: failed.length ? 'FAILED' : 'PASS', code: failed.length ? 'LIVE_VALIDATION_HOSTED_CRITERIA_FAILED' : 'LIVE_VALIDATION_HOSTED_CRITERIA_MET',
+  return { client: { ...client, checks }, criteria, status: failed.length ? 'FAILED' : 'PASS', code: failed.length ? 'LIVE_VALIDATION_HOSTED_CRITERIA_FAILED' : 'LIVE_VALIDATION_HOSTED_CRITERIA_MET',
     suiteVerdict: { status: verdict.status, code: verdict.code }, ...(failed.length ? { failedCriteria: failed } : {}) };
 }
 

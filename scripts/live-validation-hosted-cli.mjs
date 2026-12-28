@@ -246,7 +246,10 @@ export function verdictOfHosted(code, executions) {
   const having = status => executions.find(job => job.status === status);
   const failed = having('FAILED');
   if (failed) {
-    return { status: 'FAILED', code: failed.receipt.suiteVerdict?.code ?? (failed.mode === 'paid' ? 'LIVE_VALIDATION_EXECUTION_FAILED' : 'LIVE_VALIDATION_REHEARSAL_FAILED') };
+    const suite = failed.receipt.suiteVerdict;
+    // A different mandatory criterion can fail after every command passed.
+    const code = suite?.status === 'PASS' ? failed.receipt.code : suite?.code;
+    return { status: 'FAILED', code: code ?? (failed.mode === 'paid' ? 'LIVE_VALIDATION_EXECUTION_FAILED' : 'LIVE_VALIDATION_REHEARSAL_FAILED') };
   }
   if (!FINISHED.includes(code) || having('BLOCKED')) return { status: 'BLOCKED', code: FINISHED.includes(code) ? having('BLOCKED').code : code };
   return { status: ['REVIEW_REQUIRED', 'PASS_WITH_REPORTED_INCOMPLETE'].find(having) ?? 'PASS', code };

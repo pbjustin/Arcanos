@@ -11,6 +11,7 @@ import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { stripVTControlCharacters } from 'node:util';
 
 const SAFE_CODE = /^LIVE_VALIDATION_[A-Z0-9_]+$/u;
 export const PROCESS_TREE_STOP_FAILED = 'LIVE_VALIDATION_PROCESS_TREE_STOP_FAILED';
@@ -161,23 +162,73 @@ export function createRevisionGuard({ directory, commitSha, readState = readRevi
   });
 }
 
-/** Read how many tests a command really ran. Nothing but numbers leaves the output. */
+const counter = value => Number.isSafeInteger(value) && value >= 0;
+const invalidCounts = () => ({ passed: null, failed: null, skipped: null });
+
+/** Read the one runner summary, without turning missing or malformed counters into successful zeros. */
 export function readTestCounts(kind, { output = '', reportFile } = {}) {
-  const sum = pattern => [...output.matchAll(pattern)].reduce((total, match) => total + Number(match[1]), 0);
   if (kind === 'jest') {
     try {
-      const report = JSON.parse(readFileSync(reportFile, 'utf8'));
-      return { passed: report.numPassedTests, failed: report.numFailedTests + report.numRuntimeErrorTestSuites,
-        skipped: report.numPendingTests + report.numTodoTests, files: report.numTotalTestSuites };
+      const r = JSON.parse(readFileSync(reportFile, 'utf8'));
+      if (![r.numPassedTests, r.numFailedTests, r.numRuntimeErrorTestSuites, r.numPendingTests, r.numTodoTests, r.numTotalTestSuites].every(counter)) return invalidCounts();
+      const counts = { passed: r.numPassedTests, failed: r.numFailedTests + r.numRuntimeErrorTestSuites,
+        skipped: r.numPendingTests + r.numTodoTests, files: r.numTotalTestSuites };
+      // Still report the observed failures when a suite could not start and its totals are incomplete.
+      if (counts.failed) return counts;
+      if (r.success !== true || r.wasInterrupted || r.numFailedTestSuites !== 0 || ![r.numPassedTestSuites, r.numPendingTestSuites, r.numTotalTests].every(counter)
+        || r.numPassedTestSuites + r.numPendingTestSuites !== counts.files || r.numPassedTestSuites < 1
+        || r.numTotalTests !== counts.passed + counts.skipped) return invalidCounts();
+      return counts;
     } catch { return { passed: 0, failed: 0, skipped: 0 }; }
   }
-  if (kind === 'node') return { passed: sum(/^[^\w\s] pass (\d+)$/gmu), failed: sum(/^[^\w\s] fail (\d+)$/gmu), skipped: sum(/^[^\w\s] (?:skipped|todo) (\d+)$/gmu) };
+  const text = stripVTControlCharacters(output);
+  const fields = {};
+  const record = (key, value) => {
+    if (Object.hasOwn(fields, key) || !/^\d+$/u.test(value) || !counter(Number(value))) return false;
+    fields[key] = Number(value);
+    return true;
+  };
+  if (kind === 'node') {
+    for (const [, key, value] of text.matchAll(/^[ℹ#] (tests|suites|pass|fail|skipped|todo|cancelled|errors?)\b(.*)$/gmu)) {
+      if (!record(key, value.trim())) return invalidCounts();
+    }
+    const { pass, fail, skipped, todo, tests, cancelled } = fields;
+    if (![pass, fail, skipped, todo].every(counter)) return invalidCounts();
+    const failed = fail + (cancelled ?? 0) + (fields.errors ?? 0) + (fields.error ?? 0);
+    if (!failed && (!counter(cancelled) || tests !== pass + skipped + todo)) return invalidCounts();
+    return { passed: pass, failed, skipped: skipped + todo };
+  }
   if (kind === 'pytest') {
-    const summary = output.split(/\r?\n/u).findLast(line => /\d+ (?:passed|failed|skipped|errors?)\b.* in \d/u.test(line)) ?? '';
-    const count = word => Number(new RegExp(`(\\d+) ${word}`, 'u').exec(summary)?.[1] ?? 0);
-    return { passed: count('passed'), failed: count('failed') + count('error'), skipped: count('skipped') };
+    // pytest omits zero-valued fields. Parse whole comma-delimited entries, never a numeric suffix.
+    const summaries = text.split(/\r?\n/u).filter(line => /\b(?:passed|failed|skipped|errors?|no tests ran)\b.* in \d/u.test(line));
+    if (summaries.length !== 1) return invalidCounts();
+    const summary = /^(?:=+\s*)?([^=]+?) in \d+(?:\.\d+)?s(?: \(\d+:\d+:\d+\))?(?:\s*=+)?\s*$/u.exec(summaries[0])?.[1];
+    if (!summary) return invalidCounts();
+    if (summary === 'no tests ran') return { passed: 0, failed: 0, skipped: 0 };
+    for (const entry of summary.split(/,\s*/u)) {
+      const match = /^(\d+) (passed|failed|skipped|errors?|warnings?|xfailed|xpassed|deselected|rerun)$/u.exec(entry);
+      if (!match || !record(match[2], match[1])) return invalidCounts();
+    }
+    return { passed: fields.passed ?? 0, failed: (fields.failed ?? 0) + (fields.error ?? 0) + (fields.errors ?? 0),
+      skipped: (fields.skipped ?? 0) + (fields.xfailed ?? 0) };
   }
   return undefined;
+}
+
+/** The local runner and the controller each check the evidence before accepting a command. */
+export function verifyCheckResult(result, kind) {
+  if (result.status !== 'PASS') return result;
+  const invalid = () => ({ ...result, status: 'BLOCKED', code: 'LIVE_VALIDATION_CHECK_EVIDENCE_INVALID' });
+  if (result.cancelled) return { ...result, status: 'CANCELLED', code: CANCELLED };
+  if (result.killedBy !== undefined || (Number.isInteger(result.exitCode) && result.exitCode !== 0)) return { ...result, status: 'FAILED' };
+  if (result.exitCode !== 0 || result.code !== undefined) return invalid();
+  const { tests } = result;
+  if (!kind && tests === undefined) return result;
+  if (!tests || ![tests.passed, tests.failed, tests.skipped].every(counter)
+    || (tests.errors !== undefined && !counter(tests.errors))
+    || ((kind === 'jest' || tests.files !== undefined) && (!counter(tests.files) || tests.files === 0))) return invalid();
+  if (tests.failed || tests.errors) return { ...result, status: 'FAILED', code: 'LIVE_VALIDATION_CHECK_TESTS_FAILED' };
+  return tests.passed ? result : { ...result, status: 'BLOCKED', code: 'LIVE_VALIDATION_CHECK_RAN_NO_TESTS' };
 }
 
 /** Why a check does not run here at all, or nothing. */
@@ -232,8 +283,8 @@ export async function runChecks({ checks, candidate, root, commitSha, environmen
         requireCheck(observation?.revision === commitSha && observation.evidenceMode === 'provider-free'
           && ['passed', 'failed', 'incomplete'].includes(acceptance), 'LIVE_VALIDATION_EVALUATION_EVIDENCE_INVALID');
         if (result.status === 'PASS' && (acceptance === 'failed' || observation.runner?.status !== 'completed'
-          || observation.runner.selectedTests < 1 || observation.runner.observedTests !== observation.runner.selectedTests
-          || observation.runner.failedTests !== 0)) result.status = 'BLOCKED';
+          || !counter(observation.runner.selectedTests) || observation.runner.selectedTests < 1 || observation.runner.observedTests !== observation.runner.selectedTests
+          || observation.runner.failedTests !== 0 || (observation.runner.errors !== undefined && (!Array.isArray(observation.runner.errors) || observation.runner.errors.length)))) result.status = 'BLOCKED';
         result.evaluation = { acceptance, scope: 'SYNTHETIC_BACKEND_EVALUATION',
           selectedTests: Number.isSafeInteger(observation.runner?.selectedTests) ? observation.runner.selectedTests : null,
           observedTests: Number.isSafeInteger(observation.runner?.observedTests) ? observation.runner.observedTests : null,
@@ -241,12 +292,10 @@ export async function runChecks({ checks, candidate, root, commitSha, environmen
       }
       if (check.tests && !result.cancelled) {
         result.tests = readTestCounts(check.tests, { output, reportFile });
-        // A command that ran nothing proves nothing, whatever its exit code says.
-        if (result.status === 'PASS' && !(result.tests.passed > 0)) Object.assign(result, { status: 'BLOCKED', code: 'LIVE_VALIDATION_CHECK_RAN_NO_TESTS' });
       }
       // Evidence that was produced while the candidate changed belongs to no revision that anybody selected.
       if (guard && !guard.unchanged()) Object.assign(result, { status: 'INVALIDATED', code: CANDIDATE_CHANGED });
-      results.push({ ...labels, ...result });
+      results.push({ ...labels, ...verifyCheckResult(result, check.tests) });
     } catch (error) {
       results.push({ ...labels, status: 'BLOCKED', code: checkCode(error) });
     } finally {
@@ -265,7 +314,9 @@ export async function runChecks({ checks, candidate, root, commitSha, environmen
 export function summarizeChecks(checks) {
   const count = { passed: 0, failed: 0, blocked: 0, cancelled: 0, notRun: 0 };
   const optionalNotRun = [];
-  for (const { id, status, code, optional } of checks) {
+  for (const check of checks) {
+    // Internal steps such as resource cleanup have no process exit code.
+    const { id, status, code, optional } = 'exitCode' in check || 'tests' in check ? verifyCheckResult(check) : check;
     if (status === 'PASS') count.passed += 1;
     else if (status === 'FAILED') count.failed += 1;
     else if (status === 'CANCELLED' || code === CANCELLED) count.cancelled += 1;

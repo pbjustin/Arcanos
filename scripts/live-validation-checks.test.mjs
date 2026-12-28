@@ -168,3 +168,73 @@ test('test counts come from what each runner prints', t => {
   assert.deepEqual(readTestCounts('pytest', { output: 'collected 9 items\n\n=== 1 failed, 6 passed, 2 skipped, 1 warning in 0.42s ===\n' }), { passed: 6, failed: 1, skipped: 2 });
   assert.deepEqual(readTestCounts('pytest', { output: 'no tests ran in 0.01s' }), { passed: 0, failed: 0, skipped: 0 });
 });
+
+test('successful processes cannot overrule failed tests or execution errors', async () => {
+  const node = 'ℹ tests 2\nℹ suites 0\nℹ pass 1\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\n';
+  const jest = { numPassedTests: 1, numFailedTests: 0, numRuntimeErrorTestSuites: 1, numPendingTests: 0, numTodoTests: 0,
+    numTotalTestSuites: 2, numFailedTestSuites: 1, numPassedTestSuites: 1, numPendingTestSuites: 0, numTotalTests: 1, success: false };
+  for (const [tests, output] of [['node', node], ['node', node.replace('fail 1\nℹ cancelled 0', 'fail 0\nℹ cancelled 1')],
+    ['pytest', '1 passed, 1 error in 0.25s'], ['pytest', '1 failed, 2 passed in 0.10s'], ['jest', jest]]) {
+    const script = tests === 'jest'
+      ? "require('node:fs').writeFileSync(process.argv.find(arg => arg.startsWith('--outputFile=')).slice(13), " + JSON.stringify(JSON.stringify(output)) + ')'
+      : 'console.log(' + JSON.stringify(output) + ')';
+    const results = await runChecks({ checks: [check(tests, { tests, args: ['-e', script, '--'] })],
+      candidate: process.cwd(), environment: process.env });
+    assert.deepEqual([results[0].exitCode, results[0].status, verdictOfChecks(results).status], [0, 'FAILED', 'FAILED'], tests);
+    assert.ok(results[0].tests.failed > 0);
+    assert.equal(verdictOfChecks([{ ...results[0], status: 'PASS', code: undefined }]).status, 'FAILED', 'aggregate rechecks counters');
+  }
+});
+
+test('only valid, consistent runner summaries and a successful exit establish a pass', async () => {
+  const node = '# tests 3\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 1\n# todo 0\n';
+  const jest = { numPassedTests: 2, numFailedTests: 0, numRuntimeErrorTestSuites: 0, numPendingTests: 1, numTodoTests: 0,
+    numTotalTestSuites: 1, numFailedTestSuites: 0, numPassedTestSuites: 1, numPendingTestSuites: 0, numTotalTests: 3, success: true };
+  async function outcome(tests, evidence, overrides = {}) {
+    const [result] = await runChecks({ checks: [check('summary', { tests })], candidate: process.cwd(), environment: process.env,
+      run: async (_exe, args) => {
+        const file = args.find(arg => arg.startsWith('--outputFile='));
+        if (file && evidence) writeFileSync(file.slice('--outputFile='.length), JSON.stringify(evidence));
+        return { status: 'PASS', exitCode: 0, output: typeof evidence === 'string' ? evidence : '', ...overrides };
+      } });
+    assert.equal('output' in result, false);
+    assert.equal(verdictOfChecks([result]).status, result.status);
+    return result.status;
+  }
+  for (const [tests, evidence] of [['node', node], ['jest', jest], ['pytest', '=== 2 passed, 1 skipped, 1 warning in 0.20s ==='], [undefined, 'built']]) {
+    assert.equal(await outcome(tests, evidence), 'PASS', tests);
+    for (const processResult of [{ exitCode: 1 }, { exitCode: null }, { killedBy: 'SIGKILL' }, { cancelled: true }]) {
+      assert.notEqual(await outcome(tests, evidence, processResult), 'PASS');
+    }
+  }
+  for (const bad of ['', '# pass 1', node.replace('# fail 0\n', ''), node.replace('fail 0', 'fail -1'),
+    node.replace('skipped 1', 'skipped 1.5'), node.replace('tests 3', 'tests 4'), node + '# fail 0', node.replace('pass 2', 'pass 9007199254740992')]) {
+    assert.notEqual(await outcome('node', bad), 'PASS', bad);
+  }
+  for (const bad of ['', 'no tests ran in 0.01s', '-1 passed', '1.5 passed', '2 passed, -1 failed', '2 passed, NaN errors',
+    '2 passed, 1.5 skipped', '2 passed, 0 failed, 1 failed', '1 failed in 0.1s\n2 passed', '2 passed in 0.2s, 1 failed', '9007199254740992 passed']) {
+    assert.notEqual(await outcome('pytest', bad + ' in 0.25s'), 'PASS', bad);
+  }
+  for (const change of [{ numPassedTests: '2' }, { numFailedTests: null }, { numRuntimeErrorTestSuites: undefined },
+    { numFailedTests: -1, numRuntimeErrorTestSuites: 1 }, { numPendingTests: -1, numTodoTests: 1 }, { numPendingTests: 0.5 },
+    { numTotalTestSuites: 0 }, { numTotalTests: 1 }, { numFailedTestSuites: 1 }, { success: false }, { wasInterrupted: true }]) {
+    assert.notEqual(await outcome('jest', { ...jest, ...change }), 'PASS', JSON.stringify(change));
+  }
+  assert.notEqual(await outcome('jest'), 'PASS');
+  assert.equal(verdictOfChecks([{ status: 'PASS', tests: { passed: 1, failed: 0, skipped: 0 } }]).status, 'BLOCKED', 'missing exit evidence');
+});
+
+test('backend evaluation counts must be integers and execution errors cannot be hidden by completed status', async () => {
+  const evaluate = async changes => {
+    const observation = { revision: 'pinned', evidenceMode: 'provider-free', acceptance: 'incomplete',
+      runner: { status: 'completed', selectedTests: 1, observedTests: 1, failedTests: 0, errors: [], ...changes } };
+    const results = await runChecks({ checks: [check('backend', { evidence: 'backend-evaluation' })], candidate: process.cwd(),
+      commitSha: 'pinned', environment: process.env, run: async () => ({ status: 'PASS', exitCode: 0, observation }) });
+    return verdictOfChecks(results).status;
+  };
+  assert.equal(await evaluate({}), 'PASS');
+  for (const changes of [{ selectedTests: undefined, observedTests: undefined }, { selectedTests: '1', observedTests: '1' },
+    { selectedTests: 1.5, observedTests: 1.5 }, { errors: ['runner error'] }, { errors: false }, { failedTests: 1 }]) {
+    assert.equal(await evaluate(changes), 'BLOCKED');
+  }
+});

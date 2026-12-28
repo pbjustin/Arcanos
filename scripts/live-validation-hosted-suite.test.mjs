@@ -56,6 +56,34 @@ test('the verdict needs every check of the catalog, the exact commit, and a run 
   for (const [criterion, change] of cases) assert.deepEqual(judge(change), ['FAILED', [criterion]], String(change));
 });
 
+test('the controller verifies process and test evidence against its own catalog, even for a declared PASS', () => {
+  const profile = defineHostedProfile(definitionOf('startup-fast'));
+  const checks = selectSuites([profile.suite]).checks;
+  const commitSha = 'a'.repeat(40);
+  const evaluate = (id, change, project = true) => {
+    const receipt = { commitSha, treeSha: TREE_SHA, unchanged: true, platform: 'linux', checks: passed(checks).map((row, index) => ({
+      ...row, tests: { passed: 1, failed: 0, skipped: 0, ...(checks[index].tests === 'jest' ? { files: 1 } : {}) },
+      ...(row.id === id ? change : {}) })) };
+    return evaluateHostedSuite({ profile, summary: { commitSha, identity: { candidate: { treeSha: TREE_SHA } },
+      client: project ? projectSuiteReceipt(receipt) : receipt, candidate: { exited: null }, usage: { submissions: 0 },
+      finalUsage: { requests: 0, committedMicroUsd: 0 }, boundaries: { beforeAdmission: 401, unknownCredential: 401, unlistedRoute: 404 } } });
+  };
+  assert.equal(evaluate().status, 'PASS');
+  for (const { id, tests } of checks) {
+    const valid = { passed: 1, failed: 0, skipped: 0, ...(tests === 'jest' ? { files: 1 } : {}) };
+    for (const change of [{ exitCode: 1 }, { exitCode: undefined }, { killedBy: 'SIGTERM' }, { cancelled: true }, { status: 'NOT_RUN', optional: true },
+      { tests: undefined }, { tests: null }, { tests: 'invalid' }, { tests: { passed: 1 } }, ...(tests === 'jest' ? [{ tests: { passed: 1, failed: 0, skipped: 0 } }] : []),
+      ...[{ passed: 0 }, { failed: 1 }, { errors: 1 }, { failed: -1 }, { passed: '1' }, { skipped: 0.5 }, { files: 0 }].map(counts => ({ tests: { ...valid, ...counts } }))]) {
+      for (const project of [false, true]) {
+        const result = evaluate(id, change, project);
+        assert.equal(result.status, 'FAILED', id + JSON.stringify(change));
+        assert.notEqual(result.suiteVerdict.status, 'PASS');
+        assert.deepEqual(result.failedCriteria, ['checks']);
+      }
+    }
+  }
+});
+
 /** A repository whose scripts have the names that the suite `docs` runs. */
 function candidate(t, scripts = {}) {
   const command = text => `node -e "${text}" --`; // The catalog appends options of its own.

@@ -207,7 +207,12 @@ give the same result.
 | `CANCELLED` | The run was stopped | 1 |
 | `INCOMPLETE` | Something mandatory did not run, for example because a service was not available | 1 |
 
-A check that ran no test counts as `BLOCKED`, whatever its exit code says. A check that
+Test commands need a zero exit and consistent runner counts. A failed test or
+execution error fails the check even with a zero exit. Missing, malformed or
+contradictory counts and a run with no passing tests cannot establish success.
+The hosted controller checks the receipt against its own suite catalog. Build,
+lint and other commands without test counters still use their process result.
+A test command that ran no test counts as `BLOCKED`, whatever its exit code says. A check that
 needs another operating system is optional. If it did not run, the report names it with
 the reason, and the result does not cover it. Windows behavior is therefore never
 reported as tested on Linux, or the other way round.

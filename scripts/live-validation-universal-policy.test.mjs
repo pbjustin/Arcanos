@@ -211,7 +211,7 @@ test('a module that somebody names brings its own tests, and shared checks never
     assert.deepEqual([shared.scope, shared.status, shared.tests.passed], ['SHARED_CHECKS_ONLY', 'NOT_COVERED', 0]);
     assert.match(shared.note, new RegExp('--suite ' + module, 'u'));
     const [covered] = moduleCoverage([module], [{ id: 'backend-evaluation', status: 'PASS' },
-      { id: 'own', status: 'PASS', covers: [module], tests: { passed: 12, failed: 0, skipped: 1 } }]);
+      { id: 'own', status: 'PASS', exitCode: 0, covers: [module], tests: { passed: 12, failed: 0, skipped: 1 } }]);
     assert.deepEqual([covered.scope, covered.status, covered.checks, covered.tests], ['DEDICATED_TESTS', 'PASS', ['own'], { passed: 12, failed: 0, skipped: 1 }]);
     const [failed] = moduleCoverage([module], [{ id: 'own', status: 'FAILED', covers: [module], tests: { passed: 12, failed: 1, skipped: 0 } }]);
     assert.equal(failed.status, 'FAILED');

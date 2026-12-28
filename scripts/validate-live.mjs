@@ -713,7 +713,8 @@ function reserveReport(directory) {
 
 const ceilingText = ({ maxSpendMicroUsd, maxRequests, maxWorkflows }) =>
   `${maxSpendMicroUsd} microUSD, ${maxRequests} provider requests, ${maxWorkflows} workflows`;
-const testText = tests => tests ? `, ${tests.passed} tests passed, ${tests.failed} failed, ${tests.skipped} skipped` : '';
+const testText = tests => !tests ? '' : tests.passed === null ? ', invalid test counters'
+  : `, ${tests.passed} tests passed, ${tests.failed} failed, ${tests.skipped} skipped`;
 /** What was run and what it may be used for, before any detail. */
 function reportSummary(report) {
   const { snapshot, spending, futurePaidRun, services, coverage, parity } = report;
