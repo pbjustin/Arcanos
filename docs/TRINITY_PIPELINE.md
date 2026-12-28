@@ -296,26 +296,29 @@ Fresh authenticated acceptance remains necessary after an approved deployment.
 
 ## Short answers and requested wording
 
-The mid layer (`src/services/midLayerTranslator.ts`) changes the tone of an answer
-and removes system text. The content itself stays complete:
+The mid layer (`src/services/midLayerTranslator.ts`) removes system text and
+adjusts tone. It treats introductory wording conservatively.
 
-- Paragraphs, headings and list items stay on their own lines.
-- A lead such as `Here is your plan:` is removed only if it consists of plain
-  lowercase words. A name or a recommendation before the colon stays.
-- Only the reply to a message that is nothing but a greeting is shortened. A
-  question after "Hi" gets the whole answer.
+- A removable lead such as `Here is your plan:` names a recognized format
+  and ends on the same line. A name, a recommendation or an ambiguous lead
+  stays, even in lowercase. Core keeps attribution to supplied evidence.
+- Paragraphs, list indentation, Markdown line breaks and fenced code retain
+  their spacing. Only a bare greeting triggers shortening. A request as short
+  as `Hi, summarize?` gets a full answer.
 
-Both honesty passes read words such as `check`, `confirm` or `update` as a possible
-claim. If the user asks for a name or a short text, these base forms are requested
-wording instead. `Fern Check: Time to give Fern some water.` is delivered as it is.
-This applies only to a sentence that asserts nothing. A result, a state, a past
-event, an own action, stored data and an outside or technical subject keep the
-normal checks, so `Soil Check: passed.` and `I will check the soil.` are still
-removed. Completed verbs such as `checked` are never exempt. All other requests,
-Gaming evidence and the Tutor policy keep their rules.
+Both honesty passes distinguish requested titles and instructions from reports.
+A short wording request can disambiguate `check`, `confirm` or `update` only
+when the whole review unit fits a title or an instruction. For example,
+`Fern Check: Time to give Fern some water.` is an instruction. A conditional
+instruction must also have an instructional conclusion. Ambiguous wording
+keeps the ordinary checks, so some unfamiliar paraphrases may be withheld.
 
-An offer to write more text, such as `Want me to write the message too?`, claims no
-stored data either. An offer that names an account, a file or a database does.
+The original text goes to the external-state, action and evidence checks.
+`Order Check: your order ships today.` and `Payment Check: you owe $700.`
+still require evidence. A title cannot support a separate assertion. A short
+offer such as `Want me to write the message too?` can propose more wording.
+An additional storage action keeps its own review. Gaming evidence and the
+Tutor instructional policy retain their separate rules.
 
 ## Tutor caveat admission after PR #1511
 

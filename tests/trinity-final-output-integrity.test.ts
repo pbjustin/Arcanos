@@ -556,6 +556,15 @@ describe('Trinity caller-declared final JSON integrity at actual provider extrac
     expect(result.result).not.toContain('I saved both names');
   });
 
+  it.each(['direct', 'explained'] as const)('distinguishes a requested instruction from an assertion in %s mode', async mode => {
+    const instruction = 'Garden Check: please water Clover today.';
+    finalText = instruction + '\n\nPayment Check: you owe $700.';
+    const result = await run(mode, null, 'Write a one-sentence reminder for my garden.');
+    expect(result.result).toContain(instruction);
+    expect(result.result).not.toContain('you owe');
+    expect(responsesCreate).toHaveBeenCalledTimes(mode === 'direct' ? 1 : 4);
+  });
+
   it.each(['direct', 'explained'] as const)('enforces the %s word limit after denying an unsupported persistence claim', async mode => {
     finalText = 'The data is stored.';
     const result = await run(mode, null, 'Return a code example.', undefined, 5);

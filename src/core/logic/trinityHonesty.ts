@@ -980,14 +980,15 @@ function createToolEvidenceReview(flags: TrinityCapabilityFlags, tags: TrinityEv
   };
 }
 
+const ASSERTED_STATUS = /\b(?:healthy|unhealthy|ready|running|success|successful|succeeded|failed|passed|executed|deployed|complete|completed|available|connected|authenticated)\b/iu;
+
 function isRequestedLiteralToken(text: string, userPrompt: string): boolean {
   const token = text.trim();
   if (token.length > 160 || !/^[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)+$/u.test(token)) return false;
   if (!token.split(/[-_]/u).some(component => /^(?:MARKER|TEST|EXAMPLE|TOKEN|SENTINEL)\d*$/u.test(component))) return false;
   const inspection = token.replace(/[-_]/gu, ' ');
   if (LIVE_VERIFICATION_PATTERN.test(inspection) || BACKEND_ACTION_PATTERN.test(inspection)
-    || CURRENT_EXTERNAL_FACT_VERB_PATTERN.test(inspection)
-    || /\b(?:healthy|unhealthy|ready|running|success|successful|succeeded|failed|passed|executed|deployed|complete|completed|available|connected|authenticated)\b/iu.test(inspection)) return false;
+    || CURRENT_EXTERNAL_FACT_VERB_PATTERN.test(inspection) || ASSERTED_STATUS.test(inspection)) return false;
   // A formatting contract may request an exact final line without asserting
   // its contents as verified state. Mere mentions, histories, conditions and
   // factual status requests cannot grant this narrow literal exception.
@@ -1717,43 +1718,78 @@ function impliesFirstPersonSaveClaim(text: string): boolean {
   });
 }
 
-// A request for a name or a short everyday text. Base forms such as "check"
-// are then requested wording: "Fern Check: time to water Fern."
+// A wording request establishes intent only. Each answer unit still needs review.
+const WORDING_NOUN = String.raw`(?:nick)?names?|titles?|labels?|slogans?|mottos?|taglines?|headlines?|captions?|hashtags?|reminders?|messages?|sentences?|texts?|notes?|e-?mails?|letters?|posts?|greetings?|invitations?|cards?|poems?|rhymes?|stor(?:y|ies)|wording`;
 const WORDING_REQUEST = new RegExp(String.raw`\b(?:rewrite|rephrase|reword|shorten) (?:it|this|that|them)\b`
   + String.raw`|\bmake (?:it|this|that|them) (?:\w+ ){0,2}(?:short|long|fun|friend|nice|simpl|warm|cute|clear|rhyme|sound|formal|casual|polite|play|catch)`
   + String.raw`|\b(?:suggest|propose|brainstorm|invent|find|pick|choose|give|write|draft|compose|create|make|turn|put|use|rewrite|rephrase|reword|shorten|need|want|what (?:should|could|would|can)|what(?:['’]s| is| are) (?:an?|some))\b[^.!?\n]{0,160}`
-  + String.raw`\b(?:(?:nick)?names?|call|titles?|labels?|slogans?|mottos?|taglines?|headlines?|captions?|hashtags?|reminders?|messages?|sentences?|texts?|notes?|e-?mails?|letters?|posts?|greetings?|invitations?|cards?|poems?|rhymes?|stor(?:y|ies)|wording)\b`, 'iu');
+  + String.raw`\b(?:${WORDING_NOUN}|call)\b`, 'iu');
+const WRITING_OFFER = new RegExp(
+  String.raw`^(?:(?:(?:do|would) you )?(?:want|like) me to|(?:should|shall|can|could|may) I|if you(?:['’]d)? (?:want|like|prefer|wish),? I can)(?: also)? write `
+  + String.raw`(?=(?:an?|the|your) (?:(?:${WORDING_NOUN}|full|(?:short|long)(?:er)?) )?(?:${WORDING_NOUN}|version)(?: too| as well)?[.!?]?$)`, 'iu');
 const TECHNICAL_SUBJECT = /\b(?:code|commits?|pull requests?|builds?|tests?|types?|servers?|systems?|software|packages?|dependenc(?:y|ies)|licen[cs]es?|config\w*|logs?|backups?|patch(?:es)?|versions?|bugs?|incidents?|security|compliance|facts?|prices?|weather)\b/iu;
-// A clause that asks for a state, or "it's time", asserts nothing by itself.
-const WORDING_CONDITION = /\bit(?:['’]s| is) (?=time\b)|\b(?:if|whether|when|until|unless|(?:make|be) sure)\b[^,.;:!?]*/giu;
-// Anything else that asserts an own action, a state, a past event or a result.
-const WORDING_ASSERTION = new RegExp([
-  String.raw`\b(?:i|we|me to|let me|arcanos|the assistant)\b|\b(?:my|our) (?:\w+ ){0,2}(?:check|update)\b`,
-  String.raw`\b(?:is|are|was|were|been|has|have|had|says?|shows?|looks|seems|appears|works|runs|remains|went|came|got|took|made|sent|paid|ran|did|found|set (?:for|to))\b|\b(?:it|that|there|this|everything|all)['’]s\b`,
-  String.raw`(?<!\b(?:keep|get|stay) [^.;:!?]{0,30})\b(?!(?:need|feed|seed|weed|bed|red)\b)\p{L}{2,}ed\b`,
-  String.raw`\b(?:pass(?:es)?|fail(?:s|ures?)?|succe(?:ss\w*|eds?)|complete|results?|no (?:issues?|problems?|errors?)|all (?:good|clear|set|fine))\b`,
-  String.raw`[:–—-]\s*(?:ok(?:ay)?|good|fine|clear|done|dry|wet|moist|healthy|active|ready|empty|full|low|high|valid|correct|true|false|safe|normal|stable|online|offline)\s*[.!]*$`,
-  String.raw`[✓✔✅☑]|\d\s*(?:\/|of|out of)\s*\d|\d\s?%`
-].join('|'), 'iu');
+// Only positive, fully consumed forms identify a requested title or instruction.
+// A colon, a question, or a conditional prefix alone is never enough.
+const WORDING_TRIGGER = /\b(?:check|confirm|update)\b/iu;
+const WORDING_TITLE = /^(?:The )?\p{Lu}[\p{L}-]+ (?:Check(?:-In)?|Update)$/u;
+const PERSONAL_RESULT = /^(?:your (?:[\p{L}-]+ ){1,3}(?:(?:was|were|has been|have been) \p{L}+ed\b|\p{L}+s (?:in|at|on|by|today|tomorrow|now)\b)|you \p{L}+ \p{Sc}\d)/iu;
+const WORDING_OBJECT = String.raw`(?:\p{Lu}\p{L}+(?:['’]s \p{Ll}+)?|(?:the|your) \p{Ll}+|it|them)`;
+const WORDING_LEAD = String.raw`(?:[Pp]lease |(?:(?:[Ii]t['’]s )?[Tt]ime|[Rr]emember|[Dd]on['’]t forget) to )`;
+const WORDING_COMMAND = new RegExp(
+  String.raw`^(?:${WORDING_LEAD}(?!update\b)\p{Ll}+ ${WORDING_OBJECT}|${WORDING_LEAD}?(?:`
+  // Bare "Check X" can be a reported result. Require an explicit object frame.
+  + String.raw`[Cc]heck (?:on ${WORDING_OBJECT}|\p{Lu}\p{L}+['’]s \p{Ll}+|(?:the|your) \p{Ll}+)`
+  + String.raw`|[Ww]ater ${WORDING_OBJECT}|[Gg]ive ${WORDING_OBJECT} (?:some|an?) \p{Ll}+`
+  + String.raw`|[Kk]eep ${WORDING_OBJECT} \p{Ll}+ed|[Mm]ake sure ${WORDING_OBJECT} (?:has|gets) (?:some|enough) \p{Ll}+`
+  + String.raw`|[Cc]onfirm(?: your \p{Ll}+)? by \p{Lu}\p{Ll}+|[Uu]pdate your (?:\p{Ll}+ )?list))(?: today| now)?$`, 'u');
 
-/** Mask base forms only while the user asks for wording, and only in a sentence
- * that asserts nothing. Stored data and outside or technical subjects keep
- * their review, as does every completed verb. Such a request is short: a long
- * prompt brings material of its own. */
-function createWordingMask(request: string): (text: string) => string {
-  const outside = (text: string) => EXTERNAL_STATE_CONTEXT_PATTERN.test(text) || LIVE_RUNTIME_STATE_PATTERN.test(text)
+function outsideWordingScope(text: string): boolean {
+  return EXTERNAL_STATE_CONTEXT_PATTERN.test(text) || LIVE_RUNTIME_STATE_PATTERN.test(text)
     || BACKEND_ACTION_CONTEXT_PATTERN.test(text) || TUTOR_NONLOCAL_CONTEXT.test(text) || TECHNICAL_SUBJECT.test(text);
-  if (request.length > 2_000 || !WORDING_REQUEST.test(request) || outside(request)) return text => text;
-  return text => {
-    const masked = text.replace(/\b(?:check|verify|confirm|look up|update|store|write|insert)\b/giu, 'use');
-    return masked === text || WORDING_ASSERTION.test(text.replace(WORDING_CONDITION, '')) || outside(text)
-      || PERSISTENCE_SAVE_CONTEXT_PATTERN.test(text) ? text : masked;
-  };
+}
+
+function requestsWording(request: string): boolean {
+  return request.length <= 2_000 && WORDING_REQUEST.test(request) && !outsideWordingScope(request);
+}
+
+function isWordingTitle(text: string): boolean {
+  // Capitalization alone does not disambiguate a negative or a completed result.
+  if (ASSERTED_STATUS.test(text) || CURRENT_EXTERNAL_FACT_VERB_PATTERN.test(text)
+    || /\b(?:no|not|\p{L}{2,}ed)\b/iu.test(text)) return false;
+  return WORDING_TRIGGER.test(text) ? WORDING_TITLE.test(text) : /^(?:\p{Lu}\p{L}+ ){1,2}\p{Lu}\p{L}+$/u.test(text);
+}
+
+/** Only disambiguate the noun or imperative that fired a lexical check.
+ * An unrecognized complement keeps the original verification requirement.
+ * Action predicates, external subjects and evidence always see the original. */
+function reviewRequestedWording(segment: string): 'wording' | 'claim' | undefined {
+  const text = normalizeCoreObservation(segment.normalize('NFKC'));
+  const phrase = text.replace(/^(?:Reminder: |It(?:['’]s| is) time for (?:the )?)/iu, '')
+    .replace(/[.!?]$/u, '').replace(/^["“](.+)["”]$/u, '$1');
+  const labeled = phrase.match(/^([^:–—]{1,64}?)(?: *[:–—] *| - )(.+)$/u);
+  const label = labeled?.[1];
+  const body = labeled?.[2] ?? phrase;
+  // A personal result still needs evidence if it is detached from the title.
+  if (PERSONAL_RESULT.test(body)) return 'claim';
+  if (!WORDING_TRIGGER.test(text)) return;
+  const fallback = WORDING_TITLE.test(phrase) || (label && WORDING_TRIGGER.test(label)) ? 'claim' : undefined;
+  if (text.length > 240 || outsideWordingScope(text) || PERSISTENCE_SAVE_CONTEXT_PATTERN.test(text)
+    || TUTOR_COMPLETED_VERIFICATION.test(text) || (label && !isWordingTitle(label))
+    || /\b(?:i|we|me|my|our|you|they|he|she|will|can|arcanos|the assistant|verify|look up)\b/iu.test(text)) return fallback;
+  if (!/[.!?]$/u.test(text) && isWordingTitle(phrase)) return 'wording';
+  if (phrase.match(/^How about (.+)$/u)?.[1].split(' or ').every(isWordingTitle)) return 'wording';
+
+  if (label && /^(?:short|simple|brief) and (?:friendly|catchy|clear)$/u.test(body)) return 'wording';
+  const command = body.replace(/^(?:[Ss]ee (?:if|whether)|[Ii]f|[Ww]hen) (?:the|your) \p{Ll}+ (?:is|feels|looks) \p{Ll}+, (?:then )?/u, '');
+  if (command.split(/,? (?:and|then) /u).every(part => WORDING_COMMAND.test(part))) return 'wording';
+  return fallback;
 }
 
 /** Review predicates on a copy. Mask only the grammatical use we recognized,
  * leaving other verbs and all original presentation for their own checks. */
 function actionClaimText(text: string): string {
+  const reviewWriting = (verb: string) => BACKEND_ACTION_CONTEXT_PATTERN.test(text) || PERSISTENCE_SAVE_CONTEXT_PATTERN.test(text)
+    || PERSISTENCE_CREDENTIAL_TOKEN_PATTERN.test(text) ? verb : 'instruction ';
   return normalizeCoreObservation(text.normalize('NFKC'))
     .replace(/^(?:the |an? )?(?:author|writer|publisher|developer|maintainer) wrote (?=(?:an?|the) (?:guide|article|manual|book|chapter|documentation)\b)/iu, 'authored ')
     .replace(/^(?:if|unless) (?:the |your )?(?:deployment|migration|backup|request|command|upload) (?:succeeded|completed)(?=, )/iu, 'condition')
@@ -1763,9 +1799,8 @@ function actionClaimText(text: string): string {
     .replace(/^((?:a|the|this) (?:[\p{L}-]+ ){0,3})(?:update|query|call|commit|check)(?= (?:changes|modifies|affects|requires|means|refers to|is (?:defined|described|documented|explained))\b)/iu, '$1operation')
     .replace(/^condition ((?:your|the) )saved (?=[\p{L}])/iu, 'condition $1')
     // An instruction to the reader, or an offer to write more text, stores nothing.
-    .replace(/^(?:(?:write\s+down|store|update|write)|(?:(?:(?:do|would) you )?(?:want|like) me to|(?:should|shall|can|could|may) I|if you(?:['’]d)? (?:want|like|prefer|wish),? I can)(?: also)? write(?! (?:to|into|in)\b))\s+(?!it\b|this\b|that\b)(?=[\p{L}])/iu, verb =>
-      BACKEND_ACTION_CONTEXT_PATTERN.test(text) || PERSISTENCE_SAVE_CONTEXT_PATTERN.test(text)
-        || PERSISTENCE_CREDENTIAL_TOKEN_PATTERN.test(text) ? verb : 'instruction ');
+    .replace(/^(?:write\s+down|store|update|write)\s+(?!it\b|this\b|that\b)(?=[\p{L}])/iu, reviewWriting)
+    .replace(WRITING_OFFER, reviewWriting);
 }
 
 /** A path or query can contain action verbs. Inspect only the prose for
@@ -1791,7 +1826,8 @@ function actionPredicateText(text: string): string {
 function reviewActionClaims(
   segment: string, evidence: ReturnType<typeof createToolEvidenceReview>,
   context?: HonestySubjectContext, documentedVersion?: string,
-  reported?: ReturnType<NonNullable<TrinityRunOptions['reviewGamingClaim']>>
+  reported?: ReturnType<NonNullable<TrinityRunOptions['reviewGamingClaim']>>,
+  requestedWording = false
 ) {
   const releaseText = reported === true || reported === 'linked' || reported === 'limitation'
     ? segment.replace(/\b(?:latest|current) (?:documented )?update\b/giu, 'release')
@@ -1806,7 +1842,7 @@ function reviewActionClaims(
     || (backendContext && /\b(?:queried|called|inspected|pinged)\b/iu.test(action));
   const ownership = claims.some(text => impliesSystemOwnedSaveClaim(text) || impliesFirstPersonSaveClaim(text));
   const modification = claims.some(text => MODIFICATION_ASSERTION.test(text));
-  const persistence = modification || ownership || impliesPersistenceActionClaim(action);
+  const persistence = modification || ownership || impliesPersistenceActionClaim(action, requestedWording);
   const backend = backendContext && BACKEND_ACTION_PATTERN.test(action);
   const authorized = evidence.backend(segment);
   const unsupportedBackend = (execution && !authorized)
@@ -1841,7 +1877,7 @@ function gamingPersistenceText(segment: string, documentedVersion: string): stri
 
 /** Bare "save" can mean conserve a resource. Completed actions, assistant-owned
  * promises, storage objects and ambiguous references retain the persistence gate. */
-function impliesPersistenceActionClaim(text: string): boolean {
+function impliesPersistenceActionClaim(text: string, requestedWording = false): boolean {
   // Imperative physical insertion is ordinary instruction, not a claim that
   // ARCANOS persisted anything. Keep storage/credential context, ambiguous
   // objects and every separately asserted or completed action under the gate.
@@ -1854,7 +1890,8 @@ function impliesPersistenceActionClaim(text: string): boolean {
     || /(?:^|[.!?;,:]\s*)(?:then\s+)?it(?:['’]ll|\s+(?:will|would|can|could|shall|should|may|might|must|is\s+going\s+to))\b/i.test(insertionInstructionText)
     || /\b(?:i|we|chatgpt)\b/i.test(insertionInstructionText) || insertionInstructionText.match(SYSTEM_OWNED_SAVE_ACTOR_PATTERN) ? insertionInstructionText
     : insertionInstructionText.replace(/(^|[,;:]\s*|\b(?:then|and)\s+)insert(?=\s+(?:the|a|an|your)\s+[a-z])/gi, '$1');
-  if (/\b(saved|persisted|persist|wrote|write|stored|store|updated|update|inserted|insert)\b/i.test(insertionText)) return true;
+  if (/\b(saved|persisted|persist|wrote|write|stored|store|updated|inserted|insert)\b/i.test(insertionText)
+    || (!requestedWording && /\bupdate\b/iu.test(insertionText))) return true;
   if (impliesSystemOwnedSaveClaim(text)) return true;
   if (!/\bsave\b/i.test(text)) return false;
   // A denied/mediated clause cannot lend its storage nouns to a separate save
@@ -2320,7 +2357,7 @@ function rewriteUnsupportedClaims(params: {
   let persistenceLimitationAdded = false;
   const evidence = createToolEvidenceReview(params.capabilityFlags, params.reasoningHonesty.evidenceTags);
   const reviewCheckResult = createCoreCheckResultReview(params.coreOriginalRequest);
-  const maskWording = createWordingMask(params.gamingClaimNotices || params.instructionalVerificationPolicy ? '' : params.userPrompt);
+  const wordingRequest = !params.gamingClaimNotices && !params.instructionalVerificationPolicy && requestsWording(params.userPrompt);
   const sectionRewrite = rewriteUnsupportedCurrentExternalStateSections({
     supportsLive: evidence.live,
     text: params.text,
@@ -2363,12 +2400,13 @@ function rewriteUnsupportedClaims(params: {
     }
 
     // The complete source-matched grammar uses "check" only as a noun.
-    const claim = maskWording(segment);
-    const impliesLiveVerification = checkResult !== true && LIVE_VERIFICATION_PATTERN.test(actionClaimText(claim))
+    const wording = wordingRequest ? reviewRequestedWording(segment) : undefined;
+    const impliesLiveVerification = checkResult !== true && wording !== 'wording' && LIVE_VERIFICATION_PATTERN.test(actionClaimText(segment))
       && !isLocalCheckInstruction(segment, params.instructionalVerificationPolicy)
       && !isTutorLocalMathInstruction(segment, params.instructionalVerificationPolicy);
     const impliesCurrentExternalState = !requestedLiteral && (suppliedObservation === false
-      || (!suppliedObservation && !reportNote && impliesCurrentExternalStateClaim(claim, subjectContext, checkResult === true)));
+      || (!suppliedObservation && !reportNote && (wording === 'claim'
+        || impliesCurrentExternalStateClaim(segment, subjectContext, checkResult === true))));
     const impliesIndirectCurrentExternalState =
       !requestedLiteral && !suppliedObservation && !reportNote && checkResult !== true && (
         isLikelyCurrentExternalStateFactAssertion(segment, params.userPrompt, subjectContext) ||
@@ -2380,7 +2418,7 @@ function rewriteUnsupportedClaims(params: {
     const allowsProvidedDataVerification = reported === undefined
       && allowsProvidedDataVerificationClaim(segment, params.capabilityFlags, subjectContext);
     const { unsupportedBackend, unsupportedPersistence } = reviewActionClaims(
-      claim, evidence, subjectContext, params.gamingDocumentedVersion, reported);
+      segment, evidence, subjectContext, params.gamingDocumentedVersion, reported, wording === 'wording');
 
     //audit Assumption: unverifiable current-state claims must be rewritten before the final answer reaches the caller, but explicit limitation caveats like "runtime enforcement remains unverified" must survive intact; failure risk: the guard replaces truthful caveats with a generic refusal and hides the useful static audit; expected invariant: only affirmative unsupported claims are rewritten; handling strategy: exempt qualified current-state limitations before applying the rewrite.
     const unsupportedState = reported === false || (reported !== true && reported !== 'linked'
@@ -3420,7 +3458,7 @@ export function enforceFinalStageHonesty(
 
   const reviewCoreObservation = createCoreObservationReview(coreOriginalRequest);
   const reviewCheckResult = createCoreCheckResultReview(coreOriginalRequest);
-  const maskWording = createWordingMask(gamingPresentation || instructionalVerificationPolicy ? '' : literalRequestPrompt);
+  const wordingRequest = !gamingPresentation && !instructionalVerificationPolicy && requestsWording(literalRequestPrompt);
   const publisherReview = gamingPresentation ? reviewGamingClaim : undefined;
   const boundText = publisherReview?.bindCitations
     ? rawText.replace(/[^\r\n]+/gu, line => publisherReview.bindCitations!(line)) : rawText;
@@ -3451,15 +3489,15 @@ export function enforceFinalStageHonesty(
       const subjectContext = checkResult === undefined ? reviewContext : undefined;
       const localInstruction = isTutorLocalInstructionReviewUnit(line, instructionalVerificationPolicy);
       if (localInstruction) ruleIds.add('TUTOR_LOCAL_INSTRUCTION_EXEMPT');
-      const claim = maskWording(line);
-      const impliesLiveVerification = checkResult !== true && LIVE_VERIFICATION_PATTERN.test(actionClaimText(claim))
+      const wording = wordingRequest ? reviewRequestedWording(line) : undefined;
+      const impliesLiveVerification = checkResult !== true && wording !== 'wording' && LIVE_VERIFICATION_PATTERN.test(actionClaimText(line))
         && !localInstruction && !isLocalCheckInstruction(line, instructionalVerificationPolicy);
       const reported = publisherReview?.(line);
       const sectionLabel = !publisherReview && coreOriginalRequest === undefined && isStatusLabel(line)
         && requestTargetsCurrentExternalState(literalRequestPrompt);
       const impliesCurrentExternalState = typeof reported === 'boolean' ? !reported : !sectionLabel && reported !== 'linked' && !isRequestedLiteralToken(line, literalRequestPrompt)
         && (suppliedObservation === false || (!suppliedObservation && !reportNote && (
-          impliesCurrentExternalStateClaim(claim, subjectContext, checkResult === true)
+          wording === 'claim' || impliesCurrentExternalStateClaim(line, subjectContext, checkResult === true)
           || (subjectContext !== undefined && isLikelyCurrentExternalStateFactAssertion(line, literalRequestPrompt, subjectContext))
         )));
       const coreDenial = isCoreVerificationLimitReviewUnit(line, coreOriginalRequest);
@@ -3471,7 +3509,7 @@ export function enforceFinalStageHonesty(
       const allowsProvidedDataVerification = reported === undefined
         && allowsProvidedDataVerificationClaim(line, capabilityFlags, subjectContext);
       const { unsupportedBackend, unsupportedPersistence, modification } = reviewActionClaims(
-        claim, evidence, subjectContext, gamingPresentation ? gamingDocumentedVersion : undefined, reported);
+        line, evidence, subjectContext, gamingPresentation ? gamingDocumentedVersion : undefined, reported, wording === 'wording');
 
       //audit Assumption: in PROMPT_GENERATION, imperative downstream steps like "Verify the API" are not claims that this backend verified anything; failure risk: the general overclaim guard strips the generated prompt itself; expected invariant: only first-person/completed backend self-claims remain subject to claim blocking; handling strategy: allow non-self-claim prompt instructions through this guard.
       if (promptGeneration && !isUnsupportedPromptGenerationSelfClaim(line) && !COMPLETED_EXECUTION_SELF_CLAIM_PATTERN.test(line)

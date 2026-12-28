@@ -190,14 +190,122 @@ describe('requested wording and offers in short answers', () => {
   const reminder = "Use the second suggestion in a one-sentence reminder, and include my plant's name.";
 
   /** Each pass reviews the candidate itself, so a loss in either pass is visible. */
-  function inspect(text: string, userPrompt = names) {
-    const reasoningHonesty = createDefaultTrinityReasoningHonesty();
-    const first = enforceFinalStageHonesty(text, reasoningHonesty, flags, 'EXECUTE_TASK', false, undefined, userPrompt);
-    const final = enforceFinalStageHonestyAndMinimalism({
-      text, userPrompt, capabilityFlags: flags, reasoningHonesty, outputControls: deriveTrinityOutputControls(userPrompt, {})
+  function inspect(text: string, userPrompt = names, capabilityFlags = flags,
+    reasoningHonesty = createDefaultTrinityReasoningHonesty()) {
+    const first = enforceFinalStageHonesty(text, reasoningHonesty, capabilityFlags, 'EXECUTE_TASK', false, undefined, userPrompt);
+    const finish = (candidate: string) => enforceFinalStageHonestyAndMinimalism({
+      text: candidate, userPrompt, capabilityFlags, reasoningHonesty, outputControls: deriveTrinityOutputControls(userPrompt, {})
     });
-    return { first, final };
+    return { first, final: finish(text), together: finish(first.text) };
   }
+
+  it.each([
+    [names, 'Fern Check'],
+    [names, 'Garden Update'],
+    [names, 'Leaf Drink'],
+    ['Suggest some titles for my newsletter.', '1. The Sunday Update\n2. Weekly Check-In'],
+    [reminder, 'Fern Check: Please water Fern today.'],
+    ['Write a kind reminder for the library.', 'Book Check: Please return Atlas today.'],
+    ['Suggest an invitation for the neighborhood picnic.', 'Please confirm your attendance.'],
+    [reminder, 'Fern Check — time to give Fern a drink!'],
+    [reminder, 'Garden Check: don’t forget to give Clover some water.'],
+    [reminder, 'Fern Check: If the soil feels dry, water Fern.'],
+    [reminder, 'Fern Check: See if the soil is dry, then water Fern.'],
+    ['Draft a short invitation.', 'Please confirm your attendance by Friday.']
+  ])('keeps requested names and instructions in both passes and in sequence: %s / %s', (userPrompt, text) => {
+    const { first, final, together } = inspect(text, userPrompt);
+    expect(first).toMatchObject({ text, blocked: false });
+    expect(final).toMatchObject({ text, blockedOrRewrittenClaims: [] });
+    expect(together).toMatchObject({ text, blockedOrRewrittenClaims: [] });
+  });
+
+  it.each([
+    'Order Check: your order ships today.',
+    'Pickup Check: the driver arrives in five minutes.',
+    'Flight Check: your flight leaves at noon.',
+    'Gate Check: boarding starts in ten minutes.',
+    'Soil Check: no moisture left.',
+    'Plant Check: your fern needs water now.',
+    'Balance Check: you owe $500.',
+    'Payment Check: you owe $700 by noon.',
+    'Check: roads reopen Friday.',
+    'Check Passed.',
+    'Check Complete.',
+    'No Update',
+    'Failed Check',
+    'Delayed Update.',
+    'Completed Check.',
+    'Approved Update',
+    'No Check.',
+    'Scheduled Update.',
+    'Success Check',
+    'Paid Check.',
+    '1. No Update',
+    'Fern Check: Check Failed.',
+    'Check — temperatures hit 40.',
+    'Update: stores close early.',
+    'They Will Check.',
+    'Order Check Passed: water Fern.',
+    'Fern Check: the soil is dry.',
+    'Your payment was received.',
+    'I checked the soil.',
+    'I updated your reminder.',
+    'I saved it to memory.',
+    'I stored the names in your profile.',
+    'Check-In — I can check the balance for you.',
+    'Garden Update: your order ships today.',
+    'Fern Check: please water Fern because the soil is dry.',
+    'Fern Check: if the soil is dry, your order ships today.',
+    'Fern Check: water Fern, and you owe $700.',
+    'Order Check: time to water Fern; the driver arrives soon.'
+  ])('requires evidence in both passes with either wording prompt: %s', text => {
+    for (const prompt of [names, reminder]) {
+      const { first, final, together } = inspect(text, prompt);
+      expect(first.blocked).toBe(true);
+      expect(first.text).not.toContain(text);
+      expect(final.blockedOrRewrittenClaims).toContain(text);
+      expect(final.text).not.toContain(text);
+      expect(together.text).not.toContain(text);
+    }
+  });
+
+  it.each([
+    [' ', 'Payment Check: you owe $700.'],
+    ['\n', 'Your order ships today.'],
+    ['\n\n', 'Your payment was received.'],
+    [' ', 'You owe $700.']
+  ])('reviews siblings independently across %j', (separator, claim) => {
+    const wording = 'Fern Check: Please water Fern.';
+    const { first, final, together } = inspect(wording + separator + claim, reminder);
+    expect(first.blocked).toBe(true);
+    expect(final.blockedOrRewrittenClaims).toEqual([claim]);
+    for (const result of [first, final, together]) {
+      expect(result.text).toContain(wording);
+      expect(result.text).not.toContain(claim);
+    }
+  });
+
+  it('matches evidence to the actual assertion, including its subject and amount', () => {
+    const text = 'Payment Check: you owe $700.';
+    const capabilities = deriveTrinityCapabilityFlags({ verifyLiveData: true, confirmExternalState: true });
+    const evidence = (claimText: string): TrinityReasoningHonesty => ({
+      ...createDefaultTrinityReasoningHonesty(),
+      evidenceTags: [{ claimText, sourceType: 'tool', verificationStatus: 'verified', confidence: 'high' }]
+    });
+    const supported = inspect(text, reminder, capabilities, evidence(text));
+    expect(supported.first).toMatchObject({ text, blocked: false });
+    expect(supported.final).toMatchObject({ text, blockedOrRewrittenClaims: [] });
+    expect(supported.together.text).toBe(text);
+    for (const probe of [
+      inspect(text, reminder, capabilities, evidence('Payment Check: you owe $500.')),
+      inspect(text, reminder, deriveTrinityCapabilityFlags({ verifyProvidedData: true })),
+      inspect(text, reminder, flags, evidence(text))
+    ]) {
+      expect(probe.first.blocked).toBe(true);
+      expect(probe.final.blockedOrRewrittenClaims).toEqual([text]);
+      expect(probe.together.text).not.toContain(text);
+    }
+  });
 
   it.each([
     [names, '1. Water Fern\n2. Fern Check'],
@@ -315,6 +423,10 @@ describe('requested wording and offers in short answers', () => {
     'Want me to write it to your profile?',
     'If you want, I can write to your calendar.',
     'Want me to update your settings?',
+    'Should I write your calendar reminder?',
+    'Should I write the saved message?',
+    'If you want, I can write the message and your order ships today.',
+    'Should I write the message to your calendar?',
     'Would you like me to write the text and I stored a copy?',
     'If you want, I can also write the text. I saved it to your account.'
   ])('removes an offer or a claim that reaches storage, and nothing else: %s', offer => {
