@@ -21,7 +21,7 @@ jest.unstable_mockModule('@services/selfImprove/selfHealingV2.js', () => ({
 const { createGamingHybridWorkflow } = await import('../src/services/gamingHybridKnowledge.js');
 const { logger, aiLogger } = await import('../src/platform/logging/structuredLogging.js');
 const { resetSafetyRuntimeStateForTests } = await import('../src/services/safety/runtimeState.js');
-const { restateGamingEvidence } = await import('./testUtils/gamingEvidenceSelectionModel.js');
+const { quoteGamingEvidence } = await import('./testUtils/gamingEvidenceSelectionModel.js');
 const { framedRequest, messageText } = await import('./testUtils/gamingStatementAcceptance.js');
 
 const site = 'https://guides.example.org/';
@@ -57,7 +57,7 @@ beforeEach(() => {
     if (format.startsWith('trinity_structured_reasoning')) {
       prompts.reasoning.push(framedRequest(input));
       output = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [], chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['judge from the pages'],
-        blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: restateGamingEvidence(payload) + (judgement ? '\nJudgement: ' + judgement : '') });
+        blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: 'The passages state what the parts ask for.' + (judgement ? '\nJudgement: ' + judgement : ''), ...quoteGamingEvidence(payload) });
     } else if (format === 'gaming_reading_selection_v1') {
       prompts.final.push(input);
       const rows = after(input, '\nAccepted passages:\n') as Row[];

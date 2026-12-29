@@ -1722,8 +1722,6 @@ export interface GamingEvidenceClaims extends GamingEvidenceSelection {
   readonly notStated: readonly string[];
   /** The server's notice naming those parts, present when the remaining parts were delivered. */
   readonly notStatedNotice: string | undefined;
-  /** The parts of the question that the reasoning stage works through one by one, before the selection. */
-  readonly questionParts?: readonly string[];
   /** The player can want advice, so the reasoning stage forms a judgement of its own first. */
   readonly asksForAdvice?: boolean;
 }

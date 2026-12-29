@@ -77,7 +77,7 @@ import { checkGamingAnswerIntegrity, checkGamingConversationalAnswerIntegrity, g
 import { formatGamingGuidePresentation } from '@services/gamingGuidePresentation.js';
 import { GAMING_FILTERED_ANSWER_REASON, GAMING_PRE_LIMITATION_CANDIDATE, GAMING_PRESENTED_ANSWER, GAMING_UNSTATED_PARTS,
   type GamingPresentedAnswer, type GamingUnstatedParts } from '@shared/gaming/gamingPresentedAnswerBinding.js';
-import { buildGamingPartAnalysisInstruction, GAMING_CLEAR_PRESENTATION_POLICY_VERSION, GAMING_CONVERSATIONAL_SYSTEM_POLICY, type GamingPromptInput } from '@shared/gaming/gamingPromptCore.js';
+import { buildGamingPartReadingInstruction, GAMING_CLEAR_PRESENTATION_POLICY_VERSION, GAMING_CONVERSATIONAL_SYSTEM_POLICY, type GamingPromptInput } from '@shared/gaming/gamingPromptCore.js';
 import { requiresGamingLiveCurrentness, resolveGamingFreshnessDisposition, type GamingFreshnessRequirement } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
 import { gamingAnswerClaimsVerifiedCurrentness } from '@shared/gaming/gamingFreshnessDisposition.js';
 import { gamingIntegrityFailure, projectGamingClaimCounts, type GamingCitationResolution, type GamingClaimCounts,
@@ -1394,8 +1394,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     && isGamingReadingRequest(resolvedParams);
   const evidenceClaims = reading ? createGamingReadingSelection(resolvedParams, clearKnowledge,
     prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? [], observeCitationResolution,
-    counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0, prepared?.proposal,
-    typeof prepared?.interpretation === 'object' ? prepared.interpretation.evidenceRequirements : undefined)
+    counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0, prepared?.proposal)
     : selectionCoverage ? createGamingEvidenceClaims(resolvedParams, clearKnowledge, selectionCoverage,
     prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? [], observeCitationResolution,
     counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0,
@@ -1465,7 +1464,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
               webContext,
               retrievalAttempted || retrievalHadUsableSources,
               retrievalHadUsableSources
-            ) + (evidenceClaims?.questionParts ? '\n\n' + buildGamingPartAnalysisInstruction(evidenceClaims.questionParts, evidenceClaims.asksForAdvice, !prepared?.proposal ? undefined : prepared.proposalShown ? 'shown' : 'withheld')
+            ) + (evidenceClaims?.questionParts ? '\n\n' + buildGamingPartReadingInstruction(evidenceClaims.questionParts, evidenceClaims.asksForAdvice, !prepared?.proposal ? undefined : prepared.proposalShown ? 'shown' : 'withheld')
               + (prepared?.proposal && prepared.proposalShown ? '\n[PLAN]\n' + JSON.stringify(prepared.proposal.items.map(({ text }) => text)) + '\n[END PLAN]' : '') : '')
               + (semanticReview && !proseCitations
               ? '\nWrite self-contained paragraphs in natural language. Keep each condition with its effect. End every paragraph with its supporting source numbers in square brackets.'

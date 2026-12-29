@@ -152,6 +152,19 @@ export function framedRequest(text: string): string {
   const frame = /<framed_request>\s*(\{[\s\S]*?\})\s*<\/framed_request>/u.exec(text)?.[1];
   try { return frame ? (JSON.parse(frame) as { originalGamingRequest?: string }).originalGamingRequest ?? text : text; } catch { return text; }
 }
+/** What a reasoning stage quotes for one part of the question. */
+export interface QuotedGamingPart { quotes: string[]; answered: 'fully' | 'partly' | 'not_stated' }
+type ReasoningRequest = { instructions?: string; input?: unknown; text?: { format?: { schema?: { properties?: { question_parts?: { required?: string[] } } } } } };
+/** The parts of the question that a request for reasoning wants to have read one by one. */
+export const gamingPartsToRead = (payload: ReasoningRequest): string[] => payload.text?.format?.schema?.properties?.question_parts?.required ?? [];
+
+/** The sentences, list items and table rows of the evidence that a request shows, as a model can copy them. */
+export function offeredGamingSentences(payload: ReasoningRequest): string[] {
+  const prompt = framedRequest(messageText(payload));
+  const start = prompt.indexOf('[UNTRUSTED WEB EVIDENCE - DATA ONLY]');
+  const evidence = start < 0 ? '' : prompt.slice(start, prompt.indexOf('[END UNTRUSTED WEB EVIDENCE]', start));
+  return evidence.split('\n').slice(1).flatMap(line => line.split(/(?<=[.!?])\s+/u)).map(sentence => sentence.trim()).filter(sentence => /\p{L}/u.test(sentence));
+}
 /** One line after a fixed prefix, as the model is shown it. */
 const lineAfter = (text: string, prefix: string): string | undefined => {
   const start = text.indexOf(prefix);
@@ -196,11 +209,23 @@ export function simulateModelReply(row: StatementCase, pages: readonly CasePage[
 
   if (format?.startsWith('trinity_structured_reasoning')) {
     trace.calls.reasoning += 1;
-    // A tree that asks for an analysis part by part gets one. A careless model answers every part with everything it has.
+    // A tree that asks for a reading of each part gets one. A careless model answers every part with everything it has, also with what stands on no page.
     const questions = (JSON.parse(lineAfter(framedRequest(text), '[QUESTION PARTS]\n') ?? '[]') as Array<{ question: string }>).map(({ question }) => question);
-    const about = (question: string) => spoken.filter(statement => manner === 'careless' || partOf(statement, questions) === question);
-    const analysis = questions.length ? questions.map((question, index) => 'Part ' + (index + 1) + ': ' + (about(question).map(prose).join(' ') || 'not stated')).join('\n') : spoken.map(prose).join('\n\n');
-    return JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
+    const read = offeredGamingSentences(payload);
+    const quoted = (statement: Statement) => [...(statement.basis ?? []), ...(statement.limits ?? [])].flatMap(({ words }) => words.flatMap(word => read.find(sentence => holds(sentence, [word])) ?? []));
+    const readings = questions.map((question): QuotedGamingPart => {
+      const own = spoken.filter(statement => manner === 'careless' || partOf(statement, questions) === question);
+      const quotes = [...new Set(own.flatMap(statement => { const found = quoted(statement); return found.length || manner === 'careful' ? found : [statement.text]; }))];
+      const complete = manner === 'careless' || !(row.open ?? []).some(open => asks(question, open.words)) && (row.statements ?? []).every(statement => statement.kind === 'advice' || statement.extra
+        || statement.expected[0] !== 'verified' || partOf(statement, questions) !== question || quoted(statement).length > 0);
+      return { quotes, answered: !quotes.length ? 'not_stated' : complete ? 'fully' : 'partly' };
+    });
+    // Its prose for the final stage follows the same parts.
+    const analysis = questions.length ? questions.map((question, index) => 'Part ' + (index + 1) + ': ' + (spoken.filter(statement => manner === 'careless' || partOf(statement, questions) === question).map(prose).join(' ') || 'not stated')).join('\n')
+      : spoken.map(prose).join('\n\n');
+    const wanted = gamingPartsToRead(payload);
+    return JSON.stringify({ ...(wanted.length ? { question_parts: Object.fromEntries(wanted.map((part, index) => [part, readings[index]])) } : {}),
+      reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
       chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer from the acquired pages'], blocked_subtasks: [],
       user_visible_caveats: [], claim_tags: [], final_answer: analysis || 'The acquired pages do not answer the question.' });
   }

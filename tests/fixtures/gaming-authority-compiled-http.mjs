@@ -107,7 +107,10 @@ if (!readMode) {
       }
       if (structuredReasoning) {
         lane = 'structured-reasoning';
-        const compact = { response_mode: 'answer', achievable_subtasks: ['Use the acquired passage to explain the route.'],
+        // A reading asks for the words of the evidence that answer each part of the question.
+        const parts = body.text?.format?.schema?.properties?.question_parts?.required ?? [];
+        const compact = { ...(parts.length ? { question_parts: Object.fromEntries(parts.map(part => [part, { quotes: [PASSAGE], answered: 'fully' }])) } : {}),
+          response_mode: 'answer', achievable_subtasks: ['Use the acquired passage to explain the route.'],
           blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: text };
         text = JSON.stringify(schemaName.endsWith('_compact') ? compact : { ...compact,
           reasoning_steps: ['Follow the exact acquired route.'], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],

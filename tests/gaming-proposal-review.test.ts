@@ -27,11 +27,13 @@ function review(question: string, draft: string, pages = PAGES, more: Partial<Ga
   const draftAt = lines.indexOf('Draft of another assistant:');
   /** The statements that the final stage is shown. */
   const offered = draftAt < 0 ? [] : JSON.parse(lines[draftAt + 1]) as Array<{ statement: string }>;
+  /** What the reasoning stage quotes for the first part: the passages that the reply chooses. */
+  const read = (ids: string[]) => [{ quotes: ids.map(chosen => rows.find(row => row.id === chosen)?.text ?? ''), answered: 'fully' as const }];
   /** Answer no part, and name these passages for the statements of the draft. */
   const render = (beside: string[][], answered: string[] = []) => selection.render(JSON.stringify({ disagreeing: [],
     ...Object.fromEntries(parts.map((_, index) => ['part_' + (index + 1), { evidenceIds: answered, answered: answered.length ? 'fully' : 'not_stated' }])),
-    ...(offered.length ? { draft: { ...Object.fromEntries(offered.map((item, index) => [item.statement, beside[index] ?? []])), left_out: beside[offered.length] ?? [] } } : {}) }));
-  return { selection, proposal, parts, id, render, prompt: selection.sourceCatalog };
+    ...(offered.length ? { draft: { ...Object.fromEntries(offered.map((item, index) => [item.statement, beside[index] ?? []])), left_out: beside[offered.length] ?? [] } } : {}) }), read(answered));
+  return { selection, proposal, parts, id, read, render, prompt: selection.sourceCatalog };
 }
 const CHECK = 'Can you check this plan and tell me what is missing or wrong?';
 
@@ -170,10 +172,10 @@ describe('what a draft cannot do', () => {
   });
 
   it('is an unknown key in a reply where there is none', () => {
-    const { selection, id } = review('How much health does Taste of Death cost?', '');
+    const { selection, id, read } = review('How much health does Taste of Death cost?', '');
     const reply = { part_1: { evidenceIds: [id('50%')], answered: 'fully' }, disagreeing: [] };
-    expect(selection.render(JSON.stringify(reply))).toContain('50%');
-    for (const draft of [{}, { left_out: [] }]) expect(() => selection.render(JSON.stringify({ ...reply, draft }))).toThrow();
+    expect(selection.render(JSON.stringify(reply), read([id('50%')]))).toContain('50%');
+    for (const draft of [{}, { left_out: [] }]) expect(() => selection.render(JSON.stringify({ ...reply, draft }), read([id('50%')]))).toThrow();
   });
 
   it('needs a complete reply', () => {

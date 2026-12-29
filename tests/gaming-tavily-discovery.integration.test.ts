@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { readOfferedGamingParts, readOfferedGamingPassages, selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
+import { quoteGamingEvidence, readOfferedGamingParts, readOfferedGamingPassages, selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
 
 // Authored synthetic material: neither the game nor its pages exist. The workflow, discovery, the Tavily
 // adapter, protected acquisition, evidence selection and generation are real. Only the search request, the
@@ -94,7 +94,7 @@ beforeEach(() => {
     const output = payload.text?.format?.name?.startsWith('trinity_structured_reasoning')
       ? JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
         chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: [], blocked_subtasks: [],
-        user_visible_caveats: [], claim_tags: [], final_answer: draft })
+        user_visible_caveats: [], claim_tags: [], final_answer: draft, ...quoteGamingEvidence(payload) })
       : input.includes('Gaming guide intake policy: compact-v1') ? 'Answer from the acquired passages.'
         // Build advice has no closed reply format, so there the model answers in prose.
         : payload.text?.format?.type === 'json_schema' ? selectDraftedGamingPassages(readOfferedGamingPassages(text), draft, undefined,

@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import request from 'supertest';
+import { runEarlierPreviewFixturesOnce } from './testUtils/gamingServedPreviewFixtures.js';
 
 const actual = await import('../src/shared/gaming/gamingStructuredEvidencePreviewFixture.js');
 const fixture = jest.fn(actual.runGamingStructuredEvidencePreview);
 jest.unstable_mockModule('../src/shared/gaming/gamingStructuredEvidencePreviewFixture.js', () => ({
   ...actual, runGamingStructuredEvidencePreview: fixture
 }));
+await runEarlierPreviewFixturesOnce('gamingStructuredEvidencePreviewFixture');
 const { createNativePrPreviewApplication, createNativePrPreviewReadinessState } = await import('../src/nativePrPreviewApplication.js');
 const { NATIVE_PR_PREVIEW_GAMING_CONTRACT: contract } = await import('../src/nativePrPreviewContract.js');
 

@@ -641,6 +641,7 @@ export async function runReasoningStage(
   redactSensitiveDiagnostics?: boolean,
   originalRequest?: string,
   gameplaySelection = false,
+  questionParts = 0,
 ): Promise<TrinityReasoningOutput> {
   //audit Assumption: reasoning stage requires a shared runtime budget; risk: unbounded model call if missing; invariant: one RuntimeBudget governs each job; handling: fail-fast.
   if (!runtimeBudget) {
@@ -691,6 +692,7 @@ export async function runReasoningStage(
     resolveReasoningStageTimeoutMs(runtimeBudget, explicitTimeoutMs),
     {
       schemaVariant,
+      ...(questionParts ? { questionParts } : {}),
       ...(redactSensitiveDiagnostics ? { store: false as const } : {}),
       previewChaosHook,
       reasoningEffort: reasoningPolicy.reasoningEffort,
@@ -770,6 +772,7 @@ export async function runReasoningStage(
 
   return {
     output: structuredReasoning.final_answer,
+    ...(questionParts ? { partReadings: Array.from({ length: questionParts }, (_, index) => structuredReasoning.question_parts![`part_${index + 1}`]) } : {}),
     model: gpt5ModelUsed,
     fallbackUsed: false,
     usage: reasoningUsage,

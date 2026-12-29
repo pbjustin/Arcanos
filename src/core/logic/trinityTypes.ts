@@ -7,6 +7,7 @@ import type { PreviewAskChaosHook } from '@shared/ask/previewChaos.js';
 import type { TrinityRequestedReasoningEffort } from '@shared/gpt/trinityReasoningPolicy.js';
 import type { GAMING_PRE_LIMITATION_CANDIDATE } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import type { IntentMode } from '@shared/text/intentModeClassifier.js';
+import type { TrinityPartReading } from './trinitySchema.js';
 import type {
   TrinityCapabilityFlags,
   TrinityCoreFixtureHonestyUnit,
@@ -46,8 +47,10 @@ export interface GamingEvidenceSelection {
   instructions: string;
   sourceCatalog: string;
   format: { type: 'json_schema'; json_schema: TrinityStructuredOutputContract & { strict: true } };
-  /** The analysis is what the reasoning stage wrote before the selection. It can narrow a selection and never supports a statement. */
-  render(candidate: string, analysis?: string): string;
+  /** The parts of the question that the reasoning stage reads one by one, before the selection. */
+  readonly questionParts?: readonly string[];
+  /** The readings are what the reasoning stage quoted for these parts. They can only narrow a selection. */
+  render(candidate: string, readings?: readonly TrinityPartReading[]): string;
 }
 
 /** Retain the existing publisher-side TypeScript name. */
@@ -410,6 +413,8 @@ export interface TrinityIntakeOutput {
 
 export interface TrinityReasoningOutput {
   output: string;
+  /** One reading for each part of the question, where the request asked for them. */
+  partReadings?: readonly TrinityPartReading[];
   model: string;
   fallbackUsed: boolean;
   error?: string;

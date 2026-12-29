@@ -5,7 +5,8 @@ import { gamingSourceTopicTerms, type GamingRetrievalPolicyInput } from '../src/
 import { readGamingPageStructure } from '../src/services/gamingPageStructure.js';
 import { createGamingReadingSelection } from '../src/services/gamingReadingSelection.js';
 import { quotesGamingPlayer, type GamingAdvice } from '../src/services/gamingRecommendation.js';
-import { agreeGamingAnalysis } from './testUtils/gamingEvidenceSelectionModel.js';
+import { agreeGamingReadings } from './testUtils/gamingEvidenceSelectionModel.js';
+import type { QuotedGamingPart } from './testUtils/gamingStatementAcceptance.js';
 
 // What the server does with a judgement that the final stage proposes. The games and pages are invented for this file.
 const extracted = (html: string) => html.replace(/<table>.*?<\/table>/gu, '').replace(/<\/(?:h\d|p|li)>/gu, '\n').replace(/<[^>]*>/gu, '').replace(/\n+/gu, '\n').trim();
@@ -23,13 +24,13 @@ function select(question: string, pages: string[], input: Partial<GamingRetrieva
   const parts = JSON.parse(selection.sourceCatalog.split('\n')[1]) as unknown[];
   const id = (text: string) => rows.find(row => row.id && row.text!.includes(text))!.id!;
   /** Render a reply beside a reasoning stage that read the same passages and restates what the reply chooses. */
-  const say = (reply: object | string, analysis?: string) => {
+  const say = (reply: object | string, readings?: QuotedGamingPart[]) => {
     const text = typeof reply === 'string' ? reply : JSON.stringify({ disagreeing: [], ...reply });
-    return selection.render(text, analysis ?? agreeGamingAnalysis(selection.sourceCatalog, text));
+    return selection.render(text, readings ?? agreeGamingReadings(selection.sourceCatalog, text));
   };
   /** Each part of the question names the first passage, as far as nothing else is said. */
-  const render = (advice: object[], evidence: string[] = [rows.find(row => row.id)!.id!], analysis?: string) =>
-    say({ ...Object.fromEntries(parts.map((_, index) => ['part_' + (index + 1), { evidenceIds: evidence, answered: evidence.length ? 'fully' : 'not_stated' }])), advice }, analysis);
+  const render = (advice: object[], evidence: string[] = [rows.find(row => row.id)!.id!], readings?: QuotedGamingPart[]) =>
+    say({ ...Object.fromEntries(parts.map((_, index) => ['part_' + (index + 1), { evidenceIds: evidence, answered: evidence.length ? 'fully' : 'not_stated' }])), advice }, readings);
   return { selection, id, render, say, rows };
 }
 const advise = (fields: Partial<GamingAdvice>): GamingAdvice => ({ part: 'part_1', player: '', aim: 'none', premises: [], stance: 'for', choice: 'Tower Ward', over: '', reason: '', speaks_against: [], ...fields });
@@ -342,7 +343,7 @@ describe('the place of a judgement in the answer', () => {
     const { selection, id, render } = select('What should I change about how I play?', [SHIELDS]);
     const advice = advise({ premises: [id(tower)], player: '', reason: 'It blocks two hits.' });
     // The analysis found no page that says what to change. A passage alone is no answer then, and a recommendation is.
-    const nothing = 'Part 1: not stated';
+    const nothing: QuotedGamingPart[] = [{ quotes: [], answered: 'not_stated' }];
     expect(() => render([], [id('night market')], nothing)).toThrow();
     const answer = render([advice], [id('night market')], nothing);
     expect(answer).toContain('ARCANOS recommends: Tower Ward');
@@ -353,6 +354,20 @@ describe('the place of a judgement in the answer', () => {
     // A refused one opens no door for the passages that it names.
     expect(() => render([{ ...advice, choice: 'Mirror Bulwark' }], [id('night market')], nothing)).toThrow();
     expect(selection.notStated).toEqual(['What should I change about how I play']);
+  });
+
+  it('completes a part of which the pages state only the facts, and not one that the reply itself calls partly answered', () => {
+    const { selection, id, say } = select('Which shield should I take?', [SHIELDS]);
+    const advice = advise({ premises: [id('two hits')], reason: 'It blocks two hits.' });
+    const partly: QuotedGamingPart[] = [{ quotes: ['The Tower Ward blocks two hits and slows you by 20%.'], answered: 'partly' }];
+    const reply = (answered: string, given: object[]) => ({ part_1: { evidenceIds: [id('two hits')], answered }, advice: given });
+    expect(say(reply('fully', [advice]), partly)).not.toContain('only in part');
+    expect(selection.delivery).toBe('VERIFIED');
+    // Without a recommendation, or where the reply misses something, the answer says so.
+    expect(say(reply('fully', []), partly)).toContain('The accepted sources answer this question only in part.');
+    expect(selection.delivery).toBe('PARTIAL');
+    expect(say(reply('partly', [advice]), partly)).toContain('The accepted sources answer this question only in part.');
+    expect(selection.delivery).toBe('PARTIAL');
   });
 
   it('rests on no sentence that the answer hides as a part of the story', () => {
