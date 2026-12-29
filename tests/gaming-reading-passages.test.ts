@@ -3,7 +3,7 @@ import { gamingBlockDependsOn, gamingPassageLabel, gamingPassageRelates, gamingR
   printGamingBlocks, printGamingPassage,
   insertGamingRows, placeGamingRows, readGamingRecords, scopeGamingReadingSections, type GamingReadingBlock } from '../src/shared/gaming/gamingReadingPassages.js';
 import { readGamingPageStructure } from '../src/services/gamingPageStructure.js';
-import { gamingAmountsDisagree, gamingChangeOverrides, gamingNamesSideBySide, gamingQuestionParts, gamingQuestionSubject, gamingStatementsDisagree } from '../src/shared/gaming/gamingReadingQuestion.js';
+import { gamingAmountsDisagree, gamingNamesSideBySide, gamingQuestionParts, gamingQuestionSubject, gamingReportedChange, gamingStatementsDisagree } from '../src/shared/gaming/gamingReadingQuestion.js';
 
 /** Extraction puts each heading, paragraph and list item on its own line and drops the marks. */
 const extracted = (html: string) => html.replace(/<table>.*?<\/table>/gu, '').replace(/<\/(?:h\d|p|li|summary|dt|dd)>/gu, '\n').replace(/<[^>]*>/gu, '')
@@ -453,7 +453,7 @@ describe('amounts that do not agree', () => {
     ['is a row of a table', 'Since patch 1.4 the Tide Flask restores 20 health.', 'Item: Tide Flask; Health: 40', true],
     ['meets a range', 'The price of the Amber Lamp varies from 40 to 60 shells.', 'The Amber Lamp costs 40 shells.', false]
   ])('sees whether a reported change overrides a sentence when it %s', (_name, change, other, expected) => {
-    expect(gamingChangeOverrides({ text: change, source: 1, headings: [] }, { text: other, source: 1, headings: [] })).toBe(expected);
+    expect(gamingReportedChange({ text: change, source: 1, headings: [] }, { text: other, source: 1, headings: [] }) !== undefined).toBe(expected);
   });
 
   it('compares one page with itself only where it reports a change', () => {

@@ -51,7 +51,7 @@ const extracted = (html: string) => html.replace(/<\/(?:h\d|p|li)>/gu, '\n').rep
 const PAGE = '<h1>Lanternfall hunter</h1><h2>Skill bar</h2><p>Put these skills on the bar:</p><ul><li>Bone Hound</li><li>Marsh Wolf</li><li>Fog Step</li></ul><p>Fog Step breaks a stun.</p>'
   + '<h2>Gear</h2><p>Wear leather and carry the Oak Bow. It costs 60 gold.</p><h2>Glass Shroud</h2><p>Wolves cannot be called from inside the Glass Shroud.</p>'
   + '<h2>War Cry</h2><p>War Cry gives you more damage. It does not break stuns.</p>';
-const [WRONG, RIGHT, ABOUT] = ['ARCANOS disagrees with this:', 'This matches an accepted source:', 'An accepted source says about this:'];
+const [WRONG, COMPARE, RIGHT, ABOUT] = ['ARCANOS disagrees with this:', 'Compare this with an accepted source:', 'This matches an accepted source:', 'An accepted source says about this:'];
 
 /** Offer a page for a question, with a plan to review or without one. A reply names passages and views by words of the statements. */
 function review(plan: string, question = "I'm new to Lanternfall. Can you check this plan and tell me what is missing or wrong?", html = PAGE, mode = 'build') {
@@ -82,19 +82,20 @@ describe('the review of a plan', () => {
     const { selection, id, render } = review(plan);
     const answer = render({ [CALLING]: [id('inside the Glass')] }, { verdicts: { [CALLING]: 'conflicts' }, advice: [{ part: 'review', player: 'new to Lanternfall', aim: 'survival', deciding: ['Fog Step breaks a stun.', 'It does not break stuns.'].map(sentence => ({ evidenceId: id(sentence), sentence })),
       stance: 'for', choice: 'Fog Step', over: 'War Cry', drawbacks: [] }] });
-    expect(verdictsOf(answer)).toEqual([[STUNS, WRONG], [CALLING, ABOUT], [PRICE, RIGHT], [LISTED, ABOUT]]);
+    expect(verdictsOf(answer)).toEqual([[STUNS, WRONG], [CALLING, COMPARE], [PRICE, RIGHT], [LISTED, ABOUT]]);
     expect(answer).toContain(`“${STUNS}”\n${WRONG}\nWar Cry gives you more damage. It does not break stuns. [1]`);
     expect(answer).toContain('Fog Step breaks a stun. [1]\nOnly the plan names: War Cry. Only the source names: Fog Step.');
-    expect(answer).toMatch(/\n\nARCANOS recommends: Fog Step over War Cry\n\nYou said “I'm new to Lanternfall”\. ARCANOS puts staying alive first here\. What decides it: “Fog Step breaks a stun” \[1\] and “War Cry gives you more damage\. It does not break stuns” \[1\]\./u);
+    expect(answer).toMatch(/\n\nARCANOS recommends: Fog Step over War Cry\n\nYou said “I'm new to Lanternfall”\. ARCANOS puts staying alive first here\. This is ARCANOS's own judgement, not a statement of a source\. What decides it:\n- For Fog Step: “Fog Step breaks a stun\.” \[1\]\n- Against War Cry: “War Cry gives you more damage\. It does not break stuns\.” \[1\]/u);
     expect(answer.endsWith('They were not checked against a source:\n- “' + NAMING + '”')).toBe(true);
     expect(selection.delivery).toBe('VERIFIED');
   });
 
-  it.each(['agrees', 'conflicts', 'limits', 'none'])('finds its verdicts without the reply, and takes none from it: %s', view => {
+  // The view of the reply orders the statements and asks the reader to compare. It never says that one is wrong or right.
+  it.each([['agrees', ABOUT], ['conflicts', COMPARE], ['limits', COMPARE], ['none', ABOUT]])('finds its verdicts without the reply, and takes none from it: %s', (view, line) => {
     const { id, render } = review(plan);
     const all = Object.fromEntries([PRICE, CALLING, STUNS].map(statement => [statement, view]));
     const found = Object.fromEntries(verdictsOf(render({ [CALLING]: [id('inside the Glass')] }, { verdicts: all })));
-    expect([found[STUNS], found[PRICE], found[CALLING]]).toEqual([WRONG, RIGHT, ABOUT]);
+    expect([found[STUNS], found[PRICE], found[CALLING]]).toEqual([WRONG, RIGHT, line]);
   });
 
   // Each of these is right, or can be right, beside its page. The reply names every passage and calls every one a conflict.
@@ -104,7 +105,20 @@ describe('the review of a plan', () => {
     const { id, render } = review(right.join('\n'), undefined, '<h1>Lanternfall notes</h1><h2>Glass Shroud</h2><p>Wolves cannot be called from inside it.</p><h2>Bone Bell</h2><p>The Bone Bell does not kill the Bone Hound.</p><h2>Ash Cloak</h2><p>The Ash Cloak does not break stuns.</p>'
       + '<h2>Ferries</h2><p>A crossing to Gull Rock costs 40 shells.</p><h2>Hats</h2><p>The Bone Hound cannot wear hats.</p>');
     const all = ['Wolves cannot', 'Bone Bell', 'Ash Cloak', 'Gull Rock', 'hats'].map(id);
-    expect(verdictsOf(render(Object.fromEntries(right.map(statement => [statement, all])), { verdicts: Object.fromEntries(right.map(statement => [statement, 'conflicts'])) }))).toEqual(right.map(statement => [statement, ABOUT]));
+    expect(verdictsOf(render(Object.fromEntries(right.map(statement => [statement, all])), { verdicts: Object.fromEntries(right.map(statement => [statement, 'conflicts'])) }))).toEqual(right.map(statement => [statement, COMPARE]));
+  });
+
+  // The verdict of a review without any help of the reply, for one statement beside the pages.
+  it.each<[string, string, string, string]>([
+    ['of a change of the thing', 'The Tower Ward has a price of 40 gold.', '<p>The price of the Tower Ward was raised from 40 to 60 gold.</p>', WRONG], ['of a change of something without a name', 'A pit stop costs 30 seconds.', '<p>Since the March update, a pit stop costs 24 seconds.</p>', WRONG],
+    ['not of a change of another thing', 'The Tower Ward has a cooldown of 25 seconds.', "<p>The Ash Cloak's cooldown was reduced from 25 to 18 seconds.</p>", ABOUT], ['not of a change of a better version', 'The Tower Ward blocks 2 hits.', '<p>Since the March update, the Greater Tower Ward blocks 3 hits.</p>', ABOUT],
+    ['although another thing changed', 'The Tower Ward has a cooldown of 25 seconds.', "<p>The Tower Ward has a cooldown of 25 seconds.</p><h2>Changes</h2><p>The Ash Cloak's cooldown was reduced from 25 to 18 seconds.</p>", RIGHT],
+    ['not of a price beside the money of the player', 'I have 40 gold for the Tower Ward.', '<p>The price of the Tower Ward was raised from 40 to 60 gold.</p>', ABOUT],
+    ['not of a price that a page gives for one case', 'The Tide Flask costs 20 shells.', '<p>The Tide Flask costs 40 shells. With a guild card the Tide Flask costs 20 shells.</p>', ABOUT],
+    ['not of the levels of a thing', 'The Storm Totem has a damage of 45.', '<h2>Storm Totem</h2><ul><li>Level: 1; Damage: 20; Mana: 5</li><li>Level: 2; Damage: 45; Mana: 9</li></ul>', ABOUT]
+  ])('takes notice %s', (_name, statement, body, line) => {
+    const { render } = review(statement + '\nI will name my first hound Bob the Great.', undefined, '<h1>Lanternfall notes</h1>' + body);
+    expect(verdictsOf(render({}))).toEqual([[statement, line]]);
   });
 
   it('prints no passage twice, and points at the sentence that matters', () => {
@@ -141,10 +155,12 @@ describe('the review of a plan', () => {
     expect(selection.delivery).toBe('VERIFIED');
   });
 
-  it('points at the sentence of a passage that says most about a statement', () => {
+  it('quotes of a long passage only the sentences that hold the words of a statement', () => {
     const { id, render } = review('Put the Bone Hound on the bar, and the Marsh Wolf too. Fog Step is my way out of a stun.');
-    // The passage begins with the list. The statement is about its last sentence.
-    expect(render({ 'Bone Hound': [id('Fog Step breaks')], 'Fog Step': [id('Fog Step breaks')] })).toContain('“Fog Step is my way out of a stun.”\nAn accepted source says about this:\nAs quoted above: Fog Step breaks a stun. [1]');
+    // The passage begins with the list, and its last sentence is about the second statement. A mark stands for what is left out.
+    const answer = render({ 'Bone Hound': [id('Fog Step breaks')], 'Fog Step': [id('Fog Step breaks')] });
+    expect(answer).toContain('“Put the Bone Hound on the bar, and the Marsh Wolf too.”\nAn accepted source says about this:\nPut these skills on the bar:\n- Bone Hound\n- Marsh Wolf\n- (…) [1]');
+    expect(answer).toMatch(/“Fog Step is my way out of a stun\.”\nAn accepted source says about this:\n[^“]*Fog Step breaks a stun\. \[1\]/u);
   });
 
   it('sets no passage beside a statement that shares only one word with it', () => {

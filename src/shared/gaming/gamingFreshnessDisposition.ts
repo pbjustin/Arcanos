@@ -7,7 +7,7 @@ import { normalizeGamingGameIdentity } from './gamingGameIdentity.js';
 export { resolveGamingFreshnessDisposition, type GamingFreshnessDisposition } from './gamingQuestionFreshnessPolicy.js';
 
 
-export const GAMING_UNVERIFIED_GUIDE_WARNING = 'Current patch compatibility could not be verified. These recommendations are based on the available grounded guides and may be outdated if recent balance changes affected these items or mechanics.';
+export const GAMING_UNVERIFIED_GUIDE_WARNING = 'Current patch compatibility could not be verified. This answer is based on the available grounded guides and may be outdated if recent balance changes affected these items or mechanics.';
 export const GAMING_STALE_GUIDE_WARNING = 'The available grounded guide evidence appears out of date. These recommendations may be outdated, and compatibility with the current patch has not been established.';
 
 export const GAMING_SUPPLIED_GUIDE_WARNING = 'This answer uses your supplied guide. Compatibility with the latest patch has not been independently verified.';

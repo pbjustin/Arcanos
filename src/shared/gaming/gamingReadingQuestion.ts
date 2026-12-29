@@ -328,7 +328,6 @@ export function gamingReportedChange(change: GamingReadingStatement, other: Gami
   });
   return !covers ? undefined : news.tense === 'before' ? 'named' : 'covered';
 }
-export const gamingChangeOverrides = (change: GamingReadingStatement, other: GamingReadingStatement): boolean => gamingReportedChange(change, other) !== undefined;
 
 // "Not only the key" and "not before the third week" rule out no key and no week.
 const DENIED = /\b(?:not(?!\s+(?:only|just|before|until|after|yet)\b)|never|no longer|instead of|rather than)\s+([\p{L}\p{N}'’-]+(?: [\p{L}\p{N}'’-]+){1,6})/giu;

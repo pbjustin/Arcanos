@@ -246,6 +246,12 @@ describe('a sentence that can tell the story', () => {
     expect(told(sentence)).toBe(true);
   });
 
+  it('stays where the next step speaks of what it names, and not where that step names the thing itself', () => {
+    expect(told('A gull sits on the grate. Feed it once.')).toBe(true);
+    const { id, render } = select(question, [{ title: 'Brine Vault', html: '<h1>Brine Vault</h1><h2>Opening the brine vault</h2><p>Turn the brass key in the vault door. Mira sleeps upstairs. Light the storm lamp, because it is dark.</p>' }]);
+    expect(render({ part_1: part(id('brass key')) })).toContain('Turn the brass key in the vault door. (…) Light the storm lamp, because it is dark.');
+  });
+
   it('is left out at its own place, not where the same words end another sentence', () => {
     const { id, render } = select('How do I open the vault gate?', [{ title: 'Vault', html: '<h1>Vault</h1><h2>Opening the vault gate</h2><p>Do not open the vault gate before Mira sleeps. '
       + 'Turn the brass wheel of the vault gate twice. Mira sleeps. Rain falls.</p>' }]);

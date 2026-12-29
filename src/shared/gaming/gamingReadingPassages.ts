@@ -457,7 +457,7 @@ export function gamingStorySentences(blocks: readonly GamingReadingBlock[], { st
   const sentences = blocks.slice(start, end).flatMap(({ kind, text }, at) => (kind === 'prose' || kind === 'label' ? gamingReadingSentences(text) : [text])
     .map((sentence, position) => ({ text: sentence, block: start + at, sentence: position, story: kinds.includes(kind) && SENTENCE_END.test(sentence) && /\p{L}/u.test(sentence) && !gamingGoverns(sentence)
       && !gamingSourceTopicTerms(sentence).some(word => words.some(wanted => gamingSameWord(word, wanted))) })));
-  for (let at = sentences.length - 2; at >= 0; at--) if (!sentences[at + 1].story && BACK_REFERENCE.test(sentences[at + 1].text)) sentences[at].story = false;
+  for (let at = sentences.length - 2; at >= 0; at--) if (!sentences[at + 1].story && needsSentenceBefore(sentences[at + 1].text)) sentences[at].story = false;
   const entries: GamingSentencePlace[][] = [];
   sentences.forEach(({ story, ...place }, at) => {
     if (!story) return;
@@ -523,6 +523,11 @@ const OPENS_WITH_PRONOUN = new RegExp(`^(?:${PRONOUN})\\b`, 'iu');
 const BACK_REFERENCE = new RegExp(`^(?:${PRONOUN}|doing (?:so|this|that)|if (?:so|not)|once (?:done|there|inside)`
   + '|however|but|yet|though|although|still|instead|otherwise|unless|until|except|only|also|additionally|then|afterwards?|after (?:that|this)'
   + '|before (?:that|this|you do)|in (?:that|this|which) case|note|warning|caution|important|remember|keep in mind|be careful|careful)\\b', 'iu');
+/** "Feed it once" needs the sentence that names the gull. In "Light the lamp, because it is dark" the sentence names the thing itself. */
+function needsSentenceBefore(text: string): boolean {
+  const pronoun = /\b(?:it|its|they|them|their|he|him|his|she|her)\b/iu.exec(text);
+  return BACK_REFERENCE.test(text) || pronoun !== null && gamingSourceTopicTerms(text.slice(0, pronoun.index)).length < 2;
+}
 const REFERS_BACK = new RegExp(BACK_REFERENCE.source + String.raw`|^[^.!?]{0,120}\b(?:lowered|raised|reduced|increased|changed|replaced|removed)\s+(?:this|that|it|them)\b`, 'iu');
 const RESTRICTION = /\b(?:not|no|none|nobody|nothing|neither|nor|never|cannot|unless|except|must|only|if|until|without|before|requires?|required|needs?|needed|have to|has to|prerequisites?)\b|n['’]t\b/iu;
 /** Whether a sentence denies, demands or limits something. */

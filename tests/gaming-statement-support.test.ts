@@ -47,6 +47,19 @@ it('is neither of two things that stand side by side before it or above it', () 
   expect([about(['Skills'], 'The Fog Step works beside the War Cry.', 'It lasts 6 seconds.'), about(['Fog Step against War Cry'], 'Lasts 6 seconds.')]).toEqual([[], []]);
 });
 
+it('is no item of a list that ended before it', () => {
+  const sentences = ['The Fog Step has two effects:', 'Breaks a hold', 'Hides you', 'You cannot enter the forge at night.'];
+  const about = (at: number) => readGamingSentences({ above: ['Smith'], sentences, items: [false, true, true, false] }, at, at, ['Fog Step']).about;
+  expect([about(2), about(3)]).toEqual([['Fog Step'], []]);
+});
+
+it.each(['Greater Fog Step', 'Fog Step Mk2', 'Fog Step Shard', 'Fog Step of Kings'])('is not the thing where a sentence is about the %s', name => {
+  expect(readGamingSentences({ above: ['Skills'], sentences: [`The ${name} breaks a hold.`, 'It recharges in 18 seconds.'] }, 0, 1, ['Fog Step']).about).toEqual([]);
+});
+it.each(['Take Fog Step first.', 'Your Fog Steps break a hold.', 'The Fog Step in Marsh Keep breaks a hold.', 'the fog step breaks a hold.'])('is the thing in “%s”', sentence => {
+  expect(readGamingSentences({ above: ['Skills'], sentences: [sentence] }, 0, 0, ['Fog Step']).about).toEqual(['Fog Step']);
+});
+
 describe('a quotation', () => {
   const page = { above: ['Fog Step', 'Skills'], sentences: ['Breaks a hold, but only on dry ground.', 'It recharges in 18 seconds.', 'War Cry raises your damage by 12%.', 'Stone Skin lasts 6 seconds.', 'Nobody teaches Stone Skin before level 20.'] };
   it.each<[string, string, string]>([
@@ -56,24 +69,33 @@ describe('a quotation', () => {
   ])('gives the whole sentences of the page: %s', (_name, copy, text) => { expect(findGamingQuotation(page, copy, [])?.text).toBe(text); });
 
   it.each([['another number', 'War Cry raises your damage by 15%.'], ['the number of the next sentence', 'It recharges in 12 seconds.'], ['an invented sentence', 'War Cry heals you.'], ['an invented sentence behind a right one', 'War Cry raises your damage by 12%. It heals you.'],
-    ['sentences far from each other', 'Breaks a hold. Nobody teaches Stone Skin before level 20.'], ['one word', 'Stone'], ['nothing', ''], ['only marks', '…']
+    ['sentences far from each other', 'Breaks a hold. Nobody teaches Stone Skin before level 20.'], ['one word', 'Stone'], ['nothing', ''], ['only marks', '…'], ['a copy that turns it round', 'Somebody teaches Stone Skin before level 20.']
   ])('is not found: %s', (_name, copy) => { expect(findGamingQuotation(page, copy, [])).toBeUndefined(); });
+
+  it('never stands for its contrary', () => {
+    const cloak = { above: ['Ash Cloak'], sentences: ['Many players say that the Ash Cloak blocks hits.', 'It does not block hits.'] };
+    expect(findGamingQuotation(cloak, 'It does not block hits.', ['Ash Cloak'])).toMatchObject({ to: 1 });
+    expect(findGamingQuotation({ ...cloak, sentences: cloak.sentences.slice(1) }, 'It does block hits.', ['Ash Cloak'])).toBeUndefined();
+  });
 });
 
 describe('a statement beside a sentence of a page', () => {
-  type Pair = [name: string, statement: string, sentence: string, around?: { above?: string[]; before?: string[]; after?: string[] }];
-  const verdict = (statement: string, sentence: string, { above = ['Bows'], before = [], after = [] }: NonNullable<Pair[3]> = {}) => compareGamingStatement(statement, { above, sentences: [...before, sentence, ...after] }, before.length);
+  type Pair = [name: string, statement: string, sentence: string, around?: { above?: string[]; before?: string[]; after?: string[]; items?: boolean[] }];
+  const verdict = (statement: string, sentence: string, { above = ['Bows'], before = [], after = [], items }: NonNullable<Pair[3]> = {}) =>
+    compareGamingStatement(statement, { above, titles: ['Lanternfall guide'], sentences: [...before, sentence, ...after], ...(items ? { items } : {}) }, before.length);
 
   it.each<Pair>([
     ['in the words of the player', 'My Oak Bow deals 25 damage.', 'The Oak Bow deals 25 damage.'], ['as one of two facts', 'The Oak Bow costs 60 gold.', 'The Oak Bow deals 25 damage and costs 60 gold.'], ['in another unit', 'The Oak Bow reloads in 2 minutes.', 'The Oak Bow reloads in 120 seconds.'],
-    ['as a share', 'The Oak Bow costs me half of my health.', 'The Oak Bow costs 50% of your health.'], ['as a denial', 'My Oak Bow does not pierce armor.', 'The Oak Bow does not pierce armor.'], ['as a field', 'The Oak Bow has a price of 60 gold.', 'Bow: Oak Bow; Price: 60 gold; Damage: 25'],
-    ['below its heading', 'The Oak Bow deals 25 damage.', 'Deals 25 damage.', { above: ['Oak Bow', 'Bows'] }], ['since a change', 'The Oak Bow deals 25 damage.', 'Since the June update, the Oak Bow deals 25 damage.'], ['before another thing', 'The Oak Bow pierces armor.', 'The Oak Bow pierces armor.', { after: ['The Ash Bow is heavy.'] }]
+    ['as a share', 'The Oak Bow costs me half of my health.', 'The Oak Bow costs 50% of your health.'], ['as a denial', 'My Oak Bow does not pierce armor.', 'The Oak Bow does not pierce armor.'], ['with "cannot"', 'The Oak Bow cannot pierce armor.', 'The Oak Bow cannot pierce armor.'], ['with a short "not"', "The Oak Bow doesn't pierce armor.", 'The Oak Bow does not pierce armor.'],
+    ['as an item of a list', 'The Oak Bow pierces armor.', 'Pierces armor.', { before: ['The Oak Bow has these effects:'], items: [false, true] }],
+    ['below its heading', 'The Oak Bow deals 25 damage.', 'Deals 25 damage.', { above: ['Oak Bow', 'Bows'] }], ['since a change', 'The Oak Bow deals 25 damage.', 'Since the June update, the Oak Bow deals 25 damage.'], ['below an update', 'The Oak Bow deals 25 damage.', 'The Oak Bow deals 25 damage.', { above: ['June 2026 update'] }], ['before another thing', 'The Oak Bow pierces armor.', 'The Oak Bow pierces armor.', { after: ['The Ash Bow is heavy.'] }]
   ])('says the same %s', (_name, ...pair) => { expect(verdict(...pair)).toBe('same'); });
 
   it.each<Pair>([
     ['another number', 'My Oak Bow deals 40 damage.', 'The Oak Bow deals 25 damage.'], ['another number for one of two facts', 'The Oak Bow deals 40 damage and costs 60 gold.', 'The Oak Bow deals 25 damage and costs 60 gold.'], ['a wrong fact beside an unknown one', 'The Oak Bow costs 20 gold and holds 3 arrows.', 'The Oak Bow costs 60 gold.'],
     ['another time', 'The Oak Bow reloads in 5 minutes.', 'The Oak Bow reloads in 120 seconds.'], ['another share', 'The Oak Bow costs me half of my health.', 'The Oak Bow costs 20% of your health.'], ['another number in the same case', 'In the Arena, the Oak Bow deals 40 damage.', 'In the Arena, the Oak Bow deals 25 damage.'], ['another number for the same target', 'The Oak Bow deals 40 damage to the Clay Golem.', 'The Oak Bow deals 25 damage to the Clay Golem.'],
-    ['what the page denies', 'The Oak Bow pierces armor.', 'The Oak Bow does not pierce armor.'], ['a denial of what the page says', 'The Oak Bow does not pierce armor.', 'The Oak Bow pierces armor.'], ['another field', 'The Oak Bow has a price of 45 gold.', 'Bow: Oak Bow; Price: 60 gold; Damage: 25'],
+    ['what the page denies', 'The Oak Bow pierces armor.', 'The Oak Bow does not pierce armor.'], ['a denial of what the page says', 'The Oak Bow does not pierce armor.', 'The Oak Bow pierces armor.'], ['"can" for "cannot"', 'The Oak Bow can pierce armor.', 'The Oak Bow cannot pierce armor.'],
+    ['another fact behind it', 'The Oak Bow deals 40 damage.', 'The Oak Bow deals 25 damage.', { after: ['It weighs 3 stones.'] }],
     ['another number below the heading', 'The Oak Bow deals 40 damage.', 'It deals 25 damage.', { above: ['Oak Bow', 'Bows'] }], ['another number behind the name', 'The Oak Bow deals 40 damage.', 'It deals 25 damage.', { before: ['The Oak Bow is light.'] }]
   ])('says the opposite with %s', (_name, ...pair) => { expect(verdict(...pair)).toBe('opposite'); });
 
@@ -90,4 +112,18 @@ describe('a statement beside a sentence of a page', () => {
     ['a question', 'The Oak Bow pierces armor.', 'Does the Oak Bow not pierce armor?'], ['a list of wrong beliefs', 'The Oak Bow deals 40 damage.', 'The Oak Bow deals 40 damage.', { before: ['These beliefs are wrong:'] }], ['another number among wrong beliefs', 'The Oak Bow deals 40 damage.', 'The Oak Bow deals 25 damage.', { before: ['These beliefs are wrong:'] }], ['a heading for myths', 'The Oak Bow deals 40 damage.', 'The Oak Bow deals 40 damage.', { above: ['Common myths'] }],
     ['a limit in the next sentence', 'The Oak Bow pierces armor.', 'The Oak Bow pierces armor.', { after: ['However, plate armor stops it.'] }], ['a limit behind other words', 'My Oak Bow pierces armor.', 'The Oak Bow pierces armor.', { after: ['However, plate armor stops it.'] }], ['a change that the statement tells', 'The Oak Bow went from 40 to 25 damage.', 'The Oak Bow deals 25 damage.']
   ])('stays open for %s', (_name, ...pair) => { expect(verdict(...pair)).toBeUndefined(); });
+
+  it.each(['Greater Oak Bow', 'Oak Bow Mk2', 'Oak Bow Shard', 'Oak Bow of Kings'])('stays open beside the %s', name => {
+    expect([verdict('The Oak Bow deals 40 damage.', `The ${name} deals 25 damage.`), verdict('The Oak Bow deals 25 damage.', `The ${name} deals 25 damage.`), verdict('The Oak Bow deals 25 damage.', 'It deals 25 damage.', { above: [name] })]).toEqual([undefined, undefined, undefined]);
+  });
+
+  // Who or when a sentence is about can stand above it, before its list, behind it, or in another field of its row.
+  it.each<[string, string, NonNullable<Pair[3]>]>([
+    ['a mode as heading', 'The Oak Bow deals 25 damage.', { above: ['In the Arena', 'Oak Bow'] }], ['a rank as heading', 'It deals 25 damage.', { above: ['Rank 1', 'Oak Bow'] }], ['a mode above the heading', 'It deals 25 damage.', { above: ['Oak Bow', 'Arena skills'] }], ['an old version', 'The Oak Bow deals 25 damage.', { above: ['Before patch 2.0'] }],
+    ['a mode as lead', 'The Oak Bow deals 25 damage.', { before: ['In the Arena:'] }], ['a lead with a denial', 'Deals 25 damage.', { before: ['The Oak Bow does not have these effects:'] }], ['a lead about the past', 'Deals 25 damage.', { before: ['Before the update, the Oak Bow had these effects:'] }],
+    ['a wish', 'Deals 25 damage.', { before: ['Players want these effects for the Oak Bow:'] }], ['what is gone', 'Deals 25 damage.', { above: ['Removed effects', 'Oak Bow'] }], ['an exception behind it', 'The Oak Bow deals 25 damage.', { after: ['Unless you upgrade it.'] }], ['a change behind it', 'The Oak Bow deals 25 damage.', { after: ['Since the last update it was changed.'] }],
+    ['a row', 'Bow: Oak Bow; Mode: Arena; Damage: 25', {}], ['a level', 'Level: 1; Damage: 25', { above: ['Oak Bow'] }]
+  ])('says nothing about the plan with %s', (_name, sentence, around) => {
+    expect(['The Oak Bow deals 25 damage.', 'The Oak Bow deals 40 damage.', 'The Oak Bow has a damage of 40.'].map(statement => verdict(statement, sentence, around))).toEqual([undefined, undefined, undefined]);
+  });
 });

@@ -454,22 +454,32 @@ that no page knows. The backend publishes the judgement only if
 - each deciding sentence stands on the passage that it names. One that no page holds
   refuses the whole judgement;
 - none of them was replaced by a later change, tells only how it was, is hidden as a part
-  of the story, or forbids the choice;
-- they speak of the choice, and of what it is preferred to. Of several things that the
-  question names side by side, the accepted pages describe each one;
+  of the story, or warns of the choice ("Never take the Tower Ward");
+- they speak of the choice, and of what it is preferred to. "Greater Tower Ward", "Tower
+  Ward Mk2" and "Tower Ward of Kings" are other things than the Tower Ward. Of several
+  things that the question names side by side, the accepted pages describe each one;
 - the words of the player stand in the request or in an explicit context field, and the
   player does not deny them. What only the frontend reads into the request does not count;
 - no second judgement on the same part contradicts it.
 
 The answer then says "ARCANOS recommends: Fog Step over War Cry", repeats the player's
-whole sentence, names the aim, and prints the deciding sentences whole, as the page has
-them, with their citations. "It breaks stuns" is printed from the sentence on that names
-the thing, or with the heading that does. "This is ARCANOS's own judgement, not a statement
-of a source." stands beside them. Under "Consider this too" follow the drawbacks that the
-reply names, and up to two sentences of the accepted pages that demand something for the
-choice or rule something out for it, such as "Kindle cannot be used in the Arena". The
-backend finds these without the reply. Who asks for advice reads it first. Who asks for a
-fact reads the fact first.
+whole sentence, names the aim, says "This is ARCANOS's own judgement, not a statement of
+a source.", and prints the deciding sentences:
+
+```text
+What decides it:
+- For Fog Step: “Fog Step breaks stuns.” [1]
+- Against War Cry: “War Cry gives you more damage. It does not break stuns.” [2]
+```
+
+Each stands there whole, as the page has it. "It does not break stuns" is printed from
+the sentence on that names the thing, or with the heading that does. Under "Consider this
+too" follow the drawbacks that the reply names, and up to two sentences of the accepted
+pages that demand something for the choice or rule something out for it, such as "Kindle
+cannot be used in the Arena". The backend finds these without the reply. Where the player
+allows no spoilers, a guide adds only those that speak to the player or of the choice. A
+passage is not printed again where the quotations already hold all that governs it. Who
+asks for advice reads it first. Who asks for a fact reads the fact first.
 
 A recommendation answers its part of the question, also where the reasoning stage
 found no page that states the choice or only a part of it. The part stays open where
@@ -570,7 +580,8 @@ guide, a sentence that nothing explains is printed as `(…)` unless the reply
 names it in `keep`: it shares no word with the question and states no limit,
 change, amount or instruction. No rule about wording can tell which of these
 give the story away, so the model decides, and a reply that names none leaves
-gaps instead of spoilers. A sentence that shares a word with the question is printed
+gaps instead of spoilers. The sentence before "Feed it once" stays, because it says what
+"it" is. A sentence that shares a word with the question is printed
 unless the reply copies it, or a part of it between commas, into `reveals`. The backend
 then leaves out exactly that, unless it holds a step, a limit, an amount or the answer
 that the reasoning stage quoted. What the model does not notice is still printed.
@@ -648,16 +659,25 @@ the statement is dropped, and a verdict is the backend's own.
 | --- | --- |
 | ARCANOS disagrees with this | An accepted sentence says the same of the same thing with another number or the contrary, or reports a change of it |
 | This matches an accepted source | An accepted sentence, or a clause of it, says the same with the same numbers |
+| Compare this with an accepted source | The reply sees a conflict or a limit that no wording proves |
 | An accepted source says about this | The reply connects the two, or the passage shares most words with the statement. The backend gives no verdict |
 | Only the plan names, only the source names | The statement lists several things, and the passage lists the like |
 | No matching wording was found | Neither finds a passage. The statement is repeated as not checked, such as a name for a pet |
 
 What is wrong stands first, then what the reply calls a conflict, and what is right after it.
-There is no verdict where a condition, an estimate, another name or a word more on one side
-can mean another case, where the numbers differ by less than a twentieth, where the page asks
-the sentence, lists it among wrong beliefs or limits it in the next one, or where the plan only
-says "it". An error in other words gets no verdict either: "my way out of a stun" stands beside
-"does not break stuns", and the player sees both.
+A wrong correction does more harm than a missing one, so there is no verdict
+
+- where a condition, an estimate, a longer name or a word more on one side can mean another
+  case, or the plan only says "it";
+- where the numbers differ by less than a twentieth, or the page also gives the number of
+  the plan;
+- where the page asks the sentence, limits it in the next one, or sets it under a heading or
+  a lead that can say when it holds, such as "In the Arena", "Rank 1" or "Removed effects";
+- for a row of a table, because another field can name a level or a mode.
+
+The statement then stands beside the passage. So does an error in other words: "my way out of
+a stun" stands beside "does not break stuns", and the player sees both. A passage of more than
+four sentences is quoted only where it decides the statement or holds most of its words.
 
 After the statements stand the passages that the plan leaves out, with the names that it
 lacks, and the recommendation for the plan. No passage is printed twice: "As quoted
