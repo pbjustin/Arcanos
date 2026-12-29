@@ -14,6 +14,8 @@ describe('the amounts that a sentence states', () => {
     ['Item: Tide Flask; Health: 40; Cooldown: 20 s', ['40 count health', '20 time cooldown']],
     ["It takes 50% of the Bone Hound's health to heal you.", ['50 percent health']],
     ['It takes half of its health.', ['50 percent health']],
+    ['It leaves the hound at half health.', ['50 percent health']],
+    ['It takes half an hour.', []],
     ['It takes all of its health.', ['100 percent health']],
     ['It deals twice the damage.', ['2 factor -']],
     ['Restores 40 to 60 health.', ['40 sum health loose', '60 sum health loose']],
@@ -23,7 +25,7 @@ describe('the amounts that a sentence states', () => {
     expect(amounts(text)).toEqual(expected);
   });
 
-  it.each(['In Lantern Saga 2, the flask is green.', '3.', 'These tips were written in March 2024.', 'Captain Orla came in 1998.', 'Patch 1.4 and update 2.1', 'At level 5 of chapter 3', '2. Climb the stair.', 'The harbor opens at 6:30.', 'You have to summon a new one afterwards.', 'one of the levers'
+  it.each(['In Lantern Saga 2, the flask is green.', '3.', 'Practice note 12: keep the ring on.', 'These tips were written in March 2024.', 'Captain Orla came in 1998.', 'Patch 1.4 and update 2.1', 'At level 5 of chapter 3', '2. Climb the stair.', 'The harbor opens at 6:30.', 'You have to summon a new one afterwards.', 'one of the levers'
   ])('are none where a number names a day, a release, a level or a step: %s', text => {
     expect(amounts(text)).toEqual([]);
   });

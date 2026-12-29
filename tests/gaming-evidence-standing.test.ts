@@ -141,7 +141,8 @@ describe('two statements of one page', () => {
     ['two acts as headings', 'How many ingots does the smith sell?', ['The smith sells 4 ingots.', 'Act 1'], ['The smith sells 9 ingots.', 'Act 2']],
     ['two sections on two topics', 'How many pearls does a finished round pay?', ['Each finished round pays 40 pearls.', 'Tide Trials'], ['Each finished round pays 65 pearls.', 'Ember Trials']],
     ['two units of the same time', 'How long is the cooldown of the Ember Ring?', ['The Ember Ring has a cooldown of 2 minutes.'], ['The Ember Ring has a cooldown of 120 seconds.']],
-    ['half and its percentage', 'How much health does the Wailing Grasp take?', ['The Wailing Grasp takes half of the health.'], ['The Wailing Grasp takes 50% of the health.']]
+    ['half and its percentage', 'How much health does the Wailing Grasp take?', ['The Wailing Grasp takes half of the health.'], ['The Wailing Grasp takes 50% of the health.']],
+    ['two numbered notes', 'How do I use the Ember Ring?', ['Ember Ring practice note 4: keep the Ember Ring on.'], ['Ember Ring practice note 5: keep the Ember Ring on.']]
   ])('do not contradict each other: %s', (_name, question, left, right) => {
     expect(both(question, left, right)).toEqual([undefined, undefined, undefined, undefined]);
   });

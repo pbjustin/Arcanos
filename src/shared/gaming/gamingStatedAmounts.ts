@@ -56,7 +56,7 @@ const NUMBER_WORDS: Readonly<Record<string, number>> = { zero: 0, one: 1, two: 2
 const SECONDS: Readonly<Record<string, number>> = { s: 1, sec: 1, second: 1, min: 60, minute: 60, h: 3_600, hour: 3_600, day: 86_400, week: 604_800 };
 const OWNER = '(?:the|its|his|her|their|your|my|our)';
 const NUMBER = new RegExp(String.raw`(?<![\p{L}\p{N}.]|\d ?[-–/] ?)(?:(?<digits>\d+(?:\.\d+)?)|(?<word>zero|(?<!\b(?:an?|the|this|that|another|every|each|which|no|any|some) (?:\p{L}+ )?)one(?= \p{L})(?! of\b)|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?![\p{L}'’-])`
-  + String.raw`|(?<half>half)(?= (?:of )?(?:all )?${OWNER} )|(?<whole>all(?: of)?(?= ${OWNER} )|${OWNER} (?:whole|entire|full)\b)|(?<factor>twice|double|triple)(?= \p{L}))`, 'giu');
+  + String.raw`|(?<half>half)(?= (?:of )?(?:all )?${OWNER} | (?!an? |of |past |way )\p{L})|(?<whole>all(?: of)?(?= ${OWNER} )|${OWNER} (?:whole|entire|full)\b)|(?<factor>twice|double|triple)(?= \p{L}))`, 'giu');
 /** A number after one of these names the thing itself, as in "level 3". A requirement such as "needs level 40" states an amount. */
 const IDENTIFIER = /(?<!\b(?:requires?|needs?|reach|minimum) )\b(?:level|tier|phase|stage|act|chapter|part|step|rank|floor|wave|version|patch|update|season|room|area|world|round|game|mode|number)s?:?\s*$/iu;
 /** Small words that end the name of what is counted: "40 health at once", "60 shells there". */
@@ -116,6 +116,8 @@ function countedThing(text: string): { name: string; word: string; plural: boole
 export function readGamingAmounts(text: string, tense = gamingStatementTense(text)): { amounts: GamingAmount[]; rest: string } {
   const blank = (value: string) => ' '.repeat(value.length);
   const line = text.normalize('NFKC').replace(/(\d),(?=\d{3}(?!\d))/gu, '$1').replace(MOMENTS, blank).replace(/^\s*\d{1,2}[.)](?: |$)/u, blank).replace(/\d{1,2}:\d{2}/gu, blank)
+    // "Practice note 12: ..." names the note.
+    .replace(/(?<=\p{L} )\d+(?=\s*:(?!\d))/gu, blank)
     // The number of "Guild Wars 2" belongs to the name. "Tide Flask 40 pearls" states a price.
     .replace(/(?<=\p{Lu}[\p{L}'’-]+ (?:\p{Lu}[\p{L}'’-]+ )?)\d{1,2}(?=[.,;:!?)]|$| (?:is|are|was|has|and|or|the|you|in|on|with|for)\b)/gu, blank).toLowerCase();
   const amounts: GamingAmount[] = [];

@@ -605,6 +605,11 @@ describe('the sources of a printed reading', () => {
       .toEqual({ response: 'Ring the bell. [1]\n\nDrain it. [2]\nBy their own dates, source 2 is dated 2024-03-01 and source 1 is dated 2026-07-14.', sources: ['c', 'a'] });
   });
 
+  it('are numbered in the notice about their dates too, where a page names its day in its own words', () => {
+    expect(citedGamingReadingSources('Ring the bell. [3]\n\nThe letter says that source 1 is dated 1890-04-02. [1]\n\nBy their own dates, source 1 is dated March 2024 and source 3 is dated 2026-07-14. Nothing was decided.', ['a', 'b', 'c']))
+      .toEqual({ response: 'Ring the bell. [1]\n\nThe letter says that source 1 is dated 1890-04-02. [2]\n\nBy their own dates, source 2 is dated March 2024 and source 1 is dated 2026-07-14. Nothing was decided.', sources: ['c', 'a'] });
+  });
+
   it('stay as they are when a number has no source', () => {
     expect(citedGamingReadingSources('Ring the bell. [4]', ['a'])).toEqual({ response: 'Ring the bell. [4]', sources: ['a'] });
   });

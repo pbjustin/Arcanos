@@ -677,7 +677,8 @@ export function citedGamingReadingSources<Source>(response: string, sources: rea
     return String(cited.indexOf(Number(number)) + 1);
   };
   const text = response.replace(/(?<= \[)\d+(?=\]$)/gmu, renumber)
-    .replace(/(?<=\bsource )\d+(?= is dated \d{4}-)/gu, renumber);
+    // A page can name its day in words of its own.
+    .replace(/(?<=^By their own dates, .*\bsource )\d+(?= is dated )/gmu, renumber);
   return cited.length && cited.every(number => sources[number - 1])
     ? { response: text, sources: [...cited.map(number => sources[number - 1]), ...sources.filter((source, index) => !cited.includes(index + 1) && attests(source))] }
     : { response, sources: [...sources] };
