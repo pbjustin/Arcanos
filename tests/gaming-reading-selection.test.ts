@@ -432,6 +432,30 @@ describe('pages that do not agree', () => {
       + '\n\nThe accepted passages may contradict each other on this. ARCANOS could not confirm it and did not decide which of them applies.');
   });
 
+  it('are only announced where two passages can disagree', () => {
+    const { selection, id, render } = select('How much health do Amber Shrines restore?', [page(20)]);
+    expect(render({ part_1: part(id('20 health')), disagreeing: [id('20 health')] })).toBe('Amber Shrines restore 20 health. [1]');
+    expect(selection.delivery).toBe('VERIFIED');
+  });
+
+  it('bring a limit that stands in another section of the same page', () => {
+    const vault = (last: string) => select('How do I enter the Sunken Vault?', [{ title: 'Sunken Vault', html: '<h1>Sunken Vault</h1><h2>Way in</h2><p>Enter the Sunken Vault from the north side.</p>' + last }]);
+    const limited = vault('<h2>Warnings</h2><p>Do not enter the Sunken Vault without a torch.</p>');
+    expect(limited.render({ part_1: part(limited.id('north side')) })).toBe('Way in: Enter the Sunken Vault from the north side. [1]\n\nThe same page also says: Warnings: Do not enter the Sunken Vault without a torch. [1]');
+    expect(limited.selection.delivery).toBe('VERIFIED');
+    const other = vault('<h2>Loot</h2><p>The Sunken Vault does not hold the brass key.</p>');
+    expect(other.render({ part_1: part(other.id('north side')) })).toBe('Way in: Enter the Sunken Vault from the north side. [1]');
+  });
+
+  it('leave out what one of them says about another game or edition, with what refers to it', () => {
+    const flask = (text: string, input = {}) => { const { id, render } = select('How much health does the Tide Flask restore?', [{ title: 'Tide Flask', html: '<h1>Tide Flask</h1><h2>Effect</h2><p>' + text + '</p>' }], input); return render({ part_1: part(id('40 health')) }); };
+    expect(flask("The Tide Flask restores 40 health. Elden Ring's flask restores 250 health. It can be upgraded for more health. The Tide Flask needs a cork to restore health.")).toBe('Effect: The Tide Flask restores 40 health. (…) The Tide Flask needs a cork to restore health. [1]');
+    expect(flask('Unlike in Elden Ring, the Tide Flask restores 40 health at once.')).toBe('Effect: Unlike in Elden Ring, the Tide Flask restores 40 health at once. [1]');
+    const editions = 'The Tide Flask restores 40 health. In Bedrock Edition, the Tide Flask restores 60 health.';
+    expect(flask(editions, { game: 'Minecraft', edition: 'Java' })).toBe('Effect: The Tide Flask restores 40 health. (…) [1]');
+    expect(flask(editions, { game: 'Minecraft' })).toBe('Effect: ' + editions + ' [1]');
+  });
+
   it('leave out the neighbour of the asked thing', () => {
     const lanterns = { title: 'Lanterns', html: '<h1>Lanterns</h1><h2>Old stock</h2><p>The iron lantern costs 40 coins.</p><h2>New stock</h2><p>The brass lantern costs 15 coins.</p>' };
     const { id, render } = select('How much does the brass lantern cost?', [lanterns]);
@@ -564,11 +588,14 @@ describe('a statement that no longer holds, or that nobody confirms', () => {
 
   it('neither confirms nor corrects a draft. The reported change does', () => {
     const pages = [flask('<p>The Tide Flask restores 40 health.</p>'), news('Since the June 2026 update the Tide Flask restores 25 health.')];
-    const review = (draft: string) => { const { catalog, render } = select(question, pages, {}, [], { now, draft });
-      const answer = render({ part_1: part(...catalog.flatMap(row => row.id ? [row.id] : [])), draft: { draft_1: [], left_out: [] } as never });
+    const review = (draft: string, asked = question) => { const { catalog, parts, render } = select(asked, pages, {}, [], { now, draft });
+      const ids = catalog.flatMap(row => row.id ? [row.id] : []);
+      const answer = render({ ...(parts.length ? { part_1: part(...ids) } : {}), draft: { draft_1: ids, left_out: [] } as never });
       return answer.slice(answer.indexOf('About the draft:')); };
     expect(review('The Tide Flask restores 40 health.')).toBe('About the draft:\n\n“The Tide Flask restores 40 health.”\nThis differs from an accepted source:\nSince the June 2026 update the Tide Flask restores 25 health. [2]');
     expect(review('The Tide Flask restores 25 health.')).toBe('About the draft:\n\n“The Tide Flask restores 25 health.”\nThis matches an accepted source:\nSince the June 2026 update the Tide Flask restores 25 health. [2]');
+    // The question names nothing, and only the draft says what it is about.
+    expect(review('The Tide Flask restores 40 health.', 'Is this healing plan right?')).toBe(review('The Tide Flask restores 40 health.'));
   });
 });
 

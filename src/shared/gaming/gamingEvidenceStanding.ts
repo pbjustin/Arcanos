@@ -1,5 +1,6 @@
+import { detectGamingRegistryAlias, gamingRegistryLiteralPattern, normalizeGamingRegistryEdition, resolveGamingRegistryGame } from './gamingGameRegistry.js';
 import { gamingBlockDependsOn, gamingInstructs, gamingSameWord } from './gamingReadingPassages.js';
-import { gamingAsksForAmount, gamingReportedChange, gamingStatementsDisagree, type gamingQuestionSubject, type GamingReadingStatement } from './gamingReadingQuestion.js';
+import { gamingAsksForAmount, gamingReportedChange, gamingStatementsDisagree, gamingStatementUnder, type gamingQuestionSubject, type GamingReadingStatement } from './gamingReadingQuestion.js';
 import { gamingLexicalTokens, gamingSourceTopicTerms } from './gamingRetrievalPolicy.js';
 import { GAMING_MONTH, gamingSameMeasure, gamingStatementTense, readGamingAmounts, type GamingAmount } from './gamingStatedAmounts.js';
 
@@ -79,7 +80,7 @@ const DOCUMENT_WORDS = new Set(('overview summary introduction intro description
 /** Names in a text, in small letters. The first word of a sentence is only one where another capital follows. A month, a release or a platform names no thing. */
 const NAMES = /(?:(?<=[\p{L}\p{N},'’"“] )\p{Lu}[\p{L}\p{N}'’-]+(?: (?:(?:of|the|and|in|to) ){0,2}\p{Lu}[\p{L}\p{N}'’-]+)*|\p{Lu}[\p{L}\p{N}'’-]+(?: (?:(?:of|the|and|in|to) ){0,2}\p{Lu}[\p{L}\p{N}'’-]+)+)/gu;
 const NO_THING = new RegExp(String.raw`^(?:${GAMING_MONTH}|pc|ps ?\d|playstation|xbox|nintendo|mobile)\b|\b(?:patch|updates?|hotfix|version|release|season|expansion)\b`, 'u');
-const namesIn = (text: string) => (text.match(NAMES) ?? []).map(name => name.toLowerCase().replace(/^(?:(?:since|after|before|until|as|with|in|on|at|for|from|by|if|when|while|the|an?|of|and) )+/u, ''))
+const namesIn = (text: string) => (text.match(NAMES) ?? []).map(name => name.toLowerCase().replace(/^(?:(?:since|after|before|until|as|with|in|on|at|for|from|by|if|when|while|the|an?|of|and) )+/u, '').replace(/['’]s$/u, ''))
   .filter(name => name && !NO_THING.test(name));
 
 const PRICE = /\b(?:costs?|prices?|pays?|paid|sells?|sold|worth|fees?)\b/iu;
@@ -113,8 +114,8 @@ export type GamingPassageStanding = 'usable' | 'dated' | 'contested' | 'supersed
 export interface GamingEvidenceStanding<Statement> {
   /** What replaced a statement, where an accepted page reports the change and nothing speaks against the order of the two. */
   replacement(statement: Statement): GamingReplacement<Statement> | undefined;
-  /** Whether two statements about the same thing cannot both hold as they stand, or only give two cases. Nothing here says which one is right. */
-  relation(left: Statement, right: Statement): 'opposite' | 'rules_out' | 'other_case' | undefined;
+  /** Whether two statements about the same thing cannot both hold as they stand, or only give two cases. On one page, a denial in other words `limits` the other statement. Nothing here says which one is right. */
+  relation(left: Statement, right: Statement): 'opposite' | 'rules_out' | 'other_case' | 'limits' | undefined;
   /** Whether a statement gives an amount that patches change and only old pages give it. */
   outdated(statement: Statement, part: string): boolean;
   /** Whether the page of a statement is old, whatever it says. */
@@ -153,11 +154,12 @@ export function createGamingEvidenceStanding<Statement extends GamingPageStateme
   const named = (text: string) => names.filter(name => text.toLowerCase().includes(name));
   const about = remember(item => [item.text, item.intro ?? '', ...[...item.headings].reverse(), item.title ?? ''].map(named).find(list => list.length) ?? []);
   const askedWords = remember(item => { const words = gamingSourceTopicTerms(whole(item)); return asked.filter(word => words.some(other => gamingSameWord(word, other))); });
-  /** Whether a change is about the thing of another statement. A log names many things, and a cork is not its flask. */
+  const ownNames = remember(({ text }) => namesIn(text));
+  /** Whether a change is about the thing of another statement. A log names many things, and a cork is not its flask. Where the question names neither, the statement says what it is about. */
   const sameThing = (change: Statement, other: Statement) => {
-    const wanted = names.length ? about(other) : askedWords(other);
-    if (!wanted.length || !wanted.every(name => names.length ? whole(change).includes(name) : askedWords(change).includes(name))) return false;
-    return namesIn(change.text).every(name => named(name).length > 0 || whole(other).includes(name) || names.some(known => known.includes(name)));
+    const things = about(other).length ? about(other) : ownNames(other);
+    if (things.length ? !things.every(name => whole(change).includes(name)) : !askedWords(other).length || !askedWords(other).every(word => askedWords(change).includes(word))) return false;
+    return ownNames(change).every(name => named(name).length > 0 || whole(other).includes(name) || names.some(known => known.includes(name)));
   };
 
   const cases = remember(item => {
@@ -198,10 +200,18 @@ export function createGamingEvidenceStanding<Statement extends GamingPageStateme
   const timeOf = (item: Statement) => ownDate(item) ?? pages.get(item.source);
   const isAfter = (left: Span | undefined, right: Span | undefined) => Boolean(left && right && left.from > right.to);
 
-  const changes = statements.filter(item => tense(item) && (names.length ? named(whole(item)).length : askedWords(item).length) > 0);
+  const reports = statements.filter(item => tense(item));
+  const reportsNaming = new Map<string, Statement[]>();
+  /** The reports of a change that can be about a statement. A log of patches holds hundreds. */
+  const changesOf = (item: Statement): readonly Statement[] => {
+    const [name] = about(item).length ? about(item) : ownNames(item);
+    if (!name) return reports;
+    if (!reportsNaming.has(name)) reportsNaming.set(name, reports.filter(change => whole(change).includes(name)));
+    return reportsNaming.get(name)!;
+  };
   /** What a page itself puts into the past: the state before a change, or an entry of its log that a later one replaced. */
-  const history = remember(item => tense(item) === 'before' || tense(item) !== undefined && changes.some(change => change !== item && change.source === item.source
-    && isAfter(ownDate(change), ownDate(item)) && gamingReportedChange(change, item, names) !== undefined && sameThing(change, item)));
+  const history = remember(item => tense(item) === 'before' || tense(item) !== undefined && changesOf(item).some(change => change !== item && change.source === item.source
+    && isAfter(ownDate(change), ownDate(item)) && sameThing(change, item) && gamingReportedChange(change, item, names) !== undefined));
   const same = (left: GamingAmount, right: GamingAmount) => left.value === right.value && gamingSameMeasure(left, right) !== false;
   const statesPresent = (change: Statement, other: Statement) => tense(change) !== 'before' && (!amounts(other).length
     || amounts(change).some(amount => amount.role === 'is' && amounts(other).some(said => gamingSameMeasure(amount, said) !== false)));
@@ -212,11 +222,12 @@ export function createGamingEvidenceStanding<Statement extends GamingPageStateme
     && amounts(other).some(({ role }) => role !== 'was') && (PRICE.test(change.text) && PRICE.test(other.text) || measures(change).some(word => !PRICE.test(word) && measures(other).some(known => gamingSameWord(word, known))));
   const replacement = remember((other): GamingReplacement<Statement> | undefined => {
     if (history(other)) return;
+    const changes = changesOf(other);
     const found = changes.filter(change => {
       // The history of a page explains itself.
-      if (change === other || change.source === other.source && tense(other)) return false;
+      if (change === other || change.source === other.source && tense(other) || !sameThing(change, other)) return false;
       const how = gamingReportedChange(change, other, names) ?? (altersAmount(change, other) ? 'covered' as const : undefined);
-      if (!how || !sameThing(change, other) || differentCase(change, other)) return false;
+      if (!how || differentCase(change, other)) return false;
       // "The gate no longer opens" can also be a part of the story.
       if (tense(change) === 'now' && how === 'covered' && !amounts(change).some(amount => amount.role === 'is')) return false;
       const [then, since] = [timeOf(other), ownDate(change)];
@@ -258,11 +269,14 @@ export function createGamingEvidenceStanding<Statement extends GamingPageStateme
       && wording(prose).split(' ').every(word => known.some(other => gamingSameWord(word, other)))
       && row.text.split(/[;|]/u).every(cell => /\d/u.test(cell) || !/:/u.test(cell) || named(cell).length > 0) ? 'opposite' : undefined;
   };
-  const titled = remember(item => ({ ...item, headings: [...item.headings, item.title ?? ''] }));
-  const recordedTitle = remember(item => ({ ...item, headings: [...item.headings, records[item.source - 1]?.title ?? ''] }));
+  const titled = remember(item => gamingStatementUnder(item, item.title ?? ''));
+  const recordedTitle = remember(item => { const title = records[item.source - 1]?.title ?? ''; return title === (item.title ?? '') ? titled(item) : gamingStatementUnder(item, title); });
   const relation = (left: Statement, right: Statement) => {
     if (history(left) || history(right)) return;
-    if (left.source === right.source) return twoAmountsOnPage(left, right);
+    if (left.source === right.source) {
+      const found = gamingStatementsDisagree(titled(left), titled(right), subject);
+      return twoAmountsOnPage(left, right) ?? (found === 'rules_out' || found && !amounts(left).length && !amounts(right).length ? 'limits' as const : undefined);
+    }
     const overridden = [[left, right], [right, left]].some(([change, other]) => tense(change) && gamingReportedChange(change, other, names) && sameThing(change, other));
     // The first heading of a page tells what "it" is where the wording is the same. A denial in other words needs more than that.
     const found = overridden || gamingStatementsDisagree(titled(left), titled(right), subject) === 'opposite' ? 'opposite' as const
@@ -293,6 +307,35 @@ export function createGamingEvidenceStanding<Statement extends GamingPageStateme
 
   return { replacement, relation, outdated, aged, sameAmount, caseName, changeable, passage, datesPage, day: source => pages.get(source)?.words,
     outranks: (left, right) => records[left.source - 1]?.official === true && !records[right.source - 1]?.official && timeOf(left) !== undefined && timeOf(right) !== undefined && !isAfter(timeOf(right), timeOf(left)) };
+}
+
+/** Where a name says what the whole sentence is about: "In X, the flask ...", "X's flask ...", "X: ...", "The flask of X ...", "... in X.", "... (X)." */
+const OWNS_SENTENCE: ReadonlyArray<readonly [before: RegExp, after: RegExp]> = [
+  [/^\W*(?:(?:but|and|while|whereas|meanwhile|only),? )?(?:in|on|for|with) (?:the (?:game )?)?$/iu, /^/u], [/^\W*$/u, /^(?:['’]s\b|:)/u],
+  [/^\W*(?:the|an?|every|each) (?:[\p{L}'’-]+ ){1,3}of (?:the )?$/iu, /^/u], [/ (?:in|on) (?:the (?:game )?)?$/iu, /^(?: only)?\W*$/iu], [/\($/u, /^(?: only)?\)\W*$/iu]];
+
+/**
+ * Whether a sentence is about another registered game than the asked one, or
+ * about another edition than the requested one. "Unlike in X" says something
+ * about the asked game, and a sentence that names both is left as it is. A name
+ * of one word can also be a place or a thing of the asked game.
+ */
+export function gamingIsAboutOtherGame(text: string, game = '', edition?: string): boolean {
+  const own = resolveGamingRegistryGame(game);
+  const place = (names: readonly string[], within: string) => [...names].sort((left, right) => right.length - left.length)
+    .map(name => new RegExp(`(?<![\\p{L}\\p{N}])${gamingRegistryLiteralPattern(name)}(?![\\p{L}\\p{N}])`, 'iu').exec(within)).find(Boolean) ?? undefined;
+  const owned = (names: readonly string[], ours: readonly string[]) => {
+    const found = place(names.filter(name => /\s/u.test(name)), text);
+    return found !== undefined && /^\p{Lu}/u.test(found[0]) && !place(ours, text.replace(found[0], ' ')) && !/\b(?:here|this game)\b/iu.test(text)
+      // The name of a first part can be short for the second one.
+      && !ours.some(name => name.toLowerCase().includes(found[0].toLowerCase()))
+      && OWNS_SENTENCE.some(([before, after]) => before.test(text.slice(0, found.index)) && after.test(text.slice(found.index + found[0].length)));
+  };
+  const other = detectGamingRegistryAlias(text);
+  if (other && other !== own && owned([other.name, ...other.aliases], [game, ...(own ? [own.name, ...own.aliases] : [])].filter(Boolean))) return true;
+  const requested = normalizeGamingRegistryEdition(game, edition);
+  const names = (matches: boolean) => own!.editions.filter(item => item.kind === 'edition' && (item.name === requested) === matches).flatMap(item => [item.name, ...item.aliases]);
+  return requested !== undefined && owned(names(false), names(true));
 }
 
 const FOLLOWS = /^(?:and )?(?:so|thus|therefore|hence|consequently|as a result|because of (?:this|that)|for this reason|that(?: is|['’]s) why|(?:this|that) (?:means|is why|makes|forces|leaves))\b/iu;

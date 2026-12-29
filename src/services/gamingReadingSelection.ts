@@ -1,12 +1,13 @@
 import type { TrinityStructuredOutputContract } from '@core/logic/trinityTypes.js';
 import { gamingPassageClaimsServiceActivity } from '@core/logic/trinityHonesty.js';
 import { gamingClearHash } from '@shared/gaming/gamingClearPolicy.js';
-import { createGamingEvidenceStanding, gamingAsksForPresentState, gamingFollowsFrom, gamingPageRecord, type GamingPageRecord, type GamingPageStatement, type GamingReplacement } from '@shared/gaming/gamingEvidenceStanding.js';
+import { createGamingEvidenceStanding, gamingAsksForPresentState, gamingFollowsFrom, gamingIsAboutOtherGame, gamingPageRecord, type GamingPageRecord, type GamingPageStatement, type GamingReplacement } from '@shared/gaming/gamingEvidenceStanding.js';
+import { resolveGamingRequestEdition } from '@shared/gaming/gamingGameIdentity.js';
 import type { GamingClaimDelivery } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import { gamingBlockDependsOn, gamingInstructs, gamingPassageLabel, gamingPassageRelates, gamingReadingPassages, gamingReadingSentences, gamingSameWord,
   gamingStorySentences, hideGamingSentences, omitGamingSentences, printGamingPassage, readGamingRecords,
   type GamingReadingBlock, type GamingReadingPassage, type GamingSentencePlace } from '@shared/gaming/gamingReadingPassages.js';
-import { gamingAmountsDisagree, gamingNamesSideBySide, gamingQuestionParts, gamingQuestionSubject, gamingStatementIsSibling, type GamingReadingStatement } from '@shared/gaming/gamingReadingQuestion.js';
+import { gamingAmountsDisagree, gamingNamesSideBySide, gamingQuestionParts, gamingQuestionSubject, gamingStatementIsSibling, gamingStatementUnder } from '@shared/gaming/gamingReadingQuestion.js';
 import { gamingPassagesAnswer, isGamingSeries, orderGamingSeries, readGamingAskedParts, readGamingPartAnalyses } from '@shared/gaming/gamingAnswerFit.js';
 import { buildGamingRequestRequirements, gamingSourceTopicTerms, gamingTermCoverage, type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { gamingWithoutConsequence } from '@shared/gaming/gamingStatedAmounts.js';
@@ -173,6 +174,7 @@ function readReply(candidate: string, parts: number, draft: readonly string[]): 
 export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
   requiredSourceIds: readonly string[], observeCitation: (resolution: GamingCitationResolution) => void,
   observeClaims: (counts: GamingClaimCounts) => void, hasQualifications: boolean, proposal?: GamingProposal, goals: readonly string[] = [], now?: number): GamingEvidenceClaims | undefined {
+  const edition = resolveGamingRequestEdition({ game: input.game, edition: input.edition, prompt: input.prompt });
   // "Agar.io" is the game itself.
   const gameIsAddress = ADDRESS.test(input.game ?? '');
   const quotable = (printed: string) => {
@@ -227,7 +229,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
     while (evidence[index]?.sourceId === record.sourceId && evidence[index].revisionId === record.revisionId && !evidence[index].evidenceUnits
       && !evidence[index].recordId.endsWith(':verification')) records.push(evidence[index++]);
     const blocks = omitGamingSentences(readGamingRecords(records.map(item => ({ ...item, text: item.text.replace(REFERENCE_MARK, '') }))).map(block => ({ ...block, text: withoutGamingSourceDates(block.text).trim() }))
-      .filter(block => block.text || block.gap), quotable);
+      .filter(block => block.text || block.gap), quotable, sentence => gamingIsAboutOtherGame(sentence, input.game, edition));
     add(source, blocks, gamingReadingPassages(blocks), partly);
   }
   // The best passage of every page comes first, then those with the most words of the question, as far as they fit.
@@ -307,7 +309,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
   });
   const standing = createGamingEvidenceStanding({ statements: sentences, records: knowledge.sources.map(gamingPageRecord), subject, now });
   // The title counts for the whole page. Each statement stays one object, so that it is parsed once.
-  const titled = new Map(sentences.map(item => [item, { ...item, headings: [...item.headings, item.title ?? ''] } as GamingReadingStatement]));
+  const titled = new Map(sentences.map(item => [item, gamingStatementUnder(item, item.title ?? '')]));
   const within = (item: Passage) => sentences.filter(sentence => sentence.page === item.page && sentence.index >= item.start && sentence.index < item.end);
   const passageAt = (at: Sentence) => readable.find(item => item.page === at.page && item.start <= at.index && item.end > at.index);
   const isListed = ({ page, index }: Sentence) => ['item', 'step'].includes(page.blocks[index].kind);
@@ -353,7 +355,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
    */
   const compare = (parts: ReadonlyArray<readonly Passage[]>, answersPart: (item: Passage, index: number) => boolean) => {
     const earlier = new Map<Sentence, GamingReplacement<Sentence>>();
-    const pairs: Array<{ left: Sentence; right: Sentence; relation: 'opposite' | 'rules_out' | 'other_case' | 'other_amount' }> = [];
+    const pairs: Array<{ left: Sentence; right: Sentence; relation: 'opposite' | 'rules_out' | 'other_case' | 'limits' | 'other_amount' }> = [];
     const setBack = (at: Sentence, change: GamingReplacement<Sentence>): Passage[] => {
       const report = isExplainedElsewhere(at, change) && pieceAt(change.by);
       if (!report) return [];
@@ -558,24 +560,31 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       const quoted = ({ page, index }: Sentence) => printed.some(entry => entry.page === page
         && entry.ranges.some(range => index >= range.start && index < range.end));
       const against = new Set<Passage>();
-      const others = new Map<Passage, string | undefined>();
+      const others = new Map<Passage, string>();
       const sides = new Set<number>();
       const contested = new Set<Sentence>();
       const certain = new Set<Passage>();
       for (const { left, right, relation } of pairs) {
         if (earlier.has(left) || earlier.has(right)) continue;
         const passage = quoted(right) ? undefined : pieceAt(right);
-        // Another amount in other words can belong to another seller or another case. It is shown without a judgement.
-        if (relation === 'other_case' || relation === 'other_amount') { if (passage) others.set(passage, others.get(passage) ?? standing.caseName(right, left)); continue; }
+        // Another amount in other words can belong to another seller or another case, and one page can limit elsewhere what it says here. Both are shown without a judgement.
+        if (relation === 'other_case' || relation === 'other_amount' || relation === 'limits') {
+          const [day, name] = [dayOf(right), standing.caseName(right, left)];
+          if (passage && !others.has(passage)) others.set(passage, relation === 'limits' ? 'The same page also says'
+            : (name && quotable(name) ? 'Another accepted page is about ' + name + ' and gives a different number' : 'Another accepted passage gives a different number') + (day ? '. It is dated ' + day : ''));
+          continue;
+        }
         if (!passage && !quoted(right) && relation === 'opposite') { counts.contradicted++; reasons.add('CONTRADICTED'); return finish(); }
         sides.add(left.source).add(right.source);
         if (relation === 'opposite') contested.add(left).add(right);
         if (passage) against.add(passage);
         if (passage && relation === 'opposite') certain.add(passage);
       }
-      // The model can also see a disagreement that no comparison of words shows, or one that is none. What a report of a change explains is no disagreement.
+      // The model can also see a disagreement that no comparison of words shows, or one that is none. What a report of a change explains is no disagreement,
+      // and neither is a passage that stands alone.
       const explained = new Set([...earlier].flatMap(([at, { by }]) => [passageAt(at), passageAt(by)]));
-      const reported = reply.disagreeing.map(find).filter(passage => !explained.has(passage));
+      const differing = reply.disagreeing.map(find).filter(passage => !explained.has(passage));
+      const reported = new Set([...differing, ...used]).size > 1 ? differing : [];
       for (const passage of reported) {
         sides.add(passage.page.source);
         if (!within(passage).slice(0, 1).every(quoted)) against.add(passage);
@@ -595,11 +604,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       printed = printTurns();
       const answer = printed.flatMap(({ page, ranges }) => ranges.map(range => ([...outdated].some(at => at.page === page && at.index >= range.start && at.index < range.end) ? 'As of ' + dayOf({ page }) + ', the date of the quoted page: ' : '') + range.text));
       answer.push(...printEarlier(earlier));
-      for (const [passage, name] of [...others].filter(([item]) => !against.has(item)).slice(0, 3)) {
-        const day = dayOf(passage);
-        answer.push((name && quotable(name) ? 'Another accepted page is about ' + name + ' and gives a different number' : 'Another accepted passage gives a different number') + (day ? '. It is dated ' + day : '') + ': '
-          + print(passage.page, [passage]).map(range => range.text).join(' '));
-      }
+      for (const [passage, lead] of [...others].filter(([item]) => !against.has(item)).slice(0, 3)) answer.push(lead + ': ' + print(passage.page, [passage]).map(range => range.text).join(' '));
       if (divided) {
         for (const passage of [...against].sort((left, right) => Number(certain.has(right)) - Number(certain.has(left))).slice(0, MAX_AGAINST)) answer.push((!answer.length ? '' : certain.has(passage) ? (sides.size > 1 ? 'Another accepted passage' : 'The same page') + ' states something different: ' : 'Another accepted passage may contradict this: ')
           + print(passage.page, [passage]).map(range => range.text).join(' '));

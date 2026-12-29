@@ -480,12 +480,20 @@ export function hideGamingSentences(blocks: readonly GamingReadingBlock[], hidde
   });
 }
 
-/** Take single sentences out of blocks. Each omission leaves a mark, and a sentence goes with the one after it that corrects or limits it. */
-export function omitGamingSentences(blocks: readonly GamingReadingBlock[], keep: (sentence: string) => boolean): GamingReadingBlock[] {
+/**
+ * Take single sentences out of blocks. Each omission leaves a mark, and a sentence goes with the one after it that corrects or limits it.
+ * One about something `foreign` takes along what refers to it in the same paragraph, and nothing before it.
+ */
+export function omitGamingSentences(blocks: readonly GamingReadingBlock[], keep: (sentence: string) => boolean, foreign: (sentence: string) => boolean = () => false): GamingReadingBlock[] {
   const read = blocks.map(block => ({ block, sentences: gamingReadingSentences(block.text).map(text => ({ text, kept: block.text === OMITTED || block.kind === 'heading' || keep(text) })) }));
   const all = read.flatMap(({ block, sentences }) => block.kind === 'heading' ? [] : sentences);
   for (let index = all.length - 1; index > 0; index--)
     if (!all[index].kept && all[index - 1].kept && gamingBlockDependsOn(all[index - 1].text, all[index].text)) all[index - 1].kept = false;
+  for (const { block, sentences } of read) if (block.kind !== 'heading') sentences.reduce((other, sentence) => {
+    const left = foreign(sentence.text) || other && OPENS_WITH_PRONOUN.test(sentence.text);
+    if (left) sentence.kept = false;
+    return left;
+  }, false);
   let gap = false;
   const left = read.flatMap(({ block, sentences }) => {
     if (sentences.every(({ kept }) => kept)) { const next = gap ? { ...block, gap: true as const } : block; gap = false; return [next]; }
@@ -502,6 +510,7 @@ export function omitGamingSentences(blocks: readonly GamingReadingBlock[], keep:
 
 /** Words that stand for something named before. */
 const PRONOUN = 'it|its|they|their|them|this|that|these|those|such|both|neither|either|he|she|his|her|all of (?:them|these|this)|the (?:same|latter|former|rest|others?)';
+const OPENS_WITH_PRONOUN = new RegExp(`^(?:${PRONOUN})\\b`, 'iu');
 // The opening refers back to what stands before it.
 const BACK_REFERENCE = new RegExp(`^(?:${PRONOUN}|doing (?:so|this|that)|if (?:so|not)|once (?:done|there|inside)`
   + '|however|but|yet|though|although|still|instead|otherwise|unless|until|except|only|also|additionally|then|afterwards?|after (?:that|this)'

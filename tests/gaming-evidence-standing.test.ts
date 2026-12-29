@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { createGamingEvidenceStanding, gamingAsksForPresentState, gamingFollowsFrom, gamingPageRecord } from '../src/shared/gaming/gamingEvidenceStanding.js';
+import { createGamingEvidenceStanding, gamingAsksForPresentState, gamingFollowsFrom, gamingIsAboutOtherGame, gamingPageRecord } from '../src/shared/gaming/gamingEvidenceStanding.js';
 import { gamingQuestionSubject } from '../src/shared/gaming/gamingReadingQuestion.js';
 
 const NOW = Date.parse('2026-12-29');
@@ -83,6 +83,9 @@ describe('two pages that give different states of one thing', () => {
     ['a fixed error', flask, [[{ publishedAt: '2026-08-02' }, ['The July 2026 update fixed an error where the Tide Flask restored no health.']], [{ publishedAt: '2026-01-10' }, ['The Tide Flask restores 40 health.']]], []],
     ['a fixed error that the old page still describes', 'Does the Ember Ring break stuns?', [[{ publishedAt: '2026-08-02' }, ['The July 2026 update fixed an error where the Ember Ring did not break stuns.']], [{ publishedAt: '2026-01-10' }, ['The Ember Ring does not break stuns.']]], ['2.0 <- 1.0?']],
     ['a new place to buy it', cost, [[{ publishedAt: '2026-08-02' }, ['Since the July 2026 update the harbor smith sells the Tide Flask.']], [{ publishedAt: '2026-01-10' }, ['The Tide Flask costs 40 pearls.']]], []],
+    ['a question that names neither page', 'Which healing items are any good?', [[{ publishedAt: '2026-08-02' }, ['Since the July 2026 update the Tide Flask restores 20 health.']], [{ publishedAt: '2024-03-02' }, ['The Tide Flask restores 40 health.']]], ['2.0 <- 1.0']],
+    ['a question whose words stand in one of the titles', 'Which healing hound is any good?', [[{ title: 'Skills', publishedAt: '2026-08-02' }, ["Since the July 2026 update Wailing Grasp takes 50% of the Bone Hound's health."]], [{ title: 'Healing with a hound', publishedAt: '2024-03-02' }, ["Wailing Grasp takes 100% of the Bone Hound's health."]]], ['2.0 <- 1.0']],
+    ['a question that names neither of two things', 'Which healing items are any good?', [[{ publishedAt: '2026-08-02' }, ['Since the July 2026 update the Coral Flask restores 20 health.']], [{ publishedAt: '2024-03-02' }, ['The Tide Flask restores 40 health.']]], []],
     ['half and its percentage on two pages', 'How much health does the Wailing Grasp take?', [[{}, ['The Wailing Grasp takes half of the health.']], [{}, ['The Wailing Grasp takes 50% of the health.']]], []]
   ])('%s', (_name, question, pages, expected) => {
     expect(found(question, pages).sort()).toEqual([...expected].sort());
@@ -163,6 +166,51 @@ describe('two statements of one page', () => {
     ['one heading that says nothing known', flask, ['The Tide Flask restores 40 health.'], ['The Tide Flask restores 60 health.', 'Coral upgrade']]
   ])('can contradict each other, where only one of them stands under a heading of its own: %s', (_name, question, left, right) => {
     expect(both(question, left, right)).toEqual(['rules_out', 'rules_out', undefined, undefined]);
+  });
+
+  it.each<[string, string, Said, Said]>([
+    ['a warning in another section', 'How do I enter the Sunken Vault?', ['Enter the Sunken Vault from the north side.', 'Way in'], ['Do not enter the Sunken Vault without a torch.', 'Warnings']],
+    ['a denial for another case', 'Does the Ember Ring break stuns?', ['The Ember Ring breaks stuns.', 'Effect'], ['The Ember Ring does not break stuns.', 'Arena']]
+  ])('limit each other where one denies what the other says: %s', (_name, question, left, right) => {
+    expect(both(question, left, right)).toEqual(['limits', 'limits', undefined, undefined]);
+  });
+
+  it.each<[string, string, Said, Said]>([
+    ['another thing is denied', 'How do I enter the Sunken Vault?', ['Enter the Sunken Vault from the north side.', 'Way in'], ['The Sunken Vault does not hold the brass key.', 'Loot']],
+    ['another ring', 'Does the Ember Ring break stuns?', ['The Ember Ring breaks stuns.', 'Effect'], ['The Frost Ring does not break stuns.', 'Effect']]
+  ])('do not limit each other: %s', (_name, question, left, right) => {
+    expect(both(question, left, right)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+});
+
+describe('a sentence about another game', () => {
+  it.each(['In Elden Ring, the flask restores 250 health.', 'But in the game Elden Ring, the flask restores 250 health.', "Elden Ring's flask restores 250 health.", 'Elden Ring: 250 health.', 'The flask of Elden Ring restores 250 health.',
+    'The flask restores 250 health in Elden Ring.', 'The flask restores 250 health (Elden Ring).'
+  ])('is recognised where the name says what the whole sentence is about: %s', text => {
+    expect(gamingIsAboutOtherGame(text, 'Lanternfall')).toBe(true);
+    expect(gamingIsAboutOtherGame(text, 'Elden Ring')).toBe(false);
+  });
+
+  it.each(['Unlike in Elden Ring, the flask restores 40 health.', 'As in Elden Ring, you hold the button.', 'Elden Ring players know this flask.', 'In Elden Ring it restores 250 health, here it restores 40.', 'In Elden Ring it restores 250 health and in Lanternfall 40.',
+    'In Crystal Valley, the flask restores 250 health.', 'In Skyrim, the flask restores 250 health.', 'The flask restores 40 health.'
+  ])('is none where the name only compares, or where nothing says that it is a game: %s', text => {
+    expect(gamingIsAboutOtherGame(text, 'Lanternfall')).toBe(false);
+  });
+
+  it('is not seen in a short name for the asked game', () => {
+    expect(gamingIsAboutOtherGame('In Path of Exile, the flask restores 40 health.', 'Path of Exile 2')).toBe(false);
+    expect(gamingIsAboutOtherGame('In Path of Exile 2, the flask restores 40 health.', 'Path of Exile')).toBe(true);
+  });
+
+  it('can be about another edition than the requested one', () => {
+    for (const text of ['In Bedrock Edition, the beacon reaches 70 blocks.', 'Bedrock Edition: 70 blocks.', 'The beacon reaches 70 blocks (Bedrock Edition only).', 'The beacon reaches 70 blocks in Bedrock Edition.']) {
+      expect(gamingIsAboutOtherGame(text, 'Minecraft', 'Java')).toBe(true);
+      expect(gamingIsAboutOtherGame(text, 'Minecraft', 'Bedrock')).toBe(false);
+      expect(gamingIsAboutOtherGame(text, 'Minecraft')).toBe(false);
+    }
+    expect(gamingIsAboutOtherGame('In Bedrock Edition it reaches 70 blocks, and in Java Edition 50.', 'Minecraft', 'Java')).toBe(false);
+    // The name of the edition alone is also a block.
+    expect(gamingIsAboutOtherGame('Bedrock: the lowest layer.', 'Minecraft', 'Java')).toBe(false);
   });
 });
 
