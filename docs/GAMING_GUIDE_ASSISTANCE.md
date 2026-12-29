@@ -661,8 +661,9 @@ Intake and reasoning do not see it. The reasoning stage is told that a plan is w
 and judges first what a good plan needs. The final stage receives the plan after the
 passages and names, for each statement, the passages that are about it and whether they
 agree, conflict or limit it. This only orders the review. A passage is dropped unless it
-names a thing of the statement or has a sentence that begins with one of its words or shares
-two with it, because "staff" or "harbor" alone connects nothing. A verdict is the backend's own.
+names a thing of the statement, stands below a short heading or title that does, or has a
+sentence that begins with one of its words or shares two with it. "Staff" or "harbor" alone
+connects nothing. A verdict is the backend's own.
 
 | What the answer says about a statement | When |
 | --- | --- |

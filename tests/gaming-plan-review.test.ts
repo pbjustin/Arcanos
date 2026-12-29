@@ -122,7 +122,7 @@ describe('the review of a plan', () => {
     ['although another thing changed', 'The Tower Ward has a cooldown of 25 seconds.', "<p>The Tower Ward has a cooldown of 25 seconds.</p><h2>Changes</h2><p>The Ash Cloak's cooldown was reduced from 25 to 18 seconds.</p>", RIGHT],
     ['not of a price beside the money of the player', 'I have 40 gold for the Tower Ward.', '<p>The price of the Tower Ward was raised from 40 to 60 gold.</p>', ABOUT],
     ['not of a price that a page gives for one case', 'The Tide Flask costs 20 shells.', '<p>The Tide Flask costs 40 shells. With a guild card the Tide Flask costs 20 shells.</p>', ABOUT],
-    ['not of a page whose title names a mode', 'The Tower Ward blocks 3 hits.', '<p>The Tower Ward blocks 2 hits.</p>', ABOUT, 'Shields in PvP'], ['not of a page about a beta', 'The Tower Ward blocks 2 hits.', '<p>The Tower Ward blocks 2 hits.</p>', ABOUT, 'Shields (beta)'], ['of a page for beginners', 'The Tower Ward blocks 3 hits.', '<p>The Tower Ward blocks 2 hits.</p>', WRONG, 'Lanternfall shields for beginners'],
+    ['not of a page whose title names a mode', 'The Tower Ward blocks 3 hits.', '<p>The Tower Ward blocks 2 hits.</p>', ABOUT, 'Shields in PvP'], ['not of a page about a beta', 'The Tower Ward blocks 2 hits.', '<p>The Tower Ward blocks 2 hits.</p>', ABOUT, 'Shields (beta)'], ['of a page about a thing called beta', 'The Beta Fish blocks 2 hits.', '<p>The Beta Fish blocks 2 hits.</p>', RIGHT, 'Beta Fish'], ['of a page for beginners', 'The Tower Ward blocks 3 hits.', '<p>The Tower Ward blocks 2 hits.</p>', WRONG, 'Lanternfall shields for beginners'],
     ['not of an older post beside a newer one', 'The Ash Cloak blocks arrows.', '<h2>Dorn, April 2025</h2><p>The Ash Cloak does not block arrows.</p><h2>Ilse, June 2026</h2><p>By now the Ash Cloak blocks arrows, but it breaks after two.</p>', ABOUT],
     ['not of the levels of a thing', 'The Storm Totem has a damage of 45.', '<h2>Storm Totem</h2><ul><li>Level: 1; Damage: 20; Mana: 5</li><li>Level: 2; Damage: 45; Mana: 9</li></ul>', ABOUT]
   ].map(([name, statement, body, line, title = 'Lanternfall notes']) => [name, statement, body, line, title]))('takes notice %s', (_name, statement, body, line, title) => {
@@ -160,6 +160,8 @@ describe('the review of a plan', () => {
     const { id, render } = review('I play a fire mage with the Ember Staff.\nI keep two potions for the last phase.\nI do the Story objectives first because they are quick.', undefined,
       '<h1>Lanternfall notes</h1><h2>Frost magic</h2><p>The Frost Staff slows enemies and costs little mana.</p><h2>Fishing</h2><p>A worm costs two shells.</p><h2>Trials</h2><p>Its objectives are split into Exploration and Heroic Missions.</p>');
     const answer = render({ 'Ember Staff': [id('Frost Staff')], 'two potions': [id('worm')], 'Story objectives': [id('split into')] });
+    const anchor = review('I leave the anchor at home.\nI sail at night.', undefined, '<h1>Lanternfall notes</h1><h2>Anchor</h2><p>Without one you drift onto the rocks.</p>');
+    expect(verdictsOf(anchor.render({ anchor: [anchor.id('drift')] }))).toEqual([['I leave the anchor at home.', ABOUT]]);
     // A sentence that begins with the word is about the thing.
     expect(verdictsOf(answer)).toEqual([['I do the Story objectives first because they are quick.', ABOUT]]);
     expect(answer).toContain('- “I play a fire mage with the Ember Staff.”\n- “I keep two potions for the last phase.”');

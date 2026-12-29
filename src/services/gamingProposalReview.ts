@@ -152,15 +152,18 @@ const COUNTS = /^(?:\d.*|one|two|three|four|five|six|seven|eight|nine|ten|first|
 const SUBJECT = /^(?:- )?(?:(?:the|an?|its|their|this|these|each|every|all) )?([\p{L}'’-]+)/iu;
 /**
  * Whether a sentence is about what a statement of a plan says. One common word, such as "staff" or "harbor", connects
- * nothing: the sentence has to begin with it, or they share two. One is enough where the statement has only two of its own.
+ * nothing: the sentence has to begin with it, or a short heading or title above it names it, or they share two. One is
+ * enough where the statement has only two of its own.
  */
-function speaksOfPlan(words: readonly string[], { text, headings }: GamingReadingStatement): boolean {
+function speaksOfPlan(words: readonly string[], { text, headings }: GamingReadingStatement, titles: readonly string[]): boolean {
   // "Hat" and "hats" are too short to be compared by their beginning.
   const single = (word: string) => word.replace(/s$/u, '');
   const own = words.filter(word => !COUNTS.test(word)).map(single);
   const there = gamingSourceTopicTerms([...headings, text].join(' ')).map(single);
-  const subject = single(SUBJECT.exec(text)?.[1].toLowerCase() ?? '');
-  return own.some(word => gamingSameWord(word, subject)) || own.filter(word => there.some(other => gamingSameWord(word, other))).length >= Math.min(2, Math.max(1, own.length - 1));
+  // "Without one you drift onto the rocks" below "Anchor" is about the anchor. A longer heading names more than one thing.
+  const above = [...headings, ...titles].map(gamingSourceTopicTerms).filter(name => name.length < 3).flat();
+  const subjects = [SUBJECT.exec(text)?.[1].toLowerCase() ?? '', ...above].map(single);
+  return own.some(word => subjects.some(subject => gamingSameWord(word, subject))) || own.filter(word => there.some(other => gamingSameWord(word, other))).length >= Math.min(2, Math.max(1, own.length - 1));
 }
 
 /** The accepted passages, as a review reads them. */
@@ -251,7 +254,7 @@ export function reviewGamingProposal<Passage, Statement extends GamingReadingSta
     const things = gamingNamesIn(item.text).filter(name => name.includes(' ') && passages.some(passage => gamingNamesThing(about(passage), name)));
     const namesThing = (passage: Passage) => things.some(name => gamingNamesThing(about(passage), name));
     const named = reply.named[index].filter(passage => shared(passage) > (things.length && !namesThing(passage) ? 1 : 0)
-      && (gamingNamesIn(item.text).some(name => gamingNamesThing(about(passage), name)) || statements(passage).some(({ statement }) => speaksOfPlan(words, statement))));
+      && (gamingNamesIn(item.text).some(name => gamingNamesThing(about(passage), name)) || statements(passage).some(({ statement }) => speaksOfPlan(words, statement, premise(passage).titles ?? []))));
     // The passage that shares most words belongs beside the statement, also where the reply names another one that shares fewer.
     const most = Math.max(0, ...named.filter(passage => !things.length || namesThing(passage)).map(shared));
     const nearest = closest(shared, Math.max(2, words.length / 2, most + 1)).filter(passage => !named.length || namesThing(passage));
