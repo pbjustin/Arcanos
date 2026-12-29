@@ -305,12 +305,28 @@ describe('v2 actor-bound recovery lifecycle', () => {
     expect(evaluateCandidates).not.toHaveBeenCalled();
   });
 
-  it('never exposes private question prose in conservative frontend search queries', async () => {
+  const named = (topic: string, ...evidenceRequirements: string[]) => ({ semanticAssistance: { version: 'gaming-semantic-v2' as const, evidenceNeed: 'required' as const,
+    topic, ...(evidenceRequirements.length ? { evidenceRequirements } : {}) } });
+
+  it.each([
+    'Weapon configuration for my private character QuietCobaltOwner; my account 778899 and private apartment Orchard Terrace.',
+    // Nothing marks these words as private.
+    'Which weapon configuration suits Emberfang on ward seven, and does lantern river still work there?'
+  ])('returns no word of the question to the host that the host did not name: %s', async question => {
+    const ask = async (assistance = {}) => (await setup().workflow.query({ ...query, question, ...assistance }, context)).body;
+    const result = await ask(named('Weapon configuration', 'Which weapon configuration deals the most damage'));
+    expect(result.discovery!.searchQueries).toEqual(['"Lantern Voyage" weapon configuration guide', '"Lantern Voyage" weapon configuration mechanics guide']);
+    expect(result.searchHint).toBe(result.discovery!.searchQueries[0]);
+    const interpretation = 'QuietCobaltOwner and Emberfang need a weapon configuration.';
+    for (const assistance of [{}, { semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', interpretation } }, { class: 'Emberfang the archer', currentArea: 'Orchard Terrace' }])
+      expect((await ask(assistance)).discovery!.searchQueries).toEqual(['"Lantern Voyage" guide']);
+  });
+
+  it('names the subject as the host does, also where the question says it in other words', async () => {
     const { workflow } = setup();
-    const result = await workflow.query({ ...query, question: 'Weapon configuration for my private character QuietCobaltOwner; my account 778899 and private apartment Orchard Terrace.' }, context);
-    const searches = result.body.discovery?.searchQueries.join(' ') ?? '';
-    expect(searches).toContain('weapon configuration');
-    expect(searches).not.toMatch(/QuietCobaltOwner|778899|Orchard|Terrace|private|account/iu);
+    const { body } = await workflow.query({ ...query, question: 'how do i not die to the big tree guy at the start with a shield', ...named('Tree Sentinel', 'How to block the Tree Sentinel with a shield') }, context);
+    // Of a goal only the words come back that the question holds too.
+    expect(body.discovery!.searchQueries[0]).toBe('"Lantern Voyage" tree sentinel shield guide');
   });
 
   it('preserves explicit platform-only context in gameplay discovery hints', async () => {
@@ -322,12 +338,12 @@ describe('v2 actor-bound recovery lifecycle', () => {
   });
 
   it.each([
-    ['Elden Ring', 'What should I do at the Church of Elleh before moving on?', ['church', 'elleh']],
-    ['Elden Ring', 'How do I avoid heavy rolling in Elden Ring?', ['heavy', 'rolling']],
-    ['Stardew Valley', 'How do I repair the beach bridge? Avoid spoilers.', ['repair', 'beach', 'bridge']]
-  ])('retains requested gameplay topics in v2 hints for %s: %s', async (game, question, topics) => {
+    ['Elden Ring', 'What should I do at the Church of Elleh before moving on?', ['church', 'elleh'], 'Church of Elleh'],
+    ['Elden Ring', 'How do I avoid heavy rolling in Elden Ring?', ['heavy', 'rolling'], 'Heavy rolling'],
+    ['Stardew Valley', 'How do I repair the beach bridge? Avoid spoilers.', ['repair', 'beach', 'bridge'], 'Beach bridge repair']
+  ])('retains requested gameplay topics in v2 hints for %s: %s', async (game, question, topics, topic) => {
     const { workflow, generate } = setup();
-    const result = await workflow.query({ ...query, game, question, spoilerTolerance: 'none' }, context);
+    const result = await workflow.query({ ...query, game, question, spoilerTolerance: 'none', ...named(topic) }, context);
     expect(result.body.nextAction).toBe('search');
     const searches = result.body.discovery!.searchQueries;
     for (const topic of topics) expect(searches[0]).toContain(topic);
@@ -336,14 +352,14 @@ describe('v2 actor-bound recovery lifecycle', () => {
     expect(generate).not.toHaveBeenCalled();
   });
 
-  it('retains class and weapon constraints as sanitized build discovery intent', async () => {
+  it('retains the class and the weapon of a build where the topic names them, and never the fields of the player', async () => {
     const { workflow, generate } = setup();
     const result = await workflow.query({ ...query, game: 'Elden Ring', mode: 'build',
-      question: 'Which stat should I level first for early game?', class: 'Samurai',
-      constraints: ['using an Uchigatana', 'my account 778899'], spoilerTolerance: 'none' }, context);
+      question: 'Which stat should I level first for early game?', class: 'Samurai of Orlin',
+      constraints: ['using an Uchigatana', 'my account 778899'], spoilerTolerance: 'none', ...named('Early stat for a Samurai with an Uchigatana') }, context);
     const searches = result.body.discovery!.searchQueries.join(' ');
-    expect(searches).toMatch(/stat.*early.*samurai.*uchigatana/iu);
-    expect(searches).not.toMatch(/778899|account/iu);
+    expect(searches).toMatch(/stat.*samurai.*uchigatana/iu);
+    expect(searches).not.toMatch(/778899|account|orlin/iu);
     expect(generate).not.toHaveBeenCalled();
   });
 

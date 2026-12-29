@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { Readable } from 'node:stream';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { gamingNameList } from './testUtils/gamingNamePage.js';
 
 const transport = jest.fn();
 const resolve4 = jest.fn<(host: string) => Promise<string[]>>().mockResolvedValue(['93.184.216.34']);
@@ -11,6 +12,11 @@ jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
   cancel() {}
 } }));
 
+// The direct route names no topic, and without one nothing is searched. This test is about the redirects, so it adds a topic and a page that names it.
+const discovery = await import('../src/services/gamingSourceDiscovery.js');
+jest.unstable_mockModule('../src/services/gamingSourceDiscovery.js', () => ({ ...discovery,
+  discoverGamingSources: (input: Parameters<typeof discovery.discoverGamingSources>[0]) => discovery.discoverGamingSources({ ...input, semanticTerms: ['Amber gate'],
+    publicPages: [gamingNameList('Lantern Voyage', ['Amber Gate'])] }) }));
 const { buildGamingRagContext, clearGamingRagCache } = await import('../src/services/gamingWebContext.js');
 const { logger } = await import('../src/platform/logging/structuredLogging.js');
 const { GAMING_DOCUMENT_ACQUISITION_LIMITS } = await import('../src/services/gamingDocumentResolution.js');
@@ -43,8 +49,7 @@ const logContext = { module: 'ARCANOS:GAMING' as const, route: 'gaming' as const
 
 /** Use the production RAG entry without stored data, provider inference or durable effects. */
 function retrieve(signal?: AbortSignal) {
-  // The direct route has no topic. A search needs a field that names what the question speaks of.
-  return buildGamingRagContext({ mode: 'guide', game, prompt, currentArea: 'Amber gate', guideUrl: first, guideUrls: [] }, logContext, signal);
+  return buildGamingRagContext({ mode: 'guide', game, prompt, guideUrl: first, guideUrls: [] }, logContext, signal);
 }
 
 /** Provide a disposable response with the same raw headers the protected stream inspects. */

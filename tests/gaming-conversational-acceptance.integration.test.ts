@@ -835,7 +835,7 @@ describe('authenticated Gaming conversation', () => {
 
 describe('explicit Gaming research with semantic assistance', () => {
   it.each(['Use live grounded research.', 'Look it up online.', 'Research this for me.', 'Verify your answer.'])(
-    'promotes only original terms before retrieval and granted discovery for %s', async instruction => {
+    'returns the topic and those words of the goals that the question holds, for %s', async instruction => {
       const run = harness();
       const question = '  How do I open the amber gate with a lever? ' + instruction + '  ';
       const result = await run.query({ game: 'Hollow Peak', question, semanticAssistance: {
@@ -845,8 +845,8 @@ describe('explicit Gaming research with semantic assistance', () => {
       expect(run.retrieve).toHaveBeenCalledWith(expect.objectContaining({ prompt: question,
         semanticTerms: expect.arrayContaining(['amber', 'gate', 'location', 'ivory']) }));
       const queries = result.result.discovery!.searchQueries;
-      expect(queries[0]).toMatch(/amber gate lever open/iu);
-      expect(queries.join(' ')).not.toMatch(/ivory|private|conversation|location|research|verify|online/iu);
+      // The question says "open" too, but the frontend did not name it.
+      expect(queries).toEqual(['"Hollow Peak" amber gate lever guide', '"Hollow Peak" amber gate lever mechanics guide']);
       expect(trinity).not.toHaveBeenCalled();
     });
 

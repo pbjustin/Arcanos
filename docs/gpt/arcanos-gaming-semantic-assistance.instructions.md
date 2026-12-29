@@ -30,6 +30,10 @@ A client with only `gaming-semantic-v1` can keep using its existing fields.
   Prefer the player's exact name for a single objective. Keep a possible
   alias in `interpretation`. If there are several subjects, give each its own
   goal in `evidenceRequirements` and omit `topic` when none is central.
+- Names that players gave (characters, pets, guilds, servers, islands, bases,
+  saves), home towns, health and passwords stay out of `topic`,
+  `evidenceRequirements`, `game`, `class` and `currentArea`, because these fields
+  can reach a public search engine. Write “the character” or “a guild” instead.
 - In each goal, name the subject, action or relationship to verify and the
   target. Keep prerequisites, destinations, amounts, prohibitions, exceptions,
   order and optional choices attached to the goal they qualify. Expand a shared
@@ -127,7 +131,8 @@ Use the same fields even for an unfamiliar game.
 ### Choosing candidates after a discovery grant
 
 Search only on the backend's explicit grant. Follow its public query hints
-and remaining limits. Prefer a comprehensive walkthrough or complementary
+and remaining limits. If a hint holds only the title, add the public subject
+of the question. Prefer a comprehensive walkthrough or complementary
 sources that address the missing gameplay facts. Check which section actually
 covers the requested game and edition. Other games in a navigation menu,
 comparison or historical aside may be incidental. Skip pages clearly about

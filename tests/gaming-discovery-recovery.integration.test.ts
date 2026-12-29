@@ -648,7 +648,9 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
 
     it('is completed by the page of a second round', async () => {
       const { run, first } = await half();
-      expect(first.result.discovery!.searchQueries.join(' ')).toContain('crystal bridge');
+      // This frontend names no topic, so the open part stands in the gap and not in a query.
+      expect(first.result.missingCoverage!.join(' ')).toContain('crystal bridge');
+      expect(first.result.discovery!.searchQueries).toEqual([`"${game}" guide`]);
       const final = await run.submit(first.result, [bridgeUrl], 'page-of-the-open-part');
       expect(final.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true, missingCoverage: [] });
       expectPrintedPassages(final.result);

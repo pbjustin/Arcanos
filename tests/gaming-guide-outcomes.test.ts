@@ -84,11 +84,13 @@ describe('four guide frontend outcomes preserve workflow authority', () => {
     expect(projectGamingGuideOutcome({ ...base, state: 'ingestion_pending', nextAction: 'poll_ingestion' })).toEqual({});
   });
 
-  it('does not clarify harmless absent metadata and emits a public topic hint', async () => {
+  it('does not clarify harmless absent metadata and emits a hint with the title', async () => {
     const workflow = createGamingHybridWorkflow({ retrieve: async () => empty });
     const result = await workflow.query(query, actor);
     expect(result.body).toMatchObject({ frontendOutcome: 'need_new_source', nextAction: 'search',
-      searchHint: 'Elden Ring early game Samurai katana build guide' });
+      searchHint: result.body.discovery!.searchQueries[0] });
+    // This frontend names no topic, so no word of the question goes back to its search.
+    expect(result.body.searchHint).toBe('"Elden Ring" build');
     expect(result.body.clarification).toBeUndefined();
     expect(isGamingMcpOutput('arcanos_gaming_hybrid_query', { statusCode: result.status, result: result.body })).toBe(true);
   });
@@ -249,6 +251,19 @@ describe('four guide frontend outcomes preserve workflow authority', () => {
       class: 'GuildMoonstone' })).toBe('Elden Ring Samurai katana build guide');
     expect(gamingGuideSearchHint({ game: 'Elden Ring', question: 'build', class: 'private character 123456789' }))
       .toBe('Elden Ring build guide');
+  });
+
+  it.each([
+    // The dog has the name of a weapon, and the class holds the name of a guild.
+    ['My dog Blade ended the raid. How do I upgrade a shield?', undefined, '"Elden Ring" guide'],
+    ['My dog Blade ended the raid. How do I upgrade a shield?', 'Shield upgrade', '"Elden Ring" shield upgrade guide'],
+    ['Samurai katana build for account private-user@example.org GuildMoonstone', 'Samurai katana build', '"Elden Ring" samurai katana build guide']
+  ])('puts only the title and what the frontend names into a search hint: %s, topic %s', async (question, topic, hint) => {
+    const result = await createGamingHybridWorkflow({ retrieve: async () => empty }).query({ contractVersion: 'gaming-hybrid-v2',
+      idempotencyKey: 'guide-outcome-hint', game: 'Elden Ring', question, class: 'GuildMoonstone 123456789',
+      ...(topic ? { semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', topic } } : {}) }, actor);
+    expect(result.body.searchHint).toBe(hint);
+    expect(result.body.discovery!.searchQueries.join(' ')).not.toMatch(/dog|raid|private|account|moonstone|\d/iu);
   });
 
   it('declares bounded optional fields without breaking old responses', () => {

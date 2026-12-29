@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { gamingNameList } from './testUtils/gamingNamePage.js';
 
 const mockPageContent = jest.fn();
 const mockAxiosGet = jest.fn();
@@ -588,8 +589,8 @@ describe('Gaming RAG discovery integration', () => {
       ? { status: 302, headers: { location: canonicalUrl }, data: '' }
       : defaultTransport(url, options));
     mockDiscoverGamingSources.mockImplementation(async (input: Parameters<typeof discovery.discoverGamingSources>[0]) =>
-      // The direct route names no topic. This test is about the exclusion, so it names one.
-      discovery.discoverGamingSources({ ...input, semanticTerms: ['Early progression guide'], provider: {
+      // The direct route names no topic, and without one nothing is searched. This test is about the exclusion, so it names one.
+      discovery.discoverGamingSources({ ...input, semanticTerms: ['Early progression guide'], publicPages: [gamingNameList('Caves of Qud', ['Guide'])], provider: {
         id: 'redirect-exclusion-fixture', version: 'v1', isConfigured: () => true,
         search: async () => [canonicalUrl, alternativeUrl].map((url, index) => ({ url,
           title: 'Caves of Qud early progression guide', snippet: 'Caves of Qud early progression route and equipment guide.',

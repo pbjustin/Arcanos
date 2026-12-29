@@ -302,7 +302,8 @@ describe('a conversation that would correct the player without a source', () => 
     expect(first).toMatchObject({ state: 'discovery_required', nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT', coverageSatisfied: false, revision: 0,
       qualification: expect.stringContaining('ARCANOS corrects a player only with a source') });
     expect(first.discovery).toMatchObject({ type: 'gameplay_evidence', round: 0, continuationRequired: true });
-    expect(first.discovery!.searchQueries.join(' ')).toContain('wailing grasp');
+    // The conversation names no topic. The words of the question do not go back to the search of the host.
+    expect(first.discovery!.searchQueries).toEqual([`"${game}" guide`]);
     expect(first.answer).toBeUndefined();
     // The withheld claim does not leave the server in another field.
     expect(JSON.stringify(first)).not.toContain('100%');

@@ -228,16 +228,17 @@ function publish(id: string): AcquisitionFixture {
     answer: fixture.answer, contentType: fixture.contentType, status: fixture.status });
   return fixture;
 }
+// searchTerms: words of the question that a search needs. These frontends name no topic, so they have to add them themselves.
 const ordinaryScenarios = [
   { id: 'A', name: 'basic location advice', fixture: 'church-elleh', mode: 'guide', game: 'Elden Ring',
     question: 'What should I do at the Church of Elleh before moving on?', currentArea: 'Church of Elleh',
-    searchTerms: ['church', 'elleh'], directTerms: ['church', 'elleh'] },
+    searchTerms: ['church', 'elleh'] },
   { id: 'B', name: 'stable equipment-load mechanic', fixture: 'equipment-load', mode: 'guide', game: 'Elden Ring',
     question: 'How do I avoid heavy rolling in Elden Ring?', searchTerms: ['heavy', 'rolling'] },
   { id: 'C', name: 'early-game Samurai stat', fixture: 'early-stat', mode: 'build', game: 'Elden Ring',
     question: 'Which stat should an early-game Samurai using an Uchigatana level first?', class: 'Samurai',
     currentArea: 'Limgrave', progressPoint: 'early Limgrave',
-    constraints: ['Solo PvE', 'No DLC'], answerDepth: 'concise', searchTerms: ['samurai', 'uchigatana'], directTerms: ['samurai'] },
+    constraints: ['Solo PvE', 'No DLC'], answerDepth: 'concise', searchTerms: ['samurai', 'uchigatana'] },
   { id: 'D', name: 'one spoiler-safe preparation step', fixture: 'church-elleh', mode: 'guide', game: 'Elden Ring',
     question: 'At Church of Elleh in early Elden Ring, what is one safe preparation step before continuing? Avoid spoilers.',
     searchTerms: ['church', 'elleh', 'preparation'] },
@@ -325,7 +326,7 @@ describe.each(['gaming-hybrid-v1', v2])('ordinary gameplay authenticated served 
     expect(initial.result).toMatchObject({ state: 'discovery_required', nextAction: 'search' });
     expect(initial.result.discovery!.type).toBe('gameplay_evidence');
     const queries = initial.result.discovery!.searchQueries.join(' ').toLowerCase();
-    scenario.searchTerms.forEach(term => expect(queries).toContain(term));
+    scenario.searchTerms.forEach(term => expect(queries).not.toContain(term));
     expect(queries).toContain(scenario.game.toLowerCase());
     expect(mockHttp).not.toHaveBeenCalled();
     expect(mockTrinity).not.toHaveBeenCalled();
@@ -407,28 +408,21 @@ describe('ordinary gameplay through the supported legacy Gaming MCP query', () =
     process.env.ARCANOS_GAMING_DISCOVERY_ENABLED = 'true';
     const fixture = publish(scenario.fixture);
     const run = harness();
-    // This route has no topic. ARCANOS searches where a class or an area names what the question speaks of. The other questions bring their guide.
-    const final = await run.invoke('arcanos_gaming_query', { ...requestFields(scenario), prompt: scenario.question,
-      ...(scenario.directTerms ? {} : { guideUrl: fixture.url }) });
+    // This route names no topic, so ARCANOS searches nothing. The question brings its guide.
+    const final = await run.invoke('arcanos_gaming_query', { ...requestFields(scenario), prompt: scenario.question, guideUrl: fixture.url });
     const result = final.result as unknown as { ok: boolean; data: {
       response: string; sources: Array<{ url: string; sourceId?: string }>; grounding: Record<string, unknown> } };
     expect(final.statusCode).toBe(200);
     expect(result.ok).toBe(true);
-    expect(mockSearchProvider).toHaveBeenCalledTimes(scenario.directTerms ? 1 : 0);
-    for (const [search] of mockSearchProvider.mock.calls as any[]) {
-      expect(search).toMatchObject({ game: scenario.game, mode: scenario.mode, freshnessPreference: 'stable' });
-      scenario.directTerms!.forEach(term => expect(search.query.toLowerCase()).toContain(term));
-      expect(search.query.toLowerCase()).toContain(scenario.game.toLowerCase());
-    }
+    expect(mockSearchProvider).not.toHaveBeenCalled();
     assertGroundedHandoff(result.data, [fixture], scenario.question);
     const provider = mockTrinity.mock.calls[0][0] as any;
     expect(provider.input.body.game).toBe(scenario.game);
     expect(provider.input.body.spoilerTolerance).toBe('none');
   });
-  it('sends no question to a search provider when no field names what it speaks of', async () => {
+  it.each(ordinaryScenarios)('$id: $name reaches no search provider, because no topic names it and a class or an area proves nothing', async scenario => {
     process.env.ARCANOS_GAMING_RAG_ENABLED = 'true';
     process.env.ARCANOS_GAMING_DISCOVERY_ENABLED = 'true';
-    const scenario = ordinaryScenarios.find(item => item.id === 'B')!;
     publish(scenario.fixture);
     const final = await harness().invoke('arcanos_gaming_query', { ...requestFields(scenario), prompt: scenario.question });
     expect(final.statusCode).toBe(200);

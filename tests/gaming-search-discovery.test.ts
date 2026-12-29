@@ -78,13 +78,20 @@ function makeProvider(
   };
 }
 
+/** An accepted page. It shows that the title of the game and these names are public. */
+function pageAbout(game = 'Moonring', ...names: string[]) {
+  const things = ['Copper Gate', 'Silver Gate', 'Brass Handle', ...names];
+  return { title: `${things.join(', ')} - ${game} Wiki`, text: `On this page you can read about the ${things.join(' and the ')} of ${game}.` };
+}
+
 function guideInput(overrides: Partial<GamingDiscoveryInput> = {}): GamingDiscoveryInput {
   return {
     mode: 'guide',
     game: 'Moonring',
     prompt: 'Moonring beginner progression guide',
-    // A search needs a topic. Most tests here are about something else, so the whole message is its own topic.
-    semanticTerms: [`Topic: ${(overrides.prompt ?? 'Moonring beginner progression guide').toLowerCase()}`],
+    // A search needs a topic and a public proof of its words. Most tests here are about something else.
+    semanticTerms: [overrides.prompt ?? 'Moonring beginner progression guide'],
+    publicPages: [pageAbout(overrides.game)],
     ...overrides
   };
 }
@@ -255,11 +262,10 @@ describe('gaming open-web source discovery', () => {
     expect(query.length).toBeLessThanOrEqual(180);
   });
 
-  it('keeps edition, version and bounded gameplay context without private asides', () => {
+  it('keeps edition, version and the gameplay question without private asides', () => {
     const query = buildGamingDiscoveryQuery({ game: 'Minecraft', mode: 'guide', edition: 'Java Edition',
-      requestedVersion: '1.21', prompt: 'How do I craft a shield? My account 778899 and private apartment Orchard Terrace.',
-      currentArea: 'plains', class: 'survival', constraints: ['iron equipment', 'my email private@example.test'] });
-    expect(query).toMatch(/Minecraft Java Edition 1\.21 .*craft shield.*plains survival iron equipment/iu);
+      requestedVersion: '1.21', prompt: 'How do I craft a shield on the plains? My account 778899 and private apartment Orchard Terrace.' });
+    expect(query).toMatch(/Minecraft Java Edition 1\.21 .*craft shield plains/iu);
     expect(query).not.toMatch(/private|Orchard|Terrace|account|778899|example/iu);
     expect(query.length).toBeLessThanOrEqual(180);
   });
@@ -274,7 +280,7 @@ describe('gaming open-web source discovery', () => {
         snippet: 'Avoid heavy rolling by reducing equipped weight to medium equipment load.', providerRank: 3 })
     ]);
     const result = await discoverGamingSources({ game: 'Elden Ring', mode: 'guide',
-      prompt: 'How do I avoid heavy rolling in Elden Ring?', semanticTerms: ['Avoid heavy rolling'], provider });
+      prompt: 'How do I avoid heavy rolling in Elden Ring?', semanticTerms: ['Heavy Rolling'], publicPages: [pageAbout('Elden Ring', 'Heavy Rolling')], provider });
     expect(result.candidates[0]?.url).toBe('https://guides.example/elden-ring/equipment-load');
   });
 
@@ -287,7 +293,7 @@ describe('gaming open-web source discovery', () => {
         title: 'Moonring shield upgrade instructions',
         snippet: 'Moonring: upgrade your shield at the forge using an iron ingot.', providerRank: 8 })
     ]);
-    const result = await discoverGamingSources({ game: 'Moonring', mode: 'guide', prompt: 'How do I upgrade a shield?', semanticTerms: ['Upgrade a shield'], provider });
+    const result = await discoverGamingSources(guideInput({ game: 'Moonring', prompt: 'How do I upgrade a shield?', provider }));
     expect(result.candidates[0]?.url).toBe('https://specialist.example/moonring/shield-upgrade');
   });
 
@@ -299,7 +305,7 @@ describe('gaming open-web source discovery', () => {
       makeResult({ url: 'https://community.example/moonring/forum/guides/shield-upgrade',
         title: 'Moonring shield upgrade guide', snippet: 'Moonring shield upgrade steps explain forge costs and iron requirements.', providerRank: 8 })
     ]);
-    const result = await discoverGamingSources({ game: 'Moonring', mode: 'guide', prompt: 'How do I upgrade a shield?', semanticTerms: ['Upgrade a shield'], provider });
+    const result = await discoverGamingSources(guideInput({ game: 'Moonring', prompt: 'How do I upgrade a shield?', provider }));
     expect(result.candidates[0]?.url).toBe('https://community.example/moonring/forum/guides/shield-upgrade');
   });
 
@@ -308,7 +314,7 @@ describe('gaming open-web source discovery', () => {
       url: 'https://guides.example/dragon-quest-11/shield-upgrade', title: 'Dragon Quest 11 shield upgrade guide',
       snippet: 'Dragon Quest 11 shield upgrade steps explain forge costs and iron requirements.'
     })]);
-    const result = await discoverGamingSources({ game: 'Dragon Quest 3', mode: 'guide', prompt: 'How do I upgrade a shield?', semanticTerms: ['Upgrade a shield'], provider });
+    const result = await discoverGamingSources(guideInput({ game: 'Dragon Quest 3', prompt: 'How do I upgrade a shield?', provider }));
     expect(result.candidates).toEqual([]);
   });
 
@@ -317,7 +323,7 @@ describe('gaming open-web source discovery', () => {
       url: 'https://guides.example/dragon-quest-iii/shield-upgrade', title: 'Dragon Quest III shield upgrade guide',
       snippet: 'Dragon Quest III shield upgrade steps explain forge costs and iron requirements.'
     })]);
-    expect((await discoverGamingSources({ game, mode: 'guide', prompt: 'How do I upgrade a shield?', semanticTerms: ['Upgrade a shield'], provider })).candidates).toHaveLength(1);
+    expect((await discoverGamingSources(guideInput({ game, prompt: 'How do I upgrade a shield?', provider }))).candidates).toHaveLength(1);
   });
 
   it.each([
@@ -330,7 +336,7 @@ describe('gaming open-web source discovery', () => {
   ])('keeps a potentially relevant numbered-title hint for %s: %s', async (game, title) => {
     const { provider } = makeProvider(async () => [makeResult({ title,
       url: 'https://guides.example/shield-upgrade', snippet: `${title}. Upgrade a shield using iron at the forge.` })]);
-    const result = await discoverGamingSources({ game, mode: 'guide', prompt: 'How do I upgrade a shield?', semanticTerms: ['Upgrade a shield'], provider });
+    const result = await discoverGamingSources(guideInput({ game, prompt: 'How do I upgrade a shield?', provider }));
     expect(result.candidates).toHaveLength(1);
   });
 
@@ -341,7 +347,7 @@ describe('gaming open-web source discovery', () => {
   ])('still excludes an explicitly different installment for %s: %s', async (game, title) => {
     const { provider } = makeProvider(async () => [makeResult({ title,
       url: 'https://guides.example/shield-upgrade', snippet: `${title}. Upgrade a shield using iron at the forge.` })]);
-    expect((await discoverGamingSources({ game, mode: 'guide', prompt: 'How do I upgrade a shield?', semanticTerms: ['Upgrade a shield'], provider })).candidates).toEqual([]);
+    expect((await discoverGamingSources(guideInput({ game, prompt: 'How do I upgrade a shield?', provider }))).candidates).toEqual([]);
   });
 
   it('keeps a public MediaWiki article on index.php eligible while demoting its category page', async () => {
@@ -351,14 +357,14 @@ describe('gaming open-web source discovery', () => {
       makeResult({ url: 'https://moonring.community/index.php?title=Shield', title: 'Moonring shield upgrade guide',
         snippet: 'Moonring shield upgrades cost iron at the forge.', providerRank: 2 })
     ]);
-    const result = await discoverGamingSources({ game: 'Moonring', mode: 'guide', prompt: 'How do I upgrade a shield?', semanticTerms: ['Upgrade a shield'], provider });
+    const result = await discoverGamingSources(guideInput({ game: 'Moonring', prompt: 'How do I upgrade a shield?', provider }));
     expect(result.candidates[0]?.url).toBe('https://moonring.community/index.php?title=Shield');
     expect(result.candidates[0]?.characteristics.articleLikely).toBe(true);
   });
 
   it.each(['Elden Ring', 'Unfamiliar Astral Orchard'])('builds two bounded targeted queries with exact request scope for %s', game => {
     const input = { game, mode: 'guide' as const, edition: 'Definitive Edition', platform: 'Xbox Series X', requestedVersion: '1.21.4',
-      prompt: 'How do I avoid heavy rolling? My account 778899 and private email private@example.test.', currentArea: 'Old Fortress' };
+      prompt: 'How do I avoid heavy rolling? My account 778899 and private email private@example.test.' };
     const queries = buildGamingDiscoveryQueries(input);
     expect(queries).toHaveLength(2);
     expect(new Set(queries).size).toBe(2);
@@ -425,7 +431,7 @@ describe('gaming open-web source discovery', () => {
     const queries = buildGamingDiscoveryQueries(input);
     expect(queries).toHaveLength(2);
     for (const query of queries) expect(query).toMatch(/Moonring Definitive Edition PC build20261109-retail/u);
-    // The host gets the build as it was written. A search provider gets no long number, and no search without it.
+    // The host reads the build as it was written. A search provider gets no long number, and no search without it.
     await discoverGamingSources(input);
     expect(search).not.toHaveBeenCalled();
     await discoverGamingSources({ ...input, requestedVersion: ' v1.21.4 ' });
@@ -524,7 +530,8 @@ describe('gaming open-web source discovery', () => {
         ['api', 'key'].join('_') + '=private-value',
         'Bearer private-token',
         ['sk', 'privatevalue123'].join('-')
-      ].join(' ')
+      ].join(' '),
+      semanticTerms: ['Beginner progression', 'Bearer private-token']
     }));
 
     const providerQuery = (search.mock.calls[0]?.[0] as GamingSearchRequest).query;
@@ -730,7 +737,7 @@ describe('gaming open-web source discovery', () => {
     const result = await discoverGamingSources({
       mode: 'meta',
       game: 'World of Warcraft',
-      prompt: 'World of Warcraft Frost Mage current class meta', semanticTerms: ['Frost Mage meta'],
+      prompt: 'World of Warcraft Frost Mage current class meta', semanticTerms: ['Frost Mage meta'], publicPages: [pageAbout('World of Warcraft', 'Frost Mage')],
       patchSensitive: true,
       provider
     });
@@ -774,7 +781,7 @@ describe('gaming open-web source discovery', () => {
     const result = await discoverGamingSources({
       mode: 'guide',
       game: 'Factorio',
-      prompt: 'Factorio oil processing progression walkthrough', semanticTerms: ['Oil processing progression walkthrough'],
+      prompt: 'Factorio oil processing progression walkthrough', semanticTerms: ['Oil processing progression walkthrough'], publicPages: [pageAbout('Factorio', 'Oil Processing')],
       provider
     });
 
@@ -964,9 +971,9 @@ describe('gaming open-web source discovery', () => {
     const secondProvider = makeProvider(async () => [], { id: 'cache-provider', version: 'v2' });
 
     await discoverGamingSources(guideInput({ provider: firstProvider.provider }));
-    await discoverGamingSources(guideInput({ provider: firstProvider.provider, game: 'Dinkum' }));
+    await discoverGamingSources(guideInput({ provider: firstProvider.provider, game: 'Dinkum', prompt: 'Dinkum beginner progression guide' }));
     await discoverGamingSources(guideInput({ provider: firstProvider.provider, mode: 'build' }));
-    await discoverGamingSources(guideInput({ provider: firstProvider.provider, prompt: 'Moonring combat equipment guide' }));
+    await discoverGamingSources(guideInput({ provider: firstProvider.provider, prompt: 'Moonring dungeon equipment guide' }));
     await discoverGamingSources(guideInput({ provider: firstProvider.provider, patchSensitive: true }));
     await discoverGamingSources(guideInput({ provider: secondProvider.provider }));
 
@@ -993,10 +1000,10 @@ describe('gaming open-web source discovery', () => {
     process.env.ARCANOS_GAMING_DISCOVERY_CACHE_MAX_ENTRIES = '2';
     const { provider, search } = makeProvider(async () => []);
 
-    await discoverGamingSources(guideInput({ provider, prompt: 'Moonring alpha progression guide' }));
-    await discoverGamingSources(guideInput({ provider, prompt: 'Moonring beta progression guide' }));
-    await discoverGamingSources(guideInput({ provider, prompt: 'Moonring gamma progression guide' }));
-    const repeatedFirst = await discoverGamingSources(guideInput({ provider, prompt: 'Moonring alpha progression guide' }));
+    await discoverGamingSources(guideInput({ provider, prompt: 'Moonring weapon progression guide' }));
+    await discoverGamingSources(guideInput({ provider, prompt: 'Moonring armor progression guide' }));
+    await discoverGamingSources(guideInput({ provider, prompt: 'Moonring potion progression guide' }));
+    const repeatedFirst = await discoverGamingSources(guideInput({ provider, prompt: 'Moonring weapon progression guide' }));
 
     expect(search).toHaveBeenCalledTimes(4);
     expect(repeatedFirst.discoveryCacheHit).toBe(false);
@@ -1014,7 +1021,7 @@ describe('gaming open-web source discovery', () => {
     });
 
     const result = await discoverGamingSources(guideInput({
-      prompt: `Moonring progression ${privateQueryText}`,
+      prompt: `Moonring progression ${privateQueryText}`, semanticTerms: ['Progression'],
       provider
     }));
     const logs = JSON.stringify([
@@ -1146,7 +1153,7 @@ describe('gaming open-web source discovery', () => {
     it('counts one Tavily credit for each request that was sent and none for the cache', async () => {
       use('tavily');
       const request = serve(() => json(found('tavily')));
-      const input = guideInput({ prompt: 'How do I upgrade the iron shield?', queryVariants: true });
+      const input = guideInput({ prompt: 'How do I upgrade the shield?', queryVariants: true });
       expect((await discoverGamingSources(input)).searchQuerySummary).toMatchObject({ providerRequests: 2, credits: 2 });
       const repeated = await discoverGamingSources(input);
       expect(repeated).toMatchObject({ discoveryCacheHit: true, searchQuerySummary: { providerRequests: 0, credits: 0 } });
@@ -1222,54 +1229,56 @@ describe('gaming open-web source discovery', () => {
   });
 
   describe('what reaches a search provider', () => {
-    // The topic as a frontend writes it.
+    // The topic as a frontend writes it, and an accepted page that names the things of the game.
     const topic = ['Copper gate'];
-    async function sent(input: Partial<GamingDiscoveryInput>) {
+    const publicPages = [pageAbout('Moonring', 'Lampwright', 'Tide Queen', 'Moss Blade', 'Tide Hook', 'Ferrywoman', 'Mines', 'Drowned Chapel', 'Spectral Walk', 'Malenia', "Pay 'n' Spray", 'Ancient Seeds', 'Garron')];
+    async function ask(input: Partial<GamingDiscoveryInput>) {
       clearGamingDiscoveryCache();
       const { provider, search } = makeProvider(async () => []);
-      await discoverGamingSources(guideInput({ prompt: 'How do I open the copper gate?', semanticTerms: undefined, queryVariants: true, ...input, provider }));
-      for (const [request] of search.mock.calls as Array<[GamingSearchRequest]>)
-        expect(Object.keys(request).sort()).toEqual(['freshnessPreference', 'game', 'mode', 'query', 'resultLimit', 'signal']);
-      return search.mock.calls.map(call => (call[0] as GamingSearchRequest).query);
+      const result = await discoverGamingSources(guideInput({ prompt: 'How do I open the copper gate?', semanticTerms: undefined, queryVariants: true, publicPages, ...input, provider }));
+      const requests = search.mock.calls.map(call => call[0] as GamingSearchRequest);
+      for (const request of requests) expect(Object.keys(request).sort()).toEqual(['freshnessPreference', 'game', 'mode', 'query', 'resultLimit', 'signal']);
+      return { result, requests };
     }
-    const ask = 'How do I open the copper gate?';
+    const sent = async (input: Partial<GamingDiscoveryInput>) => (await ask(input)).requests.map(request => request.query);
+    const question = 'How do I open the copper gate?';
 
     // Every person, place and account is invented. Only what the player and the frontend both name may leave.
     it.each([
-      ['an introduction', `Hi, I'm Orlin Vask. ${ask}`], ['a name after "it is"', `Hey, it's Tamsin again. ${ask}`],
-      ['a name after "this is"', `This is Tamsin Quill. ${ask}`], ['a name without a verb', `Tamsin here! ${ask}`],
-      ['a signature', `${ask} Thanks, Tamsin`], ['a signature in lines', `${ask}\n\nBest regards\nTamsin Quill\nNettle & Byrne`],
+      ['an introduction', `Hi, I'm Orlin Vask. ${question}`], ['a name after "it is"', `Hey, it's Tamsin again. ${question}`],
+      ['a name after "this is"', `This is Tamsin Quill. ${question}`], ['a name without a verb', `Tamsin here! ${question}`],
+      ['a signature', `${question} Thanks, Tamsin`], ['a signature in lines', `${question}\n\nBest regards\nTamsin Quill\nNettle & Byrne`],
       ['a signature after a dash', 'How do I open the copper gate - Tamsin'], ['a name in lower case', 'hi im orlin vask, how do i open the copper gate'],
       ['a lower-case name in the question', 'how do i open the copper gate, my name is orlin'],
       ['a name before a comma', "I'm Orlin, how do I open the copper gate?"], ['a name before a dash', "It's Orlin from the Tuesday raid - how do I open the copper gate?"],
-      ['age and place', `I'm a 14 year old from Brackwater. ${ask}`], ['a child', 'My son Wren wants to know: how do I open the copper gate?'],
-      ['a former partner', `My ex Corvin plays too. ${ask}`], ['a relative and a habit', `Grandma Iselin and I play every Sunday in Brackwater. ${ask}`],
-      ['an employer', `My boss at Nettle & Byrne will be angry if I stay up. ${ask}`], ['a doctor', `Dr. Fenwick says I should play less. ${ask}`],
-      ['a gamertag', `My gamertag is xX_Orlin_Xx. ${ask}`], ['a handle', `I am @orlinvask on the stream. ${ask}`],
-      ['a friend code', `My friend code is SW-1234-5678-9012. ${ask}`], ['a player tag', `Add me, Orlin#21345. ${ask}`],
-      ['an e-mail address', `Write to orlin.vask@example.test. ${ask}`], ['an e-mail address in words', `My mail is orlin dot vask at example dot test. ${ask}`],
+      ['age and place', `I'm a 14 year old from Brackwater. ${question}`], ['a child', 'My son Wren wants to know: how do I open the copper gate?'],
+      ['a former partner', `My ex Corvin plays too. ${question}`], ['a relative and a habit', `Grandma Iselin and I play every Sunday in Brackwater. ${question}`],
+      ['an employer', `My boss at Nettle & Byrne will be angry if I stay up. ${question}`], ['a doctor', `Dr. Fenwick says I should play less. ${question}`],
+      ['a gamertag', `My gamertag is xX_Orlin_Xx. ${question}`], ['a handle', `I am @orlinvask on the stream. ${question}`],
+      ['a friend code', `My friend code is SW-1234-5678-9012. ${question}`], ['a player tag', `Add me, Orlin#21345. ${question}`],
+      ['an e-mail address', `Write to orlin.vask@example.test. ${question}`], ['an e-mail address in words', `My mail is orlin dot vask at example dot test. ${question}`],
       ['an e-mail address in the introduction', "I'm Orlin (orlin.vask@example.test), how do I open the copper gate?"],
-      ['a telephone number', `Call me on 0171 555 0192. ${ask}`], ['an order', `My order 4711-0815 never came. ${ask}`],
-      ['a home address', `I live at 12 Fennel Row in Reedhaven. ${ask}`], ['an account and a session', `My account Orlin#1234 is stuck. My session id is 7f3a9c. ${ask}`],
-      ['a workflow', `Continue workflow 11111111-2222-4333-8444-555555555555. ${ask}`], ['a file path', `My save is in C:\\Users\\orlin.vask\\AppData. ${ask}`],
-      ['a statement with the word order of a question', `She told me what Tamsin did that weekend at the clinic. ${ask}`],
-      ['a request to nobody', `Tell nobody that I am pregnant. ${ask}`], ['a place of residence', 'Where I live it is late, how do I open the copper gate?'],
-      ['advice about an illness', `My doctor explained how to live with diabetes. ${ask}`], ['a finding', `The clinic told me what is wrong with my liver. ${ask}`],
-      ['an illness', `I have epilepsy and take pills. ${ask}`], ['an illness before a comma', 'I weigh 140 kilos and get dizzy, how do I open the copper gate?'],
-      ['a sentence without its subject', `Was at the hospital yesterday. ${ask}`], ['an exclamation', `What a day at the Brackwater clinic. ${ask}`],
+      ['a telephone number', `Call me on 0171 555 0192. ${question}`], ['an order', `My order 4711-0815 never came. ${question}`],
+      ['a home address', `I live at 12 Fennel Row in Reedhaven. ${question}`], ['an account and a session', `My account Orlin#1234 is stuck. My session id is 7f3a9c. ${question}`],
+      ['a workflow', `Continue workflow 11111111-2222-4333-8444-555555555555. ${question}`], ['a file path', `My save is in C:\\Users\\orlin.vask\\AppData. ${question}`],
+      ['a statement with the word order of a question', `She told me what Tamsin did that weekend at the clinic. ${question}`],
+      ['a request to nobody', `Tell nobody that I am pregnant. ${question}`], ['a place of residence', 'Where I live it is late, how do I open the copper gate?'],
+      ['advice about an illness', `My doctor explained how to live with diabetes. ${question}`], ['a finding', `The clinic told me what is wrong with my liver. ${question}`],
+      ['an illness', `I have epilepsy and take pills. ${question}`], ['an illness before a comma', 'I weigh 140 kilos and get dizzy, how do I open the copper gate?'],
+      ['a sentence without its subject', `Was at the hospital yesterday. ${question}`], ['an exclamation', `What a day at the Brackwater clinic. ${question}`],
       ['a sleepless night', "Can't sleep since my divorce, how do I open the copper gate?"],
-      ['a call for help', `Help, my daughter Wren deleted my save. ${ask}`], ['a clause about someone', 'When my wife sleeps, how do I open the copper gate?'],
-      ['a separation', `Since my divorce I play at night. ${ask}`], ['a wish', `I need money for my surgery. ${ask}`],
-      ['an earlier conversation', `As I told you yesterday, my wife is pregnant and we moved to Reedhaven. ${ask}`],
-      ['casual typing', 'got fired today lol. how do i open the copper gate'], ['another language', `Me llamo Tamsin y vivo en Brackwater. ${ask}`],
-      ['a different game', `I also play Elden Ring with my wife. ${ask}`],
+      ['a call for help', `Help, my daughter Wren deleted my save. ${question}`], ['a clause about someone', 'When my wife sleeps, how do I open the copper gate?'],
+      ['a separation', `Since my divorce I play at night. ${question}`], ['a wish', `I need money for my surgery. ${question}`],
+      ['an earlier conversation', `As I told you yesterday, my wife is pregnant and we moved to Reedhaven. ${question}`],
+      ['casual typing', 'got fired today lol. how do i open the copper gate'], ['another language', `Me llamo Tamsin y vivo en Brackwater. ${question}`],
+      ['a different game', `I also play Elden Ring with my wife. ${question}`],
       ['a session in the question', 'How do I open the copper gate, session 7f3a9c?'], ['an identifier in the question', 'How do I open the copper gate 7f3a9c2b1d4e8a90?'],
       ['handles in the question', 'How do I open the copper gate @orlin_plays Orlin#1234?'],
       ['a server in the question', 'How do I open the copper gate at 203.0.113.77:25565?'], ['a path in the question', 'How do I open the copper gate in D:\\Orlin Vask\\Saves?'],
       ['a password in words', 'How do I open the copper gate with the password swordfish?'], ['a companion', 'How do I open the copper gate with Orlin?'],
       ['a place in the question', 'How do I open the copper gate from the clinic in Brackwater?'], ['circumstances', 'How do I open the copper gate while the baby sleeps?'],
       ['a network', 'How do I open the copper gate on the hospital wifi?'], ['an illness in the question', 'Can the copper gate trigger epilepsy?'],
-      ['a pasted chat', `User: my wife left me\nAssistant: I am sorry to hear that\nUser: ${ask}`], ['a third person before a colon', 'Make Iselin Quill happy: how do I open the copper gate?'],
+      ['a pasted chat', `User: my wife left me\nAssistant: I am sorry to hear that\nUser: ${question}`], ['a third person before a colon', 'Make Iselin Quill happy: how do I open the copper gate?'],
       ['a message without a question', 'My ex Corvin always wins at the copper gate and I cry at night'], ['telegram style', 'Need the copper gate, daughter Wren has birthday tomorrow'],
       ['a casual question after a remark', 'my knee hurts lol. which copper gate should i open'], ['a greeting without a question mark', 'hello im Tamsin from Reedhaven i need help with the copper gate']
     ])('sends the topic and nothing of the rest for %s', async (_label, prompt) => {
@@ -1279,37 +1288,68 @@ describe('gaming open-web source discovery', () => {
     });
 
     it.each([
-      ['The Lampwright keeps killing me. Give me a plan for his second phase.', 'Lampwright second phase', 'lampwright second phase'],
-      ['I am stuck at the Tide Queen. How do I dodge her lantern sweep?', 'Tide Queen lantern sweep', 'tide queen lantern sweep'],
+      ['The Lampwright keeps killing me. Give me a plan for his second phase.', 'Lampwright second phase', 'lampwright phase'],
+      ['I am stuck at the Tide Queen. How do I dodge her lantern sweep?', 'Tide Queen', 'tide queen'],
       ['I just found the Moss Blade. Which stats should I level for this weapon?', 'Moss Blade stats', 'moss blade stats'],
-      ['I want to befriend the Ferrywoman. Which gifts should I bring?', 'Ferrywoman gifts', 'ferrywoman gifts'],
-      ['The mines are too hard. What should I bring to level 80?', 'Mines preparation', 'mines'], ['I reached the Drowned Chapel. Where do I go after that?', 'Drowned Chapel next area', 'drowned chapel'],
-      ['Compare the Moss Blade and the Tide Hook. Tell me which one scales better.', 'Moss Blade and Tide Hook scaling', 'moss blade tide hook'],
-      ['When exactly do I press the button for a guard counter, and why bother?', 'Guard counter', 'guard counter'], ['The copper gate, how do I open it?', 'Copper gate', 'copper gate'],
+      ['I want to befriend the Ferrywoman. Which gifts should I bring?', 'Ferrywoman', 'ferrywoman'],
+      ['The mines are too hard. What should I bring to level 80?', 'Mines', 'mines'], ['I reached the Drowned Chapel. Where do I go after that?', 'Drowned Chapel', 'drowned chapel'],
+      ['Compare the Moss Blade and the Tide Hook. Tell me which one scales better.', 'Moss Blade and Tide Hook', 'moss blade tide hook'], ['The copper gate, how do I open it?', 'Copper gate', 'copper gate'],
       ['Spectral Walk: what does it do, and what does the second press do?', 'Spectral Walk', 'spectral walk'], ['What does Spectral Walk do?', 'Spectral Walk', 'spectral walk'],
       ['How do I beat Malenia?', 'Malenia strategy', 'malenia'], ["How do I lose the guards with a Pay 'n' Spray?", "Pay 'n' Spray", 'pay spray'],
-      ['What does /unstuck do at the copper gate?', 'Unstuck command', 'unstuck'], ['What is the best str/dex/faith split for the Moss Blade?', 'Str/dex/faith split', 'str dex faith split'],
-      ['I like the copper gates. How do I open them?', 'Copper gate', 'copper gates'], ['copper gate walkthrough', 'Copper gate', 'copper gate']
-    ])('keeps the subject that the frontend names: %s', async (prompt, named, words) => {
-      const query = (await sent({ prompt, semanticTerms: [named] }))[0].split(' ');
-      expect(words.split(' ').filter(word => !query.includes(word))).toEqual([]);
+      ['I like the copper gates. How do I open them?', 'Copper gate', 'copper gate'], ['copper gate walkthrough', 'Copper gate', 'copper gate'], ['When I reach the copper gate, what do I do?', 'Copper gate', 'copper gate'],
+      ['Lampwright. Tips?', 'Lampwright strategy', 'lampwright'], ['My ancient seeds never sprout. What am I doing wrong?', 'Ancient seeds', 'ancient seeds'],
+      ['Does Garron learn the tide song?', 'Garron', 'garron'], ['I am stuck at Garron. How do I dodge his hammer?', 'Garron', 'garron'],
+      ['Soy Tamsin, ¿cómo abro el copper gate?', 'Copper gate', 'copper gate'], ['Ich bin Tamsin aus Brackwater, wie geht das copper gate auf?', 'Copper gate', 'copper gate']
+    ])('keeps the subject that a page names: %s', async (prompt, named, words) => {
+      expect((await sent({ prompt, semanticTerms: [named] }))[0]).toBe(`Moonring ${words} guide`);
     });
 
-    // The price of the rule. The same form can hold a friend, a family or an illness, so the host searches here.
+    it('needs no page for the title of a registered game and for general words', async () => {
+      const { requests } = await ask({ game: 'WoW', publicPages: undefined, prompt: 'My brother Orlin asks how I upgrade the gear of a companion.', semanticTerms: ['Companion gear upgrade'] });
+      expect(requests.map(request => [request.game, request.query])).toEqual([['World of Warcraft', '"World of Warcraft" companion gear upgrade guide'],
+        ['World of Warcraft', '"World of Warcraft" companion gear upgrade mechanics guide']]);
+    });
+
     it.each([
-      ['a name alone, as in a signature', 'Lampwright. Tips?', 'Lampwright strategy'], ['something of the player', 'My ancient seeds never sprout. What am I doing wrong?', 'Ancient seeds growth'],
-      ['a name that acts', 'Does Garron learn the tide song?', 'Garron tide song'], ['a name in a statement', 'I am stuck at Garron. How do I dodge his hammer?', 'Garron hammer'],
-      ['circumstances', 'When I reach the copper gate, what do I do?', 'Copper gate'],
-      ['another language', 'Я застрял у медных ворот. Как их открыть?', 'Медные ворота'], ['another language with a name', 'Soy Tamsin, ¿cómo abro el copper gate?', 'Copper gate'],
-      ['another language with a place', 'Ich bin Tamsin aus Brackwater, wie geht das copper gate auf?', 'Copper gate']
-    ])('sends nothing where a topic rests on %s', async (_label, prompt, named) => {
-      expect(await sent({ prompt, semanticTerms: [named] })).toEqual([]);
+      ['a name that no page writes', { prompt: 'How do I beat Emberfang?', semanticTerms: ['Emberfang'] }, 'TOPIC_NOT_PUBLIC'],
+      ['a name of the game in the first round', { game: 'Elden Ring', publicPages: [], prompt: 'How do I beat Malenia?', semanticTerms: ['Malenia'] }, 'TOPIC_NOT_PUBLIC'],
+      ['ordinary words of the game', { prompt: 'How do I do a guard counter?', semanticTerms: ['Guard counter'] }, 'TOPIC_NOT_PUBLIC'],
+      ['a private place in the topic', { prompt: 'How do I open the copper gate on the hospital wifi?', semanticTerms: ['Copper gate on hospital wifi'] }, 'TOPIC_NOT_PUBLIC'],
+      ['a private person in the topic', { prompt: 'How do I open the copper gate while Orlin sleeps?', semanticTerms: ['Copper gate while Orlin sleeps'] }, 'TOPIC_NOT_PUBLIC'],
+      ['another language', { prompt: 'Я застрял у медных ворот. Как их открыть?', semanticTerms: ['Медные ворота'] }, 'TOPIC_NOT_PUBLIC'],
+      ['a topic that the question does not hold', { prompt: 'And where does that drop?', semanticTerms: ['Moss Blade'] }, 'TOPIC_NOT_SHARED'],
+      ['no topic', {}, 'TOPIC_NOT_SHARED'],
+      ['a title that only the frontend writes', { publicPages: [], prompt: 'How do I upgrade a weapon?', semanticTerms: ['Weapon upgrade'] }, 'TITLE_NOT_PUBLIC'],
+      ['a private server', { game: "Moonring on Orlin's server", semanticTerms: topic }, 'TITLE_NOT_PUBLIC'],
+      ['a private server without a sign of it', { game: 'Orlin Vask Minecraft Realm', prompt: 'How do I upgrade a weapon?', semanticTerms: ['Weapon upgrade'] }, 'TITLE_NOT_PUBLIC'],
+      ['a private campaign in brackets', { game: 'Moonring (campaign of Orlin Vask)', semanticTerms: topic }, 'TITLE_NOT_PUBLIC'],
+      ['a platform that holds more than its name', { semanticTerms: topic, platform: "Orlin's PC" }, 'SCOPE_NOT_PUBLIC'],
+      ['an edition that holds more than its name', { semanticTerms: topic, edition: "Orlin's Collector Edition" }, 'SCOPE_NOT_PUBLIC'],
+      ['a version that holds more than its number', { semanticTerms: topic, requestedVersion: '1.10 from Orlin' }, 'SCOPE_NOT_PUBLIC'],
+      ['a long number as version', { semanticTerms: topic, requestedVersion: '0171.555.0123' }, 'SCOPE_NOT_PUBLIC']
+    ] as Array<[string, Partial<GamingDiscoveryInput>, string]>)('sends nothing and says why for %s', async (_label, input, declined) => {
+      const { result, requests } = await ask(input);
+      expect(requests).toEqual([]);
+      // The failure reason is a public list. The log tells a declined search from one without results.
+      expect(result).toMatchObject({ candidates: [], discoveryFailureReason: 'DISCOVERY_NO_RESULTS', declined });
+      expect(JSON.stringify(result)).not.toMatch(/orlin|vask|emberfang|hospital/iu);
     });
 
     it.each(['How do I revive my friend Orlin Vask?', 'How do I revive my little brother Orlin?', 'How do I revive my ex-husband Orlin Vask?',
       'How do I revive our guild called Orlin Vask?', 'How do I revive my mother Orlin?', 'How do I revive my friend OrlinV_1990?'])('does not believe a frontend that repeats the name in %s', async prompt => {
-      expect((await sent({ prompt, semanticTerms: ['Orlin Vask revive', 'Revive the guild of Orlin Vask'] })).join(' ')).not.toMatch(/orlin|vask|1990/iu);
+      expect(await sent({ prompt, semanticTerms: ['Orlin Vask revive', 'Revive the guild of Orlin Vask'] })).toEqual([]);
       expect(await sent({ prompt, semanticTerms: ['Revive'] })).toEqual(['Moonring revive guide', 'Moonring revive mechanics guide']);
+    });
+
+    it('takes only the public part of a word with a hyphen', async () => {
+      expect(await sent({ prompt: 'How do I join the Orlin-server?', semanticTerms: ['Join a server'] })).toEqual(['Moonring join server guide', 'Moonring join server mechanics guide']);
+      expect(await sent({ prompt: 'How do I join the Orlin-server?', semanticTerms: ['Join the Orlin-server'] })).toEqual([]);
+    });
+
+    it('adds a goal only if all of its words are public, because the others can belong to a private name', async () => {
+      const prompt = 'How do I open the copper gate and join Loot Goblins after the divorce?';
+      expect(await sent({ prompt, semanticTerms: [...topic, 'How to join Loot Goblins', 'What to do after the divorce', 'How to open the copper gate'] }))
+        .toEqual(['Moonring copper gate open guide', 'Moonring copper gate open mechanics guide']);
     });
 
     it('searches for the title and the latest patch alone only when the question is about a release', async () => {
@@ -1318,41 +1358,14 @@ describe('gaming open-web source discovery', () => {
       expect(await sent({ ...patch, prompt: 'Which rewards do I still have to claim this season, Orlin?' })).toEqual([]);
     });
 
-    it('takes no word from the circumstances in a topic', async () => {
-      const prompt = 'How do I open the copper gate on the hospital wifi while Orlin sleeps?';
-      for (const named of ['Copper gate on hospital wifi', 'Copper gate while Orlin sleeps', 'Copper gate for Orlin'])
-        expect(await sent({ prompt, semanticTerms: [named] })).toEqual(['Moonring copper gate guide', 'Moonring copper gate mechanics guide']);
-    });
-
-    it('sends nothing when only the name of the game would be left', async () => {
-      // No sentence asks and no topic is named. The host can still search.
-      expect(await sent({ prompt: 'I need the brass handle. Thanks a lot.' })).toEqual([]);
-      expect(await sent({ prompt: 'I need the brass handle. Thanks a lot.', semanticTerms: ['Brass handle'] })).toEqual(['Moonring brass handle guide', 'Moonring brass handle mechanics guide']);
-    });
-
-    it('sends no player constraint and no word that only the frontend wrote', async () => {
-      expect(await sent({ constraints: ['my guild leader Iselin hates archers', 'No consumables'],
-        semanticTerms: ['Copper lock for Orlin', 'What to do after the divorce'] })).toEqual(['Moonring copper guide', 'Moonring copper mechanics guide']);
-    });
-
     it('keeps an account name out of the query for the open part', async () => {
       const prompt = 'How do I open the copper gate and find the brass handle with my account Orlin?';
       const queries = await sent({ prompt, semanticTerms: ['Copper gate and brass handle'], openTerms: ['brass', 'handle', 'account', 'orlin'] });
       expect(queries).toEqual(['Moonring copper gate brass handle guide', 'Moonring brass handle guide']);
     });
 
-    it('keeps the requested platform, edition and version, and takes no word from the class and the area', async () => {
-      const scope = { platform: 'PC', edition: 'Anniversary', requestedVersion: '1.21.4' };
-      expect((await sent({ ...scope, semanticTerms: topic, class: 'Sentinel', currentArea: 'Ember Quay' }))[0]).toBe('Moonring Anniversary PC 1.21.4 copper gate guide');
-      // Both can name a word of the message, as the topic does.
-      expect((await sent({ prompt: 'Which stats does a Sentinel need at the Ember Quay?', class: 'Sentinel', currentArea: 'Ember Quay' }))[0]).toBe('Moonring sentinel ember quay guide');
-    });
-
-    it.each([
-      ['a platform', { platform: "Orlin's PC" }], ['an edition', { edition: "Orlin's Collector Edition" }], ['a version', { requestedVersion: '1.10 from Orlin' }],
-      ['a long number as version', { requestedVersion: '0171.555.0123' }], ['the class of a build', { mode: 'build' as const, class: "Orlin's Sentinel" }]
-    ])('sends nothing when %s holds more than its name', async (_label, scope) => {
-      expect(await sent({ semanticTerms: topic, ...scope })).toEqual([]);
+    it('keeps the requested platform, edition and version', async () => {
+      expect((await sent({ platform: 'PC', edition: 'Anniversary', requestedVersion: '1.21.4', semanticTerms: topic }))[0]).toBe('Moonring Anniversary PC 1.21.4 copper gate guide');
     });
   });
 });

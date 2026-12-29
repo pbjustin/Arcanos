@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import express from 'express';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { gamingNameList, gamingNamePage } from './testUtils/gamingNamePage.js';
 import { gamingArchiveGuideUrl, gamingArchiveStorageHost, gamingArchiveDerivativePath, gamingArchiveMetadata } from './testUtils/gamingArchiveFixtures.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/gamingPromptCore.js';
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
@@ -70,19 +71,19 @@ const env = {
   ARCANOS_GAMING_CURATED_SOURCES_JSON: '[]', ARCANOS_GAMING_WEB_CONTEXT_CHARS: '12000',
   ARCANOS_GAMING_RAG_CHUNK_CHARS: '1200', BRAVE_SEARCH_API_KEY: ''
 };
-/** topic: what the frontend names. ARCANOS searches only for words that the question and the topic share. */
-type Fixture = { game: string; question: string; topic?: string; url: string; passage: string; answer: string };
+/** topic: what the frontend names. names: what a public page about the game names. ARCANOS searches for no other name. */
+type Fixture = { game: string; question: string; topic?: string; names?: string[]; url: string; passage: string; answer: string };
 // Synthetic gameplay material, not captured publisher pages or independent live
 // verification of game facts. Different fixture answers prove generic plumbing.
 // The shield's shop, Child Link scope and price agree with independently acquired
 // 2026-11-06 Zelda Central items and shops-and-prices pages from the incident URLs;
 // their live acquisition/extraction outcome is reported separately from this test.
 const fixtures: Fixture[] = [
-  { game: 'The Legend of Zelda: Ocarina of Time', question: 'How do I get the shield from the tutorial area in Ocarina of Time?', topic: 'Shield from the tutorial area',
+  { game: 'The Legend of Zelda: Ocarina of Time', question: 'How do I get the shield from the tutorial area in Ocarina of Time?', topic: 'Shield in the area', names: ['Shield'],
     url: 'https://guides.example.org/ocarina/tutorial-shield',
     passage: 'To get the shield from the tutorial area, buy the Deku Shield at the Kokiri Shop in Kokiri Forest for 40 Rupees. The Kokiri Shop sells this shield to Child Link. Bring 40 Rupees to make the Deku Shield purchase at the shop in Kokiri Forest.',
     answer: 'As Child Link, buy the Deku Shield at the Kokiri Shop in Kokiri Forest for 40 Rupees. [1]' },
-  { game: 'Elite Dangerous', question: 'How do I activate the system-colonisation beacon?', topic: 'System-colonisation beacon',
+  { game: 'Elite Dangerous', question: 'How do I activate the system-colonisation beacon?', topic: 'System-colonisation beacon', names: ['System-Colonisation Beacon'],
     url: 'https://second.example.org/elite/system-colonisation-beacon',
     passage: 'To activate the system-colonisation beacon, carry the survey module to the system-colonisation beacon and align the survey module with the blue indicator. Press the beacon activation switch only after the blue indicator stays lit. The system-colonisation beacon remains inactive until the survey module is aligned.',
     answer: 'Carry the survey module to the system-colonisation beacon, align it with the blue indicator, and press the activation switch after the indicator stays lit. [1]' }
@@ -180,7 +181,8 @@ afterEach(async () => {
 async function serve(observeCandidates?: (value: Awaited<ReturnType<typeof evaluateGamingHybridCandidates>>) => void,
   observeDocument?: (value: Awaited<ReturnType<typeof resolveGamingDocument>>) => void,
   options: { timeoutMs?: number; onAcquisitionAllowance?: (ms: number) => void } = {}) {
-  const retrieve = jest.fn(async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }));
+  const retrieve = jest.fn(async () => process.env.ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED === 'true'
+    ? gamingNamePage(active.game, active.names!) : { context: '', sources: [], evidence: [], sourceKnown: false });
   const workflow = createGamingHybridWorkflow({ retrieve, ingest: ingest as never, now: () => Date.now() + workflowOffsetMs,
     ...(observeCandidates || observeDocument || options.onAcquisitionAllowance ? { evaluateCandidates: async (...args: Parameters<typeof evaluateGamingHybridCandidates>) => {
       const [submission, context, dependencies] = args;
@@ -308,7 +310,7 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     expect(ingest).not.toHaveBeenCalled(); expect(memoryWrite).not.toHaveBeenCalled();
   });
 
-  it.each([...fixtures, { game: 'Lantern Voyage', question: 'How do I open the copper gate?', topic: 'Copper gate',
+  it.each([...fixtures, { game: 'Lantern Voyage', question: 'How do I open the copper gate?', topic: 'Copper gate', names: ['Copper Gate'],
     url: 'https://community.example.org/lantern/copper-gate',
     passage: 'To open the copper gate, turn the copper wheel twice and pull the copper gate lever. The copper gate opens after the wheel turns twice.',
     answer: 'Turn the copper wheel twice, then pull the copper gate lever. [1]' }])(
@@ -449,7 +451,7 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     });
     const controller = new AbortController();
     if (outcome === 'cancelled') controller.abort();
-    const discovered = await discoverGamingSources({ prompt: active.question, semanticTerms: [active.topic!], game: active.game, mode: 'guide',
+    const discovered = await discoverGamingSources({ prompt: active.question, semanticTerms: [active.topic!], publicPages: [gamingNameList(active.game, active.names!)], game: active.game, mode: 'guide',
       provider: createBraveGamingSearchProvider(), signal: controller.signal });
     expect(discovered.candidates).toEqual([]);
     expect(discovered.discoveryFailureReason).toBe(outcome === 'cancelled' ? 'DISCOVERY_PROVIDER_TIMEOUT' : 'DISCOVERY_PROVIDER_ERROR');
@@ -464,7 +466,7 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
     'joins real host-side Brave discovery to OAuth MCP and Trinity using %s', async resource => {
       const archive = resource !== 'admitted same-origin redirect';
       if (archive) active = {
-        game: 'Kingdom Hearts HD 1.5 Remix', question: 'How should I prepare for the first boss at the lantern checkpoint?', topic: 'Lantern checkpoint boss',
+        game: 'Kingdom Hearts HD 1.5 Remix', question: 'How should I prepare for the first boss at the lantern checkpoint?', topic: 'Lantern checkpoint boss', names: ['Lantern Checkpoint'],
         url: gamingArchiveGuideUrl,
         passage: 'In the game Kingdom Hearts HD 1.5 Remix, prepare for the first boss by equipping a suitable weapon and assigning a healing item before leaving the lantern checkpoint. Save at the lantern checkpoint before entering the courtyard.',
         answer: 'Equip a suitable weapon, assign a healing item, and save at the lantern checkpoint before entering the courtyard for the first boss. [1]'
@@ -494,7 +496,7 @@ describe('Intelligent discovery through authenticated loopback Gaming MCP and re
         expect(url.origin).toBe(new URL(endpoint).origin);
         return nativeFetch(input, options);
       });
-      const discovered = await discoverGamingSources({ prompt: active.question, semanticTerms: [active.topic!], game: active.game, mode: 'guide',
+      const discovered = await discoverGamingSources({ prompt: active.question, semanticTerms: [active.topic!], publicPages: [gamingNameList(active.game, active.names!)], game: active.game, mode: 'guide',
         provider: createBraveGamingSearchProvider() });
       expect(discovered).toMatchObject({ searchProvider: 'brave', searchResultCount: 2, candidateCount: 1, rejectedCandidateCount: 1 });
       expect(discovered.candidates.map(candidate => candidate.url)).toEqual([active.url]);

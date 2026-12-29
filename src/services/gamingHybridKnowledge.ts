@@ -24,7 +24,7 @@ import { assessGamingSourcePolicy, classifyGamingQuestionFreshness, evaluateGami
 import { combineGamingCurrentnessEvidence, GAMING_CURRENTNESS_ADAPTER_VERSION } from '@shared/gaming/gamingCurrentnessAdapters.js';
 import { resolveGamingHybridCandidateAttempt, resolveGamingHybridCurrentnessReason, projectGamingHybridCandidateRetention,
   projectGamingHybridCandidateEvidence, normalizeGamingHybridCandidateUrl, gamingHybridRequiredGuideUrls, gamingHybridCitationLinks,
-  gamingHybridCitationTargets, projectGamingHybridSuppliedGuides, projectGamingGuideOutcome, gamingGuideSearchHint } from '@shared/gaming/gamingHybridPolicyCore.js';
+  gamingHybridCitationTargets, projectGamingHybridSuppliedGuides, projectGamingGuideOutcome } from '@shared/gaming/gamingHybridPolicyCore.js';
 import { assessGamingClearEvidence, type GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import { assessGamingClaimCorroboration } from '@shared/gaming/gamingClaimCorroboration.js';
 import { GAMING_PRESENTED_ANSWER, GAMING_UNSTATED_PARTS, hasBoundGamingPresentedAnswer,
@@ -55,6 +55,7 @@ import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, c
   requiresGamingEvidenceClaims,
   type GamingAnswerRequirementDecision } from './gamingAnswerIntegrity.js';
 import { getGamingWebContextMaxChars, getGamingConfiguredStageTimeoutMs, getGamingExecutionBudget } from './gamingConfig.js';
+import { isPublicGamingScope, type PublicGamingPage } from './gamingPublicQuery.js';
 import { buildGamingDiscoveryQueries, discoverGamingSources, gamingSearchIdentity, sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js';
 import { evaluateGamingHybridCandidates, createApprovedGamingHybridIngestion, selectGamingHybridEvidence,
   selectGamingHybridAcceptedEvidence, assertGamingHybridEvidenceMembership, type GamingHybridAcceptedCandidate,
@@ -404,9 +405,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       selectedEvidenceCount: Math.min(2048, result.body.selectedEvidenceIds?.length ?? 0),
       recoveryGranted: result.body.nextAction === 'search' && result.body.discovery?.continuationRequired === true });
     return { ...result, body: { ...result.body, ...outcome, ...(outcome.frontendOutcome === 'need_new_source'
-      && result.body.discovery?.searchQueries.length ? { searchHint: result.body.nextAction === 'verify_currentness'
-        || workflow.input.edition || workflow.input.platform || workflow.input.requestedVersion
-        ? result.body.discovery.searchQueries[0] : gamingGuideSearchHint({ ...workflow.input, game: redactString(workflow.input.game) }) } : {}) } };
+      && result.body.discovery?.searchQueries.length ? { searchHint: result.body.discovery.searchQueries[0] } : {}) } };
   }
   function admit(context: GamingHybridCallContext, requestedContractVersion?: GamingHybridQuery['contractVersion']): GamingHybridResult | undefined {
     prune();
@@ -475,22 +474,31 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       return currentResponse(context, workflow, failed);
     }
   }
-  function searchQueries(workflow: Workflow, type: DiscoveryType = 'gameplay_evidence',
-    gaps: readonly string[] = [], gapAssessmentStatus?: GamingHybridResponse['gapAssessmentStatus']): string[] {
+  /** The topic and the goals of the frontend. Its free interpretation may repeat what the player said in private. */
+  function frontendSubjects(workflow: Workflow): string[] {
+    const intent = typeof workflow.researchInterpretation === 'object' ? workflow.researchInterpretation : undefined;
+    return [intent?.topic, ...(intent?.evidenceRequirements ?? [])].filter((subject): subject is string => Boolean(subject));
+  }
+  /**
+   * Queries for the search of the host. The question can hold private words, and the host sends what it reads here to a public
+   * search. So they name the subject only as the frontend did: with its topic, and with those words of its goals that the
+   * question holds. A frontend that names none gets the title and adds the public subject itself. An unknown title stands as the
+   * frontend wrote it, because a query without a title finds nothing. A scope that says more than a label stays out: the host
+   * knows it, and every page that it sends is checked against it.
+   */
+  function searchQueries(workflow: Workflow, type: DiscoveryType = 'gameplay_evidence'): string[] {
     const clean = (value: string) => redactString(value).replace(/https?:\/\/\S+|\S+@\S+|\b\d{7,}\b|\[[^\]]*REDACT[^\]]*\]/giu, ' ')
       .replace(/[^\p{L}\p{N} .:'-]/gu, ' ').replace(/\s+/gu, ' ').trim();
-    const input = workflow.input;
-    // Search only bounded gameplay intent; unrelated conversation/player fields stay local.
+    const input = workflow.input, game = resolveGamingRegistryGame(input.game)?.name ?? input.game;
     const v2 = input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION;
+    const [topic = '', ...goals] = frontendSubjects(workflow), asked = new Set(gamingLexicalTokens(workflow.pipeline.prompt));
+    const prompt = [topic, ...goals.map(goal => gamingLexicalTokens(goal).filter(word => asked.has(word)).join(' '))].join(' ');
+    const queries = ({ edition, platform, requestedVersion }: Partial<GamingHybridQuery>) => buildGamingDiscoveryQueries({ game, edition, platform, requestedVersion,
+      prompt, semanticTerms: gamingLexicalTokens(topic), mode: workflow.pipeline.mode });
     // Validate the original scope before redaction can remove identity qualifiers.
-    // Public gap labels cannot replace the requested location or mechanic.
-    const gapFocus = gapAssessmentStatus === 'assessed' ? gaps.filter(gap => !/^requested topic\b/iu.test(gap)).join(' ') : '';
-    const gameplayQueries = buildGamingDiscoveryQueries({ game: input.game, prompt: `${redactString(workflow.pipeline.prompt)} ${gapFocus}`,
-      semanticTerms: workflow.pipeline.semanticTerms,
-      mode: workflow.pipeline.mode, edition: input.edition, platform: input.platform, requestedVersion: input.requestedVersion,
-      currentArea: workflow.pipeline.currentArea, class: workflow.pipeline.class, constraints: workflow.pipeline.constraints });
-    if (!gameplayQueries.length) return [];
-    const scope = [input.game, input.edition, input.platform, ...(v2 ? [] : [input.region]), input.requestedVersion].filter(Boolean).map(value => clean(value!)).join(' ');
+    if (!queries(input).length) return [];
+    const label: Partial<GamingHybridQuery> = isPublicGamingScope({ ...input, game }) ? input : {};
+    const scope = [game, label.edition, label.platform, ...(v2 ? [] : [input.region]), label.requestedVersion].filter(Boolean).map(value => clean(value!)).join(' ');
     if (type === 'currentness_verification') {
       const classification = classifyGamingQuestionFreshness(workflow.pipeline);
       return classification === 'live_status'
@@ -499,7 +507,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           ? [`${scope} official current season index`.slice(0, 350), `${scope} official season update patch build history`.slice(0, 350)]
           : [`${scope} official latest patch notes update index`.slice(0, 350), `${scope} official current patch build hotfix history`.slice(0, 350)];
     }
-    return gameplayQueries;
+    return queries(label);
   }
   /** Reasons that speak against the accepted evidence itself. No search round and no earlier answer outlives them. */
   const EVIDENCE_REFUSED = new Set(['CONFLICTING_CURRENTNESS', 'CONTRADICTORY_EVIDENCE', 'APPLICABILITY_CONFLICT', 'SOURCE_USE_RESTRICTED',
@@ -525,7 +533,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     const acquisitionRemaining = v2 ? Math.max(0, GAMING_HYBRID_V2_LIMITS.totalCandidateTimeoutMs - workflow.acquisitionWorkMs) : LIMITS.candidateTimeoutMs;
     const urlsRemaining = v2 ? Math.max(0, GAMING_HYBRID_V2_LIMITS.totalCandidateUrls - workflow.submittedUrls.size) : LIMITS.candidates;
     const blocked = v2 && (workflow.closed || body.coverageSatisfied === true && type === 'gameplay_evidence' || EVIDENCE_REFUSED.has(body.reason));
-    const queries = searchQueries(workflow, type, body.missingCoverage, body.gapAssessmentStatus);
+    const queries = searchQueries(workflow, type);
     const permitted = queries.length > 0 && !blocked && (type === 'currentness_verification' || acquisitionRemaining > 0 && urlsRemaining > 0) && round < maxRounds && (type === 'currentness_verification' ? currentness : v2 || workflow.currentnessRound === 0);
     workflow.pendingDiscovery = permitted ? type : undefined;
     if (permitted && currentness) logger.info('gaming.freshness.verification_requested', {
@@ -1432,6 +1440,13 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     if (parts.length && parts.every(part => gaps.includes(part.requirement))) return [];
     return gaps.flatMap(gap => parts.find(part => part.requirement === gap)?.terms ?? gamingLexicalTokens(gap));
   }
+  /** What this workflow has read about the game: the pages it accepted and the stored records. */
+  function publicPages(workflow: Workflow): PublicGamingPage[] {
+    const { sources = [], evidence = [] } = workflow.knowledge ?? {};
+    return [...workflow.accepted.map(({ document: { metadata, text } }) => ({ title: metadata.title, headings: metadata.headings?.split(' | '), text })),
+      // A record knows only the headings above itself.
+      ...evidence.map(({ sourceId, headingPath, text }) => ({ title: sources.find(source => source.sourceId === sourceId)?.title, headings: headingPath, text }))];
+  }
   /** One record per granted search. It holds codes, counts and a hash, never a question, a query or a URL. */
   function recordSearch(context: GamingHybridCallContext, workflow: Workflow, grant: GamingHybridResponse,
     found: Partial<Discovered>, submittedCandidateCount: number): void {
@@ -1441,8 +1456,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       searchQueryHash: found.searchQueryHash, discoveryCacheHit: found.discoveryCacheHit === true,
       providerRequests: found.searchQuerySummary?.providerRequests ?? 0, credits: found.searchQuerySummary?.credits,
       searchResultCount: found.searchResultCount ?? 0, submittedCandidateCount, discoveryElapsedMs: found.discoveryElapsedMs ?? 0,
-      outcome: (reason && { DISCOVERY_PROVIDER_ERROR: 'failed', DISCOVERY_PROVIDER_TIMEOUT: 'timeout', DISCOVERY_BUDGET_EXHAUSTED: 'budget_exhausted',
-        DISCOVERY_DISABLED: 'not_configured', DISCOVERY_PROVIDER_UNCONFIGURED: 'not_configured' }[reason as string]) ?? 'ok', discoveryFailureReason: reason });
+      outcome: found.declined ? 'declined' : (reason && { DISCOVERY_PROVIDER_ERROR: 'failed', DISCOVERY_PROVIDER_TIMEOUT: 'timeout', DISCOVERY_BUDGET_EXHAUSTED: 'budget_exhausted',
+        DISCOVERY_DISABLED: 'not_configured', DISCOVERY_PROVIDER_UNCONFIGURED: 'not_configured' }[reason as string]) ?? 'ok',
+      discoveryFailureReason: reason, declined: found.declined });
   }
   async function discoverForQuery(context: GamingHybridCallContext, workflow: Workflow, initial: GamingHybridResult): Promise<GamingHybridResult> {
     if (workflow.pipeline.conversation || workflow.input.contractVersion !== GAMING_HYBRID_V2_CONTRACT_VERSION
@@ -1452,13 +1468,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     if (generationReserveMs === undefined) return initial;
     return protect(context, workflow, async () => {
       let result = initial;
-      const intent = typeof workflow.researchInterpretation === 'object' ? workflow.researchInterpretation : undefined;
-      const search = { game: workflow.input.game, prompt: redactString(workflow.pipeline.prompt),
-        mode: workflow.pipeline.mode, edition: workflow.pipeline.edition, platform: workflow.pipeline.platform,
-        // The topic and the goals can name a word of the player as public. The free interpretation may repeat private ones.
-        semanticTerms: [intent?.topic, ...(intent?.evidenceRequirements ?? [])].filter((hint): hint is string => Boolean(hint)),
-        currentArea: workflow.pipeline.currentArea, class: workflow.pipeline.class, constraints: workflow.pipeline.constraints,
-        requestedVersion: workflow.input.requestedVersion,
+      const asked = { game: workflow.input.game, prompt: redactString(workflow.pipeline.prompt), semanticTerms: frontendSubjects(workflow),
+        mode: workflow.pipeline.mode, edition: workflow.pipeline.edition, platform: workflow.pipeline.platform, requestedVersion: workflow.input.requestedVersion,
         patchSensitive: classifyGamingQuestionFreshness(workflow.pipeline) !== 'stable'
           && !(workflow.input.requestedVersion && GAMING_HISTORICAL_SCOPE.test(workflow.pipeline.prompt)) };
       // Each iteration uses a grant already issued by answer(), and submits through
@@ -1475,6 +1486,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           recordSearch(context, workflow, result.body, { discoveryFailureReason: 'DISCOVERY_BUDGET_EXHAUSTED' }, 0);
           break;
         }
+        // The pages of the first round can show that a name is public.
+        const search = { ...asked, publicPages: publicPages(workflow) };
         const spend = searchSpendFor(workflow.actor, gamingSearchIdentity(search));
         const revision = workflow.revision;
         const key = `backend-search:${revision}`;
@@ -1506,7 +1519,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           // attempt and is never reported as a completed discovery or missing fact.
           // Where pages were read, what they leave open says more than the failed search.
           return discovered.discoveryFailureReason === 'DISCOVERY_DISABLED' || workflow.read ? result
-            : { ...result, body: { ...result.body, reason: discovered.discoveryFailureReason } };
+            : { ...result, body: { ...result.body, reason: discovered.declined ? 'DISCOVERY_QUERY_WITHHELD' : discovered.discoveryFailureReason } };
         }
         const seen = new Set([...workflow.submittedUrls, ...workflow.attemptedAcquisitionUrls].map(candidateSubmissionUrl));
         const candidates = discovered.candidates.flatMap(candidate => {

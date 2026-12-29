@@ -3,6 +3,7 @@ import express from 'express';
 import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { gamingNameList, gamingNamePage } from './testUtils/gamingNamePage.js';
 import { checkPrintedGamingPassages, forgeGamingSelection, isGamingPassageSelection, printedGamingPassages, readOfferedGamingPassages,
   quoteGamingEvidence, selectDraftedGamingPassages, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
@@ -11,8 +12,8 @@ import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridCont
 // fabricated publisher pages exist or that model/gameplay quality was measured.
 // OAuth, MCP schemas, discovery/ranking, protected acquisition, extraction,
 // source/evidence admission, Trinity orchestration and final answer binding are real.
-// External search/HTTPS/DNS/SDK, empty durable lookup and ingress admission are
-// controlled seams. No application service, provider or production data is used.
+// External search/HTTPS/DNS/SDK, a durable lookup that finds names only and ingress
+// admission are controlled seams. No application service, provider or production data is used.
 const publisher = jest.fn();
 const sdk = jest.fn();
 const modelLookup = jest.fn(async (id: string) => ({ id }));
@@ -57,14 +58,16 @@ interface Scenario {
   id: string;
   game: string;
   question: string;
-  /** What the frontend names. ARCANOS searches only for words that the question and the topic share. */
+  /** What the frontend names. ARCANOS searches only for public words that the question and the topic share. */
   topic: string;
+  /** What a stored page names. Without it, a search can hold only general words, and only for a game of the registry. */
+  names?: string[];
   pages: Array<{ url: string; title: string; body: string }>;
   claims: Claim[];
   advisory?: boolean;
 }
 const scenarios: Scenario[] = [
-  { id: 'A', game: 'The Legend of Zelda: Ocarina of Time', question: 'Where do I get the Deku Shield early in Ocarina of Time?', topic: 'Deku Shield',
+  { id: 'A', game: 'The Legend of Zelda: Ocarina of Time', question: 'Where do I get the Deku Shield early in Ocarina of Time?', topic: 'Deku Shield', names: ['Deku Shield'],
     pages: [{ url: 'https://heldout-guides.example/oot/deku-shield-shop', title: 'Ocarina of Time early Deku Shield shop guide',
       body: '<h2>Early equipment</h2><p>In the game The Legend of Zelda: Ocarina of Time, the Kokiri Shop in Kokiri Forest sells the Deku Shield for 40 Rupees. Child Link can buy and equip the Deku Shield before entering the first dungeon. Collect Rupees around Kokiri Forest, then enter the Kokiri Shop to purchase the shield.</p>' }],
     claims: [{ url: 'https://heldout-guides.example/oot/deku-shield-shop',
@@ -78,7 +81,7 @@ const scenarios: Scenario[] = [
       draft: 'For a spoiler-light base-game Samurai start, retain the Uchigatana and Unsheathe, prioritize Vigor, meet Dexterity requirements, and keep a medium equipment load.',
       answerProbe: /Uchigatana.*Unsheathe.*Vigor.*Dexterity.*medium/iu,
       support: [/Uchigatana/iu, /Unsheathe/iu, /Vigor/iu, /Dexterity/iu, /medium/iu] }] },
-  { id: 'C', game: 'Elite Dangerous', question: 'Find a detailed guide explaining system colonisation and how to get started.', topic: 'System colonisation',
+  { id: 'C', game: 'Elite Dangerous', question: 'Find a detailed guide explaining system colonisation and how to get started.', topic: 'System colonisation', names: ['System Colonisation'],
     pages: [{ url: 'https://heldout-guides.example/elite/colonisation-first-system', title: 'Elite Dangerous system colonisation getting started guide',
       body: '<p>In the game Elite Dangerous, system colonisation starts by selecting an uninhabited candidate system and purchasing a colonisation claim from a colonisation contact. Travel to the selected system with the claim, deploy the system colonisation ship, and deliver the construction commodities requested by the project. Complete the requested deliveries before the project deadline. Establish a colony in Elite Dangerous’ outer systems.</p><p>This authored walkthrough reports the PC Live 4.0 release and patch 19.02. It does not establish availability on console or Legacy releases, and it does not verify which patch is active today. Check the project requirements before committing the claim because commodity quantities depend on the selected project.</p>' }],
     claims: [{ url: 'https://heldout-guides.example/elite/colonisation-first-system',
@@ -88,7 +91,7 @@ const scenarios: Scenario[] = [
     { url: 'https://heldout-guides.example/elite/colonisation-first-system',
       draft: 'The selected excerpts do not establish platform or edition compatibility, or which patch is active.',
       answerProbe: /do not establish platform.*edition.*patch/iu, support: [] }] },
-  { id: 'D', game: 'Xenoblade Chronicles 2', question: 'Find a Chapter 2 guide for Rex as DPS and Nia as healer. Avoid later-story spoilers.', topic: 'Rex and Nia in Chapter 2', advisory: true,
+  { id: 'D', game: 'Xenoblade Chronicles 2', question: 'Find a Chapter 2 guide for Rex as DPS and Nia as healer. Avoid later-story spoilers.', topic: 'Rex and Nia in Chapter 2', names: ['Rex', 'Nia'], advisory: true,
     pages: [{ url: 'https://heldout-guides.example/xc2/chapter-two-rex', title: 'Xenoblade Chronicles 2 Chapter 2 Rex DPS guide',
       body: '<p>In the game Xenoblade Chronicles 2, this Chapter 2 guide uses Rex as DPS. Rex should keep his starting attacker Blade, maintain auto-attacks long enough to recharge Arts, and cancel an auto-attack into an Art when the timing ring appears. Position Rex to use the damage bonus stated on the equipped Art. This Chapter 2 Rex DPS advice uses only the party equipment available at this checkpoint.</p>' },
     { url: 'https://heldout-community.example/xc2/chapter-two-nia', title: 'Xenoblade Chronicles 2 Chapter 2 Nia healer guide',
@@ -101,7 +104,7 @@ const scenarios: Scenario[] = [
       draft: 'For Nia as healer, keep Dromarch equipped, support her healing role with accessories, and collect healing potions when health is low.',
       answerProbe: /Nia as healer.*Dromarch.*accessories.*healing potions/iu,
       support: [/Nia as healer/iu, /Dromarch/iu, /accessories/iu, /healing potions/iu] }] },
-  { id: 'E', game: 'Aetherglass Requiem', question: 'How do I restart the rainwheel at the Glass Orchard?', topic: 'Rainwheel restart',
+  { id: 'E', game: 'Aetherglass Requiem', question: 'How do I restart the rainwheel at the Glass Orchard?', topic: 'Rainwheel at the Glass Orchard', names: ['Rainwheel', 'Glass Orchard'],
     pages: [{ url: 'https://heldout-community.example/aetherglass/rainwheel', title: 'Aetherglass Requiem Glass Orchard rainwheel guide',
       body: '<p>Aetherglass Requiem is an exploration game. In the game Aetherglass Requiem, restart the rainwheel at the Glass Orchard by closing the east sluice, inserting the copper spindle, and turning the wheel three times. The rainwheel restarts only when the east sluice is closed and the copper spindle is inserted. Wait for the blue water indicator before reopening the sluice.</p>' }],
     claims: [{ url: 'https://heldout-community.example/aetherglass/rainwheel',
@@ -238,7 +241,7 @@ afterEach(() => {
 function harness(backend: boolean) {
   if (backend) process.env.ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED = 'true';
   else delete process.env.ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED;
-  const workflow = createGamingHybridWorkflow({ retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }),
+  const workflow = createGamingHybridWorkflow({ retrieve: async () => scenario.names ? gamingNamePage(scenario.game, scenario.names) : { context: '', sources: [], evidence: [], sourceKnown: false },
     ingest: write as never, evaluateCandidates: async (input, context, dependencies) => {
       const value = await evaluateGamingHybridCandidates(input, context, { ...dependencies, resolveDocument: async (...args) => {
         const document = await resolveGamingDocument(...args); documents.push(document); return document;
@@ -271,7 +274,7 @@ function harness(backend: boolean) {
       expect(result.result).toMatchObject({ revision: 0, nextAction: 'search', discovery: { continuationRequired: true } });
       expect(searches).toEqual([]); expect(acquired).toEqual([]); expect(stages).toEqual([]);
       const found = await discoverGamingSources({ game: scenario.game, prompt: scenario.question, mode: 'guide', queryVariants: true,
-        semanticTerms: [scenario.topic],
+        semanticTerms: [scenario.topic], publicPages: scenario.names && [gamingNameList(scenario.game, scenario.names)],
         provider: createBraveGamingSearchProvider() });
       expect(found.discoveryFailureReason).toBeUndefined();
       result = await invoke('arcanos_gaming_submit_candidates', { contractVersion: 'gaming-hybrid-v2',
