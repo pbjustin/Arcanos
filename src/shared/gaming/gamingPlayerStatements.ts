@@ -37,7 +37,7 @@ const LACKS = / (?:where (?:is|are)|get|find|buy|need|sells?) (?:(?:the|an?) )?$
 /** Tells of something that is over: "I took care of the warden", but not "I was killed by the warden" or "a way to beat the warden". */
 const REPORT = new RegExp(`\\btook\\b|\\bmanaged to (?:beat|kill|defeat|clear|finish|win|take|get (?:past|through|rid))\\b|(?<! to )\\b(?:${OVER}|after|did|dealt|fell|fallen|(?:got|was|were)(?! (?:to|at|(?:so )?close|beaten|\\S+ed)\\b)|(?<! (?:i|we) (?:\\S+ )?)died(?! to))\\b(?! (?:me|us|by)\\b)`, 'u');
 /** Other words for a victory. They count right before the thing, "I cheesed the warden", or of it, "the warden got destroyed". A verb such as "faced" or "reached" tells of none. */
-const WON = 'cheesed|conquered|crushed|demolished|destroyed|downed|looted|melted|obliterated|outlasted|polished|slain|slaughtered|slew|smashed|soloed|stomped|whooped|wrecked';
+const WON = 'annihilated|bodied|cheesed|conquered|crushed|demolished|destroyed|dispatched|downed|eliminated|ended|executed|looted|melted|murdered|nailed|obliterated|outlasted|owned|polished|slain|slaughtered|slew|smashed|soloed|stomped|toppled|trashed|vanquished|whooped|wrecked';
 const FINISHED = new RegExp(`\\b(?:${WON})(?: (?:off|down))? (?:(?:the|that|this|my|our) )?$`, 'u');
 const ENDED = new RegExp(`^ (?:(?:got|was|were|has been) (?:\\S+ )?(?:${WON})|(?:\\S+ )?dropped (?!(?:me|us|my|our|to|in|by|below|from) )\\S+) `, 'u');
 /** "The warden killed my party" reports what the thing did. */
