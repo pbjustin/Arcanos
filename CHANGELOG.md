@@ -369,6 +369,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) where practical
 
 ### Fixed
 
+- Short answers arrive complete. The mid layer no longer joins paragraphs with list
+  items, cuts an answer after "Hi" to two sentences, or removes a name or a
+  recommendation as part of the introduction. The final honesty checks no longer
+  remove a requested name or reminder such as "Fern Check" because of the word
+  "check". Both passes still require evidence for a factual assertion after
+  a title. See [short answers](docs/TRINITY_PIPELINE.md#short-answers-and-requested-wording).
 - Windows daemon consoles sharing an installation now use one heartbeat and
   command poller. Idle workers stop promptly, and startup and execution context
   report the authentication evidence they actually have. Conversation recovery

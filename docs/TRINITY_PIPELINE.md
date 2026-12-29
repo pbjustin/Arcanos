@@ -276,7 +276,7 @@ For example, `Can you check the equality by cross-multiplying?` and
 `Check your answer by substituting x = 3 into 2x + 3 = 9.` survive both passes.
 `I checked the answer.`, `Check the value of my portfolio.` and
 `Check your equation by updating your password.` do not qualify. Generic ARCANOS
-callers retain their existing honesty rules.
+callers retain their own rules, see [Short answers](#short-answers-and-requested-wording).
 
 Honesty cleanup transforms segments within existing lines. Replacing or removing
 a caveat preserves the remaining numbered lines, bullets and paragraph breaks;
@@ -293,6 +293,36 @@ actual isolated Tutor pipeline with mocked provider/storage dependencies. These
 fixtures demonstrate deterministic post-processing damage before the repair;
 they are not captured production pre-filter provider text or live acceptance.
 Fresh authenticated acceptance remains necessary after an approved deployment.
+
+## Short answers and requested wording
+
+The mid layer (`src/services/midLayerTranslator.ts`) removes system text and
+adjusts tone. It treats introductory wording conservatively.
+
+- A removable lead such as `Here is your plan:` names a recognized format
+  and ends on the same line. A name, a recommendation or an ambiguous lead
+  stays, even in lowercase. Core keeps attribution to supplied evidence.
+  The formatter leaves list items and standalone labels intact. A quoted
+  heading or a heading inside fenced code cannot delimit the answer.
+- Paragraphs, list indentation, Markdown line breaks and fenced code retain
+  their spacing. Only a bare greeting triggers shortening. A request as short
+  as `Hi, summarize?` gets a full answer.
+
+Both honesty passes distinguish requested titles and instructions from reports.
+A short wording request can disambiguate `check`, `confirm` or `update` only
+when the whole review unit fits a title or an instruction. For example,
+`Fern Check: Time to give Fern some water.` is an instruction. A conditional
+instruction must also have an instructional conclusion. A hyphenated claim
+cannot stand in for a single title word, and a possible result such as
+`Failed Check` keeps the ordinary review. Some unfamiliar paraphrases may
+therefore be withheld.
+
+The original text goes to the external-state, action and evidence checks.
+`Order Check: your order ships today.` and `Payment Check: you owe $700.`
+still require evidence. A title cannot support a separate assertion. A short
+offer such as `Want me to write the message too?` can propose more wording.
+An additional storage action keeps its own review. Gaming evidence and the
+Tutor instructional policy retain their separate rules.
 
 ## Tutor caveat admission after PR #1511
 
