@@ -7,8 +7,8 @@ const GAME = 'Lanternfall';
 interface Page { title?: string; heading?: string; text: string; rest?: string }
 const view = ({ title = '', heading = '', text, rest = '' }: Page): GamingPassageView => ({ title, heading, text, page: [title, heading, text, rest].join('\n') });
 function answers(question: string, passages: Page | Page[], analysis?: string, goals: string[] = []): boolean {
-  const [asked] = readGamingAskedParts([question], GAME, goals);
-  return gamingPassagesAnswer(asked, [passages].flat().map(view), GAME, readGamingPartAnalyses(analysis, 1)[0]);
+  const asked = readGamingAskedParts([question], GAME, goals);
+  return gamingPassagesAnswer(asked[0], [passages].flat().map(view), GAME, readGamingPartAnalyses(analysis, asked)[0]);
 }
 
 describe('a passage about the asked thing that does not state what was asked', () => {
@@ -103,14 +103,53 @@ describe('a passage that answers', () => {
 });
 
 describe('the analysis of the reasoning stage', () => {
+  const parts = (...questions: string[]) => readGamingAskedParts(questions, GAME, []);
+
   it('is read part by part', () => {
-    expect(readGamingPartAnalyses('Part 1: It costs 3 seals. [1]\n**Part 2:** not stated\nPart 3 - The pages do not state who built it.', 4)).toEqual([
-      { stated: true, text: 'It costs 3 seals. [1]' }, { stated: false, text: 'not stated' }, { stated: false, text: 'The pages do not state who built it.' }, undefined]);
+    expect(readGamingPartAnalyses('Part 1: It costs 3 seals.\n**Part 2:** not stated\nPart 3 - The pages do not state who built it.', parts('What does the Heron Door cost', 'when is it open', 'who built it', 'why'))).toEqual([
+      { stated: true, text: 'It costs 3 seals.' }, { stated: false, text: 'not stated' }, { stated: false, text: 'The pages do not state who built it.' }, undefined]);
   });
 
   it('stands for every part where it is not divided, and for none where it is missing', () => {
-    expect(readGamingPartAnalyses('It costs 3 seals. [1]', 2)).toEqual([{ stated: true, text: 'It costs 3 seals. [1]' }, { stated: true, text: 'It costs 3 seals. [1]' }]);
-    expect(readGamingPartAnalyses(undefined, 2)).toEqual([undefined, undefined]);
+    const two = parts('What does the Heron Door cost', 'when is it open');
+    expect(readGamingPartAnalyses('It costs 3 seals. [1]', two)).toEqual([{ stated: true, text: 'It costs 3 seals. [1]' }, { stated: true, text: 'It costs 3 seals. [1]' }]);
+    expect(readGamingPartAnalyses(undefined, two)).toEqual([undefined, undefined]);
+  });
+
+  it('counts a sentence that it repeats only for the part that it fits', () => {
+    const everything = 'The door opens at low tide. You pay 5 pearl seals.';
+    const read = readGamingPartAnalyses('Part 1: ' + everything + '\nPart 2: ' + everything, parts('What do I have to pay at the Heron Door', 'when does the door open'));
+    expect(read.map(part => part?.text)).toEqual(['You pay 5 pearl seals.', 'The door opens at low tide.']);
+  });
+
+  it('does not take what is said about a sibling for a part without a name of its own', () => {
+    const [, prize] = parts('How do I enter an Expert Trial', 'what do I win');
+    const wins = (name: string) => gamingPassagesAnswer(prize, [view({ title: 'Trials', text: `Whoever finishes a whole ${name} receives the silver armor and the silver sword.` })], GAME, { stated: true, text: 'You win the silver armor and the silver sword.' });
+    expect(wins('Expert Trial')).toBe(true);
+    expect(wins('Classic Trial')).toBe(false);
+  });
+
+  it('knows that a place or a rank can be what is asked', () => {
+    const [opens, behind] = parts('When does the Otter Door open', 'what is behind it');
+    const door = view({ title: 'Doors', heading: 'Otter Door', text: 'It opens at high tide.' });
+    expect(gamingPassagesAnswer(opens, [door], GAME)).toBe(true);
+    expect(gamingPassagesAnswer(behind, [door], GAME)).toBe(false);
+    expect(gamingPassagesAnswer(behind, [view({ title: 'Doors', heading: 'Otter Door', text: 'Behind it lies the pearl vault.' })], GAME)).toBe(true);
+    const [last] = parts('What is the last thing to do in the Drowned Mill');
+    expect(gamingPassagesAnswer(last, [view({ title: 'Drowned Mill', text: 'The Drowned Mill has three floors.' })], GAME)).toBe(false);
+    const [does, second] = parts('Shadow Step in Lanternfall: what does it do', 'what does the second press do');
+    expect(does.names).toEqual(['shadow step']);
+    const walk = view({ title: 'Shadow Step', text: 'Shadow Step makes you faster for 8 seconds.' });
+    expect(gamingPassagesAnswer(does, [walk], GAME)).toBe(true);
+    expect(gamingPassagesAnswer(second, [walk], GAME)).toBe(false);
+  });
+
+  it('does not take any number for a span of time', () => {
+    const [lasts] = parts('How long does the Frost Ward last');
+    const said = (text: string) => gamingPassagesAnswer(lasts, [view({ title: 'Frost Ward', text })], GAME, { stated: true, text });
+    expect(said('The Frost Ward absorbs one heavy hit and then shatters.')).toBe(false);
+    expect(said('The Frost Ward stands for ten seconds and then shatters.')).toBe(true);
+    expect(said('The Frost Ward stands until it takes a heavy hit.')).toBe(true);
   });
 
   it('takes the thing that a part only refers to from the part before', () => {

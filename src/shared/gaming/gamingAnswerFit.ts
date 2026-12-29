@@ -26,6 +26,8 @@ export interface GamingAskedPart {
   /** What the frontend says has to be known for this part, in its own words. It recognises a wording and supports nothing. */
   goals: ReadonlyArray<readonly string[]>;
   form?: 'amount' | 'span' | 'method' | 'place' | 'moment';
+  /** Every name of the whole question. What is said about a sibling of one of them answers no part. */
+  question: readonly string[];
 }
 
 /** A passage with everything that says what it is about. */
@@ -34,9 +36,12 @@ export interface GamingPassageView { text: string; heading: string; title: strin
 /** What the reasoning stage wrote for one part. */
 export interface GamingPartAnalysis { stated: boolean; text: string }
 
+// "What is behind it?" and "What is the last thing to do?" ask for just that.
+const ASKED_PLACE = /^(?:behind|beneath|beyond|under|below|above|inside|beside|between|near|first|last)$/u;
 // "Can't" leaves a "t" behind. A single digit is a number.
-const words = (text: string) => gamingSourceTopicTerms(text).filter(word => !gamingFunctionWord(word) && (word.length > 1 || /\d/u.test(word)));
-const holds = (text: readonly string[], word: string) => text.some(other => gamingSameWord(word, other));
+const words = (text: string) => gamingSourceTopicTerms(text).filter(word => (ASKED_PLACE.test(word) || !gamingFunctionWord(word)) && (word.length > 1 || /\d/u.test(word)));
+// The second press has nothing to do with eight seconds.
+const holds = (text: readonly string[], word: string) => text.some(other => word === 'second' || other === 'second' ? word === other : gamingSameWord(word, other));
 const holdsAll = (text: readonly string[], all: readonly string[]) => all.length > 0 && all.every(word => holds(text, word));
 const shares = (text: readonly string[], wanted: readonly string[]) => wanted.filter(word => holds(text, word)).length;
 
@@ -55,7 +60,7 @@ const DETERMINER = /^(?:the|an?|my|your|our|this|that|these|those)$/u;
 const REFERS_BACK = /\b(?:it|its|them|they|their|there|that|this|those|these|one|ones|same)\b/iu;
 
 const FORMS: ReadonlyArray<readonly [NonNullable<GamingAskedPart['form']>, RegExp]> = [
-  ['amount', /\bhow\s+(?:much|many)\b|\bwhat\s+(?:percentage|amount|number|price)\b|\bwhat\b[^,;?]*\bcosts?\b/iu], ['span', /\bhow\s+(?:long|often|far)\b/iu],
+  ['amount', /\bhow\s+(?:much|many|far)\b|\bwhat\s+(?:percentage|amount|number|price)\b|\bwhat\b[^,;?]*\bcosts?\b/iu], ['span', /\bhow\s+(?:long|often)\b/iu],
   ['method', /\bhow\s+(?:to|(?:do|does|did|can|could|should|would|must)\s+(?:i|you|we|one)|exactly\s+(?:do|can)\s+i)\b/iu],
   ['place', /\bwhere\b/iu], ['moment', /\bwhen\b(?!\s+(?:i|you|we|they|he|she|it|the|an?|my|your)\b)|^when\b/iu]
 ];
@@ -66,7 +71,8 @@ const NAMED_OBJECT = /(?:^|[.!?]\s+|\n)(\p{Lu}\p{Ll}+)(?: \p{Lu}[\p{L}\p{N}'’-
 const ordersNamedThing = (text: string) => [...text.matchAll(NAMED_OBJECT)].some(([, first]) => !gamingFunctionWord(first.toLowerCase()));
 const SHOWS = {
   amount: new RegExp(NUMBER + String.raw`|none|no|nothing|free|unlimited)\b`, 'iu'),
-  span: new RegExp(NUMBER + String.raw`|once|every|each|all|always|never|until|while|per|unlimited)\b`, 'iu'),
+  span: new RegExp(`(?:${NUMBER})\\b)[^.!?;]{0,24}\\b(?:seconds?|minutes?|hours?|days?|nights?|weeks?|months?|years?|turns?|rounds?|times|uses?|rests?|waves?|charges?)\\b`
+    + String.raw`|\b(?:once|twice|every|each|always|never|until|while|whenever|per|unlimited)\b`, 'iu'),
   place: /\b(?:in|at|on|near|behind|under|below|above|beside|inside|outside|between|through|from|to|into|past|across|north|south|east|west|left|right|top|bottom)\b/iu,
   moment: /\d|\b(?:when|after|before|while|until|at|during|once|if|as|every|daily|then|now|first|last|immediately|always|never)\b/iu,
   method: /\byou\s+(?!are\b|were\b)\p{L}+|\b(?:if|when|once|after|until|unless)\s+you\b|\bby\s+\p{L}+ing\b|(?:[,;]|\b(?:and|then))\s+\p{Ll}+\s+(?:the|an?|your|it|them|this|that|to|on|off|into|through)\b/iu
@@ -85,11 +91,15 @@ function describedThings(text: string): string[][] {
   });
 }
 
+const LEADING_NAME = /^((?!(?:How|What|Which|Who|Where|When|Why|Do|Does|Did|Is|Are|Was|Were|Can|Could|Should|Would|Will|Tell|Show|Give|Explain)\b)\p{Lu}[\p{L}\p{N}'’-]+(?: (?:(?:of|the|and) ){0,2}\p{Lu}[\p{L}\p{N}'’-]+)+)/u;
+
 /** What a part of a question asks for, read from the player's words and the frontend's goals. */
 export function readGamingAskedPart(part: string, before: GamingAskedPart | undefined, game: string, goals: readonly string[]): GamingAskedPart {
   const text = withoutGameName(part, game);
-  // The first word of a question is only a name where another one stands beside it: "Bulwark or Drifter?"
-  const own = [...new Set([...gamingQuestionSubject(text).names, ...gamingNamesSideBySide(text).map(name => name.toLowerCase())])];
+  // The first word of a question is only a name where another one stands beside it: "Bulwark or Drifter?", "Spectral Walk: what does it do?"
+  const [, leading] = LEADING_NAME.exec(text) ?? [];
+  const own = [...new Set([...leading ? [leading, ...gamingQuestionSubject(text.slice(leading.length)).names] : gamingQuestionSubject(text).names,
+    ...gamingNamesSideBySide(text)].map(name => name.toLowerCase()))];
   const names = own.length || !REFERS_BACK.test(text) ? own : before?.names ?? [];
   const named = names.flatMap(words);
   const own_ = (list: readonly string[]) => list.filter(word => !holds(named, word));
@@ -97,7 +107,7 @@ export function readGamingAskedPart(part: string, before: GamingAskedPart | unde
   const form = FORMS.find(([, pattern]) => pattern.test(text));
   const kind = KIND_OF_OWN.exec(text)?.[1] ?? KIND.exec(text)?.[1] ?? '';
   const noun = own_(words(kind)).slice(-1);
-  return { names, things, noun, asked: own_(words(text)).filter(word => !holds([...things.flat(), ...noun], word)),
+  return { question: [], names, things, noun, asked: own_(words(text)).filter(word => !holds([...things.flat(), ...noun], word)),
     goals: goals.map(goal => own_(words(withoutGameName(goal, game)))).filter(goal => goal.length > 0),
     ...(form ? { form: form[0] } : {}) };
 }
@@ -111,11 +121,19 @@ export function readGamingAskedParts(parts: readonly string[], game: string, goa
     const related = goals.filter((_goal, at) => parts.length === 1 || goals.length === parts.length && at === index || shares(goalWords[at], own.asked) > 0);
     read.push(readGamingAskedPart(part, read.at(-1), game, related));
   });
-  return read;
+  const question = [...new Set(read.flatMap(({ names }) => names))];
+  return read.map(part => ({ ...part, question }));
 }
 
-/** The analysis of each part, where the reasoning stage kept to "Part 1: ...". Otherwise it stands for all of them. */
-export function readGamingPartAnalyses(analysis: string | undefined, parts: number): Array<GamingPartAnalysis | undefined> {
+const sentencesOf = (text: string) => text.split(/(?<=[.!?\]])\s+|\n+/u).map(sentence => sentence.trim()).filter(sentence => /[\p{L}\p{N}]/u.test(sentence));
+
+/**
+ * The analysis of each part, where the reasoning stage kept to "Part 1: ...". Otherwise it stands for all of them.
+ * A sentence that it repeats for several parts counts only for the one whose words it shares most, else for the first:
+ * the opening time of a door says nothing about its price.
+ */
+export function readGamingPartAnalyses(analysis: string | undefined, asked: readonly GamingAskedPart[]): Array<GamingPartAnalysis | undefined> {
+  const parts = asked.length;
   const text = analysis?.trim();
   if (!text) return Array.from({ length: parts }, () => undefined);
   const marks = [...text.matchAll(/^[\s>*#-]*part[ _]?(\d{1,2})\b[*_\s]*[:.)–-]+[*_]*/gimu)];
@@ -123,7 +141,13 @@ export function readGamingPartAnalyses(analysis: string | undefined, parts: numb
     const own = marks.flatMap((mark, at) => Number(mark[1]) === index + 1 ? [text.slice(mark.index + mark[0].length, marks[at + 1]?.index ?? text.length).trim()] : []).join('\n');
     return own ? { stated: !/^\W*(?:not stated|the (?:passages|pages|sources) do not state)\b/iu.test(own), text: own } : undefined;
   });
-  return marks.length ? read : read.map(() => ({ stated: true, text }));
+  if (!marks.length) return read.map(() => ({ stated: true, text }));
+  const owner = (sentence: string) => {
+    const own = words(sentence);
+    const shared = asked.map((part, index) => read[index] && sentencesOf(read[index].text).includes(sentence) ? shares(own, [...part.asked, ...part.noun, ...part.things.flat()]) : -1);
+    return shared.indexOf(Math.max(...shared));
+  };
+  return read.map((part, index) => part && { ...part, text: sentencesOf(part.text).filter(sentence => owner(sentence) === index).join('\n') });
 }
 
 const UNIT = '(part|chapter|section|volume|act|episode|page|phase|stage|half)';
@@ -197,15 +221,18 @@ export function gamingPassagesAnswer(part: GamingAskedPart, passages: readonly G
     // names nothing itself belongs to the thing that its page is about.
     const ownText = withoutGameName(text, game);
     if (!named && (BEGINS_WITH_NAME.test(ownText) && !ordersNamedThing(ownText) || !names.some(name => holdsAll([...around, ...words(page)], name)))) return [];
-    const others = gamingQuestionSubject(ownText + (NAMED_HEADING.test(heading) ? ' ' + heading : '')).names.length > 0;
-    return [{ text, own, around, named, others }];
+    const others = gamingQuestionSubject(ownText + (NAMED_HEADING.test(heading) ? ': ' + heading : '')).names;
+    // The Classic Trial is a sibling of the Expert Trial. A part without a name of its own still belongs to the question.
+    const asks = part.question.map(words);
+    if (!asks.some(name => holdsAll(around, name)) && asks.some(name => name.length > 1 && others.map(words).some(other => other.length > 1 && gamingSameWord(name.at(-1)!, other.at(-1)!)))) return [];
+    return [{ text, own, around, named, titled: names.some(name => holdsAll(words(title), name)), others: others.length > 0 }];
   });
   const given = [...names.flat(), ...part.things.flat(), ...part.asked, ...part.noun];
   // What each sentence of the analysis adds to the question.
-  const said = (analysis?.text ?? '').split(/(?<=[.!?\]])\s+|\n+/u).map(sentence => words(sentence.replace(/\[[\d,\s]+\]/gu, ' ')).filter(word => !holds(given, word)))
+  const said = sentencesOf(analysis?.text ?? '').map(sentence => words(sentence.replace(/\[[\d,\s]+\]/gu, ' ')).filter(word => !holds(given, word)))
     .filter(added => added.length > 0);
   const found = (text: readonly string[], added: readonly string[]) => added.filter(word => text.some(other => sameStem(word, other))).length;
-  return read.some(({ text, own, around, named, others }) => {
+  return read.some(({ text, own, around, named, titled, others }) => {
     // The analysis restates this passage, alone or together with the others: two words of it, and most of what it says stands in them.
     // A short sentence such as "You need a subscription." adds one word that counts, and only for a passage that names the thing.
     const restated = said.some(added => { const here = found(own, added); return here > 2 || (here > 1 || here === 1 && added.length < 3 && named) && found(read.flatMap(item => item.own), added) * 2 >= added.length; });
@@ -216,6 +243,7 @@ export function gamingPassagesAnswer(part: GamingAskedPart, passages: readonly G
     if (part.things.some(thing => thing.length > 1 && holds(own, thing.at(-1)!) && !thing.slice(0, -1).some(word => holds(around, word)))) return false;
     if (part.noun.length && !holdsAll(around, part.noun)) return false;
     if (part.asked.length) return shares(own, part.asked) > 0 || part.goals.some(goal => shares(own, goal) * 2 >= goal.length);
-    return !part.things.length || part.things.some(thing => holdsAll(around, thing));
+    // Where only a name is asked about, such as "What does the Ember Charm do?", the passage or the title of its page has to hold it.
+    return part.things.length ? part.things.some(thing => holdsAll(around, thing)) : part.noun.length > 0 || named || titled;
   });
 }

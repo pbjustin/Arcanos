@@ -355,6 +355,9 @@ of its chosen passages
 - is restated by the analysis of that part, or holds the words that were asked
   for. The goals of the frontend help to recognise a wording. They support nothing.
 
+A sentence that the analysis repeats for several parts counts only for the one it
+fits best. The opening time of a door says nothing about its price.
+
 Otherwise the passages are not shown for that part. It is named as not covered,
 like a part that the reply itself reports as not stated, and the workflow can ask
 for more pages. Nothing unrelated is delivered with a warning. The check compares

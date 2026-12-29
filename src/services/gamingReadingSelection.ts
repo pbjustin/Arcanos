@@ -361,7 +361,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
         && !gamingSourceTopicTerms(title).every(word => items.some(other => holds(about(other) + ' ' + titleOf(other), word)))
         && items.every(other => headings(other).some(own => gamingSourceTopicTerms(own).some(word => holds(title, word)) && !names(part, own)))));
       // What does not state the answer is not shown as the answer. The part stays open, like one that the reply reports as not stated.
-      const analyses = readGamingPartAnalyses(analysis, parts.length);
+      const analyses = readGamingPartAnalyses(analysis, asked);
       const answers = selected.map((items, index) => !closer(items, parts[index]) && gamingPassagesAnswer(asked[index], items.map(item => ({ text: printGamingPassage(item.page.blocks, item),
         heading: headings(item).join('. '), title: titleOf(item), page: pageText(item.page) })), input.game ?? '', analyses[index]) ? items : []);
       const missing = answers.flatMap((items, index) => items.length ? [] : [index]);
