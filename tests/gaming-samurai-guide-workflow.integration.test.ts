@@ -7,7 +7,7 @@ import express from 'express';
 import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { agreeGamingAnalysis, checkPrintedGamingPassages, GAMING_PARTLY_READ_NOTICES, readOfferedGamingParts, readOfferedGamingPassages, selectDraftedGamingPassages,
+import { agreeGamingReadings, checkPrintedGamingPassages, GAMING_PARTLY_READ_NOTICES, readOfferedGamingParts, readOfferedGamingPassages, selectDraftedGamingPassages,
   type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import { normalizeGamingEditionIdentity } from '../src/shared/gaming/gamingGameIdentity.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
@@ -162,7 +162,7 @@ beforeEach(() => {
       passageSelection = selectDraftedGamingPassages(offeredPassages, result.replace(/\[Source (\d+)\]/gu, '[$1]'), undefined,
         readOfferedGamingParts(contract.sourceCatalog));
     }
-    return { result: contract ? contract.render(passageSelection, agreeGamingAnalysis(contract.sourceCatalog, passageSelection)) : result,
+    return { result: contract ? contract.render(passageSelection, agreeGamingReadings(contract.sourceCatalog, passageSelection)) : result,
       gamingPresentationPolicy: runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
   });
 });
@@ -458,6 +458,7 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
     expect(mockAuditCompletion).not.toHaveBeenCalled();
   });
 
+  // The full guide has more than 2,000,000 bytes. With coverage this takes 5.6 s on half a CPU.
   it('selects the late topics of the full primary guide through authenticated HTTP orchestration and prints each with its citation', async () => {
     const { bleed, stats, upgrades, html, prompt } = fullPrimaryGuide;
     expect(Buffer.byteLength(html)).toBeGreaterThan(2_000_000);
@@ -488,7 +489,7 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
     expect(mockHttp).toHaveBeenCalledTimes(1);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockAuditCompletion).not.toHaveBeenCalled();
-  });
+  }, 30_000);
 
   it.each([
     ['misleading SEO title and primary Nightreign heading', guideHtml.replace('<h1>Elden Ring early-game Samurai build guide</h1>',

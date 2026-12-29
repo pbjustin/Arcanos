@@ -8,7 +8,8 @@ import { gamingBlockDependsOn, gamingInstructs, gamingPassageLabel, gamingPassag
   gamingStorySentences, hideGamingSentences, omitGamingSentences, printGamingPassage, readGamingRecords,
   type GamingReadingBlock, type GamingReadingPassage, type GamingSentencePlace } from '@shared/gaming/gamingReadingPassages.js';
 import { gamingAmountsDisagree, gamingNamesSideBySide, gamingQuestionParts, gamingQuestionSubject, gamingStatementIsSibling, gamingStatementUnder } from '@shared/gaming/gamingReadingQuestion.js';
-import { gamingPassagesAnswer, isGamingSeries, orderGamingSeries, readGamingAskedParts, readGamingPartAnalyses } from '@shared/gaming/gamingAnswerFit.js';
+import { gamingPassagesThatAnswer, readGamingAskedParts } from '@shared/gaming/gamingAnswerFit.js';
+import { isGamingSeries, orderGamingSeries } from '@shared/gaming/gamingPageSeries.js';
 import { buildGamingRequestRequirements, gamingSourceTopicTerms, gamingTermCoverage, type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { gamingWithoutConsequence } from '@shared/gaming/gamingStatedAmounts.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
@@ -27,6 +28,7 @@ const MAX_OPTIONAL = 120;
 const RELATIVE_TIME = /\b(?:right now|nowadays|as of now|live servers?|(?:latest|current|newest) (?:patch|update|version|season|meta))\b/iu;
 // The question asks how it is at present, which a page can only say about its own day.
 const ASKS_NOW = /\b(?:today|currently|nowadays|these days|at the moment|right now|this (?:week|month|season|year)|in 20\d\d)\b|\b(?:is|are|does|do|can|will)\b[^.?!]{0,60}\bstill\b/iu;
+const ASKS_WAY = /\bhow\b(?!\s+(?:much|many|long|often|far)\b)/iu;
 const ANSWERED = ['fully', 'partly', 'not_stated'] as const;
 type Answered = typeof ANSWERED[number];
 
@@ -173,7 +175,7 @@ function readReply(candidate: string, parts: number, draft: readonly string[]): 
  */
 export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, knowledge: GamingStoredKnowledgeContext,
   requiredSourceIds: readonly string[], observeCitation: (resolution: GamingCitationResolution) => void,
-  observeClaims: (counts: GamingClaimCounts) => void, hasQualifications: boolean, proposal?: GamingProposal, goals: readonly string[] = [], now?: number): GamingEvidenceClaims | undefined {
+  observeClaims: (counts: GamingClaimCounts) => void, hasQualifications: boolean, proposal?: GamingProposal, now?: number): GamingEvidenceClaims | undefined {
   const edition = resolveGamingRequestEdition({ game: input.game, edition: input.edition, prompt: input.prompt });
   // "Agar.io" is the game itself.
   const gameIsAddress = ADDRESS.test(input.game ?? '');
@@ -188,7 +190,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
   const draftIds = draft.length ? [...draft.map(({ id }) => id), 'left_out'] : [];
   const parts = gamingQuestionParts(input.prompt).map(partWords).filter(part => part && !(draft.length && asksOnlyForGamingReview(part)));
   if (!parts.length && !draft.length) return;
-  const asked = readGamingAskedParts(parts, input.game ?? '', goals);
+  const asked = readGamingAskedParts(parts, input.game ?? '');
   // The strict rules confirm a whole route. A reading cannot.
   const route = buildGamingRequestRequirements({ ...input, coverageIntent: undefined }).some(part => part.completionTitle || part.execution);
   const fingerprint = () => gamingClearHash([input, requiredSourceIds, knowledge.sources, knowledge.evidence, draft]);
@@ -348,12 +350,14 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
     return [...(left === at.text ? [] : [placeOf(at, left)]), ...hangingOn(at).filter(({ follows }) => follows).map(other => placeOf(other.at))];
   };
 
+  const withHanging = (statements: Iterable<Sentence>) => new Set([...statements].flatMap(at => [at, ...hangingOn(at).map(other => other.at)]));
+
   /**
    * Compare the chosen passages of each part with everything else that was accepted, also with what the model left out.
-   * A statement that an accepted page reports as replaced is set back, and the report leads the part that it answers. Of the other pairs
-   * that cannot both hold, or that give two amounts, nothing is decided.
+   * A statement that an accepted page reports as replaced is set back. The report leads the part that the statement answered. Of the
+   * other pairs that cannot both hold, or that give two amounts, nothing is decided.
    */
-  const compare = (parts: ReadonlyArray<readonly Passage[]>, answersPart: (item: Passage, index: number) => boolean) => {
+  const compare = (parts: ReadonlyArray<readonly Passage[]>, answersWith: (item: Passage, index: number, text: string) => boolean) => {
     const earlier = new Map<Sentence, GamingReplacement<Sentence>>();
     const pairs: Array<{ left: Sentence; right: Sentence; relation: 'opposite' | 'rules_out' | 'other_case' | 'limits' | 'other_amount' }> = [];
     const setBack = (at: Sentence, change: GamingReplacement<Sentence>): Passage[] => {
@@ -380,13 +384,22 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       }
       return reports;
     };
-    const answers = parts.map((items, index) => {
+    const found = parts.map(items => {
       const reports = [...new Set(items.flatMap(within).flatMap(examine))];
       reports.flatMap(within).forEach(examine);
-      const leading = reports.filter(item => answersPart(item, index));
-      return [...new Set([...leading, ...items, ...reports])];
+      return { items, reports };
     });
-    return { answers, earlier, pairs };
+    const cut = withHanging(earlier.keys());
+    const answersPart = (item: Passage, index: number, statements: readonly Sentence[]) => statements.length > 0 && answersWith(item, index, statements.map(({ text }) => text).join(' '));
+    // A passage that answered with nothing but what was set back is not printed twice.
+    const kept = new Set<Passage>();
+    const answers = found.map(({ items, reports }, index) => {
+      const left = items.filter(item => !within(item).some(at => cut.has(at)) || answersPart(item, index, within(item).filter(at => !cut.has(at) && !standing.datesPage(at))));
+      for (const item of [...reports, ...left]) kept.add(item);
+      const leads = !left.length || items.some(item => answersPart(item, index, within(item).filter(at => earlier.has(at))));
+      return [...new Set(leads ? [...reports, ...items] : [...items, ...reports])];
+    });
+    return { answers, earlier, pairs, cut, chosen: [...new Set(answers.flat())].filter(item => kept.has(item)) };
   };
 
   /** Print chosen passages of one page in page order. What lies between two of them was not chosen, and leaves a mark. */
@@ -451,7 +464,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
         + 'Name under left_out the passages with something the player needs for this question and the draft does not mention.' : ''),
     format: { type: 'json_schema', json_schema: { name: 'gaming_reading_selection_v1', strict: true, schema } },
     questionParts: parts,
-    render(candidate, analysis) {
+    render(candidate, readings = []) {
       approved = undefined;
       delivery = 'WITHHELD';
       notStated = [];
@@ -505,12 +518,13 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
         && !gamingSourceTopicTerms(title).every(word => items.some(other => holds(about(other) + ' ' + titleOf(other), word)))
         && items.every(other => headings(other).some(own => gamingSourceTopicTerms(own).some(word => holds(title, word)) && !names(part, own)))));
       // What does not state the answer is not shown as the answer. The part stays open, like one that the reply reports as not stated.
-      const analyses = readGamingPartAnalyses(analysis, asked);
-      const states = (items: readonly Passage[], index: number, text = (item: Passage) => printGamingPassage(item.page.blocks, item)) => gamingPassagesAnswer(asked[index], items.map(item => ({ text: text(item),
-        heading: headings(item).join('. '), title: titleOf(item), page: pageText(item.page) })), input.game ?? '', analyses[index]);
-      const fitting = selected.map((items, index) => !closer(items, parts[index]) && states(items, index) ? items : []);
+      const view = (item: Passage, text = printGamingPassage(item.page.blocks, item)) => ({ text, heading: headings(item).join('. '), title: titleOf(item), page: pageText(item.page) });
+      const fitting = gamingPassagesThatAnswer(asked, readings, selected.map((items, index) => closer(items, parts[index]) ? [] : items), view, input.game ?? '');
       const missing = fitting.flatMap((items, index) => items.length ? [] : [index]);
-      const { answers, earlier, pairs } = compare(fitting, (item, index) => states([item], index));
+      // A quotation can hold more than one sentence or row. Each of them can still answer the part without the others.
+      const single = readings.map(reading => reading && { ...reading, quotes: reading.quotes.flatMap(quote => quote.split(/\n+/u)).flatMap(gamingReadingSentences) });
+      const { answers, earlier, pairs, cut, chosen } = compare(fitting, (item, index, text) =>
+        gamingPassagesThatAnswer([asked[index]], [single[index]], [[item]], () => view(item, text), input.game ?? '')[0].length > 0);
       // Each of several things named side by side needs a passage of its own.
       const unnamed = answers.flatMap((items, index) => {
         const side = gamingNamesSideBySide(parts[index], input.game);
@@ -518,16 +532,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
           || names(titleOf(item), name) && !side.every(other => names(titleOf(item), other))));
         return items.length && open.length < side.length ? open : [];
       });
-      const withHanging = (statements: Iterable<Sentence>) => new Set([...statements].flatMap(at => [at, ...hangingOn(at).map(other => other.at)]));
-      const cut = withHanging(earlier.keys());
-      // A passage that answered with nothing but what was replaced is not printed twice. Its statement stands below the answer.
-      const remains = (item: Passage) => {
-        if (!within(item).some(at => cut.has(at))) return true;
-        const rest = within(item).filter(at => !cut.has(at) && !standing.datesPage(at));
-        return rest.length > 0 && answers.some((items, index) => items.includes(item) && states([item], index, () => rest.map(({ text }) => text).join(' ')));
-      };
       const used = [...new Set(answers.flat())];
-      const chosen = used.filter(remains);
       counts.supported = chosen.length;
       counts.coverageGaps = missing.length + unnamed.length;
       // A passage beside a statement of the draft shares a word with it, apart from the name of the game.
@@ -618,7 +623,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
         reasons.add('CONTRADICTED');
       }
       const unknown = answers.flatMap((items, index) => items.flatMap(within).some(at => earlier.get(at)?.present === false) ? [index] : []);
-      const partly = reply.parts.flatMap((part, index) => part.answered === 'partly' && !missing.includes(index) ? [index] : []);
+      const partly = reply.parts.flatMap((part, index) => [part.answered, readings[index]?.answered].includes('partly') && !missing.includes(index) ? [index] : []);
       const daysOf = (statements: readonly Sentence[]) => [...new Set(statements.flatMap(at => dayOf(at) ?? []))];
       const oldDays = daysOf(unproven.flatMap(index => undated[index]));
       const open = [...disputed,
@@ -633,7 +638,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       if (route) answer.push('ARCANOS could not confirm that these passages hold every step.');
       // Lists of steps from two pages that are no series stand in the order of a model.
       const unordered = answers.some((items, index) => {
-        const acting = new Map(items.filter(({ page, start, end }) => asked[index].form === 'method' && page.blocks.slice(start, end).some(({ kind, text }) =>
+        const acting = new Map(items.filter(({ page, start, end }) => ASKS_WAY.test(parts[index]) && page.blocks.slice(start, end).some(({ kind, text }) =>
           kind === 'step' || kind === 'item' && gamingInstructs(text))).map(item => [item.page.source, pageTitle(item.page)]));
         return acting.size > 1 && !isGamingSeries([...acting.values()]);
       });

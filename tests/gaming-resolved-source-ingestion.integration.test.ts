@@ -221,6 +221,7 @@ describe('shared resolved Gaming documents reach durable stored retrieval', () =
     expect(events).not.toMatch(/silver telescope|secret token|ia601801|Combine_djvu/);
   }));
 
+  // Only a document with more than 500 records shows this. With coverage it takes 7.5 s on half a CPU.
   it('retains partial warnings for actual bounded document truncation', lifecycleDrain.track(async () => {
     generic = true;
     derivative = 'Synthetic strategy guide checkpoint. '.repeat(26_000);
@@ -230,7 +231,7 @@ describe('shared resolved Gaming documents reach durable stored retrieval', () =
     expect(database.revisions[0].cleaned_content.length).toBeLessThanOrEqual(16_000);
     expect(database.records).toHaveLength(500);
     expect(database.revisions[0].extraction_metrics.extractionQuality).toBe('partial');
-  }));
+  }), 30_000);
 
   it('sanitizes public URL queries and deduplicates before queuing resolution', lifecycleDrain.track(async () => {
     const result = await createGamingSourceIngestion({ action: 'ingest', payload: {

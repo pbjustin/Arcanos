@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { restateGamingEvidence } from './testUtils/gamingEvidenceSelectionModel.js';
+import { quoteGamingEvidence } from './testUtils/gamingEvidenceSelectionModel.js';
+import { gamingPartsToRead, type QuotedGamingPart } from './testUtils/gamingStatementAcceptance.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 // A question that no strict rule can answer from the submitted page, read whole by the final stage.
@@ -39,8 +40,8 @@ let rows: Row[] = [];
 let choose: (row: Row) => boolean = () => false;
 /** Words of the question part that the simulated reader reports as not stated. */
 let open: string | undefined;
-/** What the reasoning stage wrote. Without it, it restates its evidence. */
-let said: string | undefined;
+/** What the reasoning stage quotes for each part of the question. Without it, it quotes all of its evidence. */
+let read: QuotedGamingPart[] | undefined;
 /** What a conversation answers. */
 let spoken: string | undefined;
 const messageText = (payload: any): string => typeof payload.input === 'string' ? payload.input : payload.input.map((message: any) => typeof message.content === 'string'
@@ -50,7 +51,7 @@ const after = (text: string, prefix: string) => JSON.parse(text.slice(text.index
 const environment = { ARCANOS_GAMING_RAG_ENABLED: 'false', ARCANOS_GAMING_DISCOVERY_ENABLED: 'false', ARCANOS_GAMING_CURATED_SOURCES_JSON: '[]' };
 let saved: Record<string, string | undefined>;
 beforeEach(() => {
-  jest.clearAllMocks(); resetSafetyRuntimeStateForTests(); pages.clear(); prompts = []; rows = []; choose = () => false; open = undefined; said = undefined; spoken = undefined;
+  jest.clearAllMocks(); resetSafetyRuntimeStateForTests(); pages.clear(); prompts = []; rows = []; choose = () => false; open = undefined; read = undefined; spoken = undefined;
   saved = Object.fromEntries(Object.keys(environment).map(name => [name, process.env[name]]));
   Object.assign(process.env, environment);
   for (const log of [logger, aiLogger]) for (const level of ['info', 'warn', 'error', 'debug'] as const) jest.spyOn(log, level).mockImplementation(() => undefined);
@@ -65,7 +66,8 @@ beforeEach(() => {
     prompts.push(input);
     let output = spoken ?? 'Use the acquired passages.';
     if (format.startsWith('trinity_structured_reasoning')) output = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
-      chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer from the pages'], blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: said ?? restateGamingEvidence(payload) });
+      chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer from the pages'], blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: 'See the pages.',
+      ...(read ? { question_parts: Object.fromEntries(gamingPartsToRead(payload).map((part, index) => [part, read![index]])) } : quoteGamingEvidence(payload)) });
     else if (format === 'gaming_intake_card_v1') output = JSON.stringify({ task_card: 'Use the acquired passages.' });
     else if (format === 'gaming_reading_selection_v1') {
       rows = after(input, '\nAccepted passages:\n');
@@ -111,7 +113,7 @@ describe('a page that the final stage reads whole', () => {
 
   it('is no answer where it only names the asked thing, although both stages take it for one', async () => {
     const lesson = 'A monk in the second hall of the Quiet Cloister talks about the mirror parry. The hall is guarded by two acolytes.';
-    said = 'Part 1: ' + lesson + ' [1]';
+    read = [{ quotes: [lesson.split('. ')[0]], answered: 'fully' }];
     const result = await ask('How do I do a mirror parry?', { 'Quiet Cloister': '<p>' + lesson + '</p>' }, text => text.includes('mirror parry'));
     expect(result.answer).toBeUndefined();
     expect(result).toMatchObject({ reason: 'QUESTION_COVERAGE_INSUFFICIENT', coverageSatisfied: false, missingCoverage: ['How do I do a mirror parry'] });
@@ -119,7 +121,7 @@ describe('a page that the final stage reads whole', () => {
 
   it('keeps the part that it answers and names the other one, instead of excusing unrelated text', async () => {
     // The final stage chooses the same passage for both parts. The reasoning stage found nothing for the second one.
-    said = 'Part 1: It restores 40 health. [1]\nPart 2: not stated';
+    read = [{ quotes: ['The Tide Flask restores 40 health.'], answered: 'fully' }, { quotes: [], answered: 'not_stated' }];
     const result = await ask('What does the Tide Flask do, and what is the Tide Flask made from?', { 'Tide Flask': '<h2>Effect</h2><p>The Tide Flask restores 40 health.</p>' }, text => text.includes('40 health'));
     expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false, missingCoverage: ['what is the Tide Flask made from'] });
     expect(result.answer!.response).toBe('Effect: The Tide Flask restores 40 health. [1]\n\nThis answer does not cover this part of your question: what is the Tide Flask made from.');
@@ -238,7 +240,7 @@ describe('what a page said on its day', () => {
     pages.clear();
     const told = await ask('How much does the Tide Flask cost?', { ...ways, 'Patch Notes': { published: day(190), html: `<h2>${update}</h2><ul><li>The price of the Tide Flask was lowered from 40 to 25 pearls.</li></ul>` } }, text => text.includes('costs 25 pearls'));
     expect(told).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true });
-    expect(told.answer!.response).toBe(`${update}:\n- The price of the Tide Flask was lowered from 40 to 25 pearls. [1]\n\nOverview: The Tide Flask costs 25 pearls. [2]\n\n`
+    expect(told.answer!.response).toBe(`Overview: The Tide Flask costs 25 pearls. [1]\n\n${update}:\n- The price of the Tide Flask was lowered from 40 to 25 pearls. [2]\n\n`
       + 'An accepted page reports that this changed. Another one, dated 2019-05-04, still describes the earlier state: Overview: The Tide Flask costs 40 pearls. [3]');
   });
 

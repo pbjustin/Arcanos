@@ -2047,7 +2047,8 @@ export async function runThroughBrain(
             },
             options.redactAuditContent,
             preserveOriginalRequestContext ? auditSafePrompt : undefined,
-            Boolean(gamingGameplaySelection)
+            Boolean(gamingGameplaySelection),
+            gamingSelection?.questionParts?.length
           )
       });
     } catch (error) {
@@ -2367,7 +2368,7 @@ export async function runThroughBrain(
     const presentationIntent = preserveFinalPresentation ? 'code' : userIntent === 'code' ? 'default' : userIntent;
     observeCoreFixtureStage?.(coreAuthorityOutputPolicy ? 'raw-core-authority-contract' : 'raw-authority', finalOutput.output);
     const authorityPolicy = gamingSelection ?? coreAuthorityOutputPolicy;
-    const translatedFinalText = gamingSelection ? gamingSelection.render(finalOutput.output, reasoningOutput.output)
+    const translatedFinalText = gamingSelection ? gamingSelection.render(finalOutput.output, reasoningOutput.partReadings)
       : authorityPolicy ? authorityPolicy.render(finalOutput.output)
       : validateStructuredOutput ? finalOutput.output : gamingGuideIntakePolicy || gamingPresentationPolicy
         ? finalOutput.output.trim()

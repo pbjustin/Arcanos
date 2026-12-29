@@ -73,13 +73,14 @@ export const GAMING_CONVERSATIONAL_SYSTEM_POLICY = [
 ].join('\n');
 
 /**
- * The reasoning stage reads the same passages as the final selection. Its analysis
- * of each part is the second reading that a chosen passage is compared with.
+ * The reasoning stage reads the same passages as the final selection. What it
+ * quotes for each part is the second reading that a chosen passage has to hold.
  */
-export function buildGamingPartAnalysisInstruction(parts: readonly string[]): string {
-  return '[QUESTION PARTS]\n' + JSON.stringify(parts.map((question, index) => ({ part: index + 1, question })))
-    + '\nIn final_answer, begin a line for each part with "Part 1:" and so on. Say what the passages state for it, with their names, numbers, conditions and source number, '
-    + 'or only "not stated". A passage about a related thing does not state it.';
+export function buildGamingPartReadingInstruction(parts: readonly string[]): string {
+  return '[QUESTION PARTS]\n' + JSON.stringify(parts.map((question, index) => ({ part: 'part_' + (index + 1), question })))
+    + '\nFill question_parts. quotes: copy word for word the sentences, items or rows that state its answer and conditions, at most 5. '
+    + 'Another item, variant, quantity or version is no answer, nor a place instead of a way. '
+    + 'answered: fully if they answer the whole part, partly if something is missing, else not_stated.';
 }
 
 const modeInstructions: Record<GamingMode, string> = {
