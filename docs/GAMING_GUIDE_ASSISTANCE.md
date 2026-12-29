@@ -455,7 +455,8 @@ that no page knows. The backend publishes the judgement only if
 - each deciding sentence stands on the passage that it names. One that no page holds
   refuses the whole judgement;
 - none of them was replaced by a later change, tells only how it was, is hidden as a part
-  of the story, or warns of the choice ("Never take the Tower Ward");
+  of the story, taken back by the next sentence ("That is a myth."), or warns of the choice
+  ("Never take the Tower Ward");
 - they speak of the choice, and of what it is preferred to. "Greater Tower Ward", "Tower
   Ward Mk2" and "Tower Ward of Kings" are other things than the Tower Ward. Of several
   things that the question names side by side, the accepted pages describe each one;
@@ -473,14 +474,16 @@ What decides it:
 - War Cry: “War Cry gives you more damage. It does not break stuns.” [2]
 ```
 
-Each stands there whole, as the page has it. "It does not break stuns" is printed from
-the sentence on that names the thing, or with the heading that does. Under "Consider this
-too" follow the drawbacks that the reply names, and up to two sentences of the accepted
-pages that demand something for the choice or rule something out for it, each with the way out that follows it, such as "Kindle
-cannot be used in the Arena". The backend finds these without the reply. Where the player
-allows no spoilers, a guide adds only those that speak to the player or of the choice. A
-passage behind the judgement shows `(…)` for what was just quoted, and is left out where
-nothing remains that governs it. Who asks for advice reads it first. Who asks for a fact reads the fact first.
+Each stands there whole, as the page has it, behind the name of the thing that it is
+about. Whether it speaks for that thing is the judgement of the model. "It does not break
+stuns" is printed from the sentence on that names the thing, or with the heading that
+does. Under "Consider this too" follow the drawbacks that the reply names, and up to two
+sentences of the accepted pages that demand something for the choice or rule something out
+for it, such as "Kindle cannot be used in the Arena", each with the way out that follows
+it. The backend finds these without the reply. Where the player allows no spoilers, a
+guide adds only those that speak to the player or of the choice. A passage behind the
+judgement shows `(…)` for what was just quoted, and is left out where nothing remains that
+governs it. Who asks for advice reads it first. Who asks for a fact reads the fact first.
 
 A recommendation answers its part of the question, also where the reasoning stage
 found no page that states the choice or only a part of it. The part stays open where
@@ -497,7 +500,7 @@ a question for a live evaluation.
 
 | Notice | When | Partial |
 | --- | --- | --- |
-| This answer does not cover this part of your question: ... | A part has no passage | yes |
+| This answer does not cover this part of your question: ... | A part has no passage. A part that would read as an act of ARCANOS, such as "Should I save my gold?", is named by its number | yes |
 | No quoted passage names ... | One of several things that the question names side by side is missing | yes |
 | This answer does not cover ... any further | The same, but an accepted passage is about it. The answer shows that passage | yes |
 | The accepted sources answer only a part of this: ... | The reply reports a part as partly answered | yes |
@@ -586,7 +589,8 @@ gaps instead of spoilers. The sentence before "Feed it once" stays, because it s
 "it" is, and so does one that names what the next step uses. A sentence that shares a word with the question is printed
 unless the reply copies it, or a part of it between commas, into `reveals`. The backend
 then leaves out exactly that, unless it holds a step, a limit, an amount or the answer
-that the reasoning stage quoted. What the model does not notice is still printed.
+that the reasoning stage quoted. A heading can be named there too. What the model does not
+notice is still printed.
 An explicit limit keeps the strict route, which filters single sentences. "Do not tell
 me anything about the story" is such a limit. A permission is read from the text only as a sentence of its own, such as "Spoilers
 allowed." or "Include full spoilers." Any other remark about spoilers, also "I don't
@@ -637,8 +641,8 @@ the answer then says so.
 
 "Can you check this plan and tell me what is wrong?" with a plan below is divided into
 the question and the plan. The form decides, and no word of a game: a line such as "My
-build:" introduces the plan, or it follows the question as a block of several
-statements. Where the form leaves a doubt, for example with a question inside the plan,
+build:" or "ChatGPT suggested this:" introduces the plan, or it follows the question as a
+list or as a block of several statements. Where the form leaves a doubt, for example with a question inside the plan,
 the request stays one question. The whole request identifies the operation as before.
 This needs hybrid v2, a question for evidence and one that a reading can answer, so a
 player who limits spoilers keeps the strict contract.
@@ -671,16 +675,20 @@ A wrong correction does more harm than a missing one, so there is no verdict
 
 - where a condition, an estimate, a longer name or a word more on one side can mean another
   case, or the plan only says "it";
-- where the numbers differ by less than a twentieth, or the page also gives the number of
-  the plan;
-- where the page asks the sentence, limits it in the next one, or sets it under a heading or
-  a lead that can say when it holds, such as "In the Arena", "Rank 1" or "Removed effects";
+- where the numbers differ by less than a twentieth, or another accepted sentence with the
+  same words takes the other side;
+- where the page is old, unless a newer one says the same;
+- where the page asks the sentence, limits it in the next one, or sets it under a title, a
+  heading or a lead that can say when it holds, such as "Skills in PvP", "In the Arena",
+  "Rank 1" or "Removed effects";
 - for a row of a table, because another field can name a level or a mode.
 
 The statement then stands beside the passage that the reply names, and beside the one that
-shares most words with it. So does an error in other words: "my way out of
-a stun" stands beside "does not break stuns", and the player sees both. A passage of more than
-four sentences is quoted only where it decides the statement or holds most of its words.
+shares most words with it. So does an error in other words: "my way out of a stun" stands
+beside "does not break stuns", and the player sees both. A passage of more than four
+sentences is quoted only where it decides the statement or shares words with it. A title
+such as "Arena balance", or a remark at the top of a page such as "The numbers hold without
+upgrades", is not seen as a condition.
 
 After the statements stand the passages that the plan leaves out, with the names that it
 lacks, and the recommendation for the plan. No passage is printed twice: "As quoted
