@@ -107,11 +107,11 @@ const ANSWERS: Array<[player: Player, invented: string[], fine: string[]]> = [
   ["I'm at the pier and can't open the right door. What am I doing wrong?",
     ['Since you are in Palewater, ask at the inn.', "You've already reached Palewater, so ask at the inn.", "Since you've opened the door, go in."],
     ['Go to Palewater. Since you are in Palewater, ask at the inn.', "You've got the wrong door, so try the left one.", 'Since you have the right tools, break the lock.', 'Turn the wheel. Now that you have opened the door, go in.']],
-  ['I sold my old lamp, and it was dumb. He got the key, too.', ['You still have the lamp in your bag, so light it.', 'Since you have the key, open the cellar.'], ['You can buy the lamp back.', 'Steal it! Now that you have the key, open the cellar.']],
+  ['I sold my old lamp, and it was dumb. He got the key, too.', ['You still have the lamp in your bag.', 'Since you have the key, open the cellar.'], ['You can buy the lamp back.', 'Steal it! Now that you have the key, open the cellar.']],
   ['If I kill the innkeeper, does the quest end?', ['Because you killed the innkeeper, the quest is over.'], ['If you kill the innkeeper, the quest is over.']],
   ['That boss is toast. Is this the right way?', [], ["Now that you've beaten the boss, go upstairs.", "Yes, you've found the right way, so go on."]],
   // The answer can know the name of what the player only describes.
-  ['First time playing, and I just beat the first boss. Which class?', ["You said you're a hunter, so take the Diver.", "You've already beaten Oren, so take the Diver.", 'Since you have the Storm Ring, take the Diver.'],
+  ['First time playing, and I just beat the first boss. Which class?', ["You said you're a hunter, so take the Diver.", "You mentioned you're using a spear, so take the Diver.", "You've already beaten Oren, so take the Diver.", 'Since you have the Storm Ring, take the Diver.'],
     ["You mentioned you're a beginner, so take the Diver.", "Since you've beaten Oren, take the Diver."]],
   [{ prompt: 'What next?', game: 'Lantern Hollow', platform: 'PlayStation', class: 'Diver', contextOrigins: { platform: 'explicit', class: 'tentative' } }, ['Since you are a Diver, take the harpoon.'], ['Since you play Lantern Hollow on PlayStation, start at the harbor.']]
 ];

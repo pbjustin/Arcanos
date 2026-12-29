@@ -127,10 +127,10 @@ export function gamingPlayerStanding(player: GamingProgressionInput, phrase: str
 const TAKEN = /(?:\b(?:now that|since|because)|\byou (?:said|mentioned|told me)(?: that)?) $/iu;
 const BEGINS = new RegExp(`(?:^[\\W\\d]*|[,;:!?] )(?:(?:${JOINS}|${ADVERB}) )*$`, 'iu');
 /** Between "you" and the thing. After "have" any other verb in the past can stand. */
-const LINK = `(?:${ADVERB}|the|an?|your|both|all|at|in|on|to(?! (?:beat|own|play))|of|with|up|down|out|past|through|not(?! only)|never|do|did|own|owned|are|were|play|playing|beat|${DONE}|${GAINED}) `;
+const LINK = `(?:${ADVERB}|the|an?|your|both|all|at|in|on|to(?! (?:beat|own|play))|of|with|up|down|out|past|through|not(?! only)|never|do|did|own|owned|are|were|play|playing|using|wearing|beat|${DONE}|${GAINED}) `;
 const CLAIM = new RegExp(`^(?:${LINK})*(?:(?:have|had) (?:${LINK})*(?:\\S+ed )?(?:${LINK})*)?$`, 'u');
 /** "You beat the warden by staying close" is a rule. The present tense tells of the player only as a reason: "you beat the warden, so rest". */
-const REPORTED = holds(`already|finally|recently|(?:just|now|also) (?!beat\\b)|${DONE}|${GAINED}`);
+const REPORTED = holds(`already|still|finally|recently|(?:just|now|also) (?!beat\\b)|${DONE}|${GAINED}`);
 const REASON = /^[^,.;:!?]*,? so\b/u;
 const RULE = holds(`${CONDITION}|until|before(?= (?:you|he|she|it|they|the) )|when|while|after|since|because|now that|by|as an?|start|beginning`);
 /** "With the warden down", "now that the warden is dead". */
