@@ -35,11 +35,12 @@ const HELD = /(?:(?<! (?:lost|sold|traded)) (?:my|our)| (?:with|us(?:e|ed|ing)|t
 /** "Where is the hook?" and "how do I get it?" ask for what the player does not have. "What does it do?" can come from somebody who has it. */
 const LACKS = / (?:where (?:is|are)|get|find|buy|need|sells?) (?:(?:the|an?) )?$/u;
 /** Tells of something that is over: "I took care of the warden", but not "I was killed by the warden" or "a way to beat the warden". */
-const REPORT = new RegExp(`\\btook\\b|\\bmanaged to (?!(?:get|reach|enter|start|unlock|find|dodge|survive)\\b)|(?<! to )\\b(?:${OVER}|after|did|dealt|fell|fallen|(?:got|was|were)(?! (?:to|at|(?:so )?close|beaten|\\S+ed)\\b)|(?<! (?:i|we) (?:\\S+ )?)died(?! to))\\b(?! (?:me|us|by)\\b)`, 'u');
-/** "I cheesed the warden": any other verb in the past reports it of the thing right after it, unless it only begins or tries something. */
-const FINISHED = /(?<! (?:am|is|are|so|to) )\b(?!(?:tried|attempted|failed|skipped|started|entered|reached|unlocked|dodged|noticed|watched|missed|wanted|needed)\b)\S+[^e]ed (?:(?:the|that|this|my|our) )?$/u;
-/** What stands after the thing: "the warden got destroyed" and "dropped a key" report its end, "kicked my ass" does not. */
-const ENDED = /^ (?:got (?:\S+ )?\S+ed|(?:\S+ )?dropped) /u;
+const REPORT = new RegExp(`\\btook\\b|\\bmanaged to (?:beat|kill|defeat|clear|finish|win|take|get (?:past|through|rid))\\b|(?<! to )\\b(?:${OVER}|after|did|dealt|fell|fallen|(?:got|was|were)(?! (?:to|at|(?:so )?close|beaten|\\S+ed)\\b)|(?<! (?:i|we) (?:\\S+ )?)died(?! to))\\b(?! (?:me|us|by)\\b)`, 'u');
+/** Other words for a victory. They count right before the thing, "I cheesed the warden", or of it, "the warden got destroyed". A verb such as "faced" or "reached" tells of none. */
+const WON = 'cheesed|conquered|crushed|demolished|destroyed|downed|looted|melted|obliterated|outlasted|polished|slain|slaughtered|slew|smashed|soloed|stomped|whooped|wrecked';
+const FINISHED = new RegExp(`\\b(?:${WON})(?: (?:off|down))? (?:(?:the|that|this|my|our) )?$`, 'u');
+const ENDED = new RegExp(`^ (?:(?:got|was|were|has been) (?:\\S+ )?(?:${WON})|(?:\\S+ )?dropped (?!(?:me|us|my|our|to|in|by|below|from) )\\S+) `, 'u');
+/** "The warden killed my party" reports what the thing did. */
 const ACTS = /^ (?:\S+ )?\S+ed (?:me|us|my|our|the|every\S+) /u;
 const ASKS = begins(`how|what|where|why|which|who|whose|(?:is|are|does|can|could|should|would|will)(?! not)|(?:am|do|did|was|were|must|may|might) (?:${PRONOUN})`);
 const SENTENCE = /(?<=[.!?…]["')\]]*)\s+|\s*\n\s*/u;
