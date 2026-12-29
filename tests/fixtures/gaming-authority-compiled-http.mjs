@@ -417,7 +417,6 @@ try {
       + 'Close the bronze switch to preserve charge after opening the crossing. Wait by the relay before using the remaining charge.';
     pages.set(revocationFirstPath, html(revocationFirstText, '', revocationGame));
     pages.set(revocationSecondPath, html(revocationSecondText, '', revocationGame));
-    const revocationProviderStart = { requests: providerRequests.length, generated, audited };
     const revocationQuery = unwrap(await rpc('arcanos_gaming_hybrid_query', { contractVersion: 'gaming-hybrid-v2',
       game: revocationGame, ...revocationRequest, question: revocationQuestion,
       storagePolicy: 'ask_before_store', idempotencyKey: randomUUID() })).result;
@@ -431,6 +430,9 @@ try {
       assert.equal(revocationPartial.selectedCandidateIds.length, 1);
       assert.equal(revocationPartial.answer, undefined);
     });
+    // The first round has read its page, and this provider refused that request. The workflow asks for more pages nevertheless.
+    // Nothing may be generated once the source is restricted.
+    const revocationProviderStart = { requests: providerRequests.length, generated, audited };
     const revocationCandidateId = revocationPartial.selectedCandidateIds[0];
     const revocationQueued = unwrap(await rpc('arcanos_gaming_ingest_candidates', { contractVersion: 'gaming-hybrid-v2',
       workflowId: revocationQuery.workflowId, candidateIds: [revocationCandidateId], storagePolicy: 'ask_before_store',

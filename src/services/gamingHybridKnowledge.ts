@@ -1278,8 +1278,13 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     let result = await answer(context, workflow, knowledge, freshness, artifacts);
     if (workflow.input.contractVersion !== GAMING_HYBRID_V2_CONTRACT_VERSION) return result;
     // Two amounts for one thing also need their pages, which can report a change or name two cases.
-    if (result.status === 200 && ['QUESTION_COVERAGE_INSUFFICIENT', 'CONTRADICTORY_EVIDENCE'].includes(result.body.reason))
-      result = await readAcceptedPages(context, workflow, freshness ?? [], artifacts, result.body) ?? result;
+    if (result.status === 200 && ['QUESTION_COVERAGE_INSUFFICIENT', 'CONTRADICTORY_EVIDENCE'].includes(result.body.reason)) {
+      const { pendingDiscovery, answerKnowledge, evidenceExpiresAt } = workflow;
+      const read = await readAcceptedPages(context, workflow, freshness ?? [], artifacts, result.body);
+      // A reading that failed says nothing about the pages. It does not end a workflow that may still ask for more of them.
+      if (read?.status === 503 && result.body.nextAction === 'search') Object.assign(workflow, { pendingDiscovery, answerKnowledge, evidenceExpiresAt });
+      else result = read ?? result;
+    }
     const open = (body: GamingHybridResponse) => body.missingCoverage?.length ?? 0;
     const kept = workflow.partial;
     const ends = result.status === 503 || result.status === 200 && ['search', 'stop', 'answer'].includes(result.body.nextAction);

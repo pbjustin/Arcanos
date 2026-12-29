@@ -189,6 +189,21 @@ describe('a page that the final stage reads whole', () => {
     expect(result).toMatchObject({ nextAction: 'stop', reason: 'QUESTION_COVERAGE_INSUFFICIENT', gapAssessmentStatus: 'assessed' });
     expect(result.answer).toBeUndefined();
   });
+
+  it.each([['the models fail', true], ['the reply cannot be used', false]])('is read again in the next round where %s in the first one', async (_what, fails) => {
+    const [model, server] = [sdk.getMockImplementation()!, http.getMockImplementation()!];
+    let isDown = true;
+    sdk.mockImplementation(async (payload: any) => {
+      if (isDown && fails) throw Object.assign(new Error('The provider is not available.'), { status: 503 });
+      const reply = await model(payload);
+      return isDown && payload.text?.format?.name === 'gaming_reading_selection_v1' ? { ...reply, output_text: '{}' } : reply;
+    });
+    http.mockImplementation(async (url: string, options: any) => { if (url.endsWith('nowhere')) isDown = false; return server(url, options); });
+    // The strict rules ask for more pages after the first round. A failed reading does not end the workflow instead.
+    const result = await ask('How much does the Tide Flask cost?', { 'Harbor Wares': '<h2>Prices</h2><p>In the harbor:</p>' + table(['Item', 'Pearls'], ['Tide Flask', '9'], ['Ember Ring', '40']) }, text => text.includes('Pearls'));
+    expect(isDown).toBe(false);
+    expect(result).toMatchObject({ state: 'answer_ready', answer: { response: expect.stringContaining('- Item: Tide Flask; Pearls: 9') } });
+  });
 });
 
 describe('what a page said on its day', () => {

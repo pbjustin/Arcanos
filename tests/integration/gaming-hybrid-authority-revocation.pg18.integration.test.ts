@@ -75,7 +75,8 @@ async function fixture(input: { sourceUrl?: string } = {}) {
     expectedRevision: missing.body.revision, idempotencyKey: randomUUID(), candidates: [{ url: sourceUrl }] }, context);
   expect(partial.body).toMatchObject({ nextAction: 'search', coverageSatisfied: false, evidenceSelected: true });
   expect(partial.body.selectedCandidateIds).toHaveLength(1);
-  expect(generationInputs).toHaveLength(0);
+  // The first round reads its page as well. Only what is generated after a restriction matters here.
+  expect(generationInputs.splice(0)).toHaveLength(1);
   const candidateId = partial.body.selectedCandidateIds![0];
   const commitHold = async (sourceId: string) => {
     restricted = true;
