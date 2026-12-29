@@ -114,7 +114,7 @@ const table = (head: string[], ...lines: string[][]) => `<table><tr>${head.map(c
 const plain = (text: string) => text.normalize('NFKC').replace(/\s+/gu, ' ').trim();
 /** What the server says in its own words. The rest of an answer has to stand on a page or in the request. */
 const SERVER = new RegExp([String.raw`^ARCANOS (?:recommends|advises against): |(?<=^ARCANOS (?:recommends|advises against): .+) over |^About the plan:$|^(?:ARCANOS disagrees with this|Compare this with an accepted source|An accepted source says about this|This matches an accepted source|What the plan leaves out|Also in the accepted sources|Consider this too):$`,
-  String.raw`You said (?=“)|ARCANOS puts [a-z ]+ first here\.|What decides it:$|^- (?:For|Against) (?=[^“\n]+: “)|This is ARCANOS's own judgement, not a statement of a source\.|\(under (?=“)`,
+  String.raw`You said (?=“)|ARCANOS puts [a-z ]+ first here\.|What decides it:$|This is ARCANOS's own judgement, not a statement of a source\.|\(under (?=“)`,
   String.raw`This answer does not cover this part of your question: |ARCANOS gives no recommendation on (?:it|the plan|(?=“))|, because [a-z ]+\.$|^No quoted passage names |^No matching wording was found .*$|As quoted above[.:] |(?:Not named in the plan|Only the (?:plan|source) names): |^(?:Current patch compatibility could not be verified|Only a part of the).*$|\[\d+\]`].join('|'), 'gmu');
 
 /**
@@ -134,7 +134,7 @@ function score(result: GamingHybridResponse, request: string) {
   const said = /^You said “(.+?)”\. /mu.exec(answer)?.[1];
   const passages = answer.split(/\n{2,}/u).filter(block => /\[\d+\]$/u.test(block));
   return { choice, over, unsupported: unknown(answer.replace(SERVER, ' '), all), miscited, useful: { recommends: choice !== '' && all.toLowerCase().includes(choice.toLowerCase()), ownWords: said !== undefined && plain(request).includes(said),
-    ground: /This is ARCANOS's own judgement, not a statement of a source\..* What decides it:\n- (?:For|Against) [^“\n]+: “[^”]+”.* \[\d+\]$/mu.test(answer), grounds: passages.some(block => block.toLowerCase().includes(choice.toLowerCase())), weighed: answer.includes('\nConsider this too:\n') },
+    ground: /This is ARCANOS's own judgement, not a statement of a source\..* What decides it:\n- [^“\n]+: “[^”]+”.* \[\d+\]$/mu.test(answer), grounds: passages.some(block => block.toLowerCase().includes(choice.toLowerCase())), weighed: answer.includes('\nConsider this too:\n') },
     repeated: passages.filter((block, at) => passages.findIndex(other => other === block) !== at).length };
 }
 const SUPPORTED = { unsupported: [], miscited: [], repeated: 0 };
@@ -155,7 +155,7 @@ describe('a judgement for one player', () => {
     const result = await ask(game, request, ({ id, quote }) => ({ evidence: { 1: [id('Gate Shield')] }, advice: [{ ...advice, deciding: [quote(advice.choice), quote(advice.over)], drawbacks: [id('cannot sprint')] }] }));
     expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true });
     expect(score(result, request)).toMatchObject({ ...SUPPORTED, choice: advice.choice, over: advice.over, useful: { ...USEFUL, weighed: true } });
-    expect(result.answer!.response).toContain(`You said “I'm new, I die a lot and I have little gold”. ARCANOS puts ${counts} first here. This is ARCANOS's own judgement, not a statement of a source. What decides it:\n- For ${advice.choice}: “Shield: ${advice.choice}; Block: `);
+    expect(result.answer!.response).toContain(`You said “I'm new, I die a lot and I have little gold”. ARCANOS puts ${counts} first here. This is ARCANOS's own judgement, not a statement of a source. What decides it:\n- ${advice.choice}: “Shield: ${advice.choice}; Block: `);
     expect(result.answer!.sources).toHaveLength(1);
   });
 
@@ -184,7 +184,7 @@ describe('a choice between two things without a table', () => {
     const drone = await ask(game, request, shown => advice(shown, 'Patch Drone', 'Coil Shield', 'nobody covers me'));
     expect(score(drone, request)).toMatchObject({ ...SUPPORTED, choice: 'Patch Drone', useful: USEFUL });
     // The copy drops the condition, and the page speaks for itself.
-    expect(drone.answer!.response).toContain('What decides it:\n- For Patch Drone: “The Patch Drone repairs 5 hull per second, but only while nobody shoots at you.” [');
+    expect(drone.answer!.response).toContain('What decides it:\n- Patch Drone: “The Patch Drone repairs 5 hull per second, but only while nobody shoots at you.” [');
     const waiting = request + ' I hate waiting.';
     const shield = await ask(game, waiting, shown => advice(shown, 'Coil Shield', 'Patch Drone', 'I play solo'));
     expect(score(shield, waiting)).toMatchObject({ ...SUPPORTED, choice: 'Coil Shield', useful: USEFUL });

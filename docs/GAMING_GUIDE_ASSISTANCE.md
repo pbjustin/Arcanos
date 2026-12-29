@@ -469,8 +469,8 @@ a source.", and prints the deciding sentences:
 
 ```text
 What decides it:
-- For Fog Step: “Fog Step breaks stuns.” [1]
-- Against War Cry: “War Cry gives you more damage. It does not break stuns.” [2]
+- Fog Step: “Fog Step breaks stuns.” [1]
+- War Cry: “War Cry gives you more damage. It does not break stuns.” [2]
 ```
 
 Each stands there whole, as the page has it. "It does not break stuns" is printed from

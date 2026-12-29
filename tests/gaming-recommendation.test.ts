@@ -92,6 +92,12 @@ describe('a judgement that is refused', () => {
     expect(() => say([advise({ deciding: [on(warning)] })], [])).toThrow();
   });
 
+  it('because the page itself takes the sentence back', () => {
+    const { quote: on, render: say } = select('Which perk should I take?', ['<h1>Perks</h1><p>People say that Fast Hands makes you reload faster. That is a myth. Fast Hands only affects melee weapons.</p>']);
+    expect(say([advise({ choice: 'Fast Hands', deciding: [on('People say that Fast Hands makes you reload faster.')] })])).toContain('ARCANOS gives no recommendation on it');
+    expect(given(say([advise({ choice: 'Fast Hands', deciding: [on('Fast Hands only affects melee weapons.')] })]))).toEqual(['recommends: Fast Hands']);
+  });
+
   it('because its copy turns the page round, or the page speaks of a better version', () => {
     expect(render([advise({ choice: 'Ash Cloak', deciding: [quote('It does block hits.', CLOAK)] })])).toBe(refused('none could be tied to what the accepted passages say'));
     const better = ['The Greater Tower Ward blocks 5 hits.', 'Costs only 5 gold.'];
@@ -170,12 +176,12 @@ describe('a judgement that arrives', () => {
   const { selection, id, quote, render } = select(question, [SHIELDS, HULLS]);
   const T = [quote(WARD)];
   it.each<[string, Fields, string[]]>([
-    ['a condition that the copy drops', { choice: 'Ash Cloak', deciding: [quote('The Ash Cloak hides you for 6 seconds', CLOAK)] }, [`For Ash Cloak: “${CLOAK}” [1]`]],
-    ['another receiver than the page names', { choice: 'Blood Lantern', deciding: [quote('The Blood Lantern drains 10% of your health to heal you.', LANTERN)] }, [`For Blood Lantern: “${LANTERN}” [1]`]],
-    ['a subject in the sentence before', { deciding: [quote('It recharges in 30 seconds.')] }, [`For Tower Ward: “${WARD} It recharges in 30 seconds.” [1]`]], ['a sentence that another one holds', { deciding: [...T, quote('It recharges in 30 seconds.')] }, [`For Tower Ward: “${WARD} It recharges in 30 seconds.” [1]`]],
-    ['a denial for the other thing', { over: 'Ash Cloak', deciding: [...T, quote('It does not block hits.')] }, [`For Tower Ward: “${WARD}” [1]`, `Against Ash Cloak: “${CLOAK} It does not block hits.” [1]`]],
-    ['rows of a table', { choice: 'Kestrel', over: 'Heron', deciding: [quote(KESTREL), quote(HERON)] }, [`For Kestrel: “${KESTREL}” [2]`, `Against Heron: “${HERON}” [2]`]],
-    ['a loss, against a thing', { stance: 'against', choice: 'Blood Lantern', deciding: [quote(LANTERN)] }, [`Against Blood Lantern: “${LANTERN}” [1]`]]
+    ['a condition that the copy drops', { choice: 'Ash Cloak', deciding: [quote('The Ash Cloak hides you for 6 seconds', CLOAK)] }, [`Ash Cloak: “${CLOAK}” [1]`]],
+    ['another receiver than the page names', { choice: 'Blood Lantern', deciding: [quote('The Blood Lantern drains 10% of your health to heal you.', LANTERN)] }, [`Blood Lantern: “${LANTERN}” [1]`]],
+    ['a subject in the sentence before', { deciding: [quote('It recharges in 30 seconds.')] }, [`Tower Ward: “${WARD} It recharges in 30 seconds.” [1]`]], ['a sentence that another one holds', { deciding: [...T, quote('It recharges in 30 seconds.')] }, [`Tower Ward: “${WARD} It recharges in 30 seconds.” [1]`]],
+    ['a denial for the other thing', { over: 'Ash Cloak', deciding: [...T, quote('It does not block hits.')] }, [`Tower Ward: “${WARD}” [1]`, `Ash Cloak: “${CLOAK} It does not block hits.” [1]`]],
+    ['rows of a table', { choice: 'Kestrel', over: 'Heron', deciding: [quote(KESTREL), quote(HERON)] }, [`Kestrel: “${KESTREL}” [2]`, `Heron: “${HERON}” [2]`]],
+    ['a loss, against a thing', { stance: 'against', choice: 'Blood Lantern', deciding: [quote(LANTERN)] }, [`Blood Lantern: “${LANTERN}” [1]`]]
   ])('prints whole sentences of the page, each with its side: %s', (_name, fields, printed) => {
     const answer = render([advise(fields)]);
     expect(decides(answer)).toEqual(printed);
@@ -184,10 +190,10 @@ describe('a judgement that arrives', () => {
   });
 
   it.each<[string, string, string, string]>([
-    ['another form of the name', 'Tower Wards', '<h1>Shields</h1><p>The Tower Ward stops arrows.</p>', 'For Tower Wards: “The Tower Ward stops arrows.” [1]'], ['an article before the name', 'the Tower Ward', '<h1>Shields</h1><p>The Tower Ward stops arrows.</p>', 'For the Tower Ward: “The Tower Ward stops arrows.” [1]'],
-    ['a name that only the heading holds', 'Tower Ward', '<h1>Shields</h1><h2>Tower Ward</h2><p>Stops arrows.</p>', 'For Tower Ward: “Stops arrows.” [1]'], ['a name that only the title holds', 'Tower Ward', '<h1>Tower Ward</h1><p>This one stops arrows.</p>', 'For Tower Ward: “This one stops arrows.” [1]'],
-    ['a heading that says more', 'Tower Ward', '<h1>Shields</h1><h2>Tower Ward effects</h2><p>Stops arrows.</p>', 'For Tower Ward: “Stops arrows.” (under “Tower Ward effects”) [1]'],
-    ['a name with a mark and a number', "Smuggler's Boots Mk2", "<h1>Boots</h1><p>Smuggler's Boots Mk2 stops arrows.</p>", "For Smuggler's Boots Mk2: “Smuggler's Boots Mk2 stops arrows.” [1]"]
+    ['another form of the name', 'Tower Wards', '<h1>Shields</h1><p>The Tower Ward stops arrows.</p>', 'Tower Wards: “The Tower Ward stops arrows.” [1]'], ['an article before the name', 'the Tower Ward', '<h1>Shields</h1><p>The Tower Ward stops arrows.</p>', 'the Tower Ward: “The Tower Ward stops arrows.” [1]'],
+    ['a name that only the heading holds', 'Tower Ward', '<h1>Shields</h1><h2>Tower Ward</h2><p>Stops arrows.</p>', 'Tower Ward: “Stops arrows.” [1]'], ['a name that only the title holds', 'Tower Ward', '<h1>Tower Ward</h1><p>This one stops arrows.</p>', 'Tower Ward: “This one stops arrows.” [1]'],
+    ['a heading that says more', 'Tower Ward', '<h1>Shields</h1><h2>Tower Ward effects</h2><p>Stops arrows.</p>', 'Tower Ward: “Stops arrows.” (under “Tower Ward effects”) [1]'],
+    ['a name with a mark and a number', "Smuggler's Boots Mk2", "<h1>Boots</h1><p>Smuggler's Boots Mk2 stops arrows.</p>", "Smuggler's Boots Mk2: “Smuggler's Boots Mk2 stops arrows.” [1]"]
   ])('knows a thing by %s', (_name, choice, page, printed) => {
     const { id: at, render: say } = select('Which one should I take?', [page]);
     const answer = say([advise({ choice, deciding: [{ evidenceId: at('arrows'), sentence: /[^>.]*arrows\./u.exec(page)![0] }] })]);
@@ -253,6 +259,19 @@ describe('the place of a judgement in the answer', () => {
     const answer = render([advise({ over: 'Ash Cloak', deciding: [quote(WARD), quote(CLOAK)] })], [id(WARD)]);
     expect(answer.indexOf('ARCANOS recommends: ') < answer.indexOf(ABOUT_WARD)).toBe(leads);
     expect(answer.split(ABOUT_WARD)).toHaveLength(2);
+  });
+
+  it('tells two options apart of which one holds the name of the other', () => {
+    const { quote, render } = select('Which staff should I take?', ['<h1>Staves</h1><p>The Oak Staff restores 5 mana per second. The Charred Oak Staff restores no mana.</p>']);
+    const [oak, charred] = [quote('The Oak Staff restores 5 mana per second.'), quote('The Charred Oak Staff restores no mana.')];
+    expect(decides(render([advise({ choice: 'Oak Staff', over: 'Charred Oak Staff', deciding: [oak, charred] })]))).toEqual([`Oak Staff: “${oak.sentence}” [1]`, `Charred Oak Staff: “${charred.sentence}” [1]`]);
+    expect(given(render([advise({ choice: 'Oak Staff', over: '', deciding: [charred] })]))).toEqual([]);
+  });
+
+  it('may rest on "until the season ends", which reports no change', () => {
+    const until = 'Hot Peppers keep giving fruit until the season ends.';
+    const { quote, render } = select('Which crop should I plant?', [`<h1>Crops</h1><p>${until}</p>`]);
+    expect(given(render([advise({ choice: 'Hot Peppers', deciding: [quote(until)] })]))).toEqual(['recommends: Hot Peppers']);
   });
 
   it('leaves a mark for a quoted sentence in the passage behind the judgement, except where the next one needs it', () => {

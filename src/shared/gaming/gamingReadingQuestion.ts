@@ -235,7 +235,7 @@ export function gamingQuestionSubject(question: string, game = ''): { names: str
   const beside = gamingNamesSideBySide(asked).map(name => name.toLowerCase());
   const read = [...asked.matchAll(NAME)].map(match => match[0].toLowerCase()).flatMap(name => { const own = beside.filter(part => name.includes(part)); return own.length > 1 ? own : [name]; });
   return { names: [...new Set(read)]
-    .filter(name => !gamingLexicalTokens(name).every(word => gameWords.has(word))), words: new Set(gamingSourceTopicTerms(question)) };
+    .filter(name => !gamingLexicalTokens(name).every(word => gameWords.has(word))), words: new Set(gamingSourceTopicTerms(asked)) };
 }
 
 const PLAIN_NAME = String.raw`\p{Lu}[\p{L}\p{N}'’-]+(?: (?:(?:of|in|to|the) ){0,2}\p{Lu}[\p{L}\p{N}'’-]+)*`;

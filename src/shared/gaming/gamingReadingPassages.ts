@@ -537,7 +537,7 @@ export const gamingRestricts = (text: string): boolean => RESTRICTION.test(text)
 // A prohibition or a duty governs what stands before it even when it names something else.
 const DUTY = /^(?:never|do not|don['’]t|avoid|stop|always|make sure|be sure|be careful)\b|\b(?:must|never|cannot|can['’]t)\b/iu;
 // A sentence that reports a change of something is read with what it changes.
-export const GAMING_CHANGE_CAUSE = String.raw`(?:patch|update|updates|hotfix|version|rework|expansion|season|release|dlc|balance (?:pass|change|patch))`;
+export const GAMING_CHANGE_CAUSE = String.raw`(?:patch|update|updates|hotfix|version|rework|expansion|season(?= \d)|release|dlc|balance (?:pass|change|patch))`;
 export const GAMING_CHANGE_VERB = String.raw`(?:chang|lower|rais|reduc|increas|remov|add|rework|replac|nerf|buff|fix|halv|doubl|cut|disabl|patch)\p{L}*`;
 const CHANGE = new RegExp(String.raw`\b(?:now|nowadays|today|no longer|formerly|previously|originally|earlier|older|former|used to|as of|(?:since|after|with) (?:the )?(?:[\p{L}\d.,]+ ){0,4}${GAMING_CHANGE_CAUSE})\b`
   + String.raw`|\b${GAMING_CHANGE_CAUSE}\b[^.!?]{0,80}\b${GAMING_CHANGE_VERB}`

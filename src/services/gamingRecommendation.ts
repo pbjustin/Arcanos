@@ -159,7 +159,8 @@ export function judgeGamingAdvice<Passage>(advice: readonly GamingAdvice[], cont
 function judge<Passage>(item: GamingAdvice, context: GamingAdviceContext<Passage>): GamingRecommendation<Passage> | GamingAdviceRefusal {
   const { part, stance, aim } = item;
   const [choice, over] = [plain(item.choice), plain(item.over)];
-  if (!isName(choice) || over && (!isName(over) || sameThing(choice, over)) || !context.quotable(choice) || over && !context.quotable(over) || !item.deciding.length || item.deciding.length > MAX_DECIDING) return 'unsupported';
+  // "Oak Staff" and "Charred Oak Staff" are two things.
+  if (!isName(choice) || over && (!isName(over) || gamingNamesThing(choice, over) && gamingNamesThing(over, choice)) || !context.quotable(choice) || over && !context.quotable(over) || !item.deciding.length || item.deciding.length > MAX_DECIDING) return 'unsupported';
   if (context.unstated.has(part)) return 'unsupported';
   const options = [choice, over].filter(Boolean);
   const found = item.deciding.map(({ evidenceId, sentence }) => {
@@ -218,7 +219,8 @@ function limitsOf<Passage>(choice: string, deciding: ReadonlyArray<GamingGround<
 export function printGamingRecommendation<Passage>({ stance, choice, over, player, aim, deciding, whole, limits, against, dated, contested }: GamingRecommendation<Passage>,
   { show, settle, cite, isShown }: { show: (passages: readonly Passage[]) => string[]; settle: (passages: readonly Passage[]) => void; cite: (passage: Passage) => string; isShown: (passage: Passage) => boolean }): string[] {
   const [favoured, passed] = stance === 'for' ? [choice, over] : [over, choice];
-  const side = ({ about }: GamingGround<Passage>) => favoured && about.includes(favoured) ? 'For ' + favoured + ': ' : passed && about.includes(passed) ? 'Against ' + passed + ': ' : '';
+  // Whose sentence it is can be checked. What it speaks for is the judgement of the model.
+  const side = ({ about }: GamingGround<Passage>) => { const name = [favoured, passed].find(option => option && about.includes(option)); return name ? name + ': ' : ''; };
   // Each citation ends its line, because the final answer numbers its sources by that. A heading is named where it says more than the label.
   const quote = (ground: GamingGround<Passage>, label = '') => '- ' + label + '“' + ground.text + '”' + (ground.under && !ground.about.some(name => plain(name).toLowerCase() === plain(ground.under!).toLowerCase()) ? ' (under “' + ground.under + '”)' : '') + ' ' + cite(ground.passage);
   const rests = show(whole);

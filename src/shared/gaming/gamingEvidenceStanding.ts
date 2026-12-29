@@ -75,6 +75,8 @@ const CASES: ReadonlyArray<readonly [kind: string, pattern: RegExp]> = [
   ['mode', /\b([\p{L}\d]+) (?:mode|difficulty)\b|\b(pvp|pve)\b/giu], ['edition', /\b([\p{L}\d]+) edition\b/giu],
   ['platform', /\b(PC|PS ?[1-5]|PlayStation(?: \d)?|Xbox(?: One| 360| Series [XS])?|Nintendo Switch|[Mm]obile)\b/gu],
   ['level', /\b((?:level|tier|rank|phase|stage|act|chapter):? \d+)\b/giu], ['release', /\b((?:patch|update|version|hotfix|season) \d[\d.]*)\b/giu]];
+/** Whether a text names a mode, an edition, a platform, a level or a release. */
+export const gamingNamesCase = (text: string): boolean => CASES.some(([, pattern]) => text.match(pattern) !== null);
 /** Words that name a part of a document. "Overview" and "Details" speak about the same case. */
 const DOCUMENT_WORDS = new Set(('overview summary introduction intro description detail details information info note notes tip tips stat stats statistics attribute attributes property properties effect effects usage use '
   + 'uses basics fact facts value values price prices cost costs general about table guide').split(' '));

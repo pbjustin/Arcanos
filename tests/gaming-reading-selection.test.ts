@@ -676,6 +676,13 @@ describe('a statement that no longer holds, or that nobody confirms', () => {
     expect(older.render({ part_1: part(older.id('40 health')) })).toContain('ARCANOS did not decide which of them applies.');
   });
 
+  it('corrects and confirms no draft where only an old page says it', () => {
+    const review = (draft: string, published: string) => { const { catalog, render } = select(question, [flask('<p>The Tide Flask restores 40 health.</p>', { publishedAt: published })], {}, [], { now, draft }); const ids = catalog.flatMap(row => row.id ? [row.id] : []);
+      return /”\n(.*:)\n/u.exec(render({ part_1: part(...ids), draft: { draft_1: ids, left_out: [] } as never }))?.[1]; };
+    expect([review('The Tide Flask restores 25 health.', '2024-01-20'), review('The Tide Flask restores 40 health.', '2024-01-20')]).toEqual(['An accepted source says about this:', 'An accepted source says about this:']);
+    expect([review('The Tide Flask restores 25 health.', '2026-12-01'), review('The Tide Flask restores 40 health.', '2026-12-01')]).toEqual(['ARCANOS disagrees with this:', 'This matches an accepted source:']);
+  });
+
   it('neither confirms nor corrects a draft. The reported change does', () => {
     const pages = [flask('<p>The Tide Flask restores 40 health.</p>'), news('Since the June 2026 update the Tide Flask restores 25 health.')];
     const review = (draft: string, asked = question) => { const { catalog, parts, render } = select(asked, pages, {}, [], { now, draft });
@@ -713,6 +720,19 @@ it('sets no passage beside a draft because of a sentence that the answer hides',
   expect(review({ spoilerMode: 'full' })).toContain('An accepted source says about this:');
 });
 
+it('names an open part without words that would read as an act of ARCANOS', () => {
+  const { id, render } = select('What does the Tide Flask cost? And should I save my pearls for the Moon Lamp?', [{ title: 'Shop', html: '<h1>Shop</h1><p>The Tide Flask costs 9 pearls.</p>' }]);
+  const answer = render({ part_1: part(id('9 pearls')), part_2: part() });
+  expect(answer).toContain('The Tide Flask costs 9 pearls. [1]');
+  expect(answer).toContain('This answer does not cover this part of your question: part 2.');
+});
+
+it('sees no change where a page only shares the name of the game with a report', () => {
+  const { catalog, render } = select('Which class should I play in Lanternfall?', [{ title: 'Druid', html: '<h1>Druid</h1><h2>Mend</h2><p>Heals an ally for 80 health. It has a cooldown of 12 seconds.</p>', publishedAt: '2026-10-01' },
+    { title: 'October patch', html: '<h1>October patch</h1><p>Warriors of Lanternfall got worse, because the patch raised the cooldown of their charge.</p>', publishedAt: '2026-10-12' }], { mode: 'build' }, [], { now: '2026-12-29T12:00:00Z' });
+  expect(render({ part_1: part(...catalog.flatMap(row => row.id ? [row.id] : [])) })).not.toMatch(/reports that this changed|earlier state/u);
+});
+
 describe('a sentence that the reply calls a reveal', () => {
   const tell = (question: string, text: string, sentence: string, { quote = '', ...input }: Partial<GamingRetrievalPolicyInput> & { quote?: string } = {}) => {
     const { catalog, id, render } = select(question, [{ title: 'Lanternfall guide', html: '<h1>Lanternfall guide</h1><h2>The Quiet Ferry</h2>' + text }], input);
@@ -740,6 +760,13 @@ describe('a sentence that the reply calls a reveal', () => {
     expect(tell('Who betrays me in The Quiet Ferry?', text, told, { quote: told })).toContain(told);
     expect(tell(question, text, told, { quote: 'Talk to him at the pier.' })).toBe('(…) Talk to him at the pier. [1]');
     for (const input of [{ spoilerMode: 'full' as const }, { mode: 'build' as const }]) expect(tell(question, text, told, input)).toContain(told);
+  });
+
+  it('can be a heading', () => {
+    const page = [{ title: 'Quiet Ferry', html: "<h1>Quiet Ferry</h1><h2>Dorin's betrayal</h2><p>Hold the bridge of The Quiet Ferry for 30 seconds.</p>" }];
+    const { id, render } = select(question, page);
+    const told = (sentence: string) => render({ part_1: part(id('Hold the bridge')), reveals: [{ evidenceId: id('Hold the bridge'), sentence }] as never });
+    expect([told("Dorin's betrayal"), told('Another heading')]).toEqual([expect.not.stringContaining('betrayal'), expect.stringContaining("Dorin's betrayal: Hold the bridge")]);
   });
 
   it('is asked for only where the story is guarded, and names only offered passages', () => {

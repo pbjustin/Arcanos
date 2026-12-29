@@ -19,7 +19,10 @@ describe('a request for a review and the plan in it', () => {
     ['a block after the request', 'What is missing in my build?\n\n' + steps, 'What is missing in my build?', steps],
     ['a question after the plan', 'Can you check this plan?\n\nThe plan so far:\n' + steps + '\n\nAnd how much does the Tower Ward cost?', 'Can you check this plan?\n\nAnd how much does the Tower Ward cost?', steps],
     ['a question in the last line of the plan', 'I am new. My plan: Iron Hammer first. Tower Ward second. Is this plan good?', 'I am new.\n\nIs this plan good?', 'Iron Hammer first. Tower Ward second.'],
-    ['a draft of the frontend', 'What is wrong with this answer?\n\nProposed answer:\nTake the Iron Hammer. It breaks walls.', 'What is wrong with this answer?', 'Take the Iron Hammer. It breaks walls.']
+    ['a draft of the frontend', 'What is wrong with this answer?\n\nProposed answer:\nTake the Iron Hammer. It breaks walls.', 'What is wrong with this answer?', 'Take the Iron Hammer. It breaks walls.'],
+    ['what somebody else said, on one line', 'ChatGPT suggested this for the marsh: Take the Iron Hammer. It breaks walls. Is that right?', 'ChatGPT suggested this for the marsh.\n\nIs that right?', 'Take the Iron Hammer. It breaks walls.'],
+    ['what somebody else said, as a list', 'ChatGPT gave me this for the marsh:\n- Take the Iron Hammer.\n- It breaks walls.\nIs it correct?', 'ChatGPT gave me this for the marsh.\n\nIs it correct?', '- Take the Iron Hammer.\n- It breaks walls.'],
+    ['a list right behind the question', 'Can you check my plan and tell me what is wrong?\n- Iron Hammer first.\n- Tower Ward second.', 'Can you check my plan and tell me what is wrong?', '- Iron Hammer first.\n- Tower Ward second.']
   ])('are divided: %s', (_name, request, question, plan) => {
     expect(splitGamingPlanRequest(request)).toEqual({ question, plan });
     expect(splitGamingPlanRequest(request.replace(/\n/gu, '\r\n'))).toEqual({ question, plan });
@@ -85,7 +88,7 @@ describe('the review of a plan', () => {
     expect(verdictsOf(answer)).toEqual([[STUNS, WRONG], [CALLING, COMPARE], [PRICE, RIGHT], [LISTED, ABOUT]]);
     expect(answer).toContain(`“${STUNS}”\n${WRONG}\nWar Cry gives you more damage. It does not break stuns. [1]`);
     expect(answer).toContain('Fog Step breaks a stun. [1]\nOnly the plan names: War Cry. Only the source names: Fog Step.');
-    expect(answer).toMatch(/\n\nARCANOS recommends: Fog Step over War Cry\n\nYou said “I'm new to Lanternfall”\. ARCANOS puts staying alive first here\. This is ARCANOS's own judgement, not a statement of a source\. What decides it:\n- For Fog Step: “Fog Step breaks a stun\.” \[1\]\n- Against War Cry: “War Cry gives you more damage\. It does not break stuns\.” \[1\]/u);
+    expect(answer).toMatch(/\n\nARCANOS recommends: Fog Step over War Cry\n\nYou said “I'm new to Lanternfall”\. ARCANOS puts staying alive first here\. This is ARCANOS's own judgement, not a statement of a source\. What decides it:\n- Fog Step: “Fog Step breaks a stun\.” \[1\]\n- War Cry: “War Cry gives you more damage\. It does not break stuns\.” \[1\]/u);
     expect(answer.endsWith('They were not checked against a source:\n- “' + NAMING + '”')).toBe(true);
     expect(selection.delivery).toBe('VERIFIED');
   });
@@ -109,15 +112,17 @@ describe('the review of a plan', () => {
   });
 
   // The verdict of a review without any help of the reply, for one statement beside the pages.
-  it.each<[string, string, string, string]>([
+  it.each<[string, string, string, string, string?]>([
     ['of a change of the thing', 'The Tower Ward has a price of 40 gold.', '<p>The price of the Tower Ward was raised from 40 to 60 gold.</p>', WRONG], ['of a change of something without a name', 'A pit stop costs 30 seconds.', '<p>Since the March update, a pit stop costs 24 seconds.</p>', WRONG],
     ['not of a change of another thing', 'The Tower Ward has a cooldown of 25 seconds.', "<p>The Ash Cloak's cooldown was reduced from 25 to 18 seconds.</p>", ABOUT], ['not of a change of a better version', 'The Tower Ward blocks 2 hits.', '<p>Since the March update, the Greater Tower Ward blocks 3 hits.</p>', ABOUT],
     ['although another thing changed', 'The Tower Ward has a cooldown of 25 seconds.', "<p>The Tower Ward has a cooldown of 25 seconds.</p><h2>Changes</h2><p>The Ash Cloak's cooldown was reduced from 25 to 18 seconds.</p>", RIGHT],
     ['not of a price beside the money of the player', 'I have 40 gold for the Tower Ward.', '<p>The price of the Tower Ward was raised from 40 to 60 gold.</p>', ABOUT],
     ['not of a price that a page gives for one case', 'The Tide Flask costs 20 shells.', '<p>The Tide Flask costs 40 shells. With a guild card the Tide Flask costs 20 shells.</p>', ABOUT],
+    ['not of a page whose title names a mode', 'The Tower Ward blocks 3 hits.', '<p>The Tower Ward blocks 2 hits.</p>', ABOUT, 'Shields in PvP'], ['of a page for beginners', 'The Tower Ward blocks 3 hits.', '<p>The Tower Ward blocks 2 hits.</p>', WRONG, 'Lanternfall shields for beginners'],
+    ['not of an older post beside a newer one', 'The Ash Cloak blocks arrows.', '<h2>Dorn, April 2025</h2><p>The Ash Cloak does not block arrows.</p><h2>Ilse, June 2026</h2><p>By now the Ash Cloak blocks arrows, but it breaks after two.</p>', ABOUT],
     ['not of the levels of a thing', 'The Storm Totem has a damage of 45.', '<h2>Storm Totem</h2><ul><li>Level: 1; Damage: 20; Mana: 5</li><li>Level: 2; Damage: 45; Mana: 9</li></ul>', ABOUT]
-  ])('takes notice %s', (_name, statement, body, line) => {
-    const { render } = review(statement + '\nI will name my first hound Bob the Great.', undefined, '<h1>Lanternfall notes</h1>' + body);
+  ].map(([name, statement, body, line, title = 'Lanternfall notes']) => [name, statement, body, line, title]))('takes notice %s', (_name, statement, body, line, title) => {
+    const { render } = review(statement + '\nI will name my first hound Bob the Great.', undefined, '<h1>' + title + '</h1>' + body);
     expect(verdictsOf(render({}))).toEqual([[statement, line]]);
   });
 
@@ -172,6 +177,17 @@ describe('the review of a plan', () => {
     const answer = render({}, { left_out: [id('Fog Step breaks'), id('Ash Veil')], advice });
     expect(answer.split('Fog Step breaks a stun.')).toHaveLength(2);
     expect(answer).toContain('Not named in the plan: Fog Step. [1]\nNot named in the plan: Ash Veil.\nAsh Veil hides you. You can use it only at night. [1]');
+  });
+
+  it('quotes every sentence that holds the same words, because one of them can refute the statement', () => {
+    const page = '<h1>Brannoc</h1><p>Brannoc fights with his fists. Jab is his fastest move. EX Shoulder is safe on block. Shoulder can be punished on block. Crouching costs meter. The throw reaches far.</p>';
+    const { id, render } = review('Shoulder is safe on block. Brannoc is my first fighter in this game.', undefined, page);
+    expect(render({ 'safe on block': [id('fastest move')] })).toContain('EX Shoulder is safe on block. Shoulder can be punished on block. (…) [1]');
+  });
+
+  it('keeps a passage of which only the title of the page names the thing', () => {
+    const { id, render } = review('Torches scare the Snow Bear away. A cub has 150 health.', undefined, '<h1>Snow Bear</h1><p>It ignores torches and hates noise.</p><h2>Cub</h2><p>A cub has 150 health.</p>');
+    expect(render({ Torches: [id('ignores torches')] })).toMatch(/“Torches scare the Snow Bear away\.”\nAn accepted source says about this:\n[^\n]*It ignores torches/u);
   });
 
   it('sets the passage beside a statement that shares most words with it, also where the reply names another one', () => {

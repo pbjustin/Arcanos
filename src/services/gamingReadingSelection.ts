@@ -422,6 +422,8 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
   };
 
   /** Print chosen passages of one page in page order. What lies between two of them was not chosen, and leaves a mark. */
+  /** Headings that the reply calls reveals. */
+  let revealed: ReadonlySet<string> = new Set();
   const print = (page: Page, chosen: readonly GamingReadingPassage[]) => {
     const section = (at: number) => page.blocks[at].path.map(([title]) => title).join('\n');
     const ranges: GamingReadingPassage[] = [];
@@ -437,7 +439,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       // A passage of which nothing would remain was chosen for what it tells.
       const body = /[\p{L}\p{N}]/u.test(rest) ? rest : whole;
       const continued = index > 0 && section(range.start) === section(ranges[index - 1].start);
-      const label = continued ? undefined : gamingPassageLabel(page.blocks, range);
+      const label = continued ? undefined : gamingPassageLabel(revealed.size ? page.blocks.map((block, at) => at === range.start ? { ...block, path: block.path.filter(([title]) => !revealed.has(title)) } : block) : page.blocks, range);
       return { ...range, text: (continued && !/^(?:- )?\(…\)/u.test(body) ? '(…) ' : '') + (label ? label + (label.endsWith('?') ? '' : ':') + (/\n|^- /u.test(body) ? '\n' : ' ') : '') + body + ' [' + page.source + ']' };
     });
   };
@@ -518,9 +520,10 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
   const replacedBy = () => replaced ??= new Map(sentences.flatMap(at => { const change = standing.replacement(at); return change && isExplainedElsewhere(at, change) ? [[at, change.by] as const] : []; }));
   /** Those that a judgement or a review can meet. The answer itself sets back what it replaces. */
   const setAside = (reply: Reply): ReadonlyMap<Sentence, Sentence> => reply.advice.length || draft.length ? replacedBy() : new Map();
+  const withoutGame = (title: string) => input.game ? title.replace(new RegExp('(?:\\b(?:in|for|of|from) (?:the )?|[-–—|:(] *)?' + input.game.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&') + '\\)?', 'giu'), ' ').trim() : title;
   // A judgement cannot rest on a sentence that the answer hides, that a report of a change has replaced, or that only tells how it was.
   const premise = (item: Passage): GamingPremise<Passage> => ({ passage: item, sentences: within(item).map(({ text }) => text), items: within(item).map(isListed), above: headings(item).reverse(),
-    titles: [pageTitle(item.page), ...item.page.blocks[item.start].path.filter(([, level]) => level === 1).map(([title]) => title)].filter(Boolean),
+    titles: [pageTitle(item.page), ...item.page.blocks[item.start].path.filter(([, level]) => level === 1).map(([title]) => title)].map(withoutGame).filter(Boolean),
     lost: place => { const at = within(item)[place]; return replacedBy().has(at) || standing.past(at) ? 'superseded' : isHidden({ item, at }) ? 'hidden' : undefined; } });
   const statementsOf = ({ passage, from, to }: GamingGround<Passage>) => within(passage).slice(from, to + 1);
   /** The statements of other pages that say the opposite of a ground about the things that a judgement is about. */
@@ -659,6 +662,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       if (named.some(id => !ids.includes(id)) || reply.keep.some(id => !optional.has(id))) return unbound('UNKNOWN_EVIDENCE_IDENTIFIER');
       const kept = reply.keep.map(id => optional.get(id)!);
       shortened = [];
+      revealed = new Set(guardsStory ? reply.reveals.flatMap(({ evidenceId, sentence }) => headings(find(evidenceId)).filter(title => gamingStatementsEqual(title, sentence))) : []);
       hidden = [...stories.filter(entry => !kept.some(other => other.item.page === entry.item.page && other.places[0].text === entry.places[0].text)), ...guardsStory ? readReveals(reply.reveals, readings) : []];
       const selected = reply.parts.map(part => part.answered === 'not_stated' ? [] : part.evidenceIds.map(find).filter(item => !stray(item)));
       const advice = judge(reply);
@@ -693,7 +697,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       counts.coverageGaps = missing.length + unnamed.length + undecided.length;
       if (advice.refused.length) reasons.add('UNSUPPORTED');
       const review = proposal && reviewGamingProposal(proposal, draft, { named: reply.draft.map(entry => entry.map(find)), views: reply.views }, { passages, known: [input.prompt, input.game, input.class].filter(Boolean).join('\n'), game: input.game ?? '',
-        about, text: item => printGamingPassage(item.page.blocks, item), premise, statements: item => within(item).flatMap((statement, at) => replacedBy().has(statement) ? [] : [{ statement, at }]), isHidden: (item, at) => isHidden({ item, at: within(item)[at] }) });
+        about, text: item => printGamingPassage(item.page.blocks, item), premise, statements: item => within(item).flatMap((statement, at) => replacedBy().has(statement) ? [] : [{ statement, at }]), isRecent: (item, at) => !standing.aged(within(item)[at]), isHidden: (item, at) => isHidden({ item, at: within(item)[at] }) });
       const sourceIds = (items: readonly Passage[]) => new Set(items.map(item => knowledge.sources[item.page.source - 1].sourceId));
       const quotes = [...new Set([...chosen, ...review?.passages ?? []])];
       const cited = sourceIds([...used, ...quotes]);
@@ -720,7 +724,8 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       if (!division) { counts.contradicted++; reasons.add('CONTRADICTED'); return finish(); }
       const { contested, reported, against, others } = division;
       const divided = division.sides.size > 0;
-      const list = (indexes: number[]) => indexes.map(index => parts[index]);
+      // "Should I save my gold?" cannot be repeated, because "I save" would read as an act of ARCANOS.
+      const list = (indexes: number[]) => indexes.map(index => quotable(parts[index]) ? parts[index] : parts.length > 1 ? 'part ' + (index + 1) : 'what you ask');
       const stillOpen = (indexes: number[]) => parts.length > 1 ? ' This leaves a part of your question open: ' + list(indexes).join('; ') + '.' : '';
       // A part stays open where its own passages are disputed on what it asks.
       const disputed: string[] = [];
@@ -826,7 +831,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
         return finish();
       }
       observeCitation('RESOLVED_ASSOCIATION_WITHOUT_MARKER');
-      notStated = [...new Set([...list([...uncovered, ...partly, ...unsettled, ...unknown, ...unproven]), ...unnamed, ...review?.open ?? []])];
+      notStated = [...new Set([...[...uncovered, ...partly, ...unsettled, ...unknown, ...unproven].map(index => parts[index]), ...unnamed, ...review?.open ?? []])];
       return finish(text, open.length > 0 || divided || Boolean(review?.open.length) || route || knowledge.sources.some(isGamingSourcePartiallyExtracted));
     }
   };
