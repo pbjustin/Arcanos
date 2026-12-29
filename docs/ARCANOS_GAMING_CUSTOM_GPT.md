@@ -103,7 +103,7 @@ All three hybrid operations require the dedicated bearer and `contractVersion: "
 | --- | --- |
 | `answer_ready` | Present `answer.response`, supported sources, caveats, and backend provenance. An advisory recommendation can be unverified/stale and must retain its freshness warning. Claim current compatibility only when verified. Avoid redundant search. |
 | `clarification_required` | Ask the one `clarification` question. Do not guess player progress. |
-| `discovery_required` | `nextAction: search` requests gameplay evidence; `verify_currentness` requires a separate official-currentness submission even when freshness is stale/unverified. Use returned reviewed source hints and limits; only `nextAction: stop` ends exhausted discovery. |
+| `discovery_required` | `nextAction: search` requests gameplay evidence; `verify_currentness` requires a separate official-currentness submission even when freshness is stale/unverified. Use returned reviewed source hints and limits; only `nextAction: stop` ends exhausted discovery. If the response also carries `answer`, it answers everything that `missingCoverage` does not name: search for those parts once more, and present this answer if no other page is found. |
 | `temporarily_unavailable` | Report failure; do not turn authentication, database, or provider failure into missing knowledge. |
 | `ingestion_pending` | Present any independently supported answer, then report storage as pending and use the returned status handle. |
 

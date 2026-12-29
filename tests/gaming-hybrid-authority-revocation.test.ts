@@ -48,7 +48,7 @@ const empty: GamingStoredKnowledgeContext = { context: '', sources: [], evidence
 const versions = ['gaming-hybrid-v1', 'gaming-hybrid-v2'] as const;
 type Version = typeof versions[number];
 
-function setup(version: Version = 'gaming-hybrid-v2', question = 'Where is the copper key?', stored = empty) {
+function setup(version: Version = 'gaming-hybrid-v2', question = 'Where is the copper key?', stored = empty, more: { spoilerTolerance?: 'none' } = {}) {
   const retrieve = jest.fn<GamingHybridDependencies['retrieve']>(async () => stored);
   const evaluate = jest.fn<typeof evaluateGamingHybridCandidates>((input, callContext) =>
     evaluateGamingHybridCandidates(input, callContext));
@@ -68,7 +68,7 @@ function setup(version: Version = 'gaming-hybrid-v2', question = 'Where is the c
   });
   const workflow = createGamingHybridWorkflow({ retrieve, evaluateCandidates: evaluate, generate, ingest: forbiddenWrite as never });
   const query = { contractVersion: version, idempotencyKey: 'authority-query', game, mode: 'guide' as const,
-    question, storagePolicy: 'transient_only' as const };
+    question, storagePolicy: 'transient_only' as const, ...more };
   const submission = (workflowId: string, revision = 0, recovery = false) => ({ contractVersion: version, workflowId,
     ...(version === 'gaming-hybrid-v2' ? { expectedRevision: revision } : {}),
     idempotencyKey: recovery ? 'authority-recovery' : 'authority-first-source',
@@ -258,7 +258,8 @@ describe('hybrid accepted-artifact durable authority revocation', () => {
   });
 
   it('does not reuse an accepted source after its epoch changes during v2 recovery', async () => {
-    const fixture = setup('gaming-hybrid-v2', 'Where are the copper key and silver lever?');
+    // The strict route generates nothing before both places are covered.
+    const fixture = setup('gaming-hybrid-v2', 'Where are the copper key and silver lever?', undefined, { spoilerTolerance: 'none' });
     const first = await fixture.workflow.query(fixture.query, context);
     const initial = await fixture.workflow.candidates(fixture.submission(first.body.workflowId!, first.body.revision), context);
     expect(initial.body).toMatchObject({ nextAction: 'search', coverageSatisfied: false,

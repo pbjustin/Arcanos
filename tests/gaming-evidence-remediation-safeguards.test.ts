@@ -18,6 +18,8 @@ const url = 'https://specialist.example/elden-ring/sites-of-grace';
 const contractVersion = 'gaming-hybrid-v2';
 const locations = 'In Elden Ring, Sites of Grace are located in Limgrave and near the main gate. The map displays the names and locations of Sites of Grace.';
 const functionClaim = 'Sites of Grace restore health and replenish flasks.';
+/** A player who limits spoilers keeps the strict rules, which are what these controls check. Otherwise the final stage reads the page. */
+const strictRoute = { spoilerTolerance: 'none' } as const;
 const now = Date.parse('2026-12-17T12:00:00Z');
 const requestContext = { actorKey: 'synthetic-evidence-safeguards', requestId: 'evidence-safeguards' };
 
@@ -86,7 +88,7 @@ describe('evidence validation remediation safeguards', () => {
     ['location-only', locations],
     ['incidental', locations + ' An adjacent merchant restores health and replenishes flasks.']
   ])('withholds gameplay functions when acquisition establishes %s evidence', async (_kind, text) => {
-    const { response, evaluation } = await submitGuide('<p>' + text + '</p>', { semanticAssistance: assistance });
+    const { response, evaluation } = await submitGuide('<p>' + text + '</p>', { ...strictRoute, semanticAssistance: assistance });
     expect(evaluation.evaluations[0].stages.identity).toMatchObject({ status: 'passed' });
     expect(response).toMatchObject({ coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT',
       missingCoverage: ['requested function'], requirementSupport: [{ requirement: 'requested function', evidenceIds: [] }] });
@@ -96,7 +98,7 @@ describe('evidence validation remediation safeguards', () => {
   it('reports an incomplete guide when the source covers only one of two requested actions', async () => {
     const { response, evaluation } = await submitGuide(
       '<p>In Lantern Voyage, repair the bridge by replacing the damaged planks. Carry spares up from the harbor and fasten the new planks to the bridge.</p>',
-      { game: 'Lantern Voyage', question: 'How do I repair the bridge? Also tell me how to open the gate.',
+      { ...strictRoute, game: 'Lantern Voyage', question: 'How do I repair the bridge? Also tell me how to open the gate.',
         semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required',
           topic: 'Bridge repair', evidenceRequirements: ['Replacing broken bridge planks'] } },
       'https://specialist.example/lantern-voyage/damaged-bridge'

@@ -258,7 +258,9 @@ describe('ordinary Gaming negative controls through authenticated served MCP', (
 
   it('withholds multi-part generation when equipment load is supported but weapon improvement is absent', async () => {
     equipmentPage(); const run = harness();
-    const initial = await run.query({ question: 'Explain how to avoid heavy rolling and where to improve my weapon in early Elden Ring.' });
+    // Limited spoilers keep the strict rules. Otherwise the final stage reads the page and names the part that it lacks.
+    const initial = await run.query({ spoilerTolerance: 'none',
+      question: 'Explain how to avoid heavy rolling and where to improve my weapon in early Elden Ring.' });
     const final = await run.submit(initial.result, guideUrl);
     expect(final.result).toMatchObject({ coverageSatisfied: false, nextAction: 'search' });
     expect(final.result.requirementSupport).toHaveLength(2);

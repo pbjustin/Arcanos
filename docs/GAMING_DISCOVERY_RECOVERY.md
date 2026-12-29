@@ -67,10 +67,28 @@ A page that both name is reported as `DUPLICATE_URL` and is not acquired twice. 
 round counts, and the workflow goes on with the pages it has. A frontend that repeats
 its own page still receives `CANDIDATE_URL_ALREADY_SUBMITTED`.
 
-When its search names no further page or fails, the backend
-[reads the accepted pages](GAMING_GUIDE_ASSISTANCE.md#reading-accepted-pages-whole)
-at once, if a generation still fits into the request. It answers completely or in part.
-The host receives the search grant only when the pages state nothing.
+### An answer beside the next search
+
+The backend [reads the accepted pages](GAMING_GUIDE_ASSISTANCE.md#reading-accepted-pages-whole)
+after every submission, whoever found them. If the question needs the current version,
+the version is verified first and the pages are read right after.
+
+- An answer to every part ends the workflow at once.
+- An answer that leaves a part open stands in `answer` beside `nextAction: search`, with
+  `reason: ACCEPTED_PARTIAL_EVIDENCE` and `coverageSatisfied: false`. `missingCoverage`
+  names the open parts, and `searchQueries` ask for them. The backend's own search goes on
+  with the open parts by itself, as far as its allowance and the request time reach.
+- A client that finds no other page has its answer. It submits nothing and ends there.
+- A second submission ends the workflow. It replaces the answer only by one that leaves no
+  more open. A page that is refused, a page without use and a failed generation leave the
+  answer as it is, and `gaming.hybrid.partial_answer_kept` in the log says why. Pages that
+  contradict each other, a withdrawn source, expiry and cancellation leave no answer.
+
+The same pages are never read twice. One submission leads to one generation at most, so a
+workflow has at most four: for stored evidence, for two gameplay submissions and for the
+official verification. Without stored evidence and verification there are at most two, and
+there is one where the first pages answer every part or no other page follows. A generation
+is three model requests (intake, reasoning, final), and a fourth with the evidence judge.
 
 For guide requests with an explicit version and historical/as-of wording, backend
 discovery allows older dated hints through the recency filter. Acquired evidence

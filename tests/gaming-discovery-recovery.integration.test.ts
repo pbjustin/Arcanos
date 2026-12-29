@@ -25,6 +25,8 @@ let offeredPassages: OfferedGamingPassage[] = [];
 let passageSelection = '';
 // Set when the simulated model finds only a part of what the question asks.
 let answersInPart = false;
+// Words of a part, and the text that states it. The simulated model reports the part as not stated where no offered page holds the text.
+let stated: ReadonlyArray<readonly [part: string, text: string]> = [];
 
 /**
  * What the replaced Trinity run returns for a drafted answer. When the final
@@ -38,7 +40,10 @@ function generated(providerRequest: any, draft: string) {
   if (runOptions.gamingEvidenceClaims) {
     const { render, sourceCatalog } = runOptions.gamingEvidenceClaims;
     offeredPassages = readOfferedGamingPassages(sourceCatalog);
-    passageSelection = selectDraftedGamingPassages(offeredPassages, draft.replace(/\[Source (\d+)\]/gu, '[$1]'), undefined, readOfferedGamingParts(sourceCatalog));
+    const parts = readOfferedGamingParts(sourceCatalog);
+    const lacking = stated.filter(([, text]) => !offeredPassages.some(passage => passage.text.includes(text))).map(([part]) => part);
+    passageSelection = selectDraftedGamingPassages(offeredPassages, draft.replace(/\[Source (\d+)\]/gu, '[$1]'), undefined, parts,
+      parts.filter(({ words }) => lacking.some(part => words?.includes(part))).map(({ part }) => part));
     if (answersInPart) passageSelection = answerGamingPartsPartly(passageSelection);
     result = render(passageSelection, agreeGamingAnalysis(sourceCatalog, passageSelection));
   }
@@ -91,7 +96,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await acquisitionStages?.dispose(); acquisitionStages = undefined;
   pages.clear(); jest.clearAllMocks(); resetSafetyRuntimeStateForTests();
-  offeredPassages = []; passageSelection = ''; answersInPart = false;
+  offeredPassages = []; passageSelection = ''; answersInPart = false; stated = [];
   previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
   clock = Date.parse('2026-10-03T12:00:00Z');
@@ -409,7 +414,7 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(mockAuditCompletion).not.toHaveBeenCalled(); expect(mockIngest).not.toHaveBeenCalled();
   });
 
-  it('answers four compact independent clauses after one recovery without expanding the generation budget', async () => {
+  it('answers four compact independent clauses after one recovery with one generation for each round', async () => {
     process.env.ARCANOS_GAMING_WEB_CONTEXT_CHARS = '5000';
     const clauses = ['activate amber gate', 'cross crystal bridge', 'repair silver lever', 'unlock copper vault'];
     const urls = clauses.map((_clause, index) => `https://guides.example.org/compact-clause-${index}`);
@@ -417,9 +422,13 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
       `To ${clause}, follow the marked instructions beside the eastern lantern. Complete the indicated step carefully and wait for the confirmation light before continuing along the route.`));
     const run = harness();
     const initial = await run.query({ question: `How do I ${clauses.join(' and ')}?` });
+    answersInPart = true;
     const partial = await run.submit(initial.result, urls.slice(0, 3));
-    expect(partial.result).toMatchObject({ nextAction: 'search', coverageSatisfied: false });
-    expect(mockTrinity).not.toHaveBeenCalled();
+    // What the pages state is there already, beside the request for the rest.
+    expect(partial.result).toMatchObject({ state: 'discovery_required', nextAction: 'search', reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false,
+      answer: { provenance: 'arcanos-trinity' } });
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    answersInPart = false;
     const answer = await run.submit(partial.result, urls.slice(3), 'compact-four-recovery');
     expect(answer.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true, missingCoverage: [] });
     expect(answer.result.selectedCandidateIds).toHaveLength(4);
@@ -429,18 +438,21 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(answer.result.answer!.sources.map(source => source.url).sort()).toEqual(urls.sort());
     expect(answer.result.requirementSupport!.every(item => item.evidenceIds.length > 0)).toBe(true);
     expect(answer.result.selectedEvidenceIds!.length).toBeLessThanOrEqual(8);
-    expect(mockHttp).toHaveBeenCalledTimes(4); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(mockHttp).toHaveBeenCalledTimes(4); expect(mockTrinity).toHaveBeenCalledTimes(2);
     expect(mockAuditCompletion).not.toHaveBeenCalled(); expect(mockIngest).not.toHaveBeenCalled();
   });
 
-  it('withholds structured generation when one independent requested clause is missing', async () => {
+  it('answers one of two independent clauses from its page and searches on for the other', async () => {
     const copper = 'https://guides.example.org/copperblade-only';
     addStatPage(copper, 'Copperblade', 10);
     const run = harness();
     const initial = await run.query({ question: 'What is Copperblade weight value and Silverblade weight value?' });
+    answersInPart = true;
     const partial = await run.submit(initial.result, [copper]);
-    expect(partial.result).toMatchObject({ nextAction: 'search', coverageSatisfied: false, missingCoverage: ['requested topic 2'] });
-    expect(partial.result.answer).toBeUndefined(); expect(mockTrinity).not.toHaveBeenCalled();
+    expect(partial.result).toMatchObject({ nextAction: 'search', coverageSatisfied: false, discovery: { continuationRequired: true } });
+    expect(partial.result.missingCoverage!.join(' ')).toContain('Silverblade');
+    expect(partial.result.answer!.response).toContain('Copperblade');
+    expect(partial.result.answer!.response).not.toMatch(/Silverblade/iu); expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockAuditCompletion).not.toHaveBeenCalled(); expect(mockIngest).not.toHaveBeenCalled();
   });
 
@@ -539,18 +551,21 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(webSearch).not.toHaveBeenCalled();
     expect(initial.result.nextAction).toBe('search');
     const firstUrls = await webSearch(initial.result.discovery!.searchQueries, 0);
+    answersInPart = true;
     const partial = await run.submit(initial.result, firstUrls);
     expect(partial.result).toMatchObject({ workflowId: initial.result.workflowId, nextAction: 'search', coverageSatisfied: false,
       discovery: { replacementAllowed: true, recoveryRemaining: 1, round: 1, maxRounds: 2, maxCandidates: 3, continuationRequired: true } });
     expect(partial.result.selectedCandidateIds).toHaveLength(1);
-    expect(partial.result.missingCoverage).toEqual(['requested topic 2']);
+    expect(partial.result.missingCoverage).toEqual(['How do I activate amber gate and cross crystal bridge']);
+    expect(partial.result.answer!.response).toContain(gateText);
     expect(partial.result.candidates).toEqual(expect.arrayContaining([
       expect.objectContaining({ decision: 'rejected', reasonCodes: ['UNSUPPORTED_SOURCE_FORMAT'] }),
       expect.objectContaining({ decision: 'rejected', reasonCodes: ['SOURCE_INACCESSIBLE'] }),
       expect.objectContaining({ candidateId: partial.result.selectedCandidateIds![0] })
     ]));
-    expect(JSON.stringify(partial.result)).not.toMatch(/robots|yellow lamp|Do not reveal/iu);
-    expect(mockTrinity).not.toHaveBeenCalled();
+    expect(JSON.stringify(partial.result)).not.toMatch(/robots|Do not reveal/iu);
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
+    answersInPart = false;
     const replacementUrls = await webSearch(partial.result.discovery!.searchQueries, 1);
     const answer = await run.submit(partial.result, replacementUrls, 'recovery-candidates-002');
     expect(answer.result).toMatchObject({ workflowId: initial.result.workflowId, state: 'answer_ready', nextAction: 'answer', coverageSatisfied: true });
@@ -561,7 +576,7 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(citedSource(answer.result, bridgeText)).toBe(bridgeUrl);
     expect(answer.result.selectedCandidateIds).toContain(partial.result.selectedCandidateIds![0]);
     expect(webSearch).toHaveBeenCalledTimes(2); expect(mockHttp).toHaveBeenCalledTimes(3);
-    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockAuditCompletion).not.toHaveBeenCalled();
+    expect(mockTrinity).toHaveBeenCalledTimes(2); expect(mockAuditCompletion).not.toHaveBeenCalled();
     expect(run.trace.map(step => step.name)).toEqual(['arcanos_gaming_hybrid_query', 'arcanos_gaming_submit_candidates', 'arcanos_gaming_submit_candidates']);
     expect(mockIngest).not.toHaveBeenCalled();
   });
@@ -579,13 +594,14 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(mockHttp).toHaveBeenCalledTimes(2);
   });
 
-  it('reads the accepted pages once after the last recovery and says that they answer only in part', async () => {
+  it('reads the accepted pages after each round that brings one and says that they answer only in part', async () => {
     sources(); const secondGate = 'https://other.example.org/alternate-amber-gate'; addPage(secondGate, gateText, '');
     answersInPart = true;
     const run = harness(); const initial = await run.query();
     const partial = await run.submit(initial.result, [gateUrl]);
-    expect(partial.result).toMatchObject({ nextAction: 'search', coverageSatisfied: false, missingCoverage: ['requested topic 2'] });
-    expect(partial.result.answer).toBeUndefined(); expect(mockTrinity).not.toHaveBeenCalled();
+    expect(partial.result).toMatchObject({ state: 'discovery_required', nextAction: 'search', reason: 'ACCEPTED_PARTIAL_EVIDENCE', frontendOutcome: 'need_new_source',
+      coverageSatisfied: false, missingCoverage: ['How do I activate amber gate and cross crystal bridge'], discovery: { recoveryRemaining: 1, continuationRequired: true } });
+    expect(partial.result.answer!.response).toContain(gateText); expect(mockTrinity).toHaveBeenCalledTimes(1);
     const read = await run.submit(partial.result, [secondGate], 'recovery-still-incomplete');
     expect(read.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE',
       coverageSatisfied: false, missingCoverage: ['How do I activate amber gate and cross crystal bridge'] });
@@ -597,7 +613,120 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(response).not.toMatch(/crystal|bridge/iu);
     const closed = await run.submit(read.result, [bridgeUrl], 'recovery-third-forbidden');
     expect(closed).toMatchObject({ statusCode: 409, result: { reason: 'WORKFLOW_CLOSED' } });
-    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(2);
+  });
+
+  describe('a question of two parts', () => {
+    const twoParts = { question: 'How do I activate the amber gate, and how do I cross the crystal bridge?' };
+    const openPart = 'how do I cross the crystal bridge';
+    const notice = 'This answer does not cover this part of your question: ' + openPart + '.';
+    const events = (name: string) => jest.mocked(logger.info).mock.calls.filter(([event]) => event === name).map(([, detail]) => detail as Record<string, unknown>);
+    const partial = { state: 'discovery_required', nextAction: 'search', reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false, missingCoverage: [openPart],
+      discovery: { type: 'gameplay_evidence', round: 1, recoveryRemaining: 1, replacementAllowed: true, continuationRequired: true } };
+    const ended = { state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false, missingCoverage: [openPart] };
+    /** One round with the page of the first part. The answer to it is there, and the other part is asked for. */
+    async function half(overrides: Partial<GamingHybridDependencies> = {}) {
+      const run = harness(overrides); const initial = await run.query(twoParts);
+      const first = await run.submit(initial.result, [gateUrl]);
+      expect(first.result).toMatchObject(partial);
+      expect(first.result.answer!.response).toContain(gateText + ' [1]'); expect(first.result.answer!.response).toContain(notice);
+      expect(first.result.answer!.sources.map(source => source.url)).toEqual([gateUrl]);
+      expect(mockTrinity).toHaveBeenCalledTimes(1);
+      return { run, initial, first };
+    }
+    beforeEach(() => { sources(); stated = [['amber gate', gateText], ['crystal bridge', bridgeText]]; });
+
+    it('is answered at once when the pages of one round state both', async () => {
+      const run = harness(); const initial = await run.query(twoParts);
+      const final = await run.submit(initial.result, [gateUrl, bridgeUrl]);
+      expect(final.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true, missingCoverage: [] });
+      expectPrintedPassages(final.result);
+      const late = await run.submit(final.result, [completeUrl], 'late-after-the-answer');
+      expect(late).toMatchObject({ statusCode: 409, result: { reason: 'WORKFLOW_CLOSED', nextAction: 'stop' } });
+      expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    });
+
+    it('is completed by the page of a second round', async () => {
+      const { run, first } = await half();
+      expect(first.result.discovery!.searchQueries.join(' ')).toContain('crystal bridge');
+      const final = await run.submit(first.result, [bridgeUrl], 'page-of-the-open-part');
+      expect(final.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true, missingCoverage: [] });
+      expectPrintedPassages(final.result);
+      expect([citedSource(final.result, gateText), citedSource(final.result, bridgeText)]).toEqual([gateUrl, bridgeUrl]);
+      expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves its answer with a client that finds nothing more', async () => {
+      const { run, initial, first } = await half();
+      // The client can ask for the state again, with either key. Nothing is acquired or generated for that.
+      expect((await run.query(twoParts)).result).toEqual(first.result);
+      expect(await run.submit(initial.result, [gateUrl])).toEqual(first);
+      expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['of another game', () => addPage(completeUrl, bridgeText, bridgeText, 'Different Pilgrim')],
+      ['that cannot be acquired', () => addPage(completeUrl, 'Access denied', '', game, { status: 403 })],
+      ['of the game that is about something else', () => addPage(completeUrl, 'The observatory choir sings every evening. Visitors sit on the stone benches and listen until the last song ends.', '')]
+    ] as const)('keeps its answer over a page %s and generates nothing for it', async (_kind, publish) => {
+      const { run, first } = await half(); publish();
+      const final = await run.submit(first.result, [completeUrl], 'page-without-use');
+      expect(final.result).toMatchObject({ ...ended, answer: { response: first.result.answer!.response } });
+      expect(final.result.answer!.sources.map(source => source.url)).toEqual([gateUrl]);
+      expect(final.result.candidates!.at(-1)).toMatchObject({ url: completeUrl, decision: 'rejected' });
+      expect(mockTrinity).toHaveBeenCalledTimes(1);
+      expect(await run.submit(final.result, [bridgeUrl], 'third-round')).toMatchObject({ statusCode: 409, result: { reason: 'WORKFLOW_CLOSED' } });
+      // The response of the first round is as it was.
+      expect(first.result).toMatchObject({ ...partial, revision: 1 });
+    });
+
+    it('keeps its answer when the provider fails in the second round, and logs the failure', async () => {
+      const { run, first } = await half();
+      mockTrinity.mockRejectedValueOnce(Object.assign(new Error('Synthetic provider failure.'), { status: 503 }) as never);
+      const final = await run.submit(first.result, [bridgeUrl], 'round-with-an-outage');
+      expect(final).toMatchObject({ statusCode: 200, result: { ...ended, answer: { response: first.result.answer!.response } } });
+      expect(mockTrinity).toHaveBeenCalledTimes(2);
+      expect(events('gaming.hybrid.partial_answer_kept')).toEqual([expect.objectContaining({ round: 2, status: 503, openPartCount: 1, reason: expect.stringMatching(/^[A-Z_]+$/u) })]);
+      expect(events('gaming.hybrid.partial_answer_kept')[0].reason).not.toBe('ACCEPTED_PARTIAL_EVIDENCE');
+    });
+
+    it('keeps the answer that leaves less open', async () => {
+      const { run, first } = await half();
+      // The second reading finds neither part.
+      stated = [['amber gate', 'no page says this'], ['crystal bridge', 'no page says this']];
+      const final = await run.submit(first.result, [bridgeUrl], 'poorer-second-reading');
+      expect(final.result).toMatchObject({ ...ended, answer: { response: first.result.answer!.response } });
+    });
+
+    it('gives no earlier answer once the pages contradict each other', async () => {
+      const run = harness();
+      const copper = 'https://guides.example.org/copperblade-one'; const conflicting = 'https://different.example.org/copperblade-two';
+      addStatPage(copper, 'Copperblade', 10); addStatPage(conflicting, 'Copperblade', 99);
+      stated = []; answersInPart = true;
+      const initial = await run.query({ question: 'What is Copperblade weight value and Silverblade weight value?' });
+      const first = await run.submit(initial.result, [copper]);
+      expect(first.result).toMatchObject({ nextAction: 'search', reason: 'ACCEPTED_PARTIAL_EVIDENCE', answer: { provenance: 'arcanos-trinity' } });
+      const final = await run.submit(first.result, [conflicting], 'contradicting-page');
+      expect(final.result).toMatchObject({ nextAction: 'stop', reason: 'CONTRADICTORY_EVIDENCE' });
+      expect(final.result.answer).toBeUndefined(); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends with a cancelled second round', async () => {
+      const { run, first } = await half();
+      const { createGamingTokenVerifier, gamingPrincipalActorKey } = await import('../src/chatgpt/gamingAuth.js');
+      const verified = await createGamingTokenVerifier(configuration, { keyResolver, readEnvironmentValue: () => undefined })(`Bearer ${await authToken()}`);
+      if (!verified.ok) throw new Error('Expected local signed principal.');
+      const controller = new AbortController();
+      const reply = mockTrinity.getMockImplementation()!;
+      mockTrinity.mockImplementationOnce(async (...args: unknown[]) => { controller.abort(); return reply(...args); });
+      const cancelled = await run.workflow.candidates({ contractVersion: v2, workflowId: first.result.workflowId, expectedRevision: first.result.revision,
+        idempotencyKey: 'cancelled-second-round', discoveryType: 'gameplay_evidence', candidates: [{ url: bridgeUrl }] },
+      { actorKey: gamingPrincipalActorKey(verified.principal), signal: controller.signal });
+      expect(cancelled).toMatchObject({ status: 409, body: { nextAction: 'stop', reason: 'REQUEST_CANCELLED' } });
+      expect(cancelled.body.answer).toBeUndefined();
+      expect(await run.submit({ ...first.result, revision: cancelled.body.revision }, [completeUrl], 'after-the-cancellation'))
+        .toMatchObject({ statusCode: 409, result: { reason: 'WORKFLOW_CLOSED' } });
+    });
   });
 
   it('does not invent a specific missing mechanic when the assessment cannot name a gap', async () => {
@@ -641,9 +770,11 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
 
   it('replays completed submissions without network or generation and rejects changed payload under the same key', async () => {
     sources(); const run = harness(); const initial = await run.query();
+    answersInPart = true;
     const first = await run.submit(initial.result, [gateUrl]);
     const replay = await run.submit(initial.result, [gateUrl]);
-    expect(replay).toEqual(first); expect(mockHttp).toHaveBeenCalledTimes(1);
+    expect(replay).toEqual(first); expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    answersInPart = false;
     const changed = await run.submit(initial.result, [bridgeUrl]);
     expect(changed).toMatchObject({ statusCode: 409, result: { reason: 'IDEMPOTENCY_CONFLICT' } });
     const stale = await run.submit(initial.result, [bridgeUrl], 'stale-revision-operation');
@@ -651,11 +782,14 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     const completed = await run.submit(first.result, [bridgeUrl], 'completed-recovery-002');
     const replayCompleted = await run.submit(first.result, [bridgeUrl], 'completed-recovery-002');
     expect(replayCompleted).toEqual(completed);
-    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    // The first operation still replays as it was.
+    expect(await run.submit(initial.result, [gateUrl])).toEqual(first);
+    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(2);
   });
 
   it('reserves recovery before asynchronous acquisition so concurrent requests cannot spend it twice', async () => {
-    sources(); const run = harness(); const initial = await run.query(); const first = await run.submit(initial.result, [gateUrl]);
+    sources(); const run = harness(); const initial = await run.query();
+    answersInPart = true; const first = await run.submit(initial.result, [gateUrl]); answersInPart = false;
     let release!: () => void; let notifyStarted!: () => void;
     const started = new Promise<void>(resolve => { notifyStarted = resolve; });
     pages.get(bridgeUrl)!.wait = new Promise<void>(resolve => { release = resolve; });
@@ -669,7 +803,7 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     const recovered = (await recovery).result;
     expect(recovered.nextAction).toBe('answer');
     expectPrintedPassages(recovered);
-    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockTrinity).toHaveBeenCalledTimes(2);
   });
 
   it('binds protocol and actor, expires the original TTL and never renews it on recovery', async () => {
@@ -681,11 +815,13 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     const wrongVersion = await run.submit(initial.result, [gateUrl], 'mismatched-version-operation', { contractVersion: 'gaming-hybrid-v1', expectedRevision: undefined });
     expect(wrongVersion).toMatchObject({ statusCode: 409, result: { reason: 'PROTOCOL_VERSION_MISMATCH' } });
     clock += 9 * 60_000; jest.setSystemTime(clock);
+    answersInPart = true;
     const partial = await run.submit(initial.result, [gateUrl]);
+    expect(partial.result).toMatchObject({ nextAction: 'search', answer: { provenance: 'arcanos-trinity' } });
     clock += 60_000; jest.setSystemTime(clock);
     const expired = await run.submit(partial.result, [bridgeUrl], 'expired-recovery-operation');
     expect(expired).toMatchObject({ statusCode: 404, result: { reason: 'WORKFLOW_UNAVAILABLE', nextAction: 'stop' } });
-    expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockTrinity).not.toHaveBeenCalled();
+    expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockTrinity).toHaveBeenCalledTimes(1);
   });
 
   it('counts failed distinct URLs and elapsed work without permitting extra retries or unlimited recovery', async () => {
@@ -845,9 +981,11 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     addPage(spring, 'Complete spring crops bundle by donating one parsnip, one green bean, one cauliflower and one potato. Grow these spring crops outdoors during spring and bring the harvested crops to the community center.', undefined, secondGame);
     addPage(fall, 'Complete fall crops bundle by donating one corn, one eggplant, one pumpkin and one yam. Grow these fall crops during fall and donate the harvested crops to the community center before winter begins.', undefined, secondGame);
     const run = harness(); const initial = await run.query({ game: secondGame, question: 'How do I complete spring crops bundle and complete fall crops bundle?' });
+    answersInPart = true;
     const partial = await run.submit(initial.result, [spring]);
     expect(partial.result).toMatchObject({ coverageSatisfied: false, nextAction: 'search', discovery: { replacementAllowed: true } });
-    expect(partial.result.missingCoverage).toEqual(['requested topic 2']);
+    expect(partial.result.missingCoverage!.join(' ')).toContain('fall crops bundle');
+    answersInPart = false;
     const answer = await run.submit(partial.result, [fall], 'farming-recovery-second');
     expect(answer.result).toMatchObject({ nextAction: 'answer', coverageSatisfied: true });
     expect(answer.result.answer!.sources.map(source => source.url).sort()).toEqual([spring, fall].sort());
@@ -855,7 +993,7 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expectPrintedPassages(answer.result);
     expect(citedSource(answer.result, 'one parsnip, one green bean, one cauliflower and one potato')).toBe(spring);
     expect(citedSource(answer.result, 'one corn, one eggplant, one pumpkin and one yam')).toBe(fall);
-    expect(mockTrinity).toHaveBeenCalledTimes(1); expect(mockIngest).not.toHaveBeenCalled();
+    expect(mockTrinity).toHaveBeenCalledTimes(2); expect(mockIngest).not.toHaveBeenCalled();
   });
 
   it('answers ordinary v2 build advice with a visible advisory warning without an official extraction operation', async () => {
@@ -880,9 +1018,8 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(mockIngest).not.toHaveBeenCalled();
   });
 
-  it.each([['strict route', strictRoute, 2], ['reading', {}, 3]])(
-    'retains official proof and reaches a validated strict current answer through a required companion article (%s)', async (_route, context, selected) => {
-    expect(resolveGamingFreshnessDisposition({ prompt: 'How do I activate amber gate under the latest patch?', mode: 'guide' })).toBe('REQUIRED');
+  /** A guide for the release that the official index names as the current one. */
+  function publishCurrentRelease() {
     const proofGame = 'Elden Ring'; const guide = 'https://guides.example.org/current-amber-gate';
     const index = 'https://en.bandainamcoent.eu/elden-ring/elden-ring/news';
     const articlePath = '/elden-ring/news/elden-ring-patch-notes-version-110';
@@ -891,6 +1028,12 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     addPage(guide, passage, gateText, proofGame, { html: `<html><title>${proofGame} amber gate guide</title><body><main><p>Game: ${proofGame}. Patch: 1.10. Build: 1.10.1. Platforms: all. Regions: all.</p><p>${passage}</p></main></body></html>` });
     addPage(index, '', '', proofGame, { html: `<html><title>${proofGame} news</title><body><main><h1>Latest News on ELDEN RING</h1><div class="search__section"><h2 id="patch-notes">Patch Notes (2)</h2><ul class="cards-list"><li><a href="${articlePath}"><h3>Elden Ring – Patch Notes Version 1.10</h3><span>2 Like</span><time>02/10/2026</time></a></li><li><a href="/elden-ring/news/elden-ring-patch-notes-version-19"><h3>Elden Ring – Patch Notes Version 1.9</h3><span>1 Like</span><time>01/10/2026</time></a></li></ul><p>Load More</p></div><h2>Coming Soon (0)</h2></main></body></html>` });
     addPage(article, '', '', proofGame, { html: '<html><title>Elden Ring – Patch Notes Version 1.10</title><body><main><h1>Elden Ring – Patch Notes Version 1.10</h1><p>02/10/2026</p><p>Targeted Platforms</p><p>Steam</p><p>App Ver. 1.10</p><p>Regulation Ver. 1.10.1</p><p>Online play requires the player to apply this update. These official patch notes identify application and regulation versions. Follow the update instructions before online play. General maintenance fixes are included.</p></main></body></html>' });
+    return { proofGame, guide, index, article };
+  }
+  it.each([['strict route', strictRoute, 2], ['reading', {}, 3]])(
+    'retains official proof and reaches a validated strict current answer through a required companion article (%s)', async (_route, context, selected) => {
+    expect(resolveGamingFreshnessDisposition({ prompt: 'How do I activate amber gate under the latest patch?', mode: 'guide' })).toBe('REQUIRED');
+    const { proofGame, guide, index, article } = publishCurrentRelease();
     const run = harness();
     const initial = await run.query({ game: proofGame, question: 'How do I activate amber gate under the latest patch?', platform: 'PC', ...context });
     const gameplay = await run.submit(initial.result, [guide]);
@@ -912,6 +1055,23 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     expect(final.result.answer!.response).not.toContain('may be outdated');
     expect(mockHttp).toHaveBeenCalledTimes(3); expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockAuditCompletion).not.toHaveBeenCalled(); expect(mockIngest).not.toHaveBeenCalled();
+  });
+
+  it('verifies the current version before it reads a page that answers a part, and reads it right after', async () => {
+    const { proofGame, guide, index } = publishCurrentRelease();
+    stated = [['amber gate', gateText], ['crystal bridge', bridgeText]];
+    const run = harness();
+    const initial = await run.query({ game: proofGame, platform: 'PC',
+      question: 'How do I activate the amber gate under the latest patch, and how do I cross the crystal bridge under the latest patch?' });
+    const gameplay = await run.submit(initial.result, [guide]);
+    expect(gameplay.result).toMatchObject({ nextAction: 'verify_currentness', discovery: { type: 'currentness_verification', round: 0, maxRounds: 1 } });
+    expect(gameplay.result.answer).toBeUndefined(); expect(mockTrinity).not.toHaveBeenCalled();
+    const verified = await run.submit(gameplay.result, [index], 'proof-before-the-reading');
+    expect(verified.result).toMatchObject({ nextAction: 'search', reason: 'ACCEPTED_PARTIAL_EVIDENCE', freshnessStatus: 'current', effectivePatch: '1.10', coverageSatisfied: false,
+      discovery: { type: 'gameplay_evidence', round: 1, recoveryRemaining: 1 } });
+    expect(verified.result.missingCoverage!.join(' ')).toContain('crystal bridge');
+    expect(verified.result.answer!.response).toContain(gateText);
+    expect(mockTrinity).toHaveBeenCalledTimes(1);
   });
 
   it('keeps strict current-state requests blocked when official extraction fails', async () => {

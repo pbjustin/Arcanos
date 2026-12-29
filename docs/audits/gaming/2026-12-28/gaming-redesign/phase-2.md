@@ -53,7 +53,7 @@ The behavior is described in [Gaming guide assistance](../../../../GAMING_GUIDE_
 | Recommendations delivered, of 10 | 1 | 2 | 1 | 2 |
 
 - **The table uses an evidence budget of 18,000 characters**, like the corpora before it. With the default of 5,000 characters, 44 cases arrive complete, 6 in part and 11 not at all, with 103 facts and no unsupported statement.
-- **If the frontend does not come back** with a second round, 31 cases arrive complete, 1 in part and 29 not at all, because pages are read after the last round only. On `main` it is 13, 5 and 43.
+- **If the frontend does not come back** with a second round, 31 cases arrived complete, 1 in part and 29 not at all, because pages were read after the last round only. On `main` it is 13, 5 and 43. [Section 7](#7-when-pages-are-read) holds the rule that replaced this one.
 - **The step out of order** is in `marsh-observatory-to-the-end`. Its two pages each hold a part of a walkthrough. The order between two pages is the model's judgement, and the simulated one names passages in the order of the catalog.
 - **A careless model is worse off in one respect.** Where the pages do not answer the question at all, it now presents unrelated text as the answer in 9 of 19 cases, on `main` in 4. The text is acquired, cited and true, but it is no answer. It also quotes far more than the question needs and calls 27 incomplete answers complete, on `main` 21. The word rules that stopped some of this were the same ones that refused right answers.
 - **Model use.** The 96 cases take 225 simulated model requests, because questions that ended before generation now get an answer. On `main` it is 165 with the careful and 129 with the careless model. For each answer of the careful model it is 3.9 instead of 7.2.
@@ -183,7 +183,6 @@ The second review also proposed deletions. Most were taken. Six rules stayed, be
 Of 830 attack questions replayed at the last code commit, 58 still show one of these limits: a contradiction that stays unseen, a story reveal, text about another game or version inside a quoted section, or a table that is not read.
 
 - **No real model was measured.** Whether a model chooses the right passages, and reports honestly what is missing, is unknown.
-- **Pages of the frontend are read after its second round only**, except for a guide that the player supplied. A frontend that sends one round and stops gets an answer in half of the supported cases. Section 7 holds the measured alternative.
 - **Grounded answers give no advice.** Two of ten recommendations of the corpus arrive. The backend cannot verify that a passage favours a choice, so it does not say so.
 - **Some contradictions stay unseen.** Two pages that name different places, persons or currencies are noticed only if the reply reports them: 6 of 16 attack cases slipped through, 12 on `main`. An old value is noticed when a sentence with the new one repeats what the old one says.
 - **Spoilers without an explicit limit.** A reveal is still printed when its sentence holds a word of the question or a limit, stands in a heading, or has no full stop. Any remark about spoilers that is no clear permission keeps the strict contract. That also holds for a player who writes "I don't mind spoilers".
@@ -194,21 +193,22 @@ Of 830 attack questions replayed at the last code commit, 58 still show one of t
 - **The notice about an unused page is often needless.** In the development set of pull request 1635 it stands under 35 of 325 answers, and only one of these lacks the other side of a conflict.
 - **The numbers of the attack questions** come from the runs of the reviewers and are not among the receipts.
 
-## 7. A decision that stays open: when to read
+## 7. When pages are read
 
-The second round is a documented contract, and tests in nine files expect it. It was therefore left as it is. Measured alternative, `gaming-v7`, careful model, cases complete, partial and undelivered:
+Pages were read after the last search round only. A frontend that had brought its best page had to find another one before it got an answer, and a client that searches once, such as the one of the [live acceptance](live-acceptance-plan.md), got none in about half of the supported cases. Now pages are read after every submission. An answer to every part ends the workflow. An answer that leaves a part open stands beside the request for pages on that part, and a client that finds nothing more has it already. [The contract](../../../../GAMING_DISCOVERY_RECOVERY.md#an-answer-beside-the-next-search) needed no new field.
 
-| Frontend | Read after the second round, as delivered | Read as soon as a page is accepted |
-| --- | ---: | ---: |
-| Brings all pages at once and comes back | 46, 6, 9 | 46, 6, 9 |
-| Brings all pages at once and does not come back | 31, 1, 29 | 46, 6, 9 |
-| Brings one page in each round | 46, 6, 9 | 43, 9, 9 |
+`gaming-v7`, simulated models, supported cases complete, partial and undelivered of 61, and model requests for all 96 cases:
 
-Reading at once saves the player one round of searching. It took 225 model requests here, as many as now, because all pages arrive together. Where a page states nothing and another one follows, both are read again. These numbers were measured once with a small change that is not part of this branch. A combination would deliver a complete answer at once and ask for more pages only when the reading leaves a part open.
+| Frontend | Careful, before | Careful, now | Careless, before | Careless, now |
+| --- | ---: | ---: | ---: | ---: |
+| Brings all pages at once and finds nothing more | 31, 1, 29 (138) | 46, 6, 9 (225) | 31, 1, 29 (138) | 46, 6, 9 (225) |
+| Brings all pages at once, then an unrelated one | 46, 6, 9 (225) | 46, 6, 9 (225) | 46, 6, 9 (225) | 46, 6, 9 (225) |
+| Brings one page in each round | 35, 2, 24 (162) | 46, 6, 9 (246) | 34, 2, 25 (159) | 44, 8, 9 (240) |
 
-Two things speak for deciding this soon. A frontend that has already brought its best pages must find another one before it gets an answer, although an accepted page may hold it. And the client of the [live acceptance](live-acceptance-plan.md) submits its pages only once, so a paid run would measure this rule instead of the model.
-
-Production does not decide it. The four workflows without a supplied guide whose accepted pages did not cover the question were ended by the backend, not left by the client. Three workflows were left open, but reading at once would not have helped them: in two no page was accepted, and the third used a guide that the player supplied, which is read at once already.
+- The unrelated page of the second row was invented by the replay. It hid the first row, so the replay no longer does this unless a mode asks for it.
+- The additional requests of the first row are the answers that were missing before. A second generation happens only where a part stays open and another accepted page follows. No case needed more than six requests, before and now.
+- No unsupported statement was delivered in any row. The simulated models follow fixed rules. They show what the backend does with a reply, never how a real model thinks.
+- A page that answers every part ends the workflow. A second page that would contradict it is then never seen, as before where the strict rules were satisfied by the first page.
 
 ## 8. Repeat
 

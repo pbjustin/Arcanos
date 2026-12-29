@@ -17,7 +17,7 @@ Phase 3 is commit `c8aea410f`, Phase 4 is `72e090334`. No search provider, model
 | --- | --- |
 | Required evidence is missing | Searches at once, before the host is asked for pages |
 | A mechanic needs a source | Searches, because the question goes to research |
-| A part of the question stays open after the first pages | The second round asks for that part alone. If it names no further page, ARCANOS reads what it has and answers completely or in part |
+| A part of the question stays open after the first pages | The pages are read at once. The second round asks for the open part alone, and the answer to the others stands meanwhile |
 | The current patch, or evidence that may be outdated | Asks for the publisher's own source, as before. Search never replaces it |
 | Accepted pages contradict each other | No search. All accepted pages stay in the pool, so another page cannot settle the matter. The answer shows both sides |
 | A statement of a draft is not on any page | No search. The statement is listed as not checked |

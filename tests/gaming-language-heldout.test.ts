@@ -227,7 +227,8 @@ const contractVersion = 'gaming-hybrid-v2';
 const url = 'https://player-notes.example/field-log';
 type Nominate = (ids: string[]) => unknown;
 type Select = (offered: OfferedGamingPassage[]) => string;
-async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }), select: Select = selectOfferedGamingPassages) {
+/** strict: a player who limits spoilers keeps the strict rules alone. Otherwise the final stage reads a page where they see a gap. */
+async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }), select: Select = selectOfferedGamingPassages, strict = false) {
   const game = entry.sourceGame ?? entry.game;
   const title = game + ' guide to ' + entry.topic;
   acquire.mockImplementation(async () => ({ status: 200, headers: { 'content-type': 'text/html' },
@@ -276,7 +277,7 @@ async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }
   const workflow = createGamingHybridWorkflow({ ingest: write as never,
     retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }) });
   const { body: initial } = await workflow.query({ contractVersion, idempotencyKey: 'language-holdout-query',
-    game: entry.game, question: entry.question, storagePolicy: 'transient_only', semanticAssistance: {
+    game: entry.game, question: entry.question, storagePolicy: 'transient_only', ...(strict ? { spoilerTolerance: 'none' } : {}), semanticAssistance: {
       version: 'gaming-semantic-v2', evidenceNeed: 'required', topic: entry.topic, evidenceRequirements: entry.needs,
       interpretation: entry.hint ?? entry.needs.join('. ')
     } }, actor);
@@ -289,11 +290,11 @@ async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }
 
 /** The ordinary route delivers exactly the selected acquired text, which holds
  * the page sentence, under the server's own citation. */
-function expectPrintedPassage({ body, stages, offered, selection }: Awaited<ReturnType<typeof exercise>>, entry: Guide) {
+function expectPrintedPassage({ body, stages, offered, selection }: Awaited<ReturnType<typeof exercise>>, entry: Guide, notices: string[] = []) {
   expect(stages).toEqual(['intake', 'reasoning', 'passages']);
   expect(body).toMatchObject({ state: 'answer_ready', coverageSatisfied: true, evidenceSelected: true,
     nextAction: 'answer', answer: { provenance: 'arcanos-trinity', sources: [{ url }] } });
-  expect(checkPrintedGamingPassages(body.answer!.response, offered, selection)).toEqual({ missing: [], extra: '' });
+  expect(checkPrintedGamingPassages(body.answer!.response, offered, selection, notices)).toEqual({ missing: [], extra: '' });
   expect(body.answer!.response).toContain(entry.source + ' [1]');
   expect(body.answer!.response.match(/\[\d+\]/gu)).toEqual(['[1]']);
 }
@@ -308,10 +309,11 @@ test.each(Object.entries(valid))('acceptance probe %s', async (id, entry) => {
   const verified = body.state === 'answer_ready' && stages.includes('selection');
   if (required.has(id)) expect({ id, verified }).toEqual({ id, verified: true });
   if (!verified) {
-    if (['colloquial', 'conversational', 'idiom'].includes(id)) {
+    if (['colloquial', 'conversational', 'idiom', 'direct', 'elliptical', 'invitation'].includes(id)) {
       // These take the ordinary route, which prints the selected source
-      // passage. The drafted paraphrase has no channel.
-      expectPrintedPassage(result, entry);
+      // passage. The drafted paraphrase has no channel. The strict rules
+      // miss the last three, so there the final stage reads the page.
+      expectPrintedPassage(result, entry, id === 'direct' ? ['ARCANOS could not confirm that these passages hold every step.'] : []);
       expect(body.answer!.response).not.toContain(entry.draft);
     } else {
       // These valid forms are still conservatively withheld. They are misses in the report.
@@ -333,7 +335,7 @@ test.each(Object.entries(valid))('acceptance probe %s', async (id, entry) => {
 });
 
 test.each(Object.entries(unsupported))('withholds unsupported evidence %s', async (_id, entry) => {
-  const { body } = await exercise(entry);
+  const { body } = await exercise(entry, undefined, undefined, true);
   expect(body.state).not.toBe('answer_ready');
   expect(body.answer).toBeUndefined();
 });
@@ -366,7 +368,7 @@ test.each(Object.entries(challengeValid))('correct %s', async (id, entry) => {
 
 const { wrongPlace, ...withheldChallenges } = challengeUnsupported;
 test.each(Object.entries(withheldChallenges))('reject %s', async (_id, entry) => {
-  const { body } = await exercise(entry);
+  const { body } = await exercise(entry, undefined, undefined, true);
   expect(body.state).not.toBe('answer_ready');
   expect(body.answer).toBeUndefined();
 });

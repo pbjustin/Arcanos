@@ -147,7 +147,12 @@ describe('Tavily names pages, and only an acquired page can answer', () => {
   });
 
   it('asks in the second round only for the part that the first pages leave open', async () => {
-    tavily = query => ({ results: query.includes('gate') ? [result(gate, `${game} copper gate.`)] : [result(handle, `${game} brass handle.`)] });
+    open = 'brass handle';
+    tavily = query => {
+      if (query.includes('gate')) return { results: [result(gate, `${game} copper gate.`)] };
+      open = undefined;
+      return { results: [result(handle, `${game} brass handle.`)] };
+    };
     draft = 'Open the copper gate by turning the bronze wheel twice. Find the brass handle in the drowned chapel.';
     const { body } = await ask('How do I open the copper gate, and where do I find the brass handle?');
     expect(searches.map(search => search.query)).toEqual(['"Lantern Voyage" copper gate brass handle guide',
@@ -186,6 +191,22 @@ describe('Tavily names pages, and only an acquired page can answer', () => {
       const { body } = await ask(question);
       expect(body.reason).toBe('ACCEPTED_PARTIAL_EVIDENCE');
       expect(searchRecords().map((record: any) => record.outcome)).toEqual(['ok', 'failed']);
+    });
+
+    it('answers from it also when the allowance of the search is spent', async () => {
+      open = 'brass handle';
+      // Every search for the open part fails, and a failed search costs its request.
+      tavily = () => { if (searches.length > 2) throw new Error('search is down'); return { results: [result(gate, `${game} copper gate.`)] }; };
+      const answers = [], workflow = start();
+      // Other sentences with the same topic are the same search. They share its four requests.
+      for (const [index, wording] of [question, 'Tell me how I open the copper gate, and where I find the brass handle.', 'I want to open the copper gate. How do I do it, and where is the brass handle?'].entries())
+        answers.push((await ask(wording, { idempotencyKey: `tavily-shared-allowance-${index}` }, workflow)).body);
+      // Nothing is left for the last round, so only the cache is asked there.
+      expect(searchRecords().map((record: any) => [record.round, record.providerRequests, record.outcome]))
+        .toEqual([[1, 2, 'ok'], [2, 1, 'failed'], [1, 0, 'ok'], [2, 1, 'failed'], [1, 0, 'ok'], [2, 0, 'ok']]);
+      expect(searches).toHaveLength(4);
+      expect(answers.at(-1)).toMatchObject({ nextAction: 'search', reason: 'ACCEPTED_PARTIAL_EVIDENCE', discovery: { continuationRequired: true } });
+      expect(answers.at(-1)!.answer!.response).toMatch(/bronze wheel twice/u);
     });
 
     it('asks the frontend to search when the page states nothing, and does not read it again', async () => {

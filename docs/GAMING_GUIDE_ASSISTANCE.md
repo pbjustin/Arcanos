@@ -280,17 +280,15 @@ Live semantic accuracy requires separate validation.
 The strict coverage rules compare words. They can show that a passage fits a
 question. They cannot show that an accepted page lacks the answer, and the
 sentences that share the question's words are not always the ones that answer
-it. In hybrid v2 the strict rules therefore decide whether to search again.
-What an accepted page answers is decided by the final Trinity stage, which
-reads the page and returns a `gaming_reading_selection_v1` selection. Guide,
-build and meta questions are read:
+it. In hybrid v2 what an accepted page answers is therefore decided by the final
+Trinity stage, which reads the page and returns a `gaming_reading_selection_v1`
+selection. Guide, build and meta questions are read after every submission that
+brought an accepted page:
 
 - in place of the general claims catalog, when strict coverage is satisfied;
-- when coverage is still insufficient and no search round is left, instead of
-  stopping without an answer;
-- when ARCANOS has searched itself and its search names no further page. The host
-  is asked to search only if the pages state nothing;
-- at once, when the player named the guide and it was accepted;
+- where the strict rules see a gap. The parts that the reading leaves open are
+  [searched for next](GAMING_DISCOVERY_RECOVERY.md#an-answer-beside-the-next-search),
+  and its answer to the others stands beside that request;
 - when a single verified effect stands beside a sentence that corrects or
   limits it, or against another accepted page.
 

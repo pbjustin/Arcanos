@@ -194,7 +194,11 @@ the final selection reported a part of the question as not stated by the
 selected sources. In that last case the result also has `coverageSatisfied: false`,
 the unanswered parts in `missingCoverage`, `gapAssessmentStatus: assessed`, and the
 backend notice at the start of `qualification` and at the end of the answer.
-`nextAction` stays `answer`. Required claims and source bindings still gate delivery.
+Required claims and source bindings still gate delivery. While another gameplay round is
+allowed, such an answer comes with `state: discovery_required` and `nextAction: search`
+instead: search for `missingCoverage` only, or present the answer with its qualification
+if no other page is found. No page has to be submitted to end the workflow. See
+[an answer beside the next search](GAMING_DISCOVERY_RECOVERY.md#an-answer-beside-the-next-search).
 `temporarily_unavailable` with `INVALID_GENERATED_ANSWER` means the provider
 answered and the backend's answer check withheld the result. `GENERATION_UNAVAILABLE`
 and the timeout reasons mean generation itself did not complete. See

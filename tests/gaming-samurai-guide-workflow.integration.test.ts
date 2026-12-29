@@ -664,7 +664,13 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
       expect(publisherRequests).toEqual([{ path: '/elden-ring/early-samurai',
         host: 'guides.example.org', method: 'GET' }]);
       expect(mockHttp).toHaveBeenCalledTimes(1);
-      if (qualified) {
+      if (qualified && representation === 'dom') {
+        // The strict rules refuse the record. The final stage reads the page, and prints the record only with the limit beside it.
+        expect(final.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', answer: { provenance: 'arcanos-trinity' } });
+        expect(final.result.answer!.response).toContain('- ' + Object.entries(record).map(([key, value]) => `${key}: ${value}`).join('; ') + '; '
+          + qualifier.replace(/<[^>]*>/gu, '') + ' [1]');
+        expect(mockTrinity).toHaveBeenCalledTimes(1);
+      } else if (qualified) {
         expect(final.result.answer).toBeUndefined();
         expect(final.result.nextAction).not.toBe('answer');
         expect(mockTrinity).not.toHaveBeenCalled();
