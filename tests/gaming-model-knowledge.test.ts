@@ -8,10 +8,14 @@ describe('general game knowledge in a conversation', () => {
     ['a number word', 'It kills you in three hits.'],
     ['a change', 'The last update made it weaker.'],
     ['a rule without exception', 'You can always go back to the pistol.'],
-    ['a correction', 'No, the fiend dies when you do that.'],
-    // Not every invented statement about the player is found and withheld.
-    ['something about the player', 'You already have the lamp for the cellar.']
+    ['a correction', 'No, the fiend dies when you do that.']
   ])('carries the notice in the text with %s', (_name, answer) => {
+    expect(markGamingModelKnowledge(answer)).toBe(answer + '\n\nThis is general game knowledge. It was not checked against a source and may be outdated.');
+  });
+
+  it('says what ARCANOS does not know about the player where the text speaks of it', () => {
+    // Not every invented statement about the player is found and withheld.
+    const answer = 'You already have the lamp for the cellar.';
     expect(markGamingModelKnowledge(answer)).toBe(answer + '\n\n' + GAMING_MODEL_KNOWLEDGE_NOTICE);
   });
 

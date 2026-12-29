@@ -61,9 +61,9 @@ the player's spoiler and depth choices. A completed conversational answer
 carries `answer.grounding: model_knowledge`, an empty `answer.sources` and a
 fixed `qualification`: "This is general game knowledge. It was not checked
 against a source and may be outdated. ARCANOS knows about your progress and gear only
-what you wrote." The backend repeats it in the answer itself when the answer holds a
-number, reports a change, states a rule without exception, opens with a correction or
-says what the player has or did.
+what you wrote." The backend repeats the first two sentences in the answer itself when
+the answer holds a number, reports a change, states a rule without exception or opens
+with a correction, and all three when it says what the player has or did.
 
 What the player has done, owns or is can only come from the player: from the
 sentences of the message and from explicit context fields. A denial, a wish, a

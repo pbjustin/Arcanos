@@ -58,7 +58,8 @@ const { resetSafetyRuntimeStateForTests } = await import('../src/services/safety
 const contractVersion = 'gaming-hybrid-v2';
 const semanticVersion = 'gaming-semantic-v1';
 /** The mark of an answer without a source. It stands in the answer itself where the answer holds a number, a change or a correction. */
-const knowledgeNotice = 'This is general game knowledge. It was not checked against a source and may be outdated. ARCANOS knows about your progress and gear only what you wrote.';
+const uncheckedNotice = 'This is general game knowledge. It was not checked against a source and may be outdated.';
+const knowledgeNotice = uncheckedNotice + ' ARCANOS knows about your progress and gear only what you wrote.';
 const defaultQuestion = 'How do I avoid heavy rolling in Elden Ring?';
 const synthesizedEnvironment: Record<string, string> = {
   CHATGPT_GAMING_ENABLED: 'true', CHATGPT_GAMING_ISSUER: 'https://fixture-issuer.invalid/',
@@ -274,7 +275,7 @@ describe('authenticated Gaming conversation', () => {
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent).toMatchObject({ statusCode: 200, result: {
         frontendOutcome: 'answer_ready', workflowId: expect.any(String), revision: 0, qualification: knowledgeNotice,
-        answer: { grounding: 'model_knowledge', sources: [], response: answer + '\n\n' + knowledgeNotice }
+        answer: { grounding: 'model_knowledge', sources: [], response: answer + '\n\n' + uncheckedNotice }
       } });
       expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(result.structuredContent) }]);
       expect(run.retrieve).not.toHaveBeenCalled();
@@ -759,7 +760,7 @@ describe('authenticated Gaming conversation', () => {
     completeWith(answer);
     const result = await run.query({ question });
     expect(result.result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', qualification: knowledgeNotice,
-      answer: { response: /\btwo\b/u.test(answer) ? answer + '\n\n' + knowledgeNotice : answer } });
+      answer: { response: /\btwo\b/u.test(answer) ? answer + '\n\n' + uncheckedNotice : answer } });
     expect(result.result.clarification).toBeUndefined();
     expect(trinity).toHaveBeenCalledTimes(1);
   });
