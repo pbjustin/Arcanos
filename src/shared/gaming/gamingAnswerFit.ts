@@ -30,6 +30,7 @@ export interface GamingAskedPart {
   action?: string;
   /** What a sentence shows that answers "where", "when", "why" or "how fast". */
   answer?: RegExp;
+  materials?: boolean;
 }
 
 /** A passage with everything that says what it is about. */
@@ -69,10 +70,10 @@ const QUESTION_WORDS: ReadonlyArray<readonly [asks: RegExp, shows: RegExp]> = [
   [/\bwhere\b/iu, /\b(?:in|inside|into|at|on|under|below|beneath|above|over|near|by|beside|behind|between|from|through|around|across|along|outside|north|south|east|west|left|right)\b/iu],
   [/\bwhen\b|\bhours\b|\bwhat\s+(?:time|day)\b/iu, /\d|\b(?:when|after|before|until|during|once|while|if|every|daily|always|never|at|morning|noon|evening|night|midnight|dawn|dusk|tide|spring|summer|autumn|winter)\b/iu],
   [/\bwhy\b/iu, /\b(?:because|since|so|due|as|cause\p{L}*|reason|thanks)\b/iu],
-  [/\bhow\s+(?!(?:to|do|does|did|can|could|should|would|must|much|many|long|often|far|is|are|about|come)\b)\p{L}+\s+(?:is|are|was|were|do|does|can|will)\b/iu, new RegExp(NUMBER, 'iu')],
-  // "Which materials do I need?" is answered by "The raft is built from reeds and ropes."
-  [/\b(?:ingredient|material|component)s?\b|\bwhat\b[^,;?]*\bto\s+(?:build|make|craft|cook|brew|forge)\b/iu,
-    /\b(?:needs?|requires?|takes?|uses?|costs?|consists?|(?:made|built|crafted|cooked|brewed|forged)\s+(?:of|from|with|out))\b/iu]];
+  [/\bhow\s+(?!(?:to|do|does|did|can|could|should|would|must|much|many|long|often|far|is|are|about|come)\b)\p{L}+\s+(?:is|are|was|were|do|does|can|will)\b/iu, new RegExp(NUMBER, 'iu')]];
+/** "Which materials do I need?" can be answered without the word: "The raft is built from reeds and ropes." */
+const ASKS_MATERIALS = /\b(?:ingredient|material|component)s?\b|\bwhat\b[^,;?]*\bto\s+(?:build|make|craft|cook|brew|forge)\b/iu;
+const NAMES_MATERIALS = /\b(?:needs?|requires?|takes?|uses?|costs?|consists?|(?:made|built|crafted|cooked|brewed|forged)\s+(?:of|from|with|out))\b/iu;
 /** Verbs that say nothing of what is asked: "What goes into the stew?", "What do I need for the raft?" */
 const LIGHT = /^(?:go|goes|going|take|takes|need|needs|use|uses|happen|happens|make|makes|come|comes|work|works|good)$/u;
 /** "Before I make another trip, what goes into the gauge?" does not ask about the trip. */
@@ -133,7 +134,7 @@ export function readGamingAskedParts(parts: readonly string[], game: string): Ga
     const action = form ? undefined : ASKS_WAY.exec(text)?.[1].toLowerCase();
     const question = text.replace(LEADING_CLAUSE, '');
     const answer = form ? undefined : QUESTION_WORDS.find(([asks]) => asks.test(question))?.[1];
-    read.push({ names, things, asked: rest([...words(question).filter(word => !REQUEST.test(word) && !LIGHT.test(word)), ...gamingLexicalTokens(question).filter(word => POSITION.test(word))]), ...(form ? { form } : {}), ...(action ? { action } : {}), ...(answer ? { answer } : {}) });
+    read.push({ names, things, asked: rest([...words(question).filter(word => !REQUEST.test(word) && !LIGHT.test(word)), ...gamingLexicalTokens(question).filter(word => POSITION.test(word))]), ...(form ? { form } : {}), ...(action ? { action } : {}), ...(answer ? { answer } : {}), ...(ASKS_MATERIALS.test(question) ? { materials: true } : {}) });
   }
   return read;
 }
@@ -207,8 +208,8 @@ export function gamingPassagesThatAnswer<Passage>(parts: readonly GamingAskedPar
   const speaksOf = ({ names, things, answer }: GamingAskedPart, quote: string, { heading, title, text }: GamingPassageView) => {
     const all = (names.length ? names.map(words) : things).filter(name => name.length > 0);
     const refers = REFERS_BACK.test(quote);
-    // "The door opens at low tide." below its heading, or on a page of its own, says when. An instruction there can be for anything, and "Captain Orla rests at night." is about her.
-    const place = refers || answer && !gamingBeginsWithName(quote) ? heading || title : '';
+    // "The door opens at low tide." below its heading, or on a page of its own, says when, and so does "Captain Orla opens the door at dawn." An instruction there can be for anything, and "Captain Orla rests at night." is about her.
+    const place = refers || answer && (!gamingBeginsWithName(quote) || all.flat().some(word => holds(words(quote), word))) ? heading || title : '';
     return !all.length || all.some(name => holdsAll(words(place + ' ' + (refers ? text : quote)), name));
   };
   /** Whether another part got the same quotation. */
@@ -224,7 +225,7 @@ export function gamingPassagesThatAnswer<Passage>(parts: readonly GamingAskedPar
     const isMeant = (text: readonly string[]) => !asked.length || alone.some(name => holdsAll(text, name)) || asked.some(word => holds(text, word));
     const fits = (seen: GamingPassageView, quote: string) => gamingHoldsQuotation(seen, quote)
       && (!repeated(quote, index) || (part.form ? shows(quote) : part.answer ? part.answer.test(quote) && speaksOf(part, quote, seen)
-        : part.action !== undefined && gamingInstructs(quote) && speaksOf(part, quote, seen) || isMeant(gamingLexicalTokens(seen.heading + ' ' + seen.text))));
+        : (part.action !== undefined && gamingInstructs(quote) || part.materials && NAMES_MATERIALS.test(quote)) && speaksOf(part, quote, seen) || isMeant(gamingLexicalTokens(seen.heading + ' ' + seen.text))));
     return own.some(({ seen }) => shows(seen.text) && reading.quotes.some(quote => fits(seen, quote))) ? own.map(({ passage }) => passage) : [];
   });
 }
