@@ -89,10 +89,8 @@ A wrong statement without a verdict stands above the passage that refutes it, be
 
 **What this cannot do.** If a model recommends the wrong thing and quotes true sentences for it, the answer is published as ARCANOS's own judgement. In 10 of 30 such cases of the frozen set that happens. The facts that speak against it usually stand in the same answer, for example "Kindle cannot be used in the Arena" below a recommendation of Kindle for the Arena.
 
-Four limits from the second reviewer's cases stay:
+Two limits from the second reviewer's 22 cases stay:
 
-- A page titled "Arena Balance" still corrects a statement about the open world. A title counts as a condition only with a word such as "in", "PvP" or "beta".
-- So does a page that begins with "The numbers below hold without upgrades".
 - A statement that would read as an act of ARCANOS, such as "I save the tailor", is not compared. The answer says that other statements were not compared, and does not name them.
 - A recommendation that quotes only its own side is refused, also a right one. Letting it through made the careless model unsafe twice.
 
@@ -218,7 +216,7 @@ The reviewer then attacked the repairs with new cases, twice, and found six regr
 - "I eliminated the warden" was no victory, and the answer that repeated it was withheld.
 - "Elden Ring: how do I upgrade a weapon?" was not searched.
 
-The last round found nothing else that should hold back the publication. The three repairs after it are measured, but no reviewer has read them.
+The last round found nothing else that should hold back the publication. The four repairs after it are measured, but no reviewer has read them. The fourth closes the last known cases in which a review called a right statement wrong: a page titled "Arena Balance", and one that begins with "The numbers below hold without upgrades". A page that limits itself in other words can still do so.
 
 ## 12. The two failures in CI
 
