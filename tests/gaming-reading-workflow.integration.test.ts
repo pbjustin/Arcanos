@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { restateGamingEvidence } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 // A question that no strict rule can answer from the submitted page, read whole by the final stage.
@@ -38,6 +39,8 @@ let rows: Row[] = [];
 let choose: (row: Row) => boolean = () => false;
 /** Words of the question part that the simulated reader reports as not stated. */
 let open: string | undefined;
+/** What the reasoning stage wrote. Without it, it restates its evidence. */
+let said: string | undefined;
 const messageText = (payload: any): string => typeof payload.input === 'string' ? payload.input : payload.input.map((message: any) => typeof message.content === 'string'
   ? message.content : message.content.map((part: any) => part.text ?? '').join('')).join('\n');
 const after = (text: string, prefix: string) => JSON.parse(text.slice(text.indexOf(prefix) + prefix.length).split('\n')[0]);
@@ -45,7 +48,7 @@ const after = (text: string, prefix: string) => JSON.parse(text.slice(text.index
 const environment = { ARCANOS_GAMING_RAG_ENABLED: 'false', ARCANOS_GAMING_DISCOVERY_ENABLED: 'false', ARCANOS_GAMING_CURATED_SOURCES_JSON: '[]' };
 let saved: Record<string, string | undefined>;
 beforeEach(() => {
-  jest.clearAllMocks(); resetSafetyRuntimeStateForTests(); pages.clear(); prompts = []; rows = []; choose = () => false; open = undefined;
+  jest.clearAllMocks(); resetSafetyRuntimeStateForTests(); pages.clear(); prompts = []; rows = []; choose = () => false; open = undefined; said = undefined;
   saved = Object.fromEntries(Object.keys(environment).map(name => [name, process.env[name]]));
   Object.assign(process.env, environment);
   for (const log of [logger, aiLogger]) for (const level of ['info', 'warn', 'error', 'debug'] as const) jest.spyOn(log, level).mockImplementation(() => undefined);
@@ -60,7 +63,7 @@ beforeEach(() => {
     prompts.push(input);
     let output = 'Use the acquired passages.';
     if (format.startsWith('trinity_structured_reasoning')) output = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
-      chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer from the pages'], blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: 'See the pages.' });
+      chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer from the pages'], blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: said ?? restateGamingEvidence(payload) });
     else if (format === 'gaming_intake_card_v1') output = JSON.stringify({ task_card: output });
     else if (format === 'gaming_reading_selection_v1') {
       rows = after(input, '\nAccepted passages:\n');
@@ -99,6 +102,20 @@ describe('a page that the final stage reads whole', () => {
     expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE' });
     expect(result.answer!.response).toBe('In the harbor:\n- Item: Tide Flask; Pearls: 9\n- Item: Ember Ring; Pearls: 40\n'
       + 'On the northern isle:\n- Item: Tide Flask; Pearls: 14\n- Item: Ember Ring; Pearls: 55\nOutside the guild every price doubles. [1]');
+  });
+
+  it('is no answer where it only names the asked thing, although both stages take it for one', async () => {
+    const result = await ask('How do I do a mirror parry?', { 'Quiet Cloister': '<p>A monk in the second hall of the Quiet Cloister talks about the mirror parry. The hall is guarded by two acolytes.</p>' }, text => text.includes('mirror parry'));
+    expect(result.answer).toBeUndefined();
+    expect(result).toMatchObject({ reason: 'QUESTION_COVERAGE_INSUFFICIENT', coverageSatisfied: false, missingCoverage: ['How do I do a mirror parry'] });
+  });
+
+  it('keeps the part that it answers and names the other one, instead of excusing unrelated text', async () => {
+    // The final stage chooses the same passage for both parts. The reasoning stage found nothing for the second one.
+    said = 'Part 1: It restores 40 health. [1]\nPart 2: not stated';
+    const result = await ask('What does the Tide Flask do, and what is the Tide Flask made from?', { 'Tide Flask': '<h2>Effect</h2><p>The Tide Flask restores 40 health.</p>' }, text => text.includes('40 health'));
+    expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false, missingCoverage: ['what is the Tide Flask made from'] });
+    expect(result.answer!.response).toBe('Effect: The Tide Flask restores 40 health. [1]\n\nThis answer does not cover this part of your question: what is the Tide Flask made from.');
   });
 
   it('says that a part of the page was not considered where its last table has no column names', async () => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { checkPrintedGamingPassages, forgeGamingSelection, isGamingPassageSelection, readOfferedGamingPassages, selectOfferedGamingPassages,
+import { restateGamingEvidence, checkPrintedGamingPassages, forgeGamingSelection, isGamingPassageSelection, readOfferedGamingPassages, selectOfferedGamingPassages,
   type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 
 // Unseen synthetic examples, including invented titles. These are not claims
@@ -244,7 +244,9 @@ async function exercise(entry: Guide, nominate: Nominate = claims => ({ claims }
       stages.push('reasoning');
       output = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
         chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['Use only the guide'],
-        blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: entry.draft });
+        blocked_subtasks: [], user_visible_caveats: [], claim_tags: [],
+        // The draft paraphrases the page on purpose. A stand-in for reasoning also names what it read.
+        final_answer: entry.draft + '\n' + restateGamingEvidence(payload) });
     } else if (format?.name === 'gaming_gameplay_selection_v1') {
       stages.push('selection');
       output = JSON.stringify(nominate(format.schema.properties.claims.items.enum));

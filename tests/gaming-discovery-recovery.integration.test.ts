@@ -5,7 +5,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Readable } from 'node:stream';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { createGamingAcquisitionStages } from './testUtils/gamingAcquisitionStages.js';
-import { answerGamingPartsPartly, checkPrintedGamingPassages, GAMING_PARTLY_READ_NOTICES, forgeGamingSelection, readOfferedGamingParts, readOfferedGamingPassages,
+import { agreeGamingAnalysis, answerGamingPartsPartly, checkPrintedGamingPassages, GAMING_PARTLY_READ_NOTICES, forgeGamingSelection, readOfferedGamingParts, readOfferedGamingPassages,
   selectDraftedGamingPassages, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import { resolveGamingFreshnessDisposition } from '../src/shared/gaming/gamingFreshnessDisposition.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
@@ -40,7 +40,7 @@ function generated(providerRequest: any, draft: string) {
     offeredPassages = readOfferedGamingPassages(sourceCatalog);
     passageSelection = selectDraftedGamingPassages(offeredPassages, draft.replace(/\[Source (\d+)\]/gu, '[$1]'), undefined, readOfferedGamingParts(sourceCatalog));
     if (answersInPart) passageSelection = answerGamingPartsPartly(passageSelection);
-    result = render(passageSelection);
+    result = render(passageSelection, agreeGamingAnalysis(sourceCatalog, passageSelection));
   }
   return { result, gamingPresentationPolicy: runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
 }
