@@ -352,6 +352,10 @@ describe('what an answer says about itself', () => {
     const grace = { title: 'Rest', html: '<h1>Rest</h1><p>Sites of Grace restore your health.</p>' };
     const { id, render } = select('How do Sites of Grace and Golden Seeds work?', [grace]);
     expect(render({ part_1: part(id('restore')) })).toContain('No quoted passage names Golden Seeds.');
+    // One of them can be named by the passage and the title of its page together.
+    const pilot = { title: 'Pilot builds', html: '<h1>Pilot builds</h1><p>The Ricochet build deals little damage to one armored target.</p>' };
+    const builds = select('Is the Lance or the Ricochet Pilot better against one armored target?', [pilot]);
+    expect(builds.render({ part_1: part(builds.id('Ricochet')) })).toContain('No quoted passage names Lance.');
   });
 
   it('does not present a passage as the answer that states something else', () => {

@@ -399,7 +399,7 @@ describe('the words of the player', () => {
       const { id, render } = select('Which shield should I take?', [SHIELDS], { role: 'front line', contextOrigins: { role: origin } });
       return render([advise({ premises: [id(tower)], player: 'front line', reason: 'It blocks two hits.' })]);
     };
-    expect(field('explicit')).toContain('It is meant for what you said: “front line”.');
+    expect(field('explicit')).toContain('You said “front line”.');
     // What only the frontend reads into the request is not what the player said.
     expect(field('tentative')).toContain('because it would rest on something that you did not say.');
   });

@@ -194,7 +194,7 @@ export function printGamingRecommendation<Passage>({ stance, choice, over, playe
   const rests = show(premises);
   const drawbacks = against.length ? show(against) : undefined;
   return [STANCES[stance] + choice + (over ? ' over ' + over : ''),
-    [player && aim !== 'none' ? 'You said “' + player + '”, so ' + AIMS[aim] + ' counts most here.' : player ? 'It is meant for what you said: “' + player + '”.' : aim !== 'none' ? 'ARCANOS puts ' + AIMS[aim] + ' first here.' : '',
+    [player && aim !== 'none' ? 'You said “' + player + '”, so ' + AIMS[aim] + ' counts most here.' : player ? 'You said “' + player + '”.' : aim !== 'none' ? 'ARCANOS puts ' + AIMS[aim] + ' first here.' : '',
       reason && (/[.!?]$/u.test(reason) ? reason : reason + '.'), deciding.length ? 'What decides it: ' + deciding.map(({ option, text }) => '“' + text + '”' + (gamingNamesThing(text, option) ? '' : ' (' + option + ')')).join(' and ') + '.' : '', "This is ARCANOS's own judgement, not a statement of a source.",
       contested ? 'Accepted passages disagree about a part of what it rests on.' : '', dated ? 'A part of what it rests on is old, and ARCANOS could not establish that it still applies.' : '',
       !rests.printed.length ? 'It rests on the passages above.' : rests.repeated.length ? 'It rests on the passages above and on this:' : 'It rests on this:'].filter(Boolean).join(' '),

@@ -393,8 +393,9 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       // Each of several things named side by side needs a passage of its own.
       const unnamed = answers.flatMap((items, index) => {
         const side = gamingNamesSideBySide(parts[index], input.game);
-        const open = side.filter(name => !items.some(item => names(about(item), name)
-          || names(titleOf(item), name) && !side.every(other => names(titleOf(item), other))));
+        // "The Ricochet build" on a page about the Drifter is the Ricochet Drifter. A title that names all of them tells none apart.
+        const open = side.filter(name => !items.some(item => names(about(item) + ' ' + titleOf(item), name)
+          && (gamingSourceTopicTerms(name).some(word => holds(about(item), word)) || !side.every(other => names(titleOf(item), other)))));
         return items.length && open.length < side.length ? open : [];
       });
       const chosen = [...new Set([...answers.flat(), ...advice.accepted.flatMap(({ premises, against }) => [...premises, ...against])])];
