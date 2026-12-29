@@ -341,28 +341,33 @@ report can only reduce or qualify what is delivered.
 #### Whether a passage answers the question
 
 A right citation and the right game do not make a passage an answer. A page can
-speak about the asked thing and say nothing about what was asked of it. Two
-stages therefore read the evidence. The reasoning stage first writes for each
-part of the question what the passages state for it, or that they do not state
-it. The final stage then chooses passages. A part counts as answered only if one
-of its chosen passages
+speak about the asked thing and say nothing about what was asked of it. No rule
+about words can settle that, so two stages have to agree on it.
 
-- is about the asked thing. It names it, or it names nothing else and stands on a
-  page about it. A passage that begins with another name, such as the Classic
-  Trial for a question about the Expert Trial, never counts;
-- has the form of an answer: a number for "how much", an instruction for "how do
-  I", a place for "where";
-- is restated by the analysis of that part, or holds the words that were asked
-  for. The goals of the frontend help to recognise a wording. They support nothing.
+The reasoning stage reads the accepted pages first. Its strict reply schema has a
+field for each part of the question (`question_parts`). It holds the exact words
+of the pages that state the answer, and then a verdict: `fully`, `partly` or
+`not_stated`. The final stage chooses passages afterwards. A part counts as
+answered only if
 
-A sentence that the analysis repeats for several parts counts only for the one it
-fits best. The opening time of a door says nothing about its price.
+- the verdict is not `not_stated`, and a chosen passage holds one of the
+  quotations. A copy can lose a mark or a small word, but no name and no number;
+- that passage is about the asked thing. It names it, or it stands on a page
+  about it and names no sibling. The price of the Reed Boat is no price of the
+  Stone Boat, whatever page it stands on;
+- an asked amount or duration is in it. For "how do I perform a guard counter",
+  it has to tell the player something or to hold the asked action.
+
+Where the reasoning stage quotes the same words for several parts, they have to
+hold the asked amount, or their passage a word of what is asked of the thing. The
+opening time of a door says nothing about who built it. The more careful stage
+counts: a part that either of them calls partly answered stays open.
 
 Otherwise the passages are not shown for that part. It is named as not covered,
 like a part that the reply itself reports as not stated, and the workflow can ask
-for more pages. Nothing unrelated is delivered with a warning. The check compares
-words and forms. If both stages misread a passage in the same way, it cannot
-notice that.
+for more pages. Nothing unrelated is delivered with a warning. If both stages take
+the same wrong sentence for the answer, the server cannot notice it. Only a run
+with real models can show how often that happens.
 
 
 Every passage that can be chosen has exactly one row in the catalog. A reply can

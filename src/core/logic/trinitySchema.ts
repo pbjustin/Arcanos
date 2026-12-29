@@ -17,7 +17,15 @@ export interface TrinityStructuredReasoningClaimTag {
   verification_status: TrinityVerificationStatus;
 }
 
+/** What the reasoning stage read for one part of a question: the exact words of the evidence that answer it, and how far they do. */
+export interface TrinityPartReading {
+  quotes: string[];
+  answered: 'fully' | 'partly' | 'not_stated';
+}
+
 export interface TrinityCompactStructuredReasoning {
+  /** Present only where the request asked for it. */
+  question_parts?: Record<string, TrinityPartReading>;
   response_mode: TrinityResponseMode;
   achievable_subtasks: string[];
   blocked_subtasks: string[];
@@ -83,6 +91,23 @@ const COMPACT_REASONING_PROPERTIES = {
   final_answer: {
     type: 'string',
     minLength: 1
+  }
+} as const;
+
+const PART_READING_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  // The quotes come first, so that the verdict rests on them.
+  required: ['quotes', 'answered'],
+  properties: {
+    quotes: {
+      type: 'array',
+      items: { type: 'string', minLength: 1 }
+    },
+    answered: {
+      type: 'string',
+      enum: ['fully', 'partly', 'not_stated']
+    }
   }
 } as const;
 
@@ -152,3 +177,24 @@ export const TRINITY_STRUCTURED_REASONING_SCHEMA = {
     }
   }
 } as const;
+
+/** Ask for a reading of each part of the question before anything else is written. */
+export function withTrinityPartReadings<Schema extends { schema: { required: readonly string[]; properties: object } }>(format: Schema, parts: number) {
+  const keys = Array.from({ length: parts }, (_, index) => `part_${index + 1}`);
+  return {
+    ...format,
+    schema: {
+      ...format.schema,
+      required: ['question_parts', ...format.schema.required],
+      properties: {
+        question_parts: {
+          type: 'object',
+          additionalProperties: false,
+          required: keys,
+          properties: Object.fromEntries(keys.map(key => [key, PART_READING_SCHEMA]))
+        },
+        ...format.schema.properties
+      }
+    }
+  };
+}

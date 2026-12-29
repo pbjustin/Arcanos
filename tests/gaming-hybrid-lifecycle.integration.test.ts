@@ -1353,11 +1353,17 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(mockTrinity).not.toHaveBeenCalled();
   });
 
+  // Every step of the next two tests parses the whole page again. It is just longer than a live reading, which ends after
+  // 100,000 characters. They check what is kept, not how long it takes. With coverage one of them needs 2.2 s on a free
+  // CPU, 4.6 s on half of one and 8.3 s on a third, so the default limit of 5 s would only measure the machine.
+  const longProse = 'Village traders exchange copper coins for canvas and wood. '.repeat(1_750);
+  const longPageLimit = 15_000;
+
   it('retains late rows beyond the diagnostic preview, hashes substantive changes and preserves last-good records on approval failure', lifecycle.track(async () => {
     // This exercises content preservation, not elapsed acquisition time. Keep
     // CPU scheduling from spending the mocked source's extraction deadline.
     setClock('2026-01-01T00:00:00Z');
-    const prefix = `<article>${'Village traders exchange copper coins for canvas and wood. '.repeat(2_400)}</article>`;
+    const prefix = `<article>${longProse}</article>`;
     useSparseTable(undefined, prefix);
     const first = await evaluate({ prompt: locationQuestion });
     expect(first.accepted).toHaveLength(1);
@@ -1377,10 +1383,12 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect((await complete(((await store(changed.accepted, 'structured-refresh-3')).payload as any).ingestionId)).sources[0].status).toBe('updated');
     expect(database.records.some(record => record.status === 'active' && record.search_text.includes('PML 8'))).toBe(true);
     expect(database.records.some(record => record.status === 'active' && record.search_text.includes('PML 7'))).toBe(false);
-  }));
+  }), longPageLimit);
 
   it('selects late content beyond 100K, hashes the full artifact, and rejects changed late content before storage', lifecycle.track(async () => {
-    documentText = `${'Village traders exchange copper coins for canvas and wood. '.repeat(2_400)}\n\n${PASSAGE}`;
+    // As above: a busy machine must not spend the extraction deadline of the source.
+    setClock('2026-01-01T00:00:00Z');
+    documentText = `${longProse}\n\n${PASSAGE}`;
     expect(documentText.indexOf(PASSAGE)).toBeGreaterThan(100_000);
     const first = await evaluate();
     expect(first.knowledge.context).toContain('silver telescope');
@@ -1400,7 +1408,7 @@ describe('Gaming hybrid durable lifecycle', () => {
     const newRefresh = await store(third.accepted, 'new-logical-refresh-3');
     expect((await complete((newRefresh.payload as { ingestionId: string }).ingestionId)).sources[0].status).toBe('updated');
     expect(database.revisions).toHaveLength(2);
-  }));
+  }), longPageLimit);
 
   it('drains the whole prior scenario before resetting fixtures for current-index ingestion', async () => {
     let releaseWorker!: () => void;

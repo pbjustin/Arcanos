@@ -11,7 +11,8 @@ import type {
 import type { PreviewAskChaosHook } from '@shared/ask/previewChaos.js';
 import {
   TRINITY_COMPACT_STRUCTURED_REASONING_SCHEMA,
-  TRINITY_STRUCTURED_REASONING_SCHEMA
+  TRINITY_STRUCTURED_REASONING_SCHEMA,
+  withTrinityPartReadings
 } from '@core/logic/trinitySchema.js';
 import { runStructuredReasoning as runStructuredReasoningGeneric } from '@arcanos/openai/structuredReasoning';
 import type {
@@ -89,8 +90,17 @@ function isStructuredReasoningPayload(value: unknown): value is TrinityStructure
   );
 }
 
+/** Whether a reply reads every part of the question that it was asked for. */
+function holdsPartReadings(value: unknown, parts: number): boolean {
+  const readings = (value as { question_parts?: Record<string, { quotes?: unknown; answered?: unknown } | undefined> }).question_parts;
+  return Array.from({ length: parts }, (_, index) => readings?.[`part_${index + 1}`]).every(reading => Array.isArray(reading?.quotes)
+    && reading.quotes.every(quote => typeof quote === 'string') && ['fully', 'partly', 'not_stated'].includes(String(reading.answered)));
+}
+
 export interface StructuredReasoningSchemaOptions {
   schemaVariant?: 'compact' | 'full';
+  /** How many parts of the question the reply has to read one by one. */
+  questionParts?: number;
   store?: false;
   previewChaosHook?: PreviewAskChaosHook;
   reasoningEffort?: StructuredReasoningEffort;
@@ -183,6 +193,9 @@ export async function runStructuredReasoning(
 ): Promise<TrinityResolvedStructuredReasoning> {
   model = getTrinityReasoningModel(model);
   const schemaVariant = options.schemaVariant ?? 'full';
+  const questionParts = options.questionParts ?? 0;
+  const format = schemaVariant === 'compact' ? TRINITY_COMPACT_STRUCTURED_REASONING_SCHEMA : TRINITY_STRUCTURED_REASONING_SCHEMA;
+  const isPayload = schemaVariant === 'compact' ? isCompactStructuredReasoningPayload : isStructuredReasoningPayload;
   const activePreviewChaosHook = activatePreviewChaosHook(options.previewChaosHook);
   const capabilities = resolveOpenAIModelCapabilities(model);
   const isGpt62Sol = capabilities.family === 'gpt-6.2-sol';
@@ -233,11 +246,9 @@ export async function runStructuredReasoning(
     budget,
     schema: {
       type: 'json_schema',
-      ...(schemaVariant === 'compact'
-        ? TRINITY_COMPACT_STRUCTURED_REASONING_SCHEMA
-        : TRINITY_STRUCTURED_REASONING_SCHEMA)
+      ...(questionParts ? withTrinityPartReadings(format, questionParts) : format)
     } as any,
-    validate: schemaVariant === 'compact' ? isCompactStructuredReasoningPayload : isStructuredReasoningPayload,
+    validate: (value: unknown): value is TrinityResolvedStructuredReasoning => isPayload(value) && holdsPartReadings(value, questionParts),
     validateResponse: () => { if (identityError !== undefined) throw identityError; },
     extractRefusal: extractRefusalReason as any,
     ...(reasoningEffort ? { reasoningEffort } : {}),
