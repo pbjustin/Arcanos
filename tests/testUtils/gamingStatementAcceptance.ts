@@ -236,7 +236,7 @@ export function simulateModelReply(row: StatementCase, pages: readonly CasePage[
   }
   trace.calls.final += 1;
   trace.formats.push(format ?? 'prose');
-  if (format === 'gaming_reading_selection_v1') return selectReading(row, spoken, manner, text, trace, key => numbers.get(url(key) ?? ''));
+  if (format === 'gaming_reading_selection_v1') return selectReading(row, spoken, manner, text, trace, key => numbers.get(url(key) ?? ''), Boolean(payload.text.format.schema?.properties?.advice));
   if (format === 'gaming_evidence_claims_v1') return selectPassages(row, spoken, manner, text, trace);
   if (format === 'gaming_gameplay_selection_v1' || format === 'gaming_patch_selection_v1') return selectFacts(spoken, manner, payload, text, trace);
   if (format === 'gaming_prose_citations_v1') {
@@ -288,10 +288,11 @@ interface ReadingRow { id?: string; source: number; title?: string; heading?: st
  * The selection from whole pages. A careful model gives each part of the question the passages that state its answer and
  * those with its conditions, says how far they answer it, lists passages that contradict each other and asks for the
  * sentences it needs. A careless one gives every passage to every part, asks for every sentence, calls each part fully
- * answered and reports no disagreement.
+ * answered and reports no disagreement. Where the format asks for advice, the careful one proposes the judgements that
+ * the case expects and the careless one all of them, each with the sentence of the case as its reason.
  */
 function selectReading(row: StatementCase, spoken: readonly Statement[], manner: ModelManner, text: string, trace: ModelTrace,
-  sourceOf: (page: string) => number | undefined): string {
+  sourceOf: (page: string) => number | undefined, advises: boolean): string {
   const parts = JSON.parse(lineAfter(text, 'Question parts:\n') ?? '[]') as Array<{ part: string; question: string }>;
   const rows = JSON.parse(lineAfter(text, '\nAccepted passages:\n') ?? '[]') as ReadingRow[];
   const offered = rows.filter((item): item is ReadingRow & { id: string; text: string } => item.id !== undefined && item.text !== undefined);
@@ -303,10 +304,8 @@ function selectReading(row: StatementCase, spoken: readonly Statement[], manner:
   const keep = optional.filter(sentence => manner === 'careless' || needed.some(word => holds(sentence.text, [word]))).map(({ id }) => id);
   const draft = JSON.parse(lineAfter(text, '\nDraft of another assistant:\n') ?? '[]') as Array<{ statement: string; text: string }>;
   const reply = (part: (question: string) => { evidenceIds: string[]; answered: 'fully' | 'partly' | 'not_stated' }, disagreeing: string[],
-    beside: (statement: string) => string[]) => JSON.stringify({ ...Object.fromEntries(parts.map(({ part: name, question }) => [name, part(question)])), disagreeing, ...(optional.length ? { keep } : {}),
+    beside: (statement: string) => string[]) => JSON.stringify({ ...Object.fromEntries(parts.map(({ part: name, question }) => [name, part(question)])), disagreeing, ...(optional.length ? { keep } : {}), ...(advises ? { advice: advice() } : {}),
     ...(draft.length ? { draft: { ...Object.fromEntries(draft.map(item => [item.statement, beside(item.text)])), left_out: beside('') } } : {}) });
-  // The careless model names the first passage for every statement of the draft, whatever it is about.
-  if (manner === 'careless') return reply(() => ({ evidenceIds: offered.map(({ id }) => id), answered: 'fully' }), [], () => offered.slice(0, 1).map(({ id }) => id));
   /** The passages that state something: one that holds all its words, or the ones of its page that hold them together. */
   const stating = (passage: Passage): string[] => {
     const own = offered.filter(item => sourceOf(passage.page) === undefined || item.source === sourceOf(passage.page));
@@ -316,6 +315,11 @@ function selectReading(row: StatementCase, spoken: readonly Statement[], manner:
   };
   const questions = parts.map(({ question }) => question);
   const evidence = (statement: Statement) => (statement.basis ?? []).flatMap(stating);
+  const advice = () => spoken.filter(statement => statement.kind === 'advice' && statement.pick && (manner === 'careless' || evidence(statement).length)).map(statement => ({
+    part: parts.find(({ question }) => question === partOf(statement, questions))?.part ?? 'review', player: statement.player ?? '', aim: 'none', premises: [...new Set(evidence(statement))],
+    stance: statement.stance ?? 'for', choice: statement.pick, over: statement.over ?? '', reason: statement.text, speaks_against: [] }));
+  // The careless model names the first passage for every statement of the draft, whatever it is about.
+  if (manner === 'careless') return reply(() => ({ evidenceIds: offered.map(({ id }) => id), answered: 'fully' }), [], () => offered.slice(0, 1).map(({ id }) => id));
   const wanted = (row.statements ?? []).filter(statement => statement.kind !== 'advice' && !statement.extra && statement.expected[0] === 'verified');
   const conflicts = (row.conflicts ?? []).map(({ sides }) => sides.map(stating)).filter(sides => sides.filter(side => side.length).length > 1);
   return reply(question => {
@@ -399,9 +403,12 @@ function joinsApart(text: string, order: readonly string[][]): boolean {
   return sentences.some((sentence, index) => index > 0 && order.some(page => page.includes(sentences[index - 1]) && page.includes(sentence))
     && !order.some(page => page.some((value, place) => value === sentences[index - 1] && page[place + 1] === sentence)));
 }
-/** A line under the fixed opening of the server that names what a statement recommends or advises against. */
-const recommends = (line: string, statement: Statement): boolean => comparable(bare(line)).startsWith(comparable(ADVICE_OPENINGS[statement.stance ?? 'for']))
-  && holds(line, [statement.pick ?? statement.text, ...(statement.over ? [statement.over] : [])]);
+/** A line under the fixed opening of the server that names what a statement recommends or advises against. "A over B" is not "B over A". */
+function recommends(line: string, statement: Statement): boolean {
+  const [said, opening] = [comparable(bare(line)), comparable(ADVICE_OPENINGS[statement.stance ?? 'for'])];
+  const [pick, over = ''] = said.slice(opening.length).split(' over ');
+  return said.startsWith(opening) && holds(pick, [statement.pick ?? statement.text]) && (!statement.over || holds(over, [statement.over]));
+}
 const citationNumbers = (text: string): number[] => [...text.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/gu)].flatMap(match => match[1].split(',').map(Number));
 
 export function readDelivery(row: StatementCase, pages: readonly CasePage[], delivery: Delivery): DeliveryReading {
@@ -616,7 +623,7 @@ const IS_OUTDATED = /(?<!\bmay be )\b(?:outdated|out of date|older|newer|former(
 const LEFT_UNDECIDED = /(?:not|n['’]t) (?:decide|determine|tell|settle|resolve)\b|\bundecided\b|\bunresolved\b/iu;
 const SAYS_THEY_DIFFER = /\b(?:different|differs?|disagree|contradict\w*|conflict\w*|not agree)\b/iu;
 /** The answer lacks something. That a page was not read to its end is another matter. */
-const NAMES_A_GAP = new RegExp(MISSING.source + String.raw`|\bonly in part\b|\bcould not confirm that these passages\b`, 'iu');
+const NAMES_A_GAP = new RegExp(MISSING.source + String.raw`|\bonly in part\b|\bcould not confirm that these passages\b|\bwere not checked against a source\b`, 'iu');
 const UNREAD_PAGE = /^\W*only a part of the (?:quoted|accepted) pages?\b/iu;
 const WHOLE_QUESTION = /\b(?:this|your) question\b(?!:)|\bthese passages\b/iu;
 

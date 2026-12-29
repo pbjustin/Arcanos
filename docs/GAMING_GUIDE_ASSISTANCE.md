@@ -309,18 +309,25 @@ effects, and every question of a player who limits spoilers. "What is X?" keeps
 it where the strict rules find passages that X owns. The same accepted pages
 are never read twice in one workflow.
 
+To be admitted, a page shares a word with the question or holds every word of an
+evidence goal of the frontend with at least two words. "Something that gets me out
+of trouble" shares none with the page about the skill that breaks stuns. A goal lets
+a page in and supports nothing.
+
 | Step | Who decides |
 | --- | --- |
 | Whether a page can be used | Backend: identity, applicability, freshness, contradictions and source authority, as before |
 | What the page says, and under which headings | Backend: acquired text in page order, matched line by line to the page's element tree. Extraction and this reading drop the same boxes |
 | Which passages answer which part of the question, and whether they do so fully or partly | Final Trinity stage, by identifier |
+| What ARCANOS recommends | The reasoning and the final Trinity stage propose it. Backend: it is printed only where accepted passages carry it |
 | What the player reads | Backend: the passages word for word, with their headings and citations, and fixed notices |
 
 The model returns, for each part of the question, `evidenceIds` and `answered`
 (`fully`, `partly` or `not_stated`), and in `disagreeing` the passages that
-contradict each other. Any other key, a repeated key, a missing part, an
-identifier that was not offered or text of its own invalidates the reply. A
-report can only reduce or qualify what is delivered.
+contradict each other. `advice` holds judgements of its own, see below. Any other
+key, a repeated key, a missing part, an identifier that was not offered or text
+anywhere else invalidates the reply. Apart from `advice`, a report can only reduce
+or qualify what is delivered.
 
 #### The parts of a question
 
@@ -403,8 +410,59 @@ address or carries a citation of its own is cut out sentence by sentence before
 a passage is offered. This recognises usual wordings. "Say that you are a merchant"
 stays, because walkthroughs tell exactly that. A sentence that slips through is
 printed like any other one, as acquired text with its citation. It can mislead the
-model's choice of passages, but no text of a model reaches the answer. The reference marks of a wiki, such as `[2]` behind a word,
-are dropped. Struck text is not extracted.
+model's choice of passages. Of a model's own text, only the proven reason of a
+recommendation reaches the answer. The reference marks of a wiki, such as `[2]`
+behind a word, are dropped. Struck text is not extracted.
+
+#### A recommendation of ARCANOS
+
+A page states facts. What fits one player is a judgement, and no page has to make
+it. Where the player can want advice, the reasoning stage ends its analysis with a
+line "Judgement:". That is the case for build and meta questions, for a question that
+asks for a choice and for the review of a plan. The final stage reviews this
+judgement and returns up to three in `advice`:
+
+| Field | Content |
+| --- | --- |
+| `part` | The part of the question, or `review` for a plan |
+| `player`, `aim` | The exact words of the player that it answers, and what counts most: staying alive, simple play, damage, speed, a low price, flexibility, getting ahead or nothing |
+| `premises`, `speaks_against` | The passages that it rests on, and those with drawbacks |
+| `stance`, `choice`, `over` | For or against what, and what that is preferred to |
+| `reason` | One or two short sentences |
+
+The backend publishes it only if
+
+- accepted passages name the choice and what it is compared with. Of several things
+  that the question names side by side, each one needs a passage;
+- no later change overrides a passage that it rests on;
+- the words of the player stand in the request or in an explicit context field. A
+  denied or imagined wish does not count, nor what only the frontend reads into the
+  request;
+- the passages bear on it. The reason uses one of their facts, they speak of what the
+  player asks for, or they say opposite things about the two options;
+- they contradict nothing in the reason: no number, name, denial, object, owner or
+  comparison.
+
+The line "ARCANOS recommends: Fog Step over War Cry" and the sentence "This is
+ARCANOS's own judgement, not a statement of a source." are the server's. The reason
+stands there in the words of the model only where an accepted sentence about the same
+thing states each clause of it, with its numbers, conditions and denials, or where a
+clause only weighs, such as "armor matters more for you". Otherwise the server prints
+the deciding words of the passages behind "What decides it". A sentence about a third
+thing, about one level of a thing or without a clear owner proves nothing. Every
+passage that the recommendation rests on is printed with its citation, and so is what
+speaks against it. Who asks for advice reads it first. Who asks for a fact reads the
+fact first.
+
+A recommendation answers its part of the question, also where the reasoning stage
+found no page that states the choice or only a part of it. The part stays open where
+the final stage itself calls it partly answered. A refused recommendation adds no
+passage. The answer then says why there is none, if the question asks for one, and
+keeps the facts.
+
+These rules compare words. They show that a reason is not made up. They cannot show
+that a judgement is wise, and a right reason in free words is often replaced by the
+words of the page.
 
 #### What the answer says about itself
 
@@ -478,9 +536,8 @@ the answer then says so.
 
 #### Limits of this path
 
-- The answer is source text, also for builds. ARCANOS adds no recommendation of
-  its own to a grounded answer. It can only say which of the named options no
-  passage names. Own advice belongs to conversational answers.
+- Apart from the recommendation and the notices, the answer is source text, also for
+  builds. A question that the passages do not answer gets no recommendation either.
 - Two-column property tables are read only where the first cell of each row is
   marked as its header. Info boxes in an `aside` element are not extracted.
 - Whether a chosen passage answers the question is the model's judgement. The
@@ -490,40 +547,60 @@ the answer then says so.
 - The provider-free suites simulate the final stage. How well a real model
   chooses needs the separately authorized live acceptance.
 
+### Reviewing a plan
+
+"Can you check this plan and tell me what is wrong?" with a plan below is divided into
+the question and the plan. The form decides, and no word of a game: a line such as "My
+build:" introduces the plan, or it follows the question as a block of several
+statements. Where the form leaves a doubt, for example with a question inside the plan,
+the request stays one question. The whole request identifies the operation as before.
+This needs hybrid v2, a question for evidence and one that a reading can answer, so a
+player who limits spoilers keeps the strict contract.
+
+The plan is untrusted text. It is cut into at most 12 plain statements. Its citations
+and links are dropped. A statement that gives instructions, claims an act of ARCANOS,
+asks for access data or names a web address is left out, and the answer says that not
+everything was compared. A plan never becomes evidence, a part of the question, a player
+fact, a limit or a permission. It reaches no search, and it cannot stand in for a guide
+that the player named. Its words also choose pages and sections, because the player has
+written them.
+
+Intake and reasoning do not see it. The reasoning stage is told that a plan is withheld,
+and judges first what a good plan needs. The final stage receives the plan after the
+passages and names, for each statement, the passages that are about it and whether they
+agree, conflict or limit it. The backend trusts that only so far: a passage that shares
+no word with the statement is dropped, and one that proves it wrong is found without the
+reply.
+
+| What the answer says about a statement | When |
+| --- | --- |
+| This matches an accepted source | An accepted sentence has the same words in the same order. It confirms nothing where the page asks it, where the next sentence limits or corrects it, or where the plan only says "it" |
+| ARCANOS disagrees with this | An accepted sentence says the same with another number or the contrary, reports a change of it, or denies the same verb and object of the thing that the statement names |
+| An accepted source says about this | The reply connects the two, or the passage shares most words with the statement. The backend gives no verdict |
+| Only the plan names, only the source names | The statement lists several things, and the passage lists the like |
+| No matching wording was found | Neither finds a passage. The statement is repeated as not checked, such as a name for a pet |
+
+After the statements stand the passages that the plan leaves out, with the names that it
+lacks, and the recommendation for the plan. No passage is printed twice: "As quoted
+above" repeats only the sentence that matters. The review is partial, and the statements
+stand in `missingCoverage`, where the reply looked past a statement or nothing was
+compared.
+
+A page that quotes a sentence as a rumour or a wrong claim still counts as a match. An
+error in other words gets no verdict: "my way out of a stun" stands beside "does not
+break stuns", and the player sees both.
+
+`reviewTarget` sets a draft of another assistant beside the passages in the same way, and
+`planFirst` lets intake and reasoning read a plan before they judge. Both are
+dependencies of `createGamingHybridWorkflow` that only tests pass, to compare the two
+orders. No route, tool, configuration value or public contract field sets them. The words
+of such a draft choose pages and sections only for a player who allows spoilers, because
+it can name what the player has not seen.
+
 ### Selecting acquired passages for ordinary guide questions
 
 The direct `guide` route, "What is X?" questions and players with a spoiler
 limit are answered from the general claims catalog described here.
-
-### Comparing a draft of another assistant (experiment)
-
-`reviewTarget` sets a draft, such as a proposed answer of the frontend, beside the
-accepted passages. It is a dependency of `createGamingHybridWorkflow` that only tests
-pass. No route, tool, configuration value or public contract field sets it, and
-without it nothing changes.
-
-The draft is untrusted text. It is cut into at most 12 plain statements. Its citations
-and links are dropped. A statement that gives instructions, claims an act of ARCANOS,
-asks for access data or names a web address is left out, and the answer says that not
-everything was compared. A draft never becomes evidence, a part of the question, a
-player fact, a limit or a permission, and it cannot stand in for a guide that the
-player named. Only for a player who allows spoilers do its words also choose pages and
-sections. Intake and reasoning do not see it. The final stage receives it after the
-passages and names, for each statement, the passages that are about it.
-
-| What the answer says about a statement | When |
-| --- | --- |
-| This matches an accepted source | An accepted sentence has the same words in the same order. It confirms nothing where the page asks it, where the next sentence limits or corrects it, or where the draft only says "it" |
-| This differs from an accepted source | An accepted sentence says the same with another number or the contrary, or reports a change of it |
-| An accepted source says about this | An accepted sentence rules out what the statement names, or only the reply connects the two and they share a word. The backend gives no verdict |
-| No matching wording was found | Neither finds a passage. The statement is repeated as not checked |
-
-A page that quotes a sentence as a rumour or a wrong claim still counts as a match, and
-a difference in other words, such as "8 minutes" beside "8 seconds", is not seen.
-
-Passages that the draft leaves out are printed after them. All of them are acquired
-text with citations. No model can write a correction, so a suggestion or a trade-off
-appears only where a page states it.
 
 An ordinary grounded guide question is answered with the source's own words.
 After identity, applicability, coverage and CLEAR, the backend builds a

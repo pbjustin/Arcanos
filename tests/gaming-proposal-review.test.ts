@@ -66,8 +66,9 @@ describe('what the server says about a statement of a draft', () => {
     expect(right.render([[]])).toContain('“Taste of Death costs the Blood Fiend 50% of its health.”\nThis matches an accepted source:\nTaste of Death costs the Blood Fiend 50% of its health. [1]');
     const wrong = review(CHECK, 'Taste of Death costs the Blood Fiend 100% of its health.');
     // The comparison is the server's own. The reply names nothing here.
-    expect(wrong.render([[]])).toContain('This differs from an accepted source:\nTaste of Death costs the Blood Fiend 50% of its health. [1]');
-    expect(wrong.selection.delivery).toBe('PARTIAL');
+    expect(wrong.render([[]])).toContain('ARCANOS disagrees with this:\nTaste of Death costs the Blood Fiend 50% of its health. [1]');
+    // The player asked what is wrong, and this says it. Nothing of the draft was left out.
+    expect(wrong.selection.delivery).toBe('VERIFIED');
   });
 
   it.each([
@@ -87,21 +88,21 @@ describe('what the server says about a statement of a draft', () => {
     const { render } = review(CHECK, 'Taste of Death costs the Blood Fiend 100% of its health.', ['<h1>Blood Fiend</h1><p>Taste of Death costs the Blood Fiend 100% of its health.</p>'
       + '<p>The July 15, 2026 update changed the cost of Taste of Death for the Blood Fiend from 100% to 50% of its health.</p>']);
     const answer = render([[]]);
-    expect(answer).toContain('This differs from an accepted source:');
+    expect(answer).toContain('ARCANOS disagrees with this:');
     expect(answer).toContain('from 100% to 50% of its health.');
     expect(answer).not.toContain('This matches');
   });
 
   it('gives no verdict of its own on a passage that only the reply connects', () => {
-    const { id, render } = review(CHECK, 'I enter Death Shroud and keep summoning minions from there.');
+    const { id, render } = review(CHECK, 'Death Shroud is my way to bring the minions back.');
     expect(render([[id('cannot be summoned')]])).toContain('An accepted source says about this:\nMinions cannot be summoned while you are in Death Shroud. [1]');
   });
 
   it('shows no passage that shares no word with the statement', () => {
-    const { id, render } = review(CHECK, 'Wear Celestial armor and trinkets. I enter Death Shroud and keep summoning minions from there.');
+    const { id, render } = review(CHECK, 'Wear Celestial armor and trinkets. I sell my old rings in the first town.');
     const answer = render([[id('Celestial')], [id('Celestial')]]);
-    expect(answer).toMatch(/They were not checked against a source:\n- “I enter Death Shroud and keep summoning minions from there\.”/u);
-    expect(answer).not.toMatch(/differs/u);
+    expect(answer).toMatch(/They were not checked against a source:\n- “I sell my old rings in the first town\.”/u);
+    expect(answer).not.toMatch(/disagrees/u);
   });
 
   it('mentions a statement that is too short to compare', () => {
@@ -116,7 +117,7 @@ describe('what the server says about a statement of a draft', () => {
 
   it('adds what the draft leaves out in the words of the page', () => {
     const { id, render } = review(CHECK, 'Taste of Death costs the Blood Fiend 50% of its health.');
-    expect(render([[], [id('cannot be summoned')]])).toContain('Also in the accepted sources:\nMinions cannot be summoned while you are in Death Shroud. [1]');
+    expect(render([[], [id('cannot be summoned')]])).toContain('What the draft leaves out:\nNot named in the draft: Death Shroud.\nMinions cannot be summoned while you are in Death Shroud. [1]');
   });
 
   it('shows both pages when they do not agree about it', () => {
