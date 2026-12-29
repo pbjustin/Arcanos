@@ -201,11 +201,12 @@ Pages were read after the last search round only. A frontend that had brought it
 
 | Frontend | Careful, before | Careful, now | Careless, before | Careless, now |
 | --- | ---: | ---: | ---: | ---: |
-| Brings all pages at once and finds nothing more | 31, 1, 29 (138) | 46, 6, 9 (225) | 31, 1, 29 (138) | 46, 6, 9 (225) |
-| Brings all pages at once, then an unrelated one | 46, 6, 9 (225) | 46, 6, 9 (225) | 46, 6, 9 (225) | 46, 6, 9 (225) |
-| Brings one page in each round | 35, 2, 24 (162) | 46, 6, 9 (246) | 34, 2, 25 (159) | 44, 8, 9 (240) |
+| Brings all pages at once and finds nothing more | 31, 1, 29 (138) | 46, 6, 9 (225) | 29, 1, 31 (138) | 42, 6, 13 (225) |
+| Brings all pages at once, then an unrelated one | 46, 6, 9 (225) | 46, 6, 9 (225) | 42, 6, 13 (225) | 42, 6, 13 (225) |
+| Brings one page in each round | 35, 2, 24 (162) | 46, 6, 9 (246) | 33, 2, 26 (165) | 40, 8, 13 (243) |
 
-- The unrelated page of the second row was invented by the replay. It hid the first row, so the replay no longer does this unless a mode asks for it.
+- The unrelated page of the second row was invented by the replay. It hid the first row, so the replay no longer does this unless a mode asks for it. A single submission now gives the same answers, case by case.
+- The strict assessment of the replay judges delivered answers only. It now sees the answers of the first row as well, and with them defects that another finding describes, such as an incomplete recommendation that is called complete.
 - The additional requests of the first row are the answers that were missing before. A second generation happens only where a part stays open and another accepted page follows. No case needed more than six requests, before and now.
 - No unsupported statement was delivered in any row. The simulated models follow fixed rules. They show what the backend does with a reply, never how a real model thinks.
 - A page that answers every part ends the workflow. A second page that would contradict it is then never seen, as before where the strict rules were satisfied by the first page.
