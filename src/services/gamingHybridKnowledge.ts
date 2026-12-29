@@ -36,6 +36,7 @@ import { DEFAULT_GAMING_STAGE_TIMEOUT_MS, DEFAULT_GAMING_GUIDE_STAGE_TIMEOUT_MS,
   GAMING_GENERATION_FINAL_STAGE_RESERVE_MS,
   GAMING_GENERATION_TERMINAL_HEADROOM_MS, GAMING_RUNTIME_BUDGET_SAFETY_BUFFER_MS } from '@shared/gaming/gamingGenerationBudgetCore.js';
 import { readGamingSourceAuthoritySnapshot } from '@core/db/repositories/gamingSourceRepository.js';
+import { gamingPageRecord } from '@shared/gaming/gamingEvidenceStanding.js';
 import { resolveGamingFreshnessDisposition, selectGamingAdvisoryGameplayEvidence, isGamingAdvisoryCurrentnessOperation,
   gamingAnswerClaimsVerifiedCurrentness, gamingGuideScopeNotice, gamingSourceScopedEvidenceEligible, gamingSourceScopedGuideNotice } from '@shared/gaming/gamingFreshnessDisposition.js';
 import { buildStoredGamingKnowledgeContext, type GamingSourceGatewayContext } from './gamingSourceIngestion.js';
@@ -44,7 +45,7 @@ import type { runGameplayPipeline, GamingPipelineInput } from './gamingPipeline.
 import { filterGamingDocumentInstructionLine } from './gamingDocumentExtraction.js';
 import { createGamingPatchSelection } from './gamingPatchSelection.js';
 import { createGamingGameplaySelection, requiresGamingBoundExecution, requiresGamingGameplaySelection } from './gamingGameplaySelection.js';
-import { citedGamingReadingSources, gamingFactNeedsItsPage, gamingUnconfirmedPagesNotice } from './gamingReadingSelection.js';
+import { citedGamingReadingSources, findUnprovenGamingAmounts, gamingFactNeedsItsPage, gamingUnconfirmedPagesNotice } from './gamingReadingSelection.js';
 import { readGamingProposal } from './gamingProposalReview.js';
 import { extractExplicitGamingVersions } from './gamingVersion.js';
 import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview, GAMING_MODEL_KNOWLEDGE_NOTICE, markGamingModelKnowledge,
@@ -906,7 +907,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       applicabilityUnverified ? 'Current in-game applicability is unverified. A recent source fetch verifies acquisition only.' : '',
       knowledge.sources.some(source => source.clearSourceAssessment?.findings.some(finding => finding.code === 'EXTRACTION_PARTIAL'))
         ? 'Some sources were only partially extracted. Use only the intact cited passages and state material coverage limits.' : '',
-      !suppliedStableGuide && freshness.verifiedAsOf ? `Last backend verification: ${freshness.verifiedAsOf}.` : '',
+      // Only an official page can confirm what applies. For any other source, the time says when it was read.
+      !suppliedStableGuide && freshness.verifiedAsOf ? freshness.reasons.some(reason => ['OFFICIAL_CURRENT_APPLICABILITY_VERIFIED', 'LIVE_STATUS_VERIFIED'].includes(reason))
+        ? `Last backend verification: ${freshness.verifiedAsOf}.` : `The sources were read at ${freshness.verifiedAsOf}. That does not confirm that what they say still applies.` : '',
       freshness.effectivePatch ? `${advisory ? 'Official index reports update' : 'Applicable update'}: ${freshness.effectivePatch}.` : '',
       freshness.effectiveBuild ? `${advisory ? 'Official index reports hotfix/build' : 'Applicable hotfix/build'}: ${freshness.effectiveBuild}.` : '',
       freshness.season ? `${advisory ? 'Official index reports season' : 'Applicable season'}: ${freshness.season}.` : '',
@@ -1067,12 +1070,16 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     if (requireGameplay && !gamingGameplaySelection) return discovery(context, workflow, { ...body,
       evidenceSelected: false, coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
     // A named effect is printed as one sentence. Where its page corrects or
-    // limits it, or another accepted page contradicts it, read the pages instead.
-    if (gamingGameplaySelection && gamingFactNeedsItsPage(workflow.pipeline, JSON.parse(gamingGameplaySelection.sourceCatalog).facts,
-      acceptedCandidates.map((candidate, index) => ({ title: candidate.document.metadata.title, text: candidate.document.text,
-        source: usable.sources.findIndex(source => source.sourceId === candidate.candidateId) + 1 || usable.sources.length + 1 + index })))) {
+    // limits it, or another accepted page contradicts it, or only an old page gives
+    // its amount, read the pages instead.
+    const needsPage = gamingGameplaySelection && gamingFactNeedsItsPage(workflow.pipeline, JSON.parse(gamingGameplaySelection.sourceCatalog).facts,
+      acceptedCandidates.map((candidate, index) => ({ title: candidate.document.metadata.title, text: candidate.document.text, record: gamingPageRecord({ freshnessMetadata: { ...candidate.freshness } }),
+        source: usable.sources.findIndex(source => source.sourceId === candidate.candidateId) + 1 || usable.sources.length + 1 + index })), deps.now());
+    if (needsPage) {
       const read = await readAcceptedPages(context, workflow, candidateFreshness, acceptedCandidates, body);
-      return read ?? discovery(context, workflow, { ...body, evidenceSelected: false, coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+      if (read || needsPage === 'disputed') return read ?? discovery(context, workflow, { ...body, evidenceSelected: false, coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+      // An old amount that cannot be read with its page is delivered with its day beside the answer.
+      workflow.answerKnowledge = usable;
     }
     const ordinaryCoverage = v2 && !gamingGameplaySelection && !reviewGamingClaim && !gamingPatchSelection ? finalCoverage : undefined;
     const evidenceClaimCoverage = ordinaryCoverage && (sourceScopedDelivery || requiresGamingEvidenceClaims(workflow.pipeline, usable, ordinaryCoverage))
@@ -1091,7 +1098,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       ...(gamingGameplaySelection ? { gamingGameplaySelection } : {}),
       ...(gamingPatchSelection ? { gamingPatchSelection } : {}),
       ...(reviewGamingClaim ? { reviewGamingClaim } : {}),
-      ...(proposal && reading ? { proposal } : {}),
+      ...(proposal && reading ? { proposal } : {}), now: deps.now(),
       interpretation: workflow.researchInterpretation,
       current: freshness.usable && !scopedNotice, allowSourceScopedDelivery: sourceScopedDelivery, qualification, scopedNotice, actorScopeHash: workflow.actor, advisoryFreshnessAllowed: advisoryAllowed,
       ...(ordinaryCoverage && { verifyTypedCoverageAtDelivery: true }),
@@ -1193,10 +1200,12 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       url: source.url, title: source.title, sourceId: source.sourceId, patchVersion: source.patchVersion, fetchedAt: source.fetchedAt })),
       provenance: 'arcanos-trinity', requestId: body.requestId };
     if (!expired && Number.isFinite(periodEnd)) historicalNoticeDeadlines.set(presentation, periodEnd);
-    const reason = v2 && binding?.factualIntegrity === 'evidence_claims_v1' && binding.claimDelivery === 'PARTIAL'
+    // A reading says in the answer that an amount is old. A guide that the player named, or a release, comes with a notice of its own.
+    const unproven = v2 && !isGamingReadingRequest(workflow.pipeline) && !scopedNotice && !patchReport ? findUnprovenGamingAmounts(workflow.pipeline, response, usable.sources, deps.now()) : undefined;
+    const reason = unproven || v2 && binding?.factualIntegrity === 'evidence_claims_v1' && binding.claimDelivery === 'PARTIAL'
       ? 'ACCEPTED_PARTIAL_EVIDENCE' : 'ACCEPTED_EVIDENCE';
     // A part the selection reported as not stated is named beside the answer.
-    const reported = reason === 'ACCEPTED_PARTIAL_EVIDENCE' && unstated?.notice && response.includes(unstated.notice) ? unstated : undefined;
+    const reported = unproven ?? (reason === 'ACCEPTED_PARTIAL_EVIDENCE' && unstated?.notice && response.includes(unstated.notice) ? unstated : undefined);
     // A reading says it in the answer. The strict contracts print nothing but their facts.
     const unused = unconfirmedPages ? gamingUnconfirmedPagesNotice(unconfirmedPages) : '';
     if (unused && !response.includes(unused)) body.qualification = [unused, body.qualification].filter(Boolean).join(' ').slice(0, 1_000);
@@ -1876,7 +1885,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         let result = await answer(context, workflow, combined, candidateFreshness, artifacts);
         // Read before the workflow ends without an answer, and at once where the player named the source to use.
         const mandatory = workflow.pipeline.guideUrls ?? [];
-        if (v2 && !currentness && result.status === 200 && result.body.reason === 'QUESTION_COVERAGE_INSUFFICIENT'
+        // Two amounts for one thing also need their pages, which can report a change or name two cases.
+        if (v2 && !currentness && result.status === 200 && ['QUESTION_COVERAGE_INSUFFICIENT', 'CONTRADICTORY_EVIDENCE'].includes(result.body.reason)
           && (result.body.nextAction === 'stop' || mandatory.length > 0 && mandatory.every(url => artifacts.some(item => item.document.requestedUrl === url))))
           result = await readAcceptedPages(context, workflow, candidateFreshness, artifacts, result.body) ?? result;
         result.body.candidates = publicDecisions;

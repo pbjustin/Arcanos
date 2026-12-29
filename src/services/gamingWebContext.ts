@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import * as gamingSourceRepository from '@core/db/repositories/gamingSourceRepository.js';
 import type { GamingSourceAuthoritySnapshot } from '@core/db/repositories/gamingSourceRepository.js';
 import { normalizeGamingGameIdentity, resolveGamingGuideIdentity } from '@shared/gaming/gamingGameIdentity.js';
+import { GAMING_STALE_AFTER_MS } from '@shared/gaming/gamingEvidenceStanding.js';
 import { gamingSourceAuthorityGameKeys, sameGamingSourceAuthoritySnapshot } from '@shared/gaming/gamingSourceAuthority.js';
 import { GAMEPLAY_CONTENT_PATTERN, GAMING_MARKDOWN_ROLE_HEADING_PATTERN, filterGamingDocumentInstructions, isGamingCatalogMetadataOnly } from "@services/gamingDocumentExtraction.js";
 import { normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
@@ -272,7 +273,7 @@ function isRecentGamingEvidenceDate(value: string): boolean {
   const sourceAgeMs = Date.now() - timestamp;
   return Number.isFinite(timestamp)
     && sourceAgeMs >= 0
-    && sourceAgeMs <= 540 * 24 * 60 * 60_000;
+    && sourceAgeMs <= GAMING_STALE_AFTER_MS;
 }
 
 function extractFetchedPageDate(document: FetchAndCleanRawDocument | undefined, fetchUrl: string): string | undefined {

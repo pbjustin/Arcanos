@@ -19,9 +19,19 @@ const BEFORE = new RegExp(String.raw`\b(?:before|until|till|prior to) ${between}
 // "You can now enter" also tells how far a player has come.
 const NOW = /(?<=[\p{L}\p{N},;:)] )(?<!\bfrom )now\b(?! that\b)|\bno longer\b|n['’]t\b[^.!?]{0,60}\bany ?more\b/iu;
 
+// "Fixed an error where the ring did not break stuns" tells how it was.
+const MENDED = /\bfix(?:ed|es)\b[^.!?]{0,40}\b(?:where|that|which|when|causing|preventing)\b/iu;
+
 /** Whether a sentence speaks about the state before a change, about the one since, or only says "now". */
 export function gamingStatementTense(text: string): 'before' | 'since' | 'now' | undefined {
-  return SINCE.test(text) ? 'since' : BEFORE.test(text) ? NOW.test(text) ? 'since' : 'before' : NOW.test(text) ? 'now' : undefined;
+  return MENDED.test(text) && !NOW.test(text) ? 'before' : SINCE.test(text) ? 'since' : BEFORE.test(text) ? NOW.test(text) ? 'since' : 'before' : NOW.test(text) ? 'now' : undefined;
+}
+
+const SINCE_WHEN = new RegExp(String.raw`^\W*(?:since|as of|after|with|from) ${between}${UPDATE}(?:(?: (?:of|from))? ${UPDATE})*,?\s+(?=\p{L})`, 'iu');
+
+/** What a statement says about the time since a change: "Since the June update, the flask heals 25" without its first words. */
+export function gamingStatedSince(text: string): string {
+  return gamingStatementTense(text) === 'since' ? text.replace(SINCE_WHEN, '') : text;
 }
 
 export interface GamingAmount {
@@ -105,7 +115,9 @@ function countedThing(text: string): { name: string; word: string; plural: boole
 /** The amounts that a sentence or a row states, with what they count, and the words around them. Dates, releases, levels and other names are no amounts. */
 export function readGamingAmounts(text: string, tense = gamingStatementTense(text)): { amounts: GamingAmount[]; rest: string } {
   const blank = (value: string) => ' '.repeat(value.length);
-  const line = text.normalize('NFKC').toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/gu, '$1').replace(MOMENTS, blank).replace(/^\s*\d{1,2}[.)] /u, blank).replace(/\d{1,2}:\d{2}/gu, blank);
+  const line = text.normalize('NFKC').replace(/(\d),(?=\d{3}(?!\d))/gu, '$1').replace(MOMENTS, blank).replace(/^\s*\d{1,2}[.)](?: |$)/u, blank).replace(/\d{1,2}:\d{2}/gu, blank)
+    // The number of "Guild Wars 2" belongs to the name. "Tide Flask 40 pearls" states a price.
+    .replace(/(?<=\p{Lu}[\p{L}'’-]+ (?:\p{Lu}[\p{L}'’-]+ )?)\d{1,2}(?=[.,;:!?)]|$| (?:is|are|was|has|and|or|the|you|in|on|with|for)\b)/gu, blank).toLowerCase();
   const amounts: GamingAmount[] = [];
   let rest = '';
   let copied = 0;

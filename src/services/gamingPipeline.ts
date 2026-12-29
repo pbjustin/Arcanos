@@ -675,6 +675,8 @@ export interface GamingPreparedEvidence {
   gamingGameplaySelection?: import('./gamingGameplaySelection.js').GamingGameplaySelection;
   /** An untrusted draft that a reading sets beside the accepted passages. Only the final stage sees it. */
   proposal?: import('./gamingProposalReview.js').GamingProposal;
+  /** The time of the workflow. Without it, no page counts as old. */
+  now?: number;
   /** Internal, actor/workflow-valid acquired receipts; never a public discovery hint. */
   suppliedGuides?: Array<{ requestedUrl: string; sourceId: string; publicUrl: string }>;
 }
@@ -1392,7 +1394,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
   const evidenceClaims = reading ? createGamingReadingSelection(resolvedParams, clearKnowledge,
     prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? [], observeCitationResolution,
     counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0, prepared?.proposal,
-    typeof prepared?.interpretation === 'object' ? prepared.interpretation.evidenceRequirements : undefined)
+    typeof prepared?.interpretation === 'object' ? prepared.interpretation.evidenceRequirements : undefined, prepared?.now)
     : selectionCoverage ? createGamingEvidenceClaims(resolvedParams, clearKnowledge, selectionCoverage,
     prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? [], observeCitationResolution,
     counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { gamingSameMeasure, gamingStatementTense, gamingWithoutConsequence, readGamingAmounts } from '../src/shared/gaming/gamingStatedAmounts.js';
+import { gamingSameMeasure, gamingStatedSince, gamingStatementTense, gamingWithoutConsequence, readGamingAmounts } from '../src/shared/gaming/gamingStatedAmounts.js';
 
 /** An amount in one word: value, kind, what it counts, and the state it belongs to. */
 const amounts = (text: string) => readGamingAmounts(text).amounts.map(({ value, kind, of, field, loose, role }) => [value, kind, of || field || '-', ...(loose ? ['loose'] : []), ...(role ? [role] : [])].join(' '));
@@ -23,7 +23,7 @@ describe('the amounts that a sentence states', () => {
     expect(amounts(text)).toEqual(expected);
   });
 
-  it.each(['These tips were written in March 2024.', 'Captain Orla came in 1998.', 'Patch 1.4 and update 2.1', 'At level 5 of chapter 3', '2. Climb the stair.', 'The harbor opens at 6:30.', 'You have to summon a new one afterwards.', 'one of the levers'
+  it.each(['In Lantern Saga 2, the flask is green.', '3.', 'These tips were written in March 2024.', 'Captain Orla came in 1998.', 'Patch 1.4 and update 2.1', 'At level 5 of chapter 3', '2. Climb the stair.', 'The harbor opens at 6:30.', 'You have to summon a new one afterwards.', 'one of the levers'
   ])('are none where a number names a day, a release, a level or a step: %s', text => {
     expect(amounts(text)).toEqual([]);
   });
@@ -56,11 +56,20 @@ describe('the amounts that a sentence states', () => {
 describe('what a sentence says about time', () => {
   it.each([
     ['since', 'Since the July 15, 2026 update Wailing Grasp takes 50%.'], ['since', 'As of patch 1.4 it restores 20 health.'], ['since', 'July 15, 2026: The flask restores 40 health.'], ['since', 'The ring got nerfed.'],
-    ['since', 'Healing reduced from 60 to 40.'], ['before', 'Before the update it took 100%.'], ['before', 'Until patch 1.4 it cost 40.'], ['before', 'The ring used to break stuns.'], ['now', 'The flask now restores 20 health.'],
+    ['since', 'Healing reduced from 60 to 40.'], ['before', 'Before the update it took 100%.'], ['before', 'Until patch 1.4 it cost 40.'], ['before', 'The ring used to break stuns.'], ['before', 'The July 2026 update fixed an error where the ring did not break stuns.'], ['now', 'Fixed an error where the ring did not break stuns, so that it now does.'], ['now', 'The flask now restores 20 health.'],
     ['now', 'You can now enter the castle.'], ['now', 'The ring no longer breaks stuns.'], [undefined, 'Now turn the wheel.'], [undefined, 'Before you open the door, light the lamp.'], [undefined, 'With the large version you get 60 health.'],
     [undefined, 'Since release the flask restores 40 health.'], [undefined, 'The price varies from 40 to 60 shells.'], [undefined, 'Armor reduces the damage from 100 to 60.'], [undefined, 'The flask restores 40 health.']
   ])('is %s: %s', (tense, text) => {
     expect(gamingStatementTense(text)).toBe(tense);
+  });
+});
+
+describe('a statement about the time since a change', () => {
+  it.each([
+    ['Since the June 2026 update the Tide Flask restores 25 health.', 'the Tide Flask restores 25 health.'], ['Since the game update of July 15, 2026, Wailing Grasp takes 50%.', 'Wailing Grasp takes 50%.'], ['As of patch 1.4, it restores 20 health.', 'it restores 20 health.'],
+    ['The Tide Flask was changed from 40 to 25 health.', 'The Tide Flask was changed from 40 to 25 health.'], ['Since release the flask restores 40 health.', 'Since release the flask restores 40 health.'], ['With the Ember Ring you deal 20 damage.', 'With the Ember Ring you deal 20 damage.']
+  ])('is read without the words that name the change: %s', (text, expected) => {
+    expect(gamingStatedSince(text)).toBe(expected);
   });
 });
 

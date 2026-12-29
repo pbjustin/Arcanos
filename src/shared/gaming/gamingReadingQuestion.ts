@@ -97,7 +97,10 @@ export function gamingQuestionSubject(question: string, game = ''): { names: str
   const gameWords = new Set(gamingLexicalTokens(game));
   // "The Lantern Gate in Lantern Hollow" is the gate.
   const asked = game ? question.replaceAll(game, '.') : question;
-  return { names: [...new Set([...asked.matchAll(NAME)].map(match => match[0].toLowerCase()))]
+  // "The Tide Flask and the Ember Ring" are two things.
+  const beside = gamingNamesSideBySide(asked).map(name => name.toLowerCase());
+  const read = [...asked.matchAll(NAME)].map(match => match[0].toLowerCase()).flatMap(name => { const own = beside.filter(part => name.includes(part)); return own.length > 1 ? own : [name]; });
+  return { names: [...new Set(read)]
     .filter(name => !gamingLexicalTokens(name).every(word => gameWords.has(word))), words: new Set(gamingSourceTopicTerms(question)) };
 }
 

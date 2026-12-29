@@ -5,23 +5,24 @@ import { gamingReadingIntent, gamingSourceTopicTerms, type GamingRetrievalPolicy
 import { readGamingPageStructure } from '../src/services/gamingPageStructure.js';
 import { resolveGamingPlayerContext } from '../src/shared/gaming/gamingPlayerContext.js';
 import { citedGamingReadingSources, createGamingReadingSelection } from '../src/services/gamingReadingSelection.js';
+import { readGamingProposal } from '../src/services/gamingProposalReview.js';
 
-interface TestPage { title: string; html: string; publishedAt?: string }
+interface TestPage { title: string; html: string; publishedAt?: string; freshnessMetadata?: Record<string, unknown> }
 type Reply = Record<string, { evidenceIds: string[]; answered: string } | string[]>;
 
 /** Extraction puts each heading, paragraph and list item on its own line and drops the marks. */
 const extracted = (html: string) => html.replace(/<\/(?:h\d|p|li)>/gu, '\n').replace(/<[^>]*>/gu, '').replace(/\n+/gu, '\n').trim();
 
-function select(question: string, pages: TestPage[], input: Partial<GamingRetrievalPolicyInput> = {}, required: string[] = []) {
+function select(question: string, pages: TestPage[], input: Partial<GamingRetrievalPolicyInput> = {}, required: string[] = [], { now, draft }: { now?: string; draft?: string } = {}) {
   const knowledge = { context: '', sources: pages.map((page, index) => ({ sourceId: 's' + index, url: 'https://guides.example/' + index, title: page.title,
-    ...(page.publishedAt ? { publishedAt: page.publishedAt } : {}) })),
+    ...(page.publishedAt ? { publishedAt: page.publishedAt } : {}), ...(page.freshnessMetadata ? { freshnessMetadata: page.freshnessMetadata } : {}) })),
   evidence: pages.map((page, index) => {
     const text = extracted(page.html);
     const [structure] = gamingRecordStructures(text, [{ text, startChar: 0, endChar: text.length }], readGamingPageStructure(page.html, text));
     return { sourceId: 's' + index, publicUrl: 'https://guides.example/' + index, recordId: 's' + index + ':0', revisionId: 'r', ordinal: 0, ...keepGamingRecordShare(text, structure, text)! };
   }) } as unknown as GamingStoredKnowledgeContext;
   const selection = createGamingReadingSelection({ prompt: question, game: 'Lanternfall', mode: 'guide', coverageIntent: { focusTerms: gamingSourceTopicTerms(question) }, ...input } as GamingRetrievalPolicyInput,
-    knowledge, required, () => undefined, () => undefined, false);
+    knowledge, required, () => undefined, () => undefined, false, draft ? readGamingProposal(draft) : undefined, [], now ? Date.parse(now) : undefined);
   const [, parts, , rows] = selection?.sourceCatalog.split('\n') ?? ['', '[]', '', '[]'];
   const catalog = JSON.parse(rows) as Array<{ id?: string; source: number; heading?: string; text?: string; context?: true }>;
   /** The id of the offered passage that holds this text. */
@@ -410,7 +411,7 @@ describe('pages that do not agree', () => {
   it('are both shown, also when the reply names only one of them', () => {
     const { selection, id, render } = select('How much health do Amber Shrines restore?', [page(20, '2024-03-01'), page(40, '2026-07-14')]);
     expect(render({ part_1: part(id('40 health')) })).toBe('Amber Shrines restore 40 health. [2]\n\nAnother accepted passage states something different: Amber Shrines restore 20 health. [1]'
-      + '\n\nThe accepted passages say different things about this. ARCANOS did not decide which of them applies. By their own dates, source 1 is dated 2024-03-01 and source 2 is dated 2026-07-14.');
+      + '\n\nBy their own dates, source 1 is dated 2024-03-01 and source 2 is dated 2026-07-14. The accepted passages say different things about this. ARCANOS did not decide which of them applies.');
     expect(selection.delivery).toBe('PARTIAL');
   });
 
@@ -436,6 +437,138 @@ describe('pages that do not agree', () => {
     const { id, render } = select('How much does the brass lantern cost?', [lanterns]);
     expect(render({ part_1: part(id('iron lantern'), id('brass lantern')) })).toBe('New stock: The brass lantern costs 15 coins. [1]');
     expect(() => render({ part_1: part(id('iron lantern')) })).toThrow();
+  });
+});
+
+describe('a statement that no longer holds, or that nobody confirms', () => {
+  const now = '2026-12-29T12:00:00Z';
+  const flask = (text: string, extra: Partial<TestPage> = {}): TestPage => ({ title: 'Tide Flask', html: '<h1>Tide Flask</h1><h2>Effect</h2>' + text, publishedAt: '2024-01-20', ...extra });
+  const news = (text: string, extra: Partial<TestPage> = {}): TestPage => ({ title: 'Flask news', html: '<h1>Flask news</h1><h2>June update</h2><p>' + text + '</p>', publishedAt: '2026-10-05', ...extra });
+  const question = 'How much health does the Tide Flask restore?';
+  const lead = 'An accepted page reports that this changed. Another one, dated 2024-01-20, still describes the earlier state: ';
+
+  it('stands below the reported change, with its date and without what rests on it, although only it was chosen', () => {
+    const { selection, id, render } = select(question, [flask('<p>The Tide Flask restores 40 health, so you should carry three of them. That means you need a big bag.</p>'),
+      news('Since the June 2026 update the Tide Flask restores 25 health.')], {}, [], { now });
+    expect(render({ part_1: part(id('40 health')) })).toBe('Since the June 2026 update the Tide Flask restores 25 health. [2]\n\n' + lead + 'Effect: The Tide Flask restores 40 health (…) [1]');
+    expect(selection.delivery).toBe('VERIFIED');
+    expect(selection.notStated).toEqual([]);
+  });
+
+  it('keeps its place where the reported change is about something else', () => {
+    const { selection, id, render } = select(question, [flask('<p>The Tide Flask restores 40 health, so you should carry three of them.</p>', { publishedAt: '2026-08-20' }),
+      news('Since the June 2026 update the Coral Flask restores 25 health.')], {}, [], { now });
+    expect(render({ part_1: part(id('40 health')) })).toBe('Effect: The Tide Flask restores 40 health, so you should carry three of them. [1]');
+    expect(selection.delivery).toBe('VERIFIED');
+  });
+
+  it('leaves the rest of its passage in the answer where that still answers', () => {
+    const { id, render } = select('How do I use the Tide Flask?', [flask('<p>The Tide Flask restores 40 health.</p><p>Hold the button to drink it.</p>'), news('Since the June 2026 update the Tide Flask restores 25 health.')], {}, [], { now });
+    expect(render({ part_1: part(id('Hold the button')) })).toBe('Effect: (…) Hold the button to drink it. [1]\n\nSince the June 2026 update the Tide Flask restores 25 health. [2]\n\n'
+      + lead + 'Effect: The Tide Flask restores 40 health. (…) [1]');
+  });
+
+  it('is one row of a table, whose other rows stay', () => {
+    const prices = { title: 'Harbor prices', publishedAt: '2026-01-20', html: '<h1>Harbor prices</h1><h2>Prices</h2><ul><li>Item: Tide Flask; Pearls: 9</li><li>Item: Ember Ring; Pearls: 40</li></ul>' };
+    const { selection, id, render } = select('How much do the Tide Flask and the Ember Ring cost?', [prices, news('Since the June 2026 update the Tide Flask costs 14 pearls.')], {}, [], { now });
+    expect(render({ part_1: part(id('Ember Ring')) })).toBe('Since the June 2026 update the Tide Flask costs 14 pearls. [2]\n\nPrices:\n- (…)\n- Item: Ember Ring; Pearls: 40 [1]\n\n'
+      + 'An accepted page reports that this changed. Another one, dated 2026-01-20, still describes the earlier state: Prices:\n- Item: Tide Flask; Pearls: 9\n- (…) [1]');
+    expect(selection.delivery).toBe('VERIFIED');
+  });
+
+  it('leaves the part open where the pages report a change and no amount since', () => {
+    const { selection, id, render } = select(question, [flask('<p>The Tide Flask restores 40 health.</p>', { publishedAt: '2026-01-20' }), news('The June 2026 update lowered the health that the Tide Flask restores.')], {}, [], { now });
+    expect(render({ part_1: part(id('40 health')) })).toBe('The June 2026 update lowered the health that the Tide Flask restores. [2]\n\n' + lead.replace('2024-01-20', '2026-01-20')
+      + 'Effect: The Tide Flask restores 40 health. [1]\n\nThe accepted pages report a change and do not say how it is now.');
+    expect(selection.notStated).toEqual([question.slice(0, -1)]);
+    expect(selection.notStatedNotice).toBe('The accepted pages report a change and do not say how it is now.');
+  });
+
+  it('is not replaced by a newer page that reports no change. Both are shown, and the part stays open', () => {
+    const { selection, id, render } = select(question, [flask('<p>The Tide Flask restores 40 health.</p>'), news('The Tide Flask restores 25 health.')], {}, [], { now });
+    expect(render({ part_1: part(id('25 health')) })).toBe('June update: The Tide Flask restores 25 health. [2]\n\nAnother accepted passage states something different: Effect: The Tide Flask restores 40 health. [1]\n\n'
+      + 'By their own dates, source 1 is dated 2024-01-20 and source 2 is dated 2026-10-05. The accepted passages say different things about this. ARCANOS did not decide which of them applies.');
+    expect(selection.notStated).toEqual([question.slice(0, -1)]);
+    expect(selection.notStatedNotice).toBe('The accepted passages say different things about this. ARCANOS did not decide which of them applies.');
+  });
+
+  it('is given as of the day of its page where only old pages state it, and the part stays open', () => {
+    const page = flask('<p>The Tide Flask restores 40 health, so you should carry three of them.</p>');
+    const { selection, id, render } = select(question, [page], {}, [], { now });
+    const notice = 'The quoted page is dated 2024-01-20. ARCANOS could not establish whether its amounts still apply.';
+    expect(render({ part_1: part(id('40 health')) })).toBe('As of 2024-01-20, the date of the quoted page: Effect: The Tide Flask restores 40 health (…) [1]\n\n' + notice);
+    expect(selection.delivery).toBe('PARTIAL');
+    expect(selection.notStated).toEqual([question.slice(0, -1)]);
+    expect(selection.notStatedNotice).toBe(notice);
+    // The same page a year after it was written, a page that names no date, and a request without a clock.
+    const whole = 'Effect: The Tide Flask restores 40 health, so you should carry three of them. [1]';
+    for (const [other, at] of [[page, '2025-01-20'], [{ ...page, publishedAt: undefined }, now], [page, undefined]] as const) {
+      const same = select(question, [other], {}, [], at ? { now: at } : {});
+      expect(same.render({ part_1: part(same.id('40 health')) })).toBe(whole);
+      expect(same.selection.delivery).toBe('VERIFIED');
+    }
+  });
+
+  it('is given with its day alone where the question needs no amount, and as it is where nothing can have changed', () => {
+    const shop = flask('<p>The smith at the harbor sells the Tide Flask for 9 pearls.</p>');
+    const where = select('Where can I buy the Tide Flask?', [shop], {}, [], { now });
+    expect(where.render({ part_1: part(where.id('smith')) })).toBe('Effect: The smith at the harbor sells the Tide Flask for 9 pearls. [1]\n\nThe quoted page is dated 2024-01-20. What it says can have changed since.');
+    expect(where.selection.delivery).toBe('VERIFIED');
+    const way = select('How do I open the Brine Vault?', [{ title: 'Brine Vault', publishedAt: '2019-05-01', html: '<h1>Brine Vault</h1><ol><li>Take the lamp.</li><li>Turn the wheel 3 times and wait 20 seconds.</li></ol>' }], {}, [], { now });
+    expect(way.render({ part_1: part(way.id('Turn the wheel')) })).toBe('Brine Vault:\n- Take the lamp.\n- Turn the wheel 3 times and wait 20 seconds. [1]');
+    expect(way.selection.delivery).toBe('VERIFIED');
+  });
+
+  it('names the open part of several, and does not call the guide that the player named unproven', () => {
+    const page = flask('<p>The Tide Flask costs 9 pearls. The smith at the harbor sells it.</p>');
+    const two = select('How much does the Tide Flask cost, and who sells it?', [page], {}, [], { now });
+    const answer = two.render({ part_1: part(two.id('9 pearls')), part_2: part(two.id('9 pearls')) });
+    expect(answer).toContain('ARCANOS could not establish whether its amounts still apply. This leaves a part of your question open: ' + two.parts[0] + '.');
+    expect(two.selection.notStated).toEqual([two.parts[0]]);
+    const named = select('How much does the Tide Flask cost?', [flask('<p>The Tide Flask costs 9 pearls.</p>')], {}, ['s0'], { now });
+    expect(named.render({ part_1: part(named.id('9 pearls')) })).toBe('Effect: The Tide Flask costs 9 pearls. [1]');
+    expect(named.selection.delivery).toBe('VERIFIED');
+  });
+
+  it('is disputed by its own page', () => {
+    const page = { title: 'Tide Flask', html: '<h1>Tide Flask</h1><h2>Overview</h2><p>The Tide Flask restores 45 health.</p><h2>Stats</h2><ul><li>Item: Tide Flask; Health: 40</li><li>Item: Coral Flask; Health: 80</li></ul>' };
+    const { selection, id, render } = select(question, [page], {}, [], { now });
+    expect(render({ part_1: part(id('45 health')) })).toBe('Overview: The Tide Flask restores 45 health. [1]\n\nThe same page states something different: Stats:\n- Item: Tide Flask; Health: 40\n- (…) [1]\n\n'
+      + 'The accepted passages say different things about this. ARCANOS did not decide which of them applies.');
+    expect(selection.delivery).toBe('PARTIAL');
+    const modes = select(question, [{ ...page, html: '<h1>Tide Flask</h1><h2>Level 1</h2><p>The Tide Flask restores 40 health.</p><h2>Level 5</h2><p>The Tide Flask restores 80 health.</p>' }], {}, [], { now });
+    expect(modes.render({ part_1: part(modes.id('40 health'), modes.id('80 health')) })).toBe('Level 1: The Tide Flask restores 40 health. [1]\n\nLevel 5: The Tide Flask restores 80 health. [1]');
+    expect(modes.selection.delivery).toBe('VERIFIED');
+  });
+
+  it('is named with its platform where another page is about another one', () => {
+    const on = (platform: string) => ({ freshnessMetadata: { platforms: [platform] } });
+    const { selection, id, render } = select(question, [flask('<p>The Tide Flask restores 40 health.</p>', { publishedAt: '2026-08-02', ...on('PlayStation 5') }), news('The Tide Flask restores 25 health.', on('PC'))], {}, [], { now });
+    expect(render({ part_1: part(id('25 health')) })).toBe('June update: The Tide Flask restores 25 health. [2]\n\n'
+      + 'Another accepted page is about PlayStation 5 and gives a different number. It is dated 2026-08-02: Effect: The Tide Flask restores 40 health. [1]');
+    expect(selection.delivery).toBe('VERIFIED');
+    const same = select(question, [flask('<p>The Tide Flask restores 40 health.</p>', { publishedAt: '2026-08-02', ...on('PC') }), news('The Tide Flask restores 25 health.', on('PC'))], {}, [], { now });
+    expect(same.render({ part_1: part(same.id('25 health')) })).toContain('ARCANOS did not decide which of them applies.');
+  });
+
+  it('stands below an official page of the game that is not older', () => {
+    const official = { freshnessMetadata: { authority: 'official' } };
+    const pages = (extra: Partial<TestPage>) => [flask('<p>The Tide Flask restores 40 health.</p>', { publishedAt: '2026-08-02' }), news('The Tide Flask restores 25 health.', extra)];
+    const { selection, id, render } = select(question, pages(official), {}, [], { now });
+    expect(render({ part_1: part(id('40 health')) })).toBe('June update: The Tide Flask restores 25 health. [2]\n\n'
+      + 'The statement above comes from an official page of the game. Another accepted page, dated 2026-08-02, says something different: Effect: The Tide Flask restores 40 health. [1]');
+    expect(selection.delivery).toBe('VERIFIED');
+    const older = select(question, pages({ ...official, publishedAt: '2026-02-01' }), {}, [], { now });
+    expect(older.render({ part_1: part(older.id('40 health')) })).toContain('ARCANOS did not decide which of them applies.');
+  });
+
+  it('neither confirms nor corrects a draft. The reported change does', () => {
+    const pages = [flask('<p>The Tide Flask restores 40 health.</p>'), news('Since the June 2026 update the Tide Flask restores 25 health.')];
+    const review = (draft: string) => { const { catalog, render } = select(question, pages, {}, [], { now, draft });
+      const answer = render({ part_1: part(...catalog.flatMap(row => row.id ? [row.id] : [])), draft: { draft_1: [], left_out: [] } as never });
+      return answer.slice(answer.indexOf('About the draft:')); };
+    expect(review('The Tide Flask restores 40 health.')).toBe('About the draft:\n\n“The Tide Flask restores 40 health.”\nThis differs from an accepted source:\nSince the June 2026 update the Tide Flask restores 25 health. [2]');
+    expect(review('The Tide Flask restores 25 health.')).toBe('About the draft:\n\n“The Tide Flask restores 25 health.”\nThis matches an accepted source:\nSince the June 2026 update the Tide Flask restores 25 health. [2]');
   });
 });
 

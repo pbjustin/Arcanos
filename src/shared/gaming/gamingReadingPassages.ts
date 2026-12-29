@@ -437,7 +437,7 @@ export function gamingPassageRelates(blocks: readonly GamingReadingBlock[], { st
 }
 
 /** One sentence of a page by its place. The same words can stand elsewhere on the page, also at the end of another sentence. */
-export interface GamingSentencePlace { text: string; block: number; sentence: number }
+export interface GamingSentencePlace { text: string; block: number; sentence: number; /** The beginning that is still printed where the sentence is shortened. */ left?: string }
 
 /**
  * The sentences of a passage that nothing explains: no word of the question, no
@@ -465,13 +465,13 @@ export function gamingStorySentences(blocks: readonly GamingReadingBlock[], { st
 
 /** The blocks of a page with a mark in the place of each of these sentences. */
 export function hideGamingSentences(blocks: readonly GamingReadingBlock[], hidden: readonly GamingSentencePlace[]): readonly GamingReadingBlock[] {
-  const places = new Set(hidden.map(({ block, sentence }) => block + ':' + sentence));
+  const places = new Map(hidden.map(({ block, sentence, left }) => [block + ':' + sentence, left ? left + ' ' + OMITTED : OMITTED]));
   return !places.size ? blocks : blocks.map((block, index) => {
     let from = 0;
     let text = '';
     (block.kind === 'prose' || block.kind === 'label' ? gamingReadingSentences(block.text) : [block.text]).forEach((sentence, position) => {
       const at = block.text.indexOf(sentence, from);
-      text += block.text.slice(from, at) + (places.has(index + ':' + position) ? OMITTED : sentence);
+      text += block.text.slice(from, at) + (places.get(index + ':' + position) ?? sentence);
       from = at + sentence.length;
     });
     return { ...block, text: text + block.text.slice(from) };

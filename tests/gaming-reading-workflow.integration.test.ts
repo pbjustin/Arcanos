@@ -80,11 +80,14 @@ afterEach(() => {
   for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
 });
 
+/** A page body, or one with the day on which the page says that it was published. */
+type Body = string | { html: string; published: string };
 /** Ask, submit the pages, and spend the second round on a page about something else. */
-async function ask(question: string, bodies: Record<string, string>, pick: (text: string) => boolean, request: Record<string, unknown> = {}): Promise<GamingHybridResponse> {
+async function ask(question: string, bodies: Record<string, Body>, pick: (text: string) => boolean, request: Record<string, unknown> = {}): Promise<GamingHybridResponse> {
   choose = row => pick((row.heading ?? '') + '\n' + row.text);
-  for (const [title, body] of Object.entries(bodies)) pages.set(site + title.toLowerCase().replaceAll(' ', '-'),
-    `<html><head><title>${title} - ${game} guide</title></head><body><article><h1>${title}</h1><p>This ${game} guide covers the ${title}. In ${game}, every traveller can find it on the pier.</p>${body}</article></body></html>`);
+  const address = (title: string) => site + title.toLowerCase().replaceAll(' ', '-');
+  for (const [title, body] of Object.entries(bodies)) pages.set(address(title),
+    `<html><head><title>${title} - ${game} guide</title>${typeof body === 'string' ? '' : `<link rel="canonical" href="${address(title)}"><meta property="article:published_time" content="${body.published}">`}</head><body><article><h1>${title}</h1><p>This ${game} guide covers the ${title}. In ${game}, every traveller can find it on the pier.</p>${typeof body === 'string' ? body : body.html}</article></body></html>`);
   const workflow = createGamingHybridWorkflow({ retrieve: async () => ({ context: '', sources: [], evidence: [] }) as any, ingest: write as any });
   const submit = async (state: GamingHybridResponse, urls: string[], key: string) => (await workflow.candidates({ contractVersion: 'gaming-hybrid-v2', workflowId: state.workflowId,
     expectedRevision: state.revision, discoveryType: 'gameplay_evidence', idempotencyKey: key, candidates: urls.map(url => ({ url })) }, context)).body;
@@ -125,13 +128,12 @@ describe('a page that the final stage reads whole', () => {
     expect(result.answer!.response).toContain('Only a part of the quoted page was considered. The rest can hold further conditions.');
   });
 
-  it('shows an old value together with the entry of the version history that changed it', async () => {
+  it('shows an old value as the earlier state, below the entry of the version history that changed it', async () => {
     const result = await ask('How much health does Wailing Grasp sacrifice?', { 'Wailing Grasp': '<h2>Effect</h2><p>Wailing Grasp sacrifices 100% of the health of the Bone Hound.</p>'
       + '<h2>Version history</h2><ul><li>July 15, 2026: health sacrifice reduced from 100% to 50%.</li><li>March 3, 2024: cooldown raised to 20 seconds.</li></ul>' }, text => text.includes('Bone Hound'));
-    expect(result.reason).toBe('ACCEPTED_PARTIAL_EVIDENCE');
-    expect(result.answer!.response).toContain('sacrifices 100% of the health');
-    expect(result.answer!.response).toContain('July 15, 2026: health sacrifice reduced from 100% to 50%.');
-    expect(result.answer!.response).toContain('The accepted passages say different things about this. ARCANOS did not decide which of them applies.');
+    expect(result).toMatchObject({ reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true });
+    expect(result.answer!.response).toBe('Version history:\n- July 15, 2026: health sacrifice reduced from 100% to 50%.\n- (…) [1]\n\n'
+      + 'The page reports that this changed. Elsewhere it still describes the earlier state: Effect: Wailing Grasp sacrifices 100% of the health of the Bone Hound. [1]');
   });
 
   it('ends in an answer where the page counts down or its heading ends in a mark', async () => {
@@ -179,5 +181,68 @@ describe('a page that the final stage reads whole', () => {
     const result = await ask('How do I tame the marsh hound?', { 'Marsh Hound': '<h2>Looks</h2><p>The marsh hound has a green coat and long ears.</p>' }, () => false);
     expect(result).toMatchObject({ nextAction: 'stop', reason: 'QUESTION_COVERAGE_INSUFFICIENT', gapAssessmentStatus: 'assessed' });
     expect(result.answer).toBeUndefined();
+  });
+});
+
+describe('what a page said on its day', () => {
+  // Pages keep their age, whatever the day of the test run is.
+  const day = (ago: number) => new Date(Date.now() - ago * 24 * 60 * 60_000).toISOString().slice(0, 10);
+  const named = (iso: string) => new Date(iso).toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' });
+  const update = named(day(200));
+  const old = '2019-05-04';
+  const grasp = { 'Wailing Grasp': { published: day(150), html: `<h2>Effect</h2><p>Since the game update of ${update}, Wailing Grasp takes 30% of the Bone Hound's health to heal you, and the hound survives. Before the game update of ${update}, Wailing Grasp took 80% of the Bone Hound's health and buried it.</p>` } };
+  const notes = { 'Hound Notes': { published: old, html: "<h2>Fighting with a hound</h2><p>These tips were written in May 2019. Wailing Grasp takes 80% of the Bone Hound's health, so you have to call a new hound afterwards.</p>" } };
+  const question = 'How much health does my Bone Hound lose to Wailing Grasp?';
+  const resolved = `Effect: Since the game update of ${update}, Wailing Grasp takes 30% of the Bone Hound's health to heal you, and the hound survives. Before the game update of ${update}, Wailing Grasp took 80% of the Bone Hound's health and buried it. [1]\n\n`
+    + "An accepted page reports that this changed. Another one, dated 2019-05-04, still describes the earlier state: Fighting with a hound: (…) Wailing Grasp takes 80% of the Bone Hound's health (…) [2]";
+
+  it.each([['the page that reports the change', (text: string) => text.includes('30%')], ['the old page alone', (text: string) => text.includes('call a new hound')], ['both', (text: string) => /[38]0%/u.test(text)]
+  ])('is the earlier state where another page reports the change, although the reply chose %s', async (_chosen, pick) => {
+    const result = await ask(question, { ...notes, ...grasp }, pick);
+    expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true });
+    expect(result.answer!.response).toBe(resolved);
+    expect(result.answer!.sources.map(source => source.url)).toEqual([site + 'wailing-grasp', site + 'hound-notes']);
+  });
+
+  it('corrects no plan that already gives the new amount', async () => {
+    const result = await ask('I want to use Wailing Grasp, because it takes 30% of the health of my Bone Hound. Does Wailing Grasp kill my Bone Hound?', { ...grasp, ...notes }, text => text.includes('30%'));
+    expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true });
+    expect(result.answer!.response).toBe(resolved);
+  });
+
+  it('is no complete answer about today where only an old page gives it', async () => {
+    const result = await ask('Does Wailing Grasp kill my Bone Hound?', notes, text => text.includes('80%'));
+    const notice = 'The quoted page is dated 2019-05-04. ARCANOS could not establish whether its amounts still apply.';
+    expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false, missingCoverage: ['Does Wailing Grasp kill my Bone Hound'] });
+    expect(result.answer!.response).toBe("As of 2019-05-04, the date of the quoted page: Fighting with a hound: These tips were written in May 2019. Wailing Grasp takes 80% of the Bone Hound's health (…) [1]\n\n" + notice);
+    expect(result.qualification).toContain(notice);
+  });
+
+  it('is an answer where a place or a way is asked, however old the page is', async () => {
+    const vault = await ask('How do I open the Brine Vault?', { 'Brine Vault': { published: old, html: '<h2>Opening the vault</h2><ol><li>Take the lamp.</li><li>Turn the wheel 3 times and wait 20 seconds.</li></ol>' } }, text => text.includes('Turn the wheel'));
+    expect(vault).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true });
+    expect(vault.answer!.response).toBe('Opening the vault:\n- Take the lamp.\n- Turn the wheel 3 times and wait 20 seconds. [1]');
+  });
+
+  const price = (amount: number, published: string) => ({ published, html: `<h2>Overview</h2><p>The Tide Flask costs ${amount} pearls.</p>` });
+  it('is read where two pages give two prices, and a third one can report the change', async () => {
+    const ways = { 'Tide Flask': price(40, old), 'Harbor Flasks': price(25, day(100)) };
+    const both = await ask('How much does the Tide Flask cost?', ways, text => text.includes('25 pearls'));
+    expect(both).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false, missingCoverage: ['How much does the Tide Flask cost'] });
+    expect(both.answer!.response).toBe('Overview: The Tide Flask costs 25 pearls. [1]\n\nAnother accepted passage states something different: Overview: The Tide Flask costs 40 pearls. [2]\n\n'
+      + `By their own dates, source 2 is dated 2019-05-04 and source 1 is dated ${day(100)}. The accepted passages say different things about this. ARCANOS did not decide which of them applies.`);
+    pages.clear();
+    const told = await ask('How much does the Tide Flask cost?', { ...ways, 'Patch Notes': { published: day(190), html: `<h2>${update}</h2><ul><li>The price of the Tide Flask was lowered from 40 to 25 pearls.</li></ul>` } }, text => text.includes('costs 25 pearls'));
+    expect(told).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true });
+    expect(told.answer!.response).toBe(`${update}:\n- The price of the Tide Flask was lowered from 40 to 25 pearls. [1]\n\nOverview: The Tide Flask costs 25 pearls. [2]\n\n`
+      + 'An accepted page reports that this changed. Another one, dated 2019-05-04, still describes the earlier state: Overview: The Tide Flask costs 40 pearls. [3]');
+  });
+
+  it('is not printed as a fact of today by the strict route either', async () => {
+    const page = { 'Tide Flask': { published: old, html: '<h2>Effect</h2><p>The Tide Flask restores 40 health.</p>' } };
+    const notice = 'The quoted page is dated 2019-05-04. ARCANOS could not establish whether its amounts still apply.';
+    const read = await ask('What does the Tide Flask do?', page, text => text.includes('40 health'));
+    expect(read).toMatchObject({ reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false });
+    expect(read.answer!.response).toBe('As of 2019-05-04, the date of the quoted page: Effect: The Tide Flask restores 40 health. [1]\n\n' + notice);
   });
 });
