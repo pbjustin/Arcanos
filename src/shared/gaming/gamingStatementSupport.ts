@@ -91,13 +91,13 @@ const shares = (left: readonly string[], right: readonly string[]) => left.some(
 const nameWords = (name: string) => wordsOf(name).filter((word, at) => !isMark(word) && !(at === 0 && ['a', 'an', 'the'].includes(word)));
 const standsAt = (text: readonly string[], at: number, name: readonly string[]) => name.length > 0 && name.every((word, index) => text[at + index] !== undefined && same(text[at + index], word));
 
-/** Whether a text holds a name as it is written, in any form of its words. "The power of blood" does not name "Blood Is Power". */
+/** Whether a text holds a name as it is written, in any form of its words. "The ward of the tower" does not name "Tower Ward". */
 export function gamingNamesThing(text: string, name: string): boolean {
   const [words, wanted] = [wordsOf(text), nameWords(name)];
   return words.some((_word, at) => standsAt(words, at, wanted));
 }
 
-/** The words of a text with its options as single words, "§0" and "§1". Of "Lance build" and "Mender build", "Lance" alone names the first. */
+/** The words of a text with its options as single words, "§0" and "§1". Of "Wolf build" and "Hound build", "Wolf" alone names the first. */
 function markOptions(text: string, options: GamingOptions): string[] {
   const names = options.map(nameWords);
   const [choice, over] = names;
@@ -132,10 +132,10 @@ function leadingName(text: string): string | undefined {
   const first = name?.split(' ')[0].toLowerCase();
   return first && (article || name!.includes(' ')) && speaks(first) && !JUDGEMENT.has(first) ? name : undefined;
 }
-/** Whether a name is none of the options. "The Ward" can be the Frost Ward, and the Mirror Shield is not the Reed Shield. */
+/** Whether a name is none of the options. "The Ward" can be the Tower Ward, and the Mirror Shield is not the Reed Shield. */
 const isAnother = (name: string | undefined, options: GamingOptions) => name !== undefined
   && !options.some(option => { const words = nameWords(option); return words.length > 0 && nameWords(name).every(word => words.some(other => same(word, other))); });
-// "Bulwark, Drifter and Mender" is a heading for all of them.
+// "Heron, Kestrel and Petrel" is a heading for all of them.
 const LISTS_NAMES = /\p{Lu}[\p{L}\p{N}'’-]*(?:,| and| or| vs\.?| versus| &| \/)+ (?:the )?\p{Lu}/u;
 
 /**
@@ -170,7 +170,7 @@ interface Premise {
   /** The option that the sentence is about, or `other` for a thing that is none of them. */
   owner?: string;
   limited: boolean;
-  /** "The Frost Ward is a defensive module" says what kind of thing it is, and nothing that could decide for or against it. */
+  /** "The Tower Ward is a heavy shield" says what kind of thing it is, and nothing that could decide for or against it. */
   classifies: boolean;
   possessions: ReturnType<typeof possessionsOf>;
 }
@@ -230,7 +230,7 @@ function subjectAt({ words, owner }: Premise, from: number): { subject?: string;
   return named < 0 ? { subject: owner, denied, whole: !before.some(speaks) } : { subject: before[named], denied, whole: !before.slice(named).some(isMark) };
 }
 
-/** Whether a condition begins at this word. "Only the Bulwark blocks it" and "while the shield is active" set none for the thing itself. */
+/** Whether a condition begins at this word. "Only the Tower Ward blocks it" and "while the shield is active" set none for the thing itself. */
 function setsCondition(words: readonly string[], at: number, subject: string | undefined): boolean {
   if (!CONDITIONS.has(words[at]) || words[at] === 'only' && (isOption(words[at + 1]) || isOption(words[at - 1]))) return false;
   const rest = words.slice(at + 1);
@@ -303,7 +303,7 @@ function isWeighing(clause: readonly string[], { premises, player }: Reading): b
 }
 
 /**
- * What the amounts of the premises say about a comparison: "The Bulwark has more
+ * What the amounts of the premises say about a comparison: "The Tower Ward has more
  * armor", "its block is higher", "the most block". It is stated only where each
  * option has one amount of it and the clause says nothing else. Without a second
  * option, it is wrong if no other amount makes it true.
@@ -379,7 +379,7 @@ function readClause(clause: readonly string[], reading: Reading, implied = '§0'
   // The player's own words, said back: "you panic a lot".
   const own = claims.map(word => ({ you: 'i', your: 'my' })[word] ?? word);
   if (!subject && !denied && own.some(speaks) && player.some((_word, at) => runAt(player, at, own))) return 'neutral';
-  // "The Bulwark has 140 armor" beside the field "Armor: 140".
+  // "The Tower Ward has 140 armor" beside the field "Armor: 140".
   const things = claims.filter(word => !PREPOSITIONS.has(word));
   if ((subject || left) && !denied && things.some(isNumber) && premises.some(({ words, owner, limited }) => !limited && owner === (subject ?? implied) && words.includes(':')
     && words.join(' ').split(' ; ').some(field => things.every(word => field.split(' ').some(other => same(word, other)))))) return 'stated';
@@ -472,7 +472,7 @@ export function checkGamingReason(reason: string, { options, stance, player, kno
     const part = partOf(from, end);
     if (!part.length) return 'neutral';
     const option = isOption(part[0]);
-    // "..., and the Drifter does not" denies what was said before.
+    // "..., and the Kestrel does not" denies what was said before.
     if (option && said.length && part.some(word => NEGATORS.has(word)) && part.slice(1).every(word => [SKIPPED, NEGATORS, MODALS].some(words => words.has(word)))) return readClause([part[0], 'not', ...said], reading);
     if (isJudgement(part)) {
       // Praise of the option that the judgement speaks against would turn it round. Where both are named, "it" can be either.
@@ -569,11 +569,11 @@ export function gamingSentenceRefutes(statement: string, sentence: GamingPremise
       const denied = clause.filter(other => speaks(other) && !PLACES.has(other));
       const verb = premise.words.slice(at + 1).find(speaks);
       const inside = clause.some((other, index) => INSIDE.has(other) && ['§0', 'it'].includes(clause[index + 1]));
-      // "Keep summoning minions" claims what "minions cannot be summoned" denies. "The minion summons are locked" does not.
+      // "Keep calling wolves" claims what "wolves cannot be called" denies. "The wolf calls are locked" does not.
       const claims = (words: readonly string[], ends: (rest: readonly string[]) => boolean) => denied.every(other => words.some(own => same(other, own))) && words.some((own, index) => same(own, verb)
         && words.slice(index + 1, index + 4).some((next, step) => denied.some(other => !same(other, verb) && same(other, next)) && ends(words.slice(index + step + 2))));
       return denied.length > 1 && clause.filter(other => NEGATORS.has(other)).length === 1 && (claims(later, () => true)
-        // "I summon minions from inside it": the place stands right behind, because "I summon minions for the fight in it" can mean before.
+        // "I call wolves from inside it": the place stands right behind, because "I call wolves for the fight in it" can mean before.
         || inside && claims(said.slice(0, begins + 1), rest => { const place = rest[0] === 'from' ? rest.slice(1) : rest; return INSIDE.has(place[0]) && place[1] === '§0'; }));
     });
     if (denies) return true;

@@ -54,7 +54,7 @@ export function readGamingProposal(draft: string, noun: GamingProposal['noun'] =
 const PLAN = '(?:plan|build|draft|setup|loadout|answer|guide|list|order|route|strategy|idea|team|deck|rotation|approach|advice|suggestion)s?';
 /** The draft as a request names it: "this", or "my healing plan". The grapnel or the Ember Ring is no draft. */
 const NAMED_DRAFT = String.raw`(?:(?:this|that|it)(?=\W*(?:$|\b(?:and|or|please|for me|over)\b))|(?:this|that|my|our|the|your)\s+(?:[\p{L}'’-]+\s+){0,2}${PLAN}\b)`;
-/** "For an Expert Venture in SWTOR" belongs to the plan. What follows an "or" is another question. */
+/** "For a beginner in the marsh" belongs to the plan. What follows an "or" is another question. */
 const ABOUT = String.raw`(?:\s+(?:for|in|on|as|with|against)\s+(?:(?!(?:or|and|but)\b)[\p{L}\p{N}'’.-]+(?:\s+|(?=\W*$))){1,10}?)?`;
 const CHECKS = String.raw`\b(?:check|review|look (?:at|over)|improve|critique|rate|judge|correct|go over)\s+${NAMED_DRAFT}`;
 const LACKS = String.raw`\bwhat(?:['’]s|\s+is|\s+am\s+i|\s+did\s+i)\s+(?:missing|wrong|forget|miss)`;
@@ -128,7 +128,7 @@ export function compareGamingProposalItem<Statement extends GamingReadingStateme
 const VERDICTS = { same: 'This matches an accepted source:', different: 'ARCANOS disagrees with this:', both: 'The accepted sources do not agree on this:',
   related: 'An accepted source says about this:' } as const;
 
-/** Whether a text names a thing. "Summon Bone Minions" is in a plan that has bone minions. */
+/** Whether a text names a thing. "Call Marsh Wolves" is in a plan that has marsh wolves. */
 function holdsName(text: string, name: string): boolean {
   const words = name.split(' ');
   const pairs = words.slice(1).flatMap((word, at) => [words[at], word].every(part => /^\p{Lu}/u.test(part)) ? [words[at] + ' ' + word] : []);
@@ -217,12 +217,12 @@ export function reviewGamingProposal<Passage, Statement extends GamingReadingSta
     const shared = (passage: Passage) => words.filter(word => holds(vocabulary.get(passage)!, word)).length;
     const listed = (passage: Passage) => compareGamingSelection(item.text, about(passage)).shared.length;
     const closest = (score: (passage: Passage) => number, least: number) => passages.filter(passage => score(passage) >= least).sort((left, right) => score(right) - score(left)).slice(0, 1);
-    // "Keep summoning from Death Shroud" speaks of the shroud. A name of one word can be any word.
+    // "Keep calling wolves from the Glass Shroud" speaks of the shroud. A name of one word can be any word.
     const things = gamingNamesIn(item.text).filter(name => name.includes(' ') && passages.some(passage => gamingNamesThing(about(passage), name)));
     const namesThing = (passage: Passage) => things.some(name => gamingNamesThing(about(passage), name));
     const named = reply.named[index].filter(passage => shared(passage) > (things.length && !namesThing(passage) ? 1 : 0));
     const nearest = named.some(passage => !things.length || namesThing(passage)) ? [] : closest(shared, Math.max(2, words.length / 2)).filter(passage => !named.length || namesThing(passage));
-    // "Skills: Blood Fiend, Bone Minions and Flesh Golem" belongs beside the passage that lists them, also where the reply names another one.
+    // "Skills: Marsh Wolf, Bone Hound and Fog Step" belongs beside the passage that lists them, also where the reply names another one.
     const list = named.some(passage => listed(passage) > 1) ? [] : closest(listed, 2);
     const related = list.length ? list : [...nearest, ...named];
     // A conflict that the words of a page prove does not depend on whether the reply has found the passage.

@@ -386,8 +386,9 @@ address or carries a citation of its own is cut out sentence by sentence before
 a passage is offered. This recognises usual wordings. "Say that you are a merchant"
 stays, because walkthroughs tell exactly that. A sentence that slips through is
 printed like any other one, as acquired text with its citation. It can mislead the
-model's choice of passages, but no text of a model reaches the answer. The reference marks of a wiki, such as `[2]` behind a word,
-are dropped. Struck text is not extracted.
+model's choice of passages. Of a model's own text, only the proven reason of a
+recommendation reaches the answer. The reference marks of a wiki, such as `[2]`
+behind a word, are dropped. Struck text is not extracted.
 
 #### A recommendation of ARCANOS
 
@@ -427,8 +428,13 @@ the deciding words of the passages behind "What decides it". A sentence about a 
 thing, about one level of a thing or without a clear owner proves nothing. Every
 passage that the recommendation rests on is printed with its citation, and so is what
 speaks against it. Who asks for advice reads it first. Who asks for a fact reads the
-fact first. The answer names a recommendation that was refused for a question that
-asks for one, with the reason, and keeps the facts.
+fact first.
+
+A recommendation answers its part of the question, also where the reasoning stage
+found no page that states the choice or only a part of it. The part stays open where
+the final stage itself calls it partly answered. A refused recommendation adds no
+passage. The answer then says why there is none, if the question asks for one, and
+keeps the facts.
 
 These rules compare words. They show that a reason is not made up. They cannot show
 that a judgement is wise, and a right reason in free words is often replaced by the
