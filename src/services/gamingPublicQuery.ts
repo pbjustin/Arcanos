@@ -1,7 +1,7 @@
 import { normalizeGamingRegistryEdition, resolveGamingRegistryGame } from "@shared/gaming/gamingGameRegistry.js";
 import { GAMING_GUIDE_PUBLIC_TOPIC_LEXEMES } from "@shared/gaming/gamingPreferenceData.js";
 import { gamingFunctionWord, gamingQuestionParts } from "@shared/gaming/gamingReadingQuestion.js";
-import { gamingAsksByForm } from "@shared/gaming/gamingRequestSentences.js";
+import { gamingAsksAnywhere } from "@shared/gaming/gamingRequestSentences.js";
 import { gamingSourceTopicTerms } from "@shared/gaming/gamingRetrievalPolicy.js";
 
 /*
@@ -68,7 +68,7 @@ const namedByPlayer = (text: string): string[] => [...text.normalize("NFKC").mat
  */
 const requestsOf = (question: string, game: string): string => gamingQuestionParts(question, game)
   .map(part => question.replace(/\s+/gu, " ").toLowerCase().includes(part.toLowerCase()) ? part : part.replace(/: (?!.*: ).*$/u, ""))
-  .filter((part, _at, all) => !/[.!?]\s|\n/u.test(part) && (gamingAsksByForm(part) || all.length < 2 && !/[,;]\s/u.test(part))).join("\n");
+  .filter((part, _at, all) => !/[.!?]\s|\n/u.test(part) && (gamingAsksAnywhere(part) || all.length < 2 && !/[,;]\s/u.test(part))).join("\n");
 /** Words that a text writes large inside a sentence, as it writes names. "Chapter 2" is no name. */
 const writtenAsNames = (text: string): string[] => text.normalize("NFKC").match(/(?<=[\p{L}\p{N},;'’"”)] ["'“‘(]?)\p{Lu}[\p{L}\p{N}]*(?![\p{L}\p{N}]| \d)/gu)?.map(stem) ?? [];
 

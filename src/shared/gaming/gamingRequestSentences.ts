@@ -21,11 +21,14 @@ const ASKED_AFTER = String.raw`(?:(?:and|but|so)\s+)?(?:please\s+\p{L}+|(?:tell|
  * "I have the lamp, how do i light it", "what weapon should i use" and "can i light it" ask without a mark, because a verb stands
  * before its subject. "How i did it", "when i was there" and "which is great" do not, and "did it with fire" only leaves out the "I".
  */
-const ASKS_LATER = new RegExp(String.raw`[,;]\s+(?:${ASKED_AFTER}|(?:(?:and|but|so)\s+)?(?:(?:how|what|which)\s+(?:(?!${SUBJECT}\b)[\p{L}\p{N}'’-]+\s+){1,2}?${AUXILIARY}\s+(?:i|we|you|he|she|it|they|there)`
-  + String.raw`|(?:do|does|can|could|should|would|will|am|is|are)\s+(?:i|we|it|there)\s+\p{L}+)\b)|\b(?:(?:how|where|when|why)\s+${AUXILIARY}|what\s+(?:do|does|did|can|could|should|would|will))\s+${SUBJECT}\b`, 'iu');
+const ASKS_LATER = new RegExp(String.raw`[,;]\s+(?:(?:and|but|so)\s+)?(?:(?:how|what|which)\s+(?:(?!${SUBJECT}\b)[\p{L}\p{N}'’-]+\s+){1,2}?${AUXILIARY}\s+(?:i|we|you|he|she|it|they|there)`
+  + String.raw`|(?:do|does|can|could|should|would|will|am|is|are)\s+(?:i|we|it|there)\s+\p{L}+)\b|\b(?:(?:how|where|when|why)\s+${AUXILIARY}|what\s+(?:do|does|did|can|could|should|would|will))\s+${SUBJECT}\b`, 'iu');
 const DIRECT_START = new RegExp('^' + DIRECT, 'iu');
+const AFTER_COMMA = new RegExp(String.raw`[,;]\s+${ASKED_AFTER}`, 'iu');
 /** Whether words ask by their own form, whatever stands around them. */
-export const gamingAsksByForm = (text: string): boolean => DIRECT_START.test(text) || REQUEST.test(text) || INDIRECT.test(text) || LISTED.test(text) || ASKS_LATER.test(text);
+export const gamingAsksByForm = (text: string): boolean => DIRECT_START.test(text) || REQUEST.test(text) || INDIRECT.test(text) || LISTED.test(text) || AFTER_COMMA.test(text);
+/** The same for a sentence that asks at its end and has no mark. */
+export const gamingAsksAnywhere = (text: string): boolean => gamingAsksByForm(text) || ASKS_LATER.test(text);
 export const GAMING_REQUEST_GRAMMAR = { QUESTION_WORD, AUXILIARY, SUBJECT, MEASURE, DIRECT, DIRECT_START, REQUEST, INDIRECT, ASKED_AFTER, FULL_QUESTION } as const;
 
 const LEAD = /^(?:(?:and|also|but|so|or|plus|then|well|ok(?:ay)?|btw|oh|hi|hey|hello|anyway)\b[ ,:!.]*)+/iu;
@@ -76,6 +79,12 @@ export function withoutGamingManner(text: string): string {
 
 /** The sentences of a request in their order, each with its part in it. The words stay the player's own. */
 export function readGamingRequest(prompt: string): GamingRequestSentence[] {
+  const read = readSentences(prompt, gamingAsksByForm);
+  // "I know where is the boss, but he is strong. How do I get armor?" asks once. Only where nothing else asks, a question without a mark is looked for.
+  return read.some(({ kind }) => kind === 'asks') ? read : readSentences(prompt, gamingAsksAnywhere);
+}
+
+function readSentences(prompt: string, asks: (sentence: string) => boolean): GamingRequestSentence[] {
   const lines = holdGamingQuotes(prompt.replace(/https?:\/\/\S+/giu, ' ')).replace(/[ \t]+/gu, ' ')
     // The number of a listed question ends no sentence.
     .replace(/(^|\n|[.!?] )\s*\(?(?:\d{1,2}|[a-h])[.)] (?=\S)/giu, '$1\n').replace(/ \(?\d{1,2}\) (?=\p{L})/gu, '\n').split(/\n(?=\s*\n)|\n/u);
@@ -88,7 +97,7 @@ export function readGamingRequest(prompt: string): GamingRequestSentence[] {
       const sentence = text.replace(LEAD, '');
       // The mark at the end of a quoted title asks nothing.
       const question = /\?["'”’)]*$/u.test(text) && !/[^\s"“].*["“][^"”]+\?["”]$/u.test(text);
-      const strict = question || !RESTRICTION.test(sentence) && gamingAsksByForm(sentence);
+      const strict = question || !RESTRICTION.test(sentence) && asks(sentence);
       const named = gamingNamingWords(sentence);
       // A fragment that only repeats what was asked adds nothing.
       const idle = !named.length || COURTESY.test(sentence) && !question || !strict && asked.length > 0 && named.every(word => asked.includes(word));

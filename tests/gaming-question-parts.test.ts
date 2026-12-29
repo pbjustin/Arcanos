@@ -77,7 +77,7 @@ describe('the parts of a message', () => {
     ['I have the lamp, tell me where the key is', ['where the key is']],
     // Many players write no question mark.
     ['i have the lamp, how do i light it up here', ['how do i light it up here: the lamp']], ['we wiped again, what does the red circle do', ['what does the red circle do']], ['got the ember ring, can i wear it with the frost ring', ['can i wear it with the frost ring']],
-    ['When I was there the gate was closed. How do I open the gate?', ['How do I open the gate']], ['That is how I did it last time. Is there a faster way?', ['Is there a faster way']], ['Beat the hag, did it with fire. What comes next?', ['What comes next']],
+    ['When I was there the gate was closed. How do I open the gate?', ['How do I open the gate']], ['That is how I did it last time. Is there a faster way?', ['Is there a faster way']], ['Beat the hag, did it with fire. What comes next?', ['What comes next']], ['I know where is the boss, but he is too strong. How do I get armor?', ['How do I get armor']],
     ['I have the Ember Ring, which is great.', ['I have the Ember Ring, which is great']], ['The smith said how strong the wolf is.', ['The smith said how strong the wolf is']],
     ['How do I open the gate? Short answer please. Thanks in advance!', ['How do I open the gate']],
     ['How do I open the gate? No spoilers. Answer in two sentences.', ['How do I open the gate']],
