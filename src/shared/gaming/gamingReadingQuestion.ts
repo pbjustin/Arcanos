@@ -311,6 +311,8 @@ export function gamingReportedChange(change: GamingReadingStatement, other: Gami
   if (!news.tense || said.tense === 'before') return;
   const [was, is] = (['was', 'is'] as const).map(role => news.amounts.filter(amount => amount.role === role));
   const firm = said.amounts.filter(amount => amount.role !== 'was');
+  // "It went from 25 to 18 seconds" tells the change itself.
+  if (firm.some(amount => was.some(old => old.value === amount.value)) && firm.some(amount => is.some(present => present.value === amount.value))) return;
   if (firm.some(amount => was.some(old => old.value === amount.value && (gamingSameMeasure(old, amount) ?? sharesStem(change.text, other.text, names)))
     && !is.some(present => present.value === amount.value && gamingSameMeasure(present, amount) !== false))) return 'named';
   const now = news.statement;

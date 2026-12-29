@@ -1,8 +1,7 @@
-import { gamingBlockDependsOn, gamingReadingSentences, gamingSameWord } from '@shared/gaming/gamingReadingPassages.js';
-import { gamingChangeOverrides, gamingNamesSideBySide, gamingQuestionParts, gamingQuestionSubject, gamingStatementsDisagree, gamingStatementsEqual, type GamingReadingStatement } from '@shared/gaming/gamingReadingQuestion.js';
+import { gamingReadingSentences, gamingSameWord } from '@shared/gaming/gamingReadingPassages.js';
+import { gamingChangeOverrides, gamingNamesSideBySide, gamingQuestionParts, type GamingReadingStatement } from '@shared/gaming/gamingReadingQuestion.js';
 import { gamingSourceTopicTerms, gamingTermCoverage } from '@shared/gaming/gamingRetrievalPolicy.js';
-import { gamingNamesIn, gamingNamesThing, gamingSentenceRefutes, type GamingPremiseSentence } from '@shared/gaming/gamingStatementSupport.js';
-import { gamingStatedSince } from '@shared/gaming/gamingStatedAmounts.js';
+import { compareGamingStatement, gamingNamesIn, gamingNamesThing, type GamingPageText } from '@shared/gaming/gamingStatementSupport.js';
 import { normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
 import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
 
@@ -15,7 +14,7 @@ import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js'
  */
 export interface GamingProposal { items: ReadonlyArray<{ id: string; text: string }>; /** It holds statements that are not compared. */ shortened: boolean; /** What the answer calls it. */ noun: 'draft' | 'plan' }
 
-/** What the reply says about a statement and the passages that it names for it. The server gives a verdict of its own only where their words show it. */
+/** What the reply says about a statement and the passages that it names for it. It only orders the review. A verdict is the server's own, and needs words that show it. */
 export const GAMING_DRAFT_VIEWS = ['agrees', 'conflicts', 'limits', 'none'] as const;
 export type GamingDraftView = typeof GAMING_DRAFT_VIEWS[number];
 
@@ -99,34 +98,10 @@ export function splitGamingPlanRequest(request: string): { question: string; pla
   return introduced || readGamingProposal(plan).items.length > 1 ? { question, plan } : undefined;
 }
 
-export interface GamingProposalFinding<Statement> { item: { id: string; text: string }; verdict: 'same' | 'different' | 'both' | 'related' | 'unchecked'; statements: Statement[] }
+export type GamingProposalVerdict = 'same' | 'different' | 'both' | 'related' | 'unchecked';
 
-/**
- * Set one statement of a draft beside accepted statements, which stand in page
- * order. Only equal wording, or a differing number, denial or excluded name,
- * gives a verdict. Everything else that the final stage points to is shown
- * without one. Equal words confirm nothing where the page asks them, where its
- * next sentence limits or corrects them, where a later change overrides them, or
- * where the draft says "it", which can be another thing. `refuting` holds the
- * statements of the named passages that show an error in other words.
- */
-export function compareGamingProposalItem<Statement extends GamingReadingStatement>(item: { id: string; text: string }, statements: readonly Statement[],
-  related: readonly Statement[], refuting: readonly Statement[] = []): GamingProposalFinding<Statement> {
-  const said = { text: item.text, source: 0, headings: [] };
-  const subject = gamingQuestionSubject(': ' + item.text);
-  const same = gamingBlockDependsOn('', item.text) ? [] : statements.filter((statement, at) => gamingStatementsEqual(gamingStatedSince(statement.text), item.text) && !statement.text.includes('?')
-    && !(statements[at + 1]?.source === statement.source && gamingBlockDependsOn(statement.text, statements[at + 1].text)) && !statements.some(other => gamingChangeOverrides(other, statement)));
-  const compared = new Map(statements.map(statement => [statement, gamingChangeOverrides(statement, said) ? 'opposite' : gamingStatementsDisagree(said, statement, subject)]));
-  const opposite = statements.filter(statement => compared.get(statement) === 'opposite');
-  const different = opposite.length || same.length ? opposite : [...refuting];
-  // A sentence that rules out what the draft names can also state a condition. It is shown without a verdict.
-  const about = [...new Set([...statements.filter(statement => compared.get(statement) === 'rules_out'), ...related])];
-  return { item, verdict: same.length && different.length ? 'both' : different.length ? 'different' : same.length ? 'same' : about.length ? 'related' : 'unchecked',
-    statements: same.length || different.length ? [...same, ...different] : about };
-}
-
-// What is right stands before what is wrong and what a page only says about it.
-const VERDICTS = { same: 'This matches an accepted source:', different: 'ARCANOS disagrees with this:', both: 'The accepted sources do not agree on this:',
+// What is wrong stands first, then what the reply calls a conflict, and what is right after it.
+const VERDICTS = { different: 'ARCANOS disagrees with this:', both: 'The accepted sources do not agree on this:', same: 'This matches an accepted source:',
   related: 'An accepted source says about this:' } as const;
 
 /** Whether a text names a thing. "Call Marsh Wolves" is in a plan that has marsh wolves. */
@@ -160,14 +135,14 @@ export function compareGamingSelection(statement: string, passage: string): { sh
 export interface GamingReviewEvidence<Passage, Statement extends GamingReadingStatement> {
   /** The passages that a reply can name, in page order. */
   passages: readonly Passage[];
-  /** Everything that was accepted. */
-  accepted: readonly GamingPremiseSentence[];
   text: (passage: Passage) => string;
   /** The passage with the headings above it. */
   about: (passage: Passage) => string;
-  statements: (passage: Passage) => readonly Statement[];
-  /** Those of them that the answer does not hide, with what tells whose they are. */
-  shown: (passage: Passage) => ReadonlyArray<{ statement: Statement; premise: GamingPremiseSentence }>;
+  premise: (passage: Passage) => GamingPageText;
+  /** The statements of a passage that still hold, with their places in it. */
+  statements: (passage: Passage) => ReadonlyArray<{ statement: Statement; at: number }>;
+  /** Whether the answer hides a statement. */
+  isHidden: (passage: Passage, at: number) => boolean;
   /** What the player names outside of the plan. */
   known: string;
   game: string;
@@ -177,7 +152,7 @@ export interface GamingProposalReview<Passage> {
   noun: GamingProposal['noun'];
   /** It holds statements that were not compared. */
   shortened: boolean;
-  findings: ReadonlyArray<{ text: string; verdict: GamingProposalFinding<unknown>['verdict'];
+  findings: ReadonlyArray<{ text: string; verdict: GamingProposalVerdict;
     /** The passages beside the statement, each with the sentence that says most about it. */
     beside: ReadonlyArray<{ passage: Passage; point: string }>;
     /** The reply sees a conflict or a limit. That gives no verdict, but the statement stands before those that it agrees with. */
@@ -198,15 +173,19 @@ export interface GamingProposalReview<Passage> {
  * shares no word with the statement, or only one where other passages name the
  * thing that the statement speaks of. The passage that shares most words then
  * takes the place. If there is none either, the statement counts as not looked
- * at, and the review as not whole. A passage that proves a statement wrong is
- * found without the reply.
+ * at, and the review as not whole. A verdict is found without the reply: a page says
+ * the same, or the same with another number or the contrary, or reports a change of it.
  */
 export function reviewGamingProposal<Passage, Statement extends GamingReadingStatement>(proposal: GamingProposal, items: GamingProposal['items'],
   reply: { named: ReadonlyArray<readonly Passage[]>; views: ReadonlyArray<GamingDraftView | undefined> },
-  { passages, accepted, text, about, statements, shown, known, game }: GamingReviewEvidence<Passage, Statement>): GamingProposalReview<Passage> {
+  { passages, text, about, premise, statements, isHidden, known, game }: GamingReviewEvidence<Passage, Statement>): GamingProposalReview<Passage> {
   const vocabulary = new Map(passages.map(passage => [passage, gamingSourceTopicTerms(about(passage))]));
   const holds = (words: readonly string[], word: string) => words.some(other => gamingSameWord(word, other));
-  const readable = [...new Set(passages.flatMap(statements))];
+  const readable = passages.flatMap(passage => statements(passage).map(entry => ({ ...entry, passage })));
+  const compare = (item: { text: string }) => readable.flatMap(entry => {
+    const compared = gamingChangeOverrides(entry.statement, { text: item.text, source: 0, headings: [] }) ? 'opposite' : compareGamingStatement(item.text, premise(entry.passage), entry.at);
+    return compared && !(compared === 'same' && readable.some(other => gamingChangeOverrides(other.statement, entry.statement))) ? [{ ...entry, compared }] : [];
+  });
   const all = items.map(item => item.text).join('\n');
   // A name is missed once, at the statement that selects among its like.
   const missed = new Set<string>();
@@ -226,16 +205,16 @@ export function reviewGamingProposal<Passage, Statement extends GamingReadingSta
     // "Skills: Marsh Wolf, Bone Hound and Fog Step" belongs beside the passage that lists them, also where the reply names another one.
     const list = named.some(passage => listed(passage) > 1) ? [] : closest(listed, 2);
     const related = list.length ? list : [...nearest, ...named];
-    // A conflict that the words of a page prove does not depend on whether the reply has found the passage.
-    const refuting = reply.views[index] === 'agrees' ? [] : passages.flatMap(passage => shown(passage).filter(({ premise }) => gamingSentenceRefutes(item.text, premise, accepted)).map(({ statement }) => statement));
-    const { verdict, statements: said } = compareGamingProposalItem(item, readable, related.flatMap(passage => statements(passage).slice(0, 1)), refuting);
+    const compared = compare(item);
+    const [same, different] = (['same', 'opposite'] as const).map(kind => compared.filter(entry => entry.compared === kind));
+    const verdict: GamingProposalVerdict = same.length && different.length ? 'both' : different.length ? 'different' : same.length ? 'same' : related.some(passage => statements(passage).length) ? 'related' : 'unchecked';
     if (reply.named[index].length && verdict === 'unchecked') skipped.push(item.text);
-    const quoted = [...new Set(said.map(statement => passages.find(passage => statements(passage).includes(statement))!))].slice(0, MAX_BESIDE);
+    const quoted = [...new Set(verdict === 'related' ? related.filter(passage => statements(passage).length) : [...same, ...different].map(({ passage }) => passage))].slice(0, MAX_BESIDE);
     const point = (passage: Passage) => {
-      const own = shown(passage).map(({ statement }) => statement.text);
       const score = (sentence: string) => { const there = gamingSourceTopicTerms(sentence); return gamingSourceTopicTerms(item.text).filter(word => holds(there, word)).length; };
       // A verdict rests on a sentence of its own. Without one, the sentence counts that shares most words with the statement.
-      return own.find(sentence => verdict !== 'related' && said.some(statement => statement.text === sentence)) ?? own.sort((left, right) => score(right) - score(left))[0] ?? '';
+      return compared.find(entry => entry.passage === passage)?.statement.text
+        ?? statements(passage).filter(({ at }) => !isHidden(passage, at)).map(({ statement }) => statement.text).sort((left, right) => score(right) - score(left))[0] ?? '';
     };
     const selected = verdict === 'unchecked' ? [] : quoted.map(passage => ({ passage, ...compareGamingSelection(item.text, about(passage)) })).filter(({ shared: common }) => common.length > 1);
     return { text: item.text, verdict, beside: quoted.map(passage => ({ passage, point: point(passage) })), disputed: ['conflicts', 'limits'].includes(reply.views[index] ?? 'none'),
@@ -259,8 +238,8 @@ export function printGamingProposalReview<Passage>({ noun, shortened, findings, 
   cite: (passage: Passage) => string;
   recommend: () => string[] }): { lines: string[]; notice: string } {
   if (!findings.length) { const notice = 'The ' + noun + ' was not compared with the accepted sources.'; return { lines: shortened ? [notice] : [], notice }; }
-  const order = Object.keys(VERDICTS);
-  const compared = findings.filter(({ verdict }) => verdict !== 'unchecked').sort((left, right) => order.indexOf(left.verdict) - order.indexOf(right.verdict) || Number(right.disputed) - Number(left.disputed));
+  const rank = ({ verdict, disputed }: typeof findings[number]) => verdict === 'related' && disputed ? Object.keys(VERDICTS).indexOf('both') + 0.5 : Object.keys(VERDICTS).indexOf(verdict);
+  const compared = findings.filter(({ verdict }) => verdict !== 'unchecked').sort((left, right) => rank(left) - rank(right));
   const unchecked = findings.filter(({ verdict }) => verdict === 'unchecked');
   const missing = ({ passage, names }: typeof leftOut[number]): string[] => {
     const lacks = names.length ? 'Not named in the ' + noun + ': ' + names.join(', ') : '';

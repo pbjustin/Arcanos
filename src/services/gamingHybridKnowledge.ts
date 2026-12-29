@@ -938,7 +938,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         item.publishedAt ? `Guide publication date: ${item.publishedAt}.` : '',
         item.patch ? `Guide-reported patch: ${item.patch}.` : '', item.build ? `Guide-reported build: ${item.build}.` : ''
       ].filter(Boolean).join(' ')) : []),
-      'Official changes establish announced mechanics, not the best strategy. Keep community recommendations distinct from official facts.'
+      'Official changes establish announced mechanics, not the best strategy. What a community guide recommends is no official fact.'
     ].filter(Boolean).join(' ').slice(0, 1_000);
     const sourceDateEvidence = suppliedStableGuide ? evidence.filter(item => selected.has(item.id)) : sourceScopedEvidence;
     const scopedNoticeBudget = sourceDateEvidence

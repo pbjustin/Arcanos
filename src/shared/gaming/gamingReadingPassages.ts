@@ -517,6 +517,8 @@ const BACK_REFERENCE = new RegExp(`^(?:${PRONOUN}|doing (?:so|this|that)|if (?:s
   + '|before (?:that|this|you do)|in (?:that|this|which) case|note|warning|caution|important|remember|keep in mind|be careful|careful)\\b', 'iu');
 const REFERS_BACK = new RegExp(BACK_REFERENCE.source + String.raw`|^[^.!?]{0,120}\b(?:lowered|raised|reduced|increased|changed|replaced|removed)\s+(?:this|that|it|them)\b`, 'iu');
 const RESTRICTION = /\b(?:not|no|none|nobody|nothing|neither|nor|never|cannot|unless|except|must|only|if|until|without|before|requires?|required|needs?|needed|have to|has to|prerequisites?)\b|n['’]t\b/iu;
+/** Whether a sentence denies, demands or limits something. */
+export const gamingRestricts = (text: string): boolean => RESTRICTION.test(text);
 // A prohibition or a duty governs what stands before it even when it names something else.
 const DUTY = /^(?:never|do not|don['’]t|avoid|stop|always|make sure|be sure|be careful)\b|\b(?:must|never|cannot|can['’]t)\b/iu;
 // A sentence that reports a change of something is read with what it changes.

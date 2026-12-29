@@ -1,8 +1,8 @@
-import { gamingQuestionSubject, gamingStatementsDisagree, type GamingReadingStatement } from '@shared/gaming/gamingReadingQuestion.js';
+import { gamingLexicalTokens, gamingSourceTopicTerms } from '@shared/gaming/gamingRetrievalPolicy.js';
+import { gamingRestricts, gamingSameWord } from '@shared/gaming/gamingReadingPassages.js';
+import { findGamingQuotation, gamingNamesThing, readGamingSentences, type GamingPageText, type GamingQuotedText } from '@shared/gaming/gamingStatementSupport.js';
 import type { GamingPassageStanding } from '@shared/gaming/gamingEvidenceStanding.js';
-import { checkGamingReason, gamingDecidingWords, gamingNamesThing, gamingPremisesBearOn, type GamingOptions, type GamingPremiseSentence } from '@shared/gaming/gamingStatementSupport.js';
 import type { GamingPlayerContext } from '@shared/gaming/gamingPlayerContext.js';
-import { gamingLexicalTokens } from '@shared/gaming/gamingRetrievalPolicy.js';
 
 /** What a judgement can put first, as the answer says it. None of them states a fact about the game. */
 const AIMS = { survival: 'staying alive', simplicity: 'simple play', damage: 'damage', speed: 'speed', cost: 'a low price', flexibility: 'flexibility', progress: 'getting ahead', none: '' } as const;
@@ -10,7 +10,7 @@ const STANCES = { for: 'ARCANOS recommends: ', against: 'ARCANOS advises against
 /** Why the server gives no recommendation, as the answer says it. */
 const REFUSALS = {
   unstated: 'the fact that it depends on was not found in the accepted passages',
-  one_sided: 'the passages that it would rest on describe only one of the options',
+  one_sided: 'the passages that it would rest on do not describe every option',
   unsupported: 'none could be tied to what the accepted passages say',
   player: 'it would rest on something that you did not say',
   superseded: 'a later change overrides what it would rest on',
@@ -22,84 +22,88 @@ export type GamingAdviceRefusal = keyof typeof REFUSALS;
 export const GAMING_REVIEW_PART = 'review';
 const MAX_ADVICE = 3;
 const MAX_READ = 8;
-const MAX_PREMISES = 6;
+const MAX_DECIDING = 4;
+const MAX_AGAINST = 4;
+const MAX_LIMITS = 2;
 const MAX_NAME_CHARS = 80;
-const MAX_PLAYER_CHARS = 160;
-const MAX_REASON_CHARS = 400;
 
 /**
- * A judgement that the final stage proposes. It is a proposal only: the server
- * checks every field against the accepted passages and the player's request, and
- * writes the sentences that the player reads.
+ * A judgement that the final stage proposes. It is a proposal only. The model decides
+ * what to recommend and which sentences of the pages decide it. The server finds these
+ * sentences, checks whose they are and whether they still hold, and prints them as the
+ * page has them. No word of the model stands in the answer except the two names.
  */
 export interface GamingAdvice {
   part: string;
-  /** The player's own words that it rests on, or nothing. */
+  /** The player's own words that it answers, or nothing. */
   player: string;
   aim: keyof typeof AIMS;
-  premises: string[];
+  /** The sentences that decide it, each copied from an accepted passage. */
+  deciding: Array<{ evidenceId: string; sentence: string }>;
   stance: keyof typeof STANCES;
   choice: string;
   /** What the choice is preferred to, or nothing. */
   over: string;
-  reason: string;
-  speaks_against: string[];
+  /** Passages with something to weigh against it. */
+  drawbacks: string[];
 }
-const TEXTS = ['part', 'player', 'aim', 'stance', 'choice', 'over', 'reason'] as const;
-const LISTS = ['premises', 'speaks_against'] as const;
+const TEXTS = ['part', 'player', 'aim', 'stance', 'choice', 'over'] as const;
 
 /** The wire shape. A model writes the fields in this order, so its grounds stand before its judgement. */
-export function gamingAdviceSchema(parts: readonly string[], idList: Record<string, unknown>): Record<string, unknown> {
-  const properties = { part: { type: 'string', enum: [...parts] }, player: { type: 'string' }, aim: { type: 'string', enum: Object.keys(AIMS) }, premises: idList,
-    stance: { type: 'string', enum: Object.keys(STANCES) }, choice: { type: 'string' }, over: { type: 'string' }, reason: { type: 'string' }, speaks_against: idList };
-  return { type: 'array', items: { type: 'object', additionalProperties: false, required: Object.keys(properties), properties } };
+export function gamingAdviceSchema(parts: readonly string[], idList: { items: Record<string, unknown> }): Record<string, unknown> {
+  const strict = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
+  return { type: 'array', items: strict({ part: { type: 'string', enum: [...parts] }, player: { type: 'string' }, aim: { type: 'string', enum: Object.keys(AIMS) },
+    deciding: { type: 'array', items: strict({ evidenceId: idList.items, sentence: { type: 'string' } }) },
+    stance: { type: 'string', enum: Object.keys(STANCES) }, choice: { type: 'string' }, over: { type: 'string' }, drawbacks: idList }) };
 }
 
-export const GAMING_ADVICE_INSTRUCTIONS = ' Where the player asks what to take, do or change, add your own judgement under advice, if the passages support one, and only one for each part. Otherwise leave advice empty. '
-  + 'Review the judgement of the analysis, where it holds one, and keep what the passages support. It needs no passage that recommends the same, but every fact in it does. player holds the words of the request that it answers, copied exactly, or nothing. aim is what counts most for this player. '
-  + 'premises are the passages that it rests on, for both sides of a comparison. choice is what you advise for or against, and over is what you prefer it to, or nothing. Write both names as a passage writes them. '
-  + 'reason is one or two short sentences in the language of the passages. Name each thing, and give each fact with its own number, condition and denial in the words of one premise. Beside that use only general words such as better, safer, simpler or matters more. '
-  + 'Never state an effect, number, requirement or outcome that no premise states. speaks_against lists the passages with drawbacks of the choice. Give no advice for a part whose facts the passages do not state.';
+export const GAMING_ADVICE_INSTRUCTIONS = ' Where the player asks what to take, do or change, add your own judgement under advice, if the passages give grounds for one, and only one for each part. Otherwise leave advice empty. '
+  + 'Review the judgement of the analysis, where it holds one, and keep what the passages support. No passage has to recommend the same. player holds the sentence of the request that it answers, copied exactly, or nothing. aim is what counts most for this player. '
+  + 'deciding holds the one to four sentences that decide it, each copied exactly from the passage with that id: what speaks for the choice, and for a comparison also what the other one does, costs or lacks. '
+  + 'choice is what you advise for or against, and over is what you prefer it to, or nothing. Write both names as a passage writes them. drawbacks lists the passages with something to weigh against the choice. '
+  + 'Give no advice for a part whose facts the passages do not state, and none that a condition or a requirement in the passages rules out for this player.';
+
+const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
+const hasKeys = (value: Record<string, unknown>, keys: readonly string[]) => Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 
 /** Accept only the exact shape. The meaning of the fields is checked later, one proposal at a time. */
 export function readGamingAdvice(value: unknown, parts: readonly string[]): GamingAdvice[] | undefined {
-  if (!Array.isArray(value)) return;
-  return value.every(item => item !== null && typeof item === 'object' && !Array.isArray(item) && Object.keys(item).length === TEXTS.length + LISTS.length
-    && TEXTS.every(key => typeof item[key] === 'string') && LISTS.every(key => Array.isArray(item[key]) && item[key].every((id: unknown) => typeof id === 'string'))
-    && parts.includes(item.part) && Object.hasOwn(AIMS, item.aim) && Object.hasOwn(STANCES, item.stance)) ? value as GamingAdvice[] : undefined;
+  const isDeciding = (item: unknown) => isRecord(item) && hasKeys(item, ['evidenceId', 'sentence']) && typeof item.evidenceId === 'string' && typeof item.sentence === 'string';
+  return Array.isArray(value) && value.every(item => isRecord(item) && hasKeys(item, [...TEXTS, 'deciding', 'drawbacks']) && TEXTS.every(key => typeof item[key] === 'string')
+    && Array.isArray(item.deciding) && item.deciding.every(isDeciding) && Array.isArray(item.drawbacks) && item.drawbacks.every(id => typeof id === 'string')
+    && parts.includes(item.part as string) && Object.hasOwn(AIMS, item.aim as string) && Object.hasOwn(STANCES, item.stance as string)) ? value as GamingAdvice[] : undefined;
 }
 
-/** An accepted passage as it would be printed. `above` holds its headings, innermost first, and the title of its page. */
-export interface GamingPremise<Passage> { passage: Passage; sentences: readonly GamingPremiseSentence[]; above: readonly string[] }
+/** An accepted passage with what a judgement can rest on. */
+export interface GamingPremise<Passage> extends GamingPageText {
+  passage: Passage;
+  /** Why one of its sentences cannot carry anything: a later change replaced it, or the answer hides it. */
+  lost: (at: number) => 'superseded' | 'hidden' | undefined;
+}
+/** Sentences of one passage that a judgement rests on. */
+export interface GamingGround<Passage> extends GamingQuotedText { passage: Passage }
+
 export interface GamingAdviceContext<Passage> {
   premise: (id: string) => GamingPremise<Passage>;
-  /** Every accepted passage, because one that was not named can show an error. */
+  /** Every accepted passage, because one that was not named can hold a limit. */
   accepted: readonly GamingPremise<Passage>[];
-  /** How a passage stands on the thing that the judgement is about. */
-  standing: (passage: Passage, choice: string, over: string) => GamingPassageStanding;
-  /** Whether the player says exactly this, and neither denies nor supposes it. */
-  playerSaid: (quote: string) => boolean;
+  /** How the sentences of a ground stand on the thing that the judgement is about. */
+  standing: (ground: GamingGround<Passage>, choice: string, over: string) => GamingPassageStanding;
+  /** The player's sentence that holds this quote and does not deny it. It is empty where the answer does not have to repeat it. */
+  playerSaid: (quote: string) => string | undefined;
   /** Whether text can stand in an answer: no link, citation, instruction or claim of this service. */
   quotable: (text: string) => boolean;
   /** Parts whose asked fact is reported as not stated. An opinion does not replace it. */
   unstated: ReadonlySet<string>;
   /** Things that a part of the question names side by side. */
   named: (part: string) => readonly string[];
-  /** The player's request and the game. A name in them is not invented. */
   request: string;
-}
-/** The statements of other pages that say the opposite of a ground about the things that a judgement is about. */
-export function gamingDisputes<Statement extends GamingReadingStatement>(own: readonly Statement[], statements: readonly Statement[], choice: string, over: string): Statement[] {
-  const subject = gamingQuestionSubject(': ' + [choice, over].filter(Boolean).join(', '));
-  return statements.filter(right => right.source !== own[0]?.source && own.some(left => gamingStatementsDisagree(left, right, subject) === 'opposite'));
 }
 
 export interface GamingRecommendation<Passage> extends Pick<GamingAdvice, 'part' | 'player' | 'aim' | 'stance' | 'choice' | 'over'> {
-  /** The model's own wording, only where every clause of it is stated by a premise. */
-  reason?: string;
-  /** Else the words of the premises that it turns on. */
-  deciding: Array<{ option: string; text: string }>;
-  premises: Passage[];
+  deciding: Array<GamingGround<Passage>>;
+  /** What the accepted pages demand for the choice or rule out for it, beside the grounds. */
+  limits: Array<GamingGround<Passage>>;
   against: Passage[];
   dated: boolean;
   contested: boolean;
@@ -108,14 +112,14 @@ export interface GamingRecommendation<Passage> extends Pick<GamingAdvice, 'part'
 const plain = (text: string) => text.normalize('NFKC').replace(/\s+/gu, ' ').trim();
 const isName = (name: string) => name.length <= MAX_NAME_CHARS && /\p{L}/u.test(name) && !/[*_`#[\]<>|{}\\"“”;?!]/u.test(name);
 const sameThing = (left: string, right: string) => gamingNamesThing(left, right) || gamingNamesThing(right, left);
+/** "Never sell the Iron Key." is no ground for "sell the Iron Key". */
+const forbids = (text: string, name: string) => gamingNamesThing((/(?:\b(?:never|not|avoid)|n['’]t)\s+(?:to\s+)?(.*)$/isu.exec(text)?.[1] ?? '').split(' ').slice(0, gamingLexicalTokens(name).length).join(' '), name);
 
 /**
- * Check the proposals of the final stage. A recommendation needs premises that
- * name its choice and what it is compared with, that still apply, and that
- * touch what decides it: its reason uses one of their facts, the player asks for
- * something they speak of, or they say opposite things about the two options.
- * A reason that is contradicted refuses it. A reason that is not proven is left out,
- * and the deciding words of the pages stand in its place.
+ * Check the proposals of the final stage. A recommendation needs sentences that stand on
+ * the accepted pages, still hold, and speak of its choice and of what it is compared with.
+ * Whether they are good reasons is the judgement of the model. The answer says so, and shows
+ * the sentences and what the pages demand for the choice, so that the player can weigh them.
  */
 export function judgeGamingAdvice<Passage>(advice: readonly GamingAdvice[], context: GamingAdviceContext<Passage>): {
   accepted: GamingRecommendation<Passage>[]; refused: Array<{ part: string; why: GamingAdviceRefusal }> } {
@@ -126,71 +130,90 @@ export function judgeGamingAdvice<Passage>(advice: readonly GamingAdvice[], cont
     refused.push({ part: item.part, why: result });
     return [];
   });
-  const opposes = (one: GamingRecommendation<Passage>, other: GamingRecommendation<Passage>) => {
-    const favoured = ({ stance, choice, over }: GamingRecommendation<Passage>) => stance === 'for' ? choice : over;
-    const passed = ({ stance, choice, over }: GamingRecommendation<Passage>) => stance === 'for' ? over : choice;
-    const meets = (left: string, right: string) => left !== '' && right !== '' && sameThing(left, right);
-    // "A over B" and "B over C" agree. "A over B" and "B" do not.
-    return meets(favoured(one), passed(other)) && (!passed(one) || meets(passed(one), favoured(other)) || !favoured(other));
+  const [favoured, passed] = [0, 1].map(side => ({ stance, choice, over }: GamingRecommendation<Passage>) => (stance === 'for') === (side === 0) ? choice : over);
+  const meets = (left: string, right: string) => left !== '' && right !== '' && sameThing(left, right);
+  const opposes = (one: GamingRecommendation<Passage>, other: GamingRecommendation<Passage>): boolean => {
+    const sides = one.part === other.part ? context.named(one.part) : [];
+    // "A" and "B" are two answers to "A or B?". "A over B" and "B over C" agree, and "A over B" and "B" do not.
+    return favoured(one) !== '' && favoured(other) !== '' && !meets(favoured(one), favoured(other)) && [favoured(one), favoured(other)].every(name => sides.some(side => sameThing(side, name))) && !meets(passed(one), favoured(other)) && !meets(passed(other), favoured(one))
+      || meets(favoured(one), passed(other)) && (!passed(one) || meets(passed(one), favoured(other)) || !favoured(other));
   };
   const accepted = judged.filter((item, at) => {
     if (judged.some((other, index) => index !== at && (opposes(item, other) || opposes(other, item)))) { refused.push({ part: item.part, why: 'opposed' }); return false; }
-    return judged.findIndex(other => other.stance === item.stance && sameThing(other.choice, item.choice) && (other.over === item.over || sameThing(other.over, item.over))) === at;
+    // One judgement answers a part of the question. A plan can need several.
+    return judged.findIndex(other => other.part === item.part && (item.part !== GAMING_REVIEW_PART || other.stance === item.stance && sameThing(other.choice, item.choice) && (other.over === item.over || sameThing(other.over, item.over)))) === at;
   }).slice(0, MAX_ADVICE);
   return { accepted, refused };
 }
 
 function judge<Passage>(item: GamingAdvice, context: GamingAdviceContext<Passage>): GamingRecommendation<Passage> | GamingAdviceRefusal {
   const { part, stance, aim } = item;
-  const [choice, over, player, reason] = [plain(item.choice), plain(item.over), plain(item.player), plain(item.reason).replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/gu, '')];
-  const ids = [...new Set(item.premises)];
-  if (!isName(choice) || over && (!isName(over) || sameThing(choice, over)) || player.length > MAX_PLAYER_CHARS || !reason || reason.length > MAX_REASON_CHARS
-    || !ids.length || ids.length > MAX_PREMISES || [choice, over, reason].some(text => text && !context.quotable(text))) return 'unsupported';
+  const [choice, over] = [plain(item.choice), plain(item.over)];
+  if (!isName(choice) || over && (!isName(over) || sameThing(choice, over)) || !context.quotable(choice) || over && !context.quotable(over) || !item.deciding.length || item.deciding.length > MAX_DECIDING) return 'unsupported';
   if (context.unstated.has(part)) return 'unstated';
-  const premises = ids.map(context.premise);
-  const standings = premises.map(({ passage }) => context.standing(passage, choice, over));
-  if (standings.includes('superseded')) return 'superseded';
-  const texts = premises.flatMap(({ sentences, above }) => [...sentences.map(({ text }) => text), ...above]);
-  const names = (name: string) => texts.some(text => gamingNamesThing(text, name));
-  if (!names(choice)) return 'unsupported';
-  if (over && !names(over)) return 'one_sided';
-  // Of several things that the question names, each one needs a premise. Only its own words tell it apart.
+  const options = [choice, over].filter(Boolean);
+  const found = item.deciding.map(({ evidenceId, sentence }) => {
+    const premise = context.premise(evidenceId);
+    const quoted = findGamingQuotation(premise, sentence, options);
+    return quoted && { ...quoted, passage: premise.passage, lost: Array.from({ length: quoted.to - quoted.from + 1 }, (_value, index) => premise.lost(quoted.from + index)) };
+  });
+  if (found.some(ground => ground?.lost.includes('superseded'))) return 'superseded';
+  // One sentence that no page holds is enough to doubt the whole judgement.
+  const grounds = found.flatMap(ground => ground && !ground.lost.includes('hidden') ? [ground] : []);
+  if (grounds.length < found.length || stance === 'for' && grounds.some(({ text }) => forbids(text, choice))) return 'unsupported';
+  // Two sentences of one passage that lie in each other are quoted once.
+  const holds = (outer: GamingQuotedText, inner: GamingQuotedText) => outer.from <= inner.from && outer.to >= inner.to;
+  const deciding = grounds.filter((ground, at) => !grounds.some((other, index) => other.passage === ground.passage && index !== at && holds(other, ground) && (!holds(ground, other) || index < at))).map(({ lost: _lost, ...ground }) => ground);
+  const speaksOf = (name: string) => deciding.some(({ about }) => about.includes(name));
+  // Of several things that the question names, the accepted pages have to describe each one. Only its own words tell it apart.
   const sides = context.named(part);
-  if (sides.some(side => sameThing(side, choice)) && sides.some(side => {
+  const isDescribed = (side: string) => {
     const own = gamingLexicalTokens(side).filter(word => sides.every(other => other === side || !gamingLexicalTokens(other).includes(word)));
-    return own.length > 0 && !own.some(names);
-  })) return 'one_sided';
-  if (player && !context.playerSaid(player)) return 'player';
-  const options: GamingOptions = [choice, over];
-  const sentences = premises.flatMap(premise => premise.sentences);
-  const others = context.accepted.filter(premise => [...premise.sentences.map(({ text }) => text), ...premise.above].some(text => gamingNamesThing(text, choice) || over && gamingNamesThing(text, over)));
-  const { verdict, usesFact } = checkGamingReason(reason, { options, stance, player, known: [...texts, context.request].join(' ') }, sentences, [...sentences, ...others.flatMap(premise => premise.sentences)]);
-  if (verdict === 'contradicted' || !usesFact && !gamingPremisesBearOn(player, stance, options, sentences)) return 'unsupported';
-  return { part, player, aim, stance, choice, over, ...(verdict === 'stated' ? { reason, deciding: [] } : { deciding: gamingDecidingWords(player + ' ' + reason, options, sentences).filter(({ text }) => text.length <= MAX_REASON_CHARS) }), premises: premises.map(({ passage }) => passage),
-    against: [...new Set(item.speaks_against)].slice(0, MAX_PREMISES).map(id => context.premise(id).passage), dated: standings.includes('dated'), contested: standings.includes('contested') };
+    return !own.length || context.accepted.some(({ sentences, above }) => [...sentences, ...above].some(text => own.some(word => gamingNamesThing(text, word))));
+  };
+  if (!speaksOf(choice)) return over && speaksOf(over) ? 'one_sided' : 'unsupported';
+  if (over && !speaksOf(over) || sides.some(side => sameThing(side, choice)) && !sides.every(isDescribed)) return 'one_sided';
+  const player = item.player.trim() ? context.playerSaid(item.player) : '';
+  if (player === undefined) return 'player';
+  const standings = deciding.map(ground => context.standing(ground, choice, over));
+  if (standings.includes('superseded')) return 'superseded';
+  return { part, player, aim, stance, choice, over, deciding, limits: stance === 'for' ? limitsOf(choice, deciding, context) : [],
+    against: [...new Set(item.drawbacks)].slice(0, MAX_AGAINST).map(id => context.premise(id).passage), dated: standings.includes('dated'), contested: standings.includes('contested') };
+}
+
+/** Sentences of the accepted pages that demand something for a choice, or rule something out for it. Those that share a word with the request stand first. */
+function limitsOf<Passage>(choice: string, deciding: ReadonlyArray<GamingGround<Passage>>, { accepted, request, quotable }: GamingAdviceContext<Passage>): Array<GamingGround<Passage>> {
+  const asked = gamingSourceTopicTerms(request);
+  const own = gamingSourceTopicTerms(choice);
+  const shares = ({ text }: GamingQuotedText) => gamingSourceTopicTerms(text).some(word => !own.includes(word) && asked.some(other => gamingSameWord(word, other)));
+  const found = accepted.flatMap(({ passage, lost, ...page }) => page.sentences.flatMap((sentence, at) => {
+    if (!gamingRestricts(sentence) || deciding.some(ground => ground.passage === passage)) return [];
+    const ground = readGamingSentences(page, at, at, [choice]);
+    return ground.about.length && !Array.from({ length: at - ground.from + 1 }, (_value, index) => lost(ground.from + index)).some(Boolean) && quotable(ground.text) ? [{ ...ground, passage }] : [];
+  }));
+  return [...found].sort((left, right) => Number(shares(right)) - Number(shares(left))).slice(0, MAX_LIMITS);
 }
 
 /**
- * Print a recommendation. The first line, the judgement and its label are the
- * server's own. `show` prints those of the passages that do not stand in the
- * answer yet.
+ * Print a recommendation. The judgement and every sentence around the quotations are the
+ * server's own. `show` prints those of the passages that do not stand in the answer yet.
  */
-export function printGamingRecommendation<Passage>({ stance, choice, over, player, aim, reason, deciding, premises, against, dated, contested }: GamingRecommendation<Passage>,
-  show: (passages: readonly Passage[]) => { printed: string[]; repeated: readonly Passage[] }): string[] {
-  const rests = show(premises);
-  const drawbacks = against.length ? show(against) : undefined;
+export function printGamingRecommendation<Passage>({ stance, choice, over, player, aim, deciding, limits, against, dated, contested }: GamingRecommendation<Passage>,
+  { show, cite, isShown }: { show: (passages: readonly Passage[]) => { printed: string[]; repeated: readonly Passage[] }; cite: (passage: Passage) => string; isShown: (passage: Passage) => boolean }): string[] {
+  const quote = ({ text, under, passage }: GamingGround<Passage>) => '“' + text.replace(/[.\s]+$/u, '') + '”' + (under ? ' (under “' + under + '”)' : '') + ' ' + cite(passage);
+  const rests = show([...new Set(deciding.map(({ passage }) => passage))]);
+  const weighed = [...show(against).printed, ...limits.filter(({ passage }) => !isShown(passage)).map(ground => quote(ground) + '.')];
   return [STANCES[stance] + choice + (over ? ' over ' + over : ''),
-    [player && aim !== 'none' ? 'You said “' + player + '”, so ' + AIMS[aim] + ' counts most here.' : player ? 'You said “' + player + '”.' : aim !== 'none' ? 'ARCANOS puts ' + AIMS[aim] + ' first here.' : '',
-      reason && (/[.!?]$/u.test(reason) ? reason : reason + '.'), deciding.length ? 'What decides it: ' + deciding.map(({ option, text }) => '“' + text + '”' + (gamingNamesThing(text, option) ? '' : ' (' + option + ')')).join(' and ') + '.' : '', "This is ARCANOS's own judgement, not a statement of a source.",
+    [player ? 'You said “' + player + '”.' : '', aim === 'none' ? '' : 'ARCANOS puts ' + AIMS[aim] + ' first here.', 'What decides it: ' + deciding.map(quote).join(' and ') + '.', "This is ARCANOS's own judgement, not a statement of a source.",
       contested ? 'Accepted passages disagree about a part of what it rests on.' : '', dated ? 'A part of what it rests on is old, and ARCANOS could not establish that it still applies.' : '',
-      !rests.printed.length ? 'It rests on the passages above.' : rests.repeated.length ? 'It rests on the passages above and on this:' : 'It rests on this:'].filter(Boolean).join(' '),
-    ...rests.printed,
-    ...(!drawbacks ? [] : drawbacks.printed.length ? [['What speaks against this advice:', ...drawbacks.printed].join('\n')] : ['What speaks against this advice also stands in the passages above.'])];
+      rests.printed.length ? '' : 'It rests on the passages above.'].filter(Boolean).join(' '),
+    ...(weighed.length ? [['Consider this too:', ...weighed].join('\n')] : []),
+    ...(rests.printed.length ? ['The judgement rests on ' + (rests.repeated.length ? 'the passages above and on this:' : 'this:'), ...rests.printed] : [])];
 }
 
 /** The server's sentence where it gives no recommendation. It never repeats what was proposed. */
-export function refusedGamingAdvice(why: GamingAdviceRefusal, on: 'your question' | 'the plan' | 'the draft', part?: string): string {
-  return 'ARCANOS gives no recommendation ' + (part ? 'for this part of ' : 'on ') + on + ', because ' + REFUSALS[why] + (part ? ': ' + part : '') + '.';
+export function refusedGamingAdvice(why: GamingAdviceRefusal, on: string): string {
+  return 'ARCANOS gives no recommendation on ' + on + ', because ' + REFUSALS[why] + '.';
 }
 
 const ASKS_CHOICE = new RegExp(String.raw`\b(?:should|shall|better|best|worth|recommend\p{L}*|suggest\p{L}*|advice|advise|prefer\p{L}*|versus|vs|choose|pick)\b`
@@ -204,24 +227,18 @@ export function explicitGamingContext(input: GamingPlayerContext): string[] {
   return [...PLAYER_FIELDS.flatMap(field => input.contextOrigins?.[field] === 'explicit' ? input[field] ?? [] : []), ...(input.contextOrigins?.constraints === 'explicit' ? input.constraints ?? [] : [])];
 }
 
+const MAX_PLAYER_CHARS = 240;
 /**
- * Whether a quote stands in the player's own words, in a clause that neither
- * denies nor supposes it. Context fields count only as a whole.
+ * The whole sentence of the player that holds a quote, or a context field that equals it. A part of
+ * a sentence alone can turn it round. A question or a long sentence counts, and is not said back.
  */
-export function quotesGamingPlayer(quote: string, request: string, fields: readonly string[]): boolean {
-  const view = (text: string) => plain(text).toLowerCase().replace(/[’‘]/gu, "'").replace(/[“”]/gu, '"');
-  const wanted = view(quote).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-  if (!wanted) return false;
-  if (fields.some(field => view(field) === wanted)) return true;
-  if (gamingLexicalTokens(wanted).length < 2) return false;
-  return request.split(/(?<=[.!?])\s+|\n+/u).map(view).some(sentence => {
-    for (let at = sentence.indexOf(wanted); at >= 0; at = sentence.indexOf(wanted, at + 1)) {
-      if (/[\p{L}\p{N}]$/u.test(sentence.slice(0, at)) || /^[\p{L}\p{N}]/u.test(sentence.slice(at + wanted.length))) continue;
-      const before = sentence.slice(0, at).split(/[,;:]|\bbut\b|\band\b/u).at(-1)!;
-      const after = sentence.slice(at + wanted.length).split(/[,;:.!?]|\bbut\b|\band\b/u)[0];
-      if (!/\b(?:not|never|no|without|hardly|cannot|if|unless|whether|suppose|imagine|than|instead of)\b|n't\b|\bwould\b(?!\s+(?:like|love|prefer|rather)\b)/u.test(before)
-        && !/^\s*(?:is|are|was|were|does|do|did)(?:\s+not|n't)\b/u.test(after)) return true;
-    }
-    return false;
-  });
+export function findGamingPlayerWords(quote: string, request: string, fields: readonly string[]): string | undefined {
+  const view = (text: string) => ' ' + gamingLexicalTokens(text.replace(/['’]/gu, '')).join(' ') + ' ';
+  const wanted = view(quote);
+  if (!wanted.trim()) return;
+  const field = fields.find(item => view(item) === wanted);
+  if (field) return plain(field);
+  if (gamingLexicalTokens(quote).length < 2) return;
+  const said = request.split(/(?<=[.!?])\s+|\n+/u).map(plain).find(sentence => view(sentence).includes(wanted));
+  return said && (said.length > MAX_PLAYER_CHARS || /\?["”’)]*$/u.test(said) ? '' : said.replace(/[.\s]+$/u, ''));
 }

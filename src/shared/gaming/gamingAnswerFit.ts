@@ -121,7 +121,7 @@ export function readGamingAskedParts(parts: readonly string[], game: string): Ga
 const plain = (text: string) => ' ' + text.normalize('NFKC').toLowerCase().replace(/\[\d+(?:,\s*\d+)*\]/gu, ' ').replace(/['’]/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ';
 
 /** Whether a passage holds the words that a quotation names. A copy can lose a mark or a small word, but no name and no number. */
-function holdsQuotation(passage: GamingPassageView, quotation: string): boolean {
+export function gamingHoldsQuotation(passage: GamingPassageView, quotation: string): boolean {
   const own = plain(passage.heading + ' ' + passage.text);
   const pieces = quotation.split(/…|\.{3}/u).filter(piece => /[\p{L}\p{N}]/u.test(piece));
   if (!pieces.length) return false;
@@ -140,7 +140,7 @@ const BEGINS_WITH_NAME = new RegExp(String.raw`^\W*(?:(?:The|An?|Each|Every|This
 /** "Otter Door" as a heading names a thing. "Fight routine" does not. */
 const NAMED_HEADING = /\p{Lu}[\p{L}\p{N}'’-]+ (?:(?:of|the|and|in|to) )*\p{Lu}[\p{L}\p{N}'’-]+/u;
 
-function beginsWithName(text: string): boolean {
+export function gamingBeginsWithName(text: string): boolean {
   const match = BEGINS_WITH_NAME.exec(text);
   // "In Act Two" and "Use Frost Ward" begin with no name.
   return match !== null && (match[1] === undefined || !gamingFunctionWord(match[1].toLowerCase()));
@@ -169,9 +169,9 @@ function isAboutAnother(part: GamingAskedPart, { text, heading, title, page }: G
   if ([...names, ...things].some(kind => kind.length > 1 && !holdsAll(own, kind) && others.some(other => other.at(-1) === kind.at(-1)))
     || things.some(thing => thing.length > 1 && !thing.slice(0, -1).some(word => holds([...own, ...titled], word)) && namesAnotherKind(heading + '. ' + text, thing))) return true;
   // "The Glaive does 62 damage." gives no amount of the halberd, whatever page it stands on.
-  if (!names.length || names.some(name => holdsAll([...own, ...titled], name))) return names.length > 0 && part.form !== undefined && beginsWithName(ownText) && !REFERS_BACK.test(text);
+  if (!names.length || names.some(name => holdsAll([...own, ...titled], name))) return names.length > 0 && part.form !== undefined && gamingBeginsWithName(ownText) && !REFERS_BACK.test(text);
   // The page has to speak about the asked thing, and this passage about nothing else.
-  return beginsWithName(ownText) || !names.some(name => holdsAll([...own, ...titled, ...words(page)], name));
+  return gamingBeginsWithName(ownText) || !names.some(name => holdsAll([...own, ...titled, ...words(page)], name));
 }
 
 /**
@@ -194,7 +194,7 @@ export function gamingPassagesThatAnswer<Passage>(parts: readonly GamingAskedPar
     const asked = place.length ? place : ofThing.length ? ofThing : part.asked;
     const alone = place.length ? [] : part.names.filter(name => !parts.some((other, at) => at !== index && other.names.includes(name))).map(words);
     const isMeant = (text: readonly string[]) => !asked.length || alone.some(name => holdsAll(text, name)) || asked.some(word => holds(text, word));
-    const fits = (seen: GamingPassageView, quote: string) => holdsQuotation(seen, quote)
+    const fits = (seen: GamingPassageView, quote: string) => gamingHoldsQuotation(seen, quote)
       && (!repeated(quote, index) || (part.form ? shows(quote) : isMeant(gamingLexicalTokens(seen.heading + ' ' + seen.text))));
     return own.some(({ seen }) => shows(seen.text) && reading.quotes.some(quote => fits(seen, quote))) ? own.map(({ passage }) => passage) : [];
   });
