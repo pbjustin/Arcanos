@@ -133,6 +133,12 @@ describe('the review of a plan', () => {
     expect(answer).toContain('“War Cry gives me more damage in every fight.”\nAn accepted source says about this:\nAs quoted above: War Cry gives you more damage. [1]');
   });
 
+  it('marks what it leaves out between two sentences that it repeats', () => {
+    const { id, render } = review('The Oak Drum calls the wolves.\nThe Oak Drum calls the wolves and costs 60 gold.', undefined,
+      '<h1>Lanternfall notes</h1><h2>Oak Drum</h2><p>The Oak Drum calls the wolves. Nobody hears it in a storm. The Oak Drum costs 60 gold.</p>');
+    expect(render({ 'calls the wolves': [id('Oak Drum')] })).toContain('As quoted above: The Oak Drum calls the wolves. (…) The Oak Drum costs 60 gold. [1]');
+  });
+
   it('is partial and names the statement that the reply looked past', () => {
     const { selection, id, render } = review('War Cry is my way out of a stun. I trade herbs with the miller every week.');
     render({ 'way out': [id('War Cry gives')] });

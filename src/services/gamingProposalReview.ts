@@ -275,7 +275,9 @@ export function reviewGamingProposal<Passage, Statement extends GamingReadingSta
     };
     const beside = (passage: Passage, isListed: boolean) => {
       const { places, isEnough } = matching(passage);
-      return { passage, point: places.slice(0, 3).sort((left, right) => left - right).map(at => premise(passage).sentences[at]).join(' '), ...(isEnough && !isListed && premise(passage).sentences.length > MAX_WHOLE_SENTENCES ? { places: inContext(passage, places) } : {}) };
+      const point = places.slice(0, 3).sort((left, right) => left - right)
+        .map((at, index, shown) => (index > 0 && shown[index - 1] < at - 1 ? '(…) ' : '') + premise(passage).sentences[at]).join(' ');
+      return { passage, point, ...(isEnough && !isListed && premise(passage).sentences.length > MAX_WHOLE_SENTENCES ? { places: inContext(passage, places) } : {}) };
     };
     const selected = verdict === 'unchecked' ? [] : quoted.map(passage => ({ passage, ...compareGamingSelection(item.text, about(passage)) })).filter(({ shared: common }) => common.length > 1);
     return { text: item.text, verdict, beside: quoted.map(passage => beside(passage, selected.length > 0)), disputed: ['conflicts', 'limits'].includes(reply.views[index] ?? 'none'),
