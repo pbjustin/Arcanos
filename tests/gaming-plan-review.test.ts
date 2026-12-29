@@ -61,11 +61,11 @@ const PAGE = '<h1>Lanternfall hunter</h1><h2>Skill bar</h2><p>Put these skills o
 const [WRONG, COMPARE, RIGHT, ABOUT] = ['ARCANOS disagrees with this:', 'Compare this with an accepted source:', 'This matches an accepted source:', 'An accepted source says about this:'];
 
 /** Offer a page for a question, with a plan to review or without one. A reply names passages and views by words of the statements. */
-function review(plan: string, question = "I'm new to Lanternfall. Can you check this plan and tell me what is missing or wrong?", html = PAGE, mode = 'build') {
+function review(plan: string, question = "I'm new to Lanternfall. Can you check this plan and tell me what is missing or wrong?", html = PAGE, mode = 'build', isCut = false) {
   const text = extracted(html);
   const [structure] = gamingRecordStructures(text, [{ text, startChar: 0, endChar: text.length }], readGamingPageStructure(html, text));
   const knowledge = { context: '', sources: [{ sourceId: 's0', url: 'https://guides.example/0', title: 'Lanternfall hunter' }],
-    evidence: [{ sourceId: 's0', publicUrl: 'https://guides.example/0', recordId: 's0:0', revisionId: 'r', ordinal: 0, ...keepGamingRecordShare(text, structure, text)! }] } as unknown as GamingStoredKnowledgeContext;
+    evidence: [{ sourceId: 's0', publicUrl: 'https://guides.example/0', recordId: 's0:0', revisionId: 'r', ordinal: 0, ...keepGamingRecordShare(text, isCut ? { ...structure, of: 2 } : structure, text)! }] } as unknown as GamingStoredKnowledgeContext;
   const selection = createGamingReadingSelection({ prompt: question, game: 'Lanternfall', mode, spoilerMode: 'full' } as GamingRetrievalPolicyInput, knowledge, [], () => undefined, () => undefined, false, plan ? readGamingProposal(plan, 'plan') : undefined)!;
   const row = (prefix: string) => JSON.parse(selection.sourceCatalog.split(prefix)[1]?.split('\n')[0] ?? '[]') as Array<Record<string, string>>;
   const id = (words: string) => row('\nAccepted passages:\n').find(item => item.id && item.text.includes(words))!.id;
@@ -169,6 +169,15 @@ describe('the review of a plan', () => {
     const { selection, id, render } = review('I trade herbs with the miller every week.');
     render({}, { left_out: [id('Oak Bow')] });
     expect([selection.delivery, selection.notStated]).toEqual(['PARTIAL', ['I trade herbs with the miller every week.']]);
+  });
+
+  it('leaves a statement without a passage open where a page was read only in part', () => {
+    const own = 'I will name the hound Bob and buy him a scarf.';
+    expect([false, true].map(isCut => {
+      const { selection, id, render } = review('War Cry breaks stuns.\n' + own, undefined, PAGE, 'build', isCut);
+      render({ 'War Cry': [id('War Cry gives')] });
+      return [selection.delivery, selection.notStated];
+    })).toEqual([['VERIFIED', []], ['PARTIAL', [own]]]);
   });
 
   it.each([['nothing', []], ['a passage about something else', ['Marsh Wolf']]])('finds the passage about a statement, and the one that proves it wrong, where the reply names %s', (_name, named) => {

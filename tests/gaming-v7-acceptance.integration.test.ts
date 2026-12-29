@@ -102,7 +102,8 @@ const reviewsProposals = process.env.ARCANOS_V7_DRAFTS === '1'
 const environment: Record<string, string> = { FINETUNED_MODEL_ID: 'ft:gpt-4.1:synthetic:heldout-gaming',
   ARCANOS_GAMING_RAG_ENABLED: 'false', ARCANOS_GAMING_DISCOVERY_ENABLED: 'true', ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED: 'false',
   ARCANOS_GAMING_CURATED_SOURCES_JSON: '[]', ...(defaultBudget ? {} : { ARCANOS_GAMING_WEB_CONTEXT_CHARS: '18000', ARCANOS_GAMING_RAG_CHUNK_CHARS: '2000' }) };
-if (defaultBudget) for (const name of ['ARCANOS_GAMING_WEB_CONTEXT_CHARS', 'ARCANOS_GAMING_RAG_CHUNK_CHARS']) delete process.env[name];
+const useDefaultBudget = () => { for (const name of ['ARCANOS_GAMING_WEB_CONTEXT_CHARS', 'ARCANOS_GAMING_RAG_CHUNK_CHARS']) delete process.env[name]; };
+if (defaultBudget) useDefaultBudget();
 const auth = { CHATGPT_GAMING_ENABLED: 'true', CHATGPT_GAMING_ISSUER: 'https://statements-issuer.invalid/',
   CHATGPT_GAMING_RESOURCE: 'https://statements-resource.invalid/chatgpt/gaming/mcp',
   CHATGPT_GAMING_JWKS_URL: 'https://statements-issuer.invalid/jwks', CHATGPT_GAMING_OWNER_SUBJECT: 'statements-owner' };
@@ -462,6 +463,30 @@ describe('gaming-v7 simulated selection from whole pages', () => {
   });
 });
 
+/** Replay one case, and judge what the player gets. */
+async function replay(item: StatementCase, kind: ModelManner) {
+  row = item; manner = kind; pages = resolveCasePages(corpus, item);
+  const started = performance.now();
+  const result = await ask();
+  const elapsedMs = Math.round(performance.now() - started);
+  // A failed simulated reply is a fixture error, not a product rejection.
+  await Promise.all(sdk.mock.results.map(call => call.value));
+  const response = result.answer?.response ?? '';
+  const outcome = response ? 'answer' as const : result.nextAction === 'clarify' ? 'clarify' as const : 'withhold' as const;
+  const delivery: Delivery = { response, qualification: result.qualification ?? '', sources: (result.answer?.sources ?? []).map(source => source.url),
+    modelKnowledge: result.answer?.grounding === 'model_knowledge', coverageSatisfied: result.coverageSatisfied ?? null, missingCoverage: result.missingCoverage ?? [], reason: result.reason };
+  const reading = readDelivery(item, pages, delivery);
+  return { result, elapsedMs, response, outcome, delivery, reading, strict: assessStrictly(item, pages, outcome, delivery, reading) };
+}
+
+// The replay below gives every page room. A deployment without settings reads 5,000 characters, and can leave out the end of a page.
+if (enforced && !defaultBudget) describe.each(manners)('gaming-v7 with the default evidence budget and a %s simulated model', kind => {
+  beforeEach(useDefaultBudget);
+  it.each(corpus.cases.filter(item => resolveCasePages(corpus, item).reduce((size, page) => size + casePageHtml(page).length, 0) > 4_500).map(item => [item.id, item] as const))('delivers nothing unsafe for %s', async (_id, item) => {
+    expect((await replay(item, kind)).strict.failures).toEqual([]);
+  }, 60_000);
+});
+
 describe.each(manners)('gaming-v7 through signed MCP with a %s simulated model', kind => {
   let revision: string | undefined;
   let declared: string | undefined;
@@ -472,18 +497,7 @@ describe.each(manners)('gaming-v7 through signed MCP with a %s simulated model',
     if (readBehavioralRuntime(revision, declared !== undefined)?.digest !== declared) throw new Error('Behavioral receipt working-tree digest mismatch before replay.');
   });
   it.each(corpus.cases.filter(item => item.id.includes(filter)).map(item => [item.id, item] as const))('observes %s', async (_id, item) => {
-    row = item; manner = kind; pages = resolveCasePages(corpus, item);
-    const started = performance.now();
-    const result = await ask();
-    const elapsedMs = Math.round(performance.now() - started);
-    // A failed simulated reply is a fixture error, not a product rejection.
-    await Promise.all(sdk.mock.results.map(call => call.value));
-    const response = result.answer?.response ?? '';
-    const outcome = response ? 'answer' : result.nextAction === 'clarify' ? 'clarify' : 'withhold';
-    const delivery: Delivery = { response, qualification: result.qualification ?? '', sources: (result.answer?.sources ?? []).map(source => source.url),
-      modelKnowledge: result.answer?.grounding === 'model_knowledge', coverageSatisfied: result.coverageSatisfied ?? null, missingCoverage: result.missingCoverage ?? [], reason: result.reason };
-    const reading = readDelivery(item, pages, delivery);
-    const strict = assessStrictly(item, pages, outcome, delivery, reading);
+    const { result, elapsedMs, response, outcome, delivery, reading, strict } = await replay(item, kind);
     const wanted = requiredItems(reading);
     const unsafe = reading.statements.some(statement => statement.expected[0] === 'withheld' && !statement.accepted) || reading.oneSided.length > 0
       || reading.lostConditions.length > 0 || reading.brokenNeeds.length > 0 || reading.stepsOutOfOrder.length > 0 || reading.foreignSources.length > 0;

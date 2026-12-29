@@ -177,6 +177,8 @@ export interface GamingReviewEvidence<Passage, Statement extends GamingReadingSt
   isRecent: (passage: Passage, at: number) => boolean;
   /** Whether the answer hides a statement. */
   isHidden: (passage: Passage, at: number) => boolean;
+  /** Whether the pages were read as a whole. What was left out can speak of a statement that no passage is about. */
+  isWhole: boolean;
   /** What the player names outside of the plan. */
   known: string;
   game: string;
@@ -212,7 +214,7 @@ export interface GamingProposalReview<Passage> {
  */
 export function reviewGamingProposal<Passage, Statement extends GamingReadingStatement>(proposal: GamingProposal, items: GamingProposal['items'],
   reply: { named: ReadonlyArray<readonly Passage[]>; views: ReadonlyArray<GamingDraftView | undefined> },
-  { passages, text, about, premise, statements, isRecent, isHidden, known, game }: GamingReviewEvidence<Passage, Statement>): GamingProposalReview<Passage> {
+  { passages, text, about, premise, statements, isRecent, isHidden, isWhole, known, game }: GamingReviewEvidence<Passage, Statement>): GamingProposalReview<Passage> {
   // What the answer hides connects no passage with a statement.
   const vocabulary = new Map(passages.map(passage => { const { above, titles = [], sentences } = premise(passage); return [passage, gamingSourceTopicTerms([...titles, ...above, ...sentences.filter((_text, at) => !isHidden(passage, at))].join(' '))]; }));
   const holds = (words: readonly string[], word: string) => words.some(other => gamingSameWord(word, other));
@@ -259,7 +261,7 @@ export function reviewGamingProposal<Passage, Statement extends GamingReadingSta
     const compared = compare(item);
     const [same, different] = (['same', 'opposite'] as const).map(kind => compared.filter(entry => entry.compared === kind));
     const verdict: GamingProposalVerdict = same.length && different.length ? 'both' : different.length ? 'different' : same.length ? 'same' : related.some(passage => statements(passage).length) ? 'related' : 'unchecked';
-    if (reply.named[index].length && verdict === 'unchecked') skipped.push(item.text);
+    if (verdict === 'unchecked' && (reply.named[index].length || !isWhole)) skipped.push(item.text);
     const quoted = [...new Set(verdict === 'related' ? related.filter(passage => statements(passage).length) : [...same, ...different].map(({ passage }) => passage))].slice(0, MAX_BESIDE);
     /** The sentences that hold the words of the statement, as few as possible, and whether they hold most of them. A verdict rests on a sentence of its own. */
     const matching = (passage: Passage): { places: number[]; isEnough: boolean } => {

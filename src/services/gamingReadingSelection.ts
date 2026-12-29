@@ -256,6 +256,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
     room -= size;
   }
   passages = passages.filter(item => kept.has(item));
+  const crowded = readable.length > passages.length;
   passages.forEach((item, index) => { item.id = 'e' + (index + 1); });
   if (!passages.length || requiredSourceIds.some(id => !passages.some(item => knowledge.sources[item.page.source - 1].sourceId === id))) return;
   // Sections are offered whole. What can tell the story of a game is only printed when
@@ -699,7 +700,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       counts.coverageGaps = missing.length + unnamed.length + undecided.length;
       if (advice.refused.length) reasons.add('UNSUPPORTED');
       const review = proposal && reviewGamingProposal(proposal, draft, { named: reply.draft.map(entry => entry.map(find)), views: reply.views }, { passages, known: [input.prompt, input.game, input.class].filter(Boolean).join('\n'), game: input.game ?? '',
-        about, text: item => printGamingPassage(item.page.blocks, item), premise, statements: item => within(item).flatMap((statement, at) => replacedBy().has(statement) ? [] : [{ statement, at }]), isRecent: (item, at) => !standing.aged(within(item)[at]), isHidden: (item, at) => isHidden({ item, at: within(item)[at] }) });
+        about, text: item => printGamingPassage(item.page.blocks, item), premise, statements: item => within(item).flatMap((statement, at) => replacedBy().has(statement) ? [] : [{ statement, at }]), isRecent: (item, at) => !standing.aged(within(item)[at]), isHidden: (item, at) => isHidden({ item, at: within(item)[at] }), isWhole: !crowded && !pages.some(({ partly }) => partly) });
       const sourceIds = (items: readonly Passage[]) => new Set(items.map(item => knowledge.sources[item.page.source - 1].sourceId));
       const quotes = [...new Set([...chosen, ...review?.passages ?? []])];
       const cited = sourceIds([...used, ...quotes]);
@@ -814,7 +815,6 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       if (dates.length) answer.push(gamingDatesNotice(dates, 'What it says can have changed since.', 'What they say can have changed since.'));
       else if (!unproven.length && (ASKS_NOW.test(input.prompt) || printed.some(entry => entry.ranges.some(range => RELATIVE_TIME.test(range.text)))))
         answer.push('Quoted passages describe the game as it was when their pages were written.');
-      const crowded = readable.length > passages.length;
       if (crowded || [...shown].some(item => item.page.partly))
         answer.push('Only a part of the ' + (crowded ? 'accepted pages' : cited.size > 1 ? 'quoted pages' : 'quoted page') + ' was considered. The rest can hold further conditions.');
       if (knowledge.unconfirmedPages) answer.push(gamingUnconfirmedPagesNotice(knowledge.unconfirmedPages));

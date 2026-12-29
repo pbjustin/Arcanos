@@ -696,8 +696,8 @@ upgrades", is not seen as a condition.
 After the statements stand the passages that the plan leaves out, with the names that it
 lacks, and the recommendation for the plan. No passage is printed twice: "As quoted
 above" repeats only the sentence that matters. The review is partial, and the statements
-stand in `missingCoverage`, where the reply looked past a statement or nothing was
-compared.
+stand in `missingCoverage`, where the reply looked past a statement, nothing was compared,
+or a statement has no passage and a page was read only in part.
 
 `reviewTarget` sets a draft of another assistant beside the passages in the same way, and
 `planFirst` lets intake and reasoning read a plan before they judge. Both are
