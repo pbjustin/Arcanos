@@ -308,13 +308,15 @@ interface OfferedGamingSelection { sourceCatalog: string; render: (candidate: st
  * For suites that replace the whole Trinity run: produce what Trinity returns
  * for the drafted answer. With the closed contract that is the server's
  * rendering of the passages the draft restates. Without it, the draft itself.
- * A rejected selection throws, as it does inside Trinity.
+ * A rejected selection throws, as it does inside Trinity. `openWords` names the part that the model reports as not stated.
  */
 export function deliverDraftedGamingAnswer(runOptions: { gamingEvidenceClaims?: OfferedGamingSelection } | undefined, draft: string,
-  share?: number): string {
+  share?: number, openWords?: string): string {
   const contract = runOptions?.gamingEvidenceClaims;
   if (!contract) return draft;
-  const reply = selectDraftedGamingPassages(readOfferedGamingPassages(contract.sourceCatalog), draft, share, readOfferedGamingParts(contract.sourceCatalog));
+  const parts = readOfferedGamingParts(contract.sourceCatalog);
+  const reply = selectDraftedGamingPassages(readOfferedGamingPassages(contract.sourceCatalog), draft, share, parts,
+    parts.filter(({ words }) => openWords !== undefined && words?.includes(openWords)).map(({ part }) => part));
   return contract.render(reply, agreeGamingAnalysis(contract.sourceCatalog, reply));
 }
 

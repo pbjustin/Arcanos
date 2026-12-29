@@ -286,8 +286,12 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
       const body = final?.body;
       const answer = body?.answer;
       let binding: Omit<GamingPresentedAnswer, 'evidenceSubjectHash'> | undefined;
+      // This client submits its pages once and has no others. An answer that leaves a part open is what it holds then, beside
+      // the request for more pages. The observation reports the open part.
+      const delivered = body?.state === 'answer_ready' && body.nextAction === 'answer'
+        || body?.nextAction === 'search' && body.reason === 'ACCEPTED_PARTIAL_EVIDENCE' && body.coverageSatisfied === false;
       if (result && !failureCode && !result.data.fallbackReason && final?.status === 200
-        && body?.state === 'answer_ready' && body.nextAction === 'answer' && answer?.response === result.data.response) {
+        && body && delivered && answer?.response === result.data.response) {
         if (conversational) {
           const grounding = result.data.grounding;
           const noGroundingClaims = !grounding || grounding.groundingStatus !== 'grounded'

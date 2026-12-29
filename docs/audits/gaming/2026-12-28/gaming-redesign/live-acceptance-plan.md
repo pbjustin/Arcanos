@@ -29,7 +29,7 @@ The provider-free results establish what the backend does with a reply. They lea
 
 `gaming-semantic-v2` without its check 8, which needs an installed plugin.
 
-**One change is necessary first.** The live client submits its pages only once (`src/liveValidationGamingAdapter.ts`). Where the backend asks for a second round, the run ends without an answer, whatever the model could do. In the replay this affects 20 of 61 supported cases. Either the client learns to answer a second request, or the backend [reads accepted pages at once](phase-2.md#7-a-decision-that-stays-open-when-to-read). Both are separate reviewed changes, and the candidate is then the commit that holds the change.
+The live client (`src/liveValidationGamingAdapter.ts`) submits its pages once, as most frontends do. The backend [reads accepted pages after every submission](phase-2.md#7-when-pages-are-read), so one submission is enough: one workflow, one generation. An answer that leaves a part open ends the run as well. The client accepts it as bound to its sources, and the observation reports the open part. The evidence cases of this profile ask for complete coverage, so such an answer does not pass them.
 
 | Limit | Value |
 | --- | ---: |
