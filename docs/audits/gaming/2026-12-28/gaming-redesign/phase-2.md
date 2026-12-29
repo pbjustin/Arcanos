@@ -1,5 +1,7 @@
 # Phase 2: claim-level validation and partial delivery, 2026-12-28
 
+> State before the independent review. It counted incomplete answers as complete, and grounded answers gave no advice. [Remediation](remediation.md) holds the corrected behavior and numbers.
+
 Measured at `ca2729b9a` on `feat/gaming-redesign` and compared with unmodified `main` at `bdf0fda71` ([baseline](baseline.md)).
 The receipts name this commit `e200bd5fa`. After the measurement a real workflow ID was found in a test, `tests/gaming-search-discovery.test.ts`. It was replaced by an invented one before publication, which changed the hashes of all commits since Phase 3. Nothing else differs between the two.
 No model provider, search provider, database or website was used. Models are simulated, so the numbers show what the backend does with a reply, not how often a model gives it.
@@ -213,4 +215,4 @@ Pages were read after the last search round only. A frontend that had brought it
 
 ## 8. Repeat
 
-The [receipts](receipts/candidate-e200bd5fa/) were made on a clean tree. Those of `gaming-v1` to `v7` can be repeated with the commands of the [baseline](baseline.md#5-how-to-repeat). `gaming-v7-variants.json` keeps only the measures of the variants. The files of the sealed holdout, of the sets of pull request 1635 and of the 83 pages that share a game's name hold counts only. Those cases are not in this repository.
+The receipts were made on a clean tree and are in `docs/audits/gaming/2026-12-28/gaming-redesign/receipts/` of commit `cb31806f9`. Those of `gaming-v1` to `v7` can be repeated with the commands of the [baseline](baseline.md#5-how-to-repeat). `gaming-v7-variants.json` keeps only the measures of the variants. The files of the sealed holdout, of the sets of pull request 1635 and of the 83 pages that share a game's name hold counts only. Those cases are not in this repository.

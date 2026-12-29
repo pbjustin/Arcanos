@@ -1,5 +1,7 @@
 # Provider-free baseline of ARCANOS Gaming on `main`, 2026-12-28
 
+> The strict measurement of the [remediation](remediation.md) counts `main` again. This page shows it as it was measured first.
+
 Measured on unmodified `main` at `bdf0fda717b10cf7f3965947bfa61cc0e7c597d9`, before any runtime change of the redesign.
 No model provider, search provider, database or website was used. Models are simulated, so the numbers show what the backend does with a reply, not how often a model gives it.
 
@@ -26,7 +28,7 @@ No model provider, search provider, database or website was used. Models are sim
 | PR 1635, first holdout | 59 | 0 | 1 | 58 | 1 of 60 cases |
 | PR 1635, two sealed halves | 72 | 0 | 0 | 72 | 1 of 72 cases |
 
-The holdout and the sealed halves of PR 1635 were replayed without being read. The repository holds only their [counts](receipts/main-bdf0fda71/pr1635-sets.json).
+The holdout and the sealed halves of PR 1635 were replayed without being read. Only their counts were recorded.
 
 ### The corpus `gaming-v7`
 
@@ -144,7 +146,7 @@ All 85 failures are in `native-pr-preview-application.test.ts`, which needs the 
 
 ## 5. How to repeat
 
-The [receipts](receipts/main-bdf0fda71/) name the revision, the corpus digest and the digest of the replay code, and were made on a clean tree. A second run gave the same outcome, statement fates and answer for all 192 replays of `gaming-v7`. Files with `two-rounds` in their name hold the second mode.
+The receipts are in `docs/audits/gaming/2026-12-28/gaming-redesign/receipts/` of commit `cb31806f9`. They name the revision, the corpus digest and the digest of the replay code, and were made on a clean tree. A second run gave the same outcome, statement fates and answer for all 192 replays of `gaming-v7`. Files with `two-rounds` in their name hold the second mode.
 
 Check out `bdf0fda71`, copy these files over it, and run the commands from the repository root. The copied files are measurement only. A receipt does not count them as runtime changes.
 

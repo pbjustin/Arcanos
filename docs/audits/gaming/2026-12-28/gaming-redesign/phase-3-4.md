@@ -1,5 +1,7 @@
 # Phases 3 and 4: independent search and review of a draft, 2026-12-28
 
+> State before the independent review, apart from the search query. What leaves the service, and how a plan is reviewed, stands in the [remediation](remediation.md).
+
 Phase 3 is commit `c8aea410f`, Phase 4 is `72e090334`. No search provider, model provider, database or website was used. Every response of a search provider is a fixture.
 
 ## 1. Conclusions

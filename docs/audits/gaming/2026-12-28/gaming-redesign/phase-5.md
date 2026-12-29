@@ -1,5 +1,7 @@
 # Phase 5: five approaches on the same questions, 2026-12-28
 
+> State before the independent review. The comparison was repeated with corrected measurements: [Remediation](remediation.md).
+
 Measured on the 96 visible cases of `gaming-v7`. A runs on `main` `bdf0fda71`, all others at `ca2729b9a`, which the receipts name `e200bd5fa` ([why](phase-2.md)). No provider, search service, database or website was used.
 The models are simulated. They follow fixed rules and do not reason. The numbers show what the backend lets through, not how well a model thinks.
 
@@ -157,4 +159,4 @@ Real reasoning, how often a real model is anchored, the quality of live results,
 
 ## 11. Repeat
 
-`tests/gaming-approaches.integration.test.ts` replays one approach at a time. Its head names the variables. Without them it checks the instrument and replays four cases. The counts are in the [receipts](receipts/candidate-e200bd5fa/).
+`tests/gaming-approaches.integration.test.ts` replays one approach at a time. Its head names the variables. Without them it checks the instrument and replays four cases. The counts are in `docs/audits/gaming/2026-12-28/gaming-redesign/receipts/` of commit `cb31806f9`.
