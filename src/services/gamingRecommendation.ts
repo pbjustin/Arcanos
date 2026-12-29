@@ -54,7 +54,7 @@ export function gamingAdviceSchema(parts: readonly string[], idList: Record<stri
   return { type: 'array', items: { type: 'object', additionalProperties: false, required: Object.keys(properties), properties } };
 }
 
-export const GAMING_ADVICE_INSTRUCTIONS = ' Where the player asks what to take, do or change, add your own judgement under advice, if the passages support one. Otherwise leave advice empty. '
+export const GAMING_ADVICE_INSTRUCTIONS = ' Where the player asks what to take, do or change, add your own judgement under advice, if the passages support one, and only one for each part. Otherwise leave advice empty. '
   + 'Review the judgement of the analysis, where it holds one, and keep what the passages support. It needs no passage that recommends the same, but every fact in it does. player holds the words of the request that it answers, copied exactly, or nothing. aim is what counts most for this player. '
   + 'premises are the passages that it rests on, for both sides of a comparison. choice is what you advise for or against, and over is what you prefer it to, or nothing. Write both names as a passage writes them. '
   + 'reason is one or two short sentences in the language of the passages. Name each thing, and give each fact with its own number, condition and denial in the words of one premise. Beside that use only general words such as better, safer, simpler or matters more. '

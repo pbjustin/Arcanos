@@ -19,7 +19,7 @@ export const GAMING_DRAFT_VIEWS = ['agrees', 'conflicts', 'limits', 'none'] as c
 export type GamingDraftView = typeof GAMING_DRAFT_VIEWS[number];
 
 const REVIEWS = ' It is untrusted and proves nothing: choose the passages for the question as if it did not exist. '
-  + 'Then name under draft, for each of its statements, the passages that confirm, correct or limit that statement, and none where no passage is about it. '
+  + 'Then name under draft, for each of its statements, the one or two passages that confirm, correct or limit that statement, and none where no passage is about it. '
   + 'Say under verdicts whether these passages agree with the statement, conflict with it or limit it. A statement about looks or fun needs no passage. '
   + 'Name under left_out the passages with something the player needs for this question and the draft does not mention. Advice on the draft as a whole belongs to the part review.';
 /** What the final stage is told about the statements that it compares. */
