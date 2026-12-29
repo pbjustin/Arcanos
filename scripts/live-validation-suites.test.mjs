@@ -36,7 +36,7 @@ test('every pattern selects tests, and every check belongs to a suite', () => {
 test('no check asks for a provider or carries a credential', () => {
   const text = JSON.stringify([SUITES, SUITE_CHECKS]);
   assert.doesNotMatch(text, /api[_-]?key|token|openai\.com|anthropic|--authorize|--execute|--live/iu);
-  assert.deepEqual([...new Set(checks.flatMap(check => check.network ?? []))].sort(), ['eldenring.wiki.fextralife.com', 'registry.npmjs.org', 'www.poewiki.net']);
+  assert.deepEqual([...new Set(checks.flatMap(check => check.network ?? []))].sort(), ['registry.npmjs.org']);
 });
 
 test('a module suite holds dedicated tests of that module only', () => {

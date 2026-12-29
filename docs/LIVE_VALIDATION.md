@@ -131,8 +131,8 @@ If a module stores data, its suite with `-database` adds the tests that need Pos
 `unit` about sixteen. A suite that is not available on Railway needs something that the
 candidate container does not have, or more time than a hosted run may take.
 
-Two checks of `dependencies` ask the npm registry. The Gaming tests read two public wiki
-pages. No other check needs the internet once the packages are installed.
+Two checks of `dependencies` ask the npm registry. No other check needs the internet
+once the packages are installed.
 
 ### Modules
 

@@ -97,9 +97,7 @@ export const SUITE_CHECKS = Object.freeze(Object.fromEntries([
   jest('booker-tests', 'tests/(backstage|booker-|chatgpt-booker|gpt-dispatch.backstage|job-repository.backstage|job-runner-backstage|moduleConversationPersistence.backstage|railway-backstage-heavy|openapi/backstage)', { covers: ['booker'] }),
   npm('tutor-package', 'validate:tutor-package', { covers: ['tutor'], timeoutMs: 300_000 }),
   jest('tutor-tests', 'tests/(tutor|chatgpt-tutor)', { covers: ['tutor'], timeoutMs: 1_200_000 }),
-  jest('gaming-tests', 'tests/(gaming|arcanos-gaming|chatgpt-gaming|gpt-dispatch.gaming|live-validation-gaming|public-gaming|trinity-gaming|openapi/arcanos-gaming)', { covers: ['gaming'], timeoutMs: 1_800_000,
-    // One file reads two public pages. It expects no particular answer and also passes without a connection.
-    network: ['eldenring.wiki.fextralife.com', 'www.poewiki.net'] }),
+  jest('gaming-tests', 'tests/(gaming|arcanos-gaming|chatgpt-gaming|gpt-dispatch.gaming|live-validation-gaming|public-gaming|trinity-gaming|openapi/arcanos-gaming)', { covers: ['gaming'], timeoutMs: 1_800_000 }),
   check('daemon-tests', 'python', ['-m', 'pytest', 'daemon-python/tests', '-q', '-p', 'no:cacheprovider'], { needs: ['python-daemon'], tests: 'pytest', covers: ['daemon'],
     nativeWindows: true, optional: true, env: Object.freeze({ PYTHONDONTWRITEBYTECODE: '1' }), timeoutMs: 1_800_000 }),
   jest('daemon-http-tests', 'tests/(api-daemon|daemon-(?!conversation-continuation-pg18))', { needs: ['install', 'build', 'python-daemon'], covers: ['daemon'], timeoutMs: 1_800_000 }),
