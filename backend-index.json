@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-28T22:25:31.258Z",
+  "generatedAt": "2026-12-29T07:37:43.078Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -5924,6 +5924,9 @@
         },
         {
           "relativePath": "tests/metrics.route.test.ts"
+        },
+        {
+          "relativePath": "tests/midLayerTranslator.test.ts"
         },
         {
           "relativePath": "tests/mock-response-config.test.ts"

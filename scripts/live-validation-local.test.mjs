@@ -103,6 +103,16 @@ test('provider-free live app rehearsal verifies authenticated loopback readiness
   assert.equal(existsSync(scratch), false);
 });
 
+test('a rehearsal without a PR reports none, and a paid run still needs one', async () => {
+  const rehearsed = await runLocalLiveValidation({ ...args, prNumber: null, rehearse: true }, { ...dependencies, startChild: createLoopbackChild });
+  assert.equal(rehearsed.status, 'PASS', rehearsed.code);
+  assert.equal(rehearsed.prNumber, null);
+  const fail = () => assert.fail('a paid run without a PR must stop before a key or a runtime');
+  const paid = await runLocalLiveValidation({ ...args, prNumber: null, paidAuthorized: true, assertCurrentHead: fail, readCredential: fail },
+    { ...dependencies, startChild: fail });
+  assert.deepEqual([paid.status, paid.code], ['BLOCKED', 'LIVE_VALIDATION_LOCAL_ARGUMENTS_INVALID']);
+});
+
 function createCandidateFixture(t, files) {
   const candidate = mkdtempSync(path.join(tmpdir(), 'arcanos-validation-workspace-'));
   t.after(() => rmSync(candidate, { recursive: true, force: true }));
@@ -404,8 +414,8 @@ test('two-turn cancellation owns the Windows driver profile until cleanup', {
 test('native rehearsal receipts bind the admitted runtime and keep synthetic usage separate', async () => {
   const profile = LIVE_VALIDATION_DAEMON_RESILIENCE_PROFILE;
   const target = { profile, models: LIVE_VALIDATION_DAEMON_MODELS, limits: LIVE_VALIDATION_DAEMON_RESILIENCE_LIMITS };
-  for (const wrongIdentity of [false, true]) {
-    const result = await runLocalLiveValidation({ ...args, profile, target, rehearse: true }, {
+  for (const [wrongIdentity, prNumber] of [[false, 17], [false, null], [true, 17]]) {
+    const result = await runLocalLiveValidation({ ...args, prNumber, profile, target, rehearse: true }, {
       ...dependencies, platform: 'win32', resolveDaemonDriver: () => ({ interpreter: 'isolated-python.exe' }),
       startChild: config => ({
         start: async () => ({ receipt: { status: 'PASS', scope: 'LOCAL_PROVIDER_FREE',
@@ -421,6 +431,7 @@ test('native rehearsal receipts bind the admitted runtime and keep synthetic usa
     assert.equal(result.actualUsage, undefined);
     assert.equal(result.syntheticUsage?.requests, wrongIdentity ? undefined : 1);
     assert.equal(result.nativeClientStatus, wrongIdentity ? 'NOT_RUN' : 'PASS');
+    assert.equal(result.daemonEvidence?.prNumber, wrongIdentity ? undefined : prNumber);
   }
 });
 

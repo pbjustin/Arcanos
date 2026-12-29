@@ -43,12 +43,18 @@ export default defineRailway(ctx => {
     start: 'timeout -s INT 3600 docker-entrypoint.sh postgres', deploy: deploy(1, 1024),
     env: { POSTGRES_USER: 'candidate', POSTGRES_DB: 'candidate', POSTGRES_PASSWORD: { generator: '${{secret(48, "abcdef0123456789")}}' } },
   });
+  const redis = service('candidate-redis', {
+    // No volume and nothing on disk. Only a shell can read the password, because Railway starts an image without one.
+    start: '/bin/sh -c "exec timeout -s TERM 3600 docker-entrypoint.sh redis-server --save \'\' --appendonly no --requirepass $REDIS_PASSWORD"', deploy: deploy(1, 512),
+    env: { REDIS_PASSWORD: { generator: '${{secret(48, "abcdef0123456789")}}' } },
+  });
   const candidate = service('candidate-backend', {
     build: build('candidate'), healthcheck: '/healthz', healthcheckTimeout: 300, deploy: deploy(2, 2048),
     env: { ...shared, ARCANOS_VALIDATION_ROLE: 'candidate', PORT: '8090', ARCANOS_VALIDATION_BACKEND_PORT: '8080',
       ARCANOS_VALIDATION_GUARD_ORIGIN: 'http://provider-guard.railway.internal:8081',
       // The private network encrypts this traffic. The stock image offers no TLS, so the address has to say so.
-      ARCANOS_VALIDATION_DATABASE_URL: 'postgresql://candidate:${{candidate-postgres.POSTGRES_PASSWORD}}@candidate-postgres.railway.internal:5432/candidate?sslmode=disable' },
+      ARCANOS_VALIDATION_DATABASE_URL: 'postgresql://candidate:${{candidate-postgres.POSTGRES_PASSWORD}}@candidate-postgres.railway.internal:5432/candidate?sslmode=disable',
+      ARCANOS_VALIDATION_REDIS_URL: 'redis://default:${{candidate-redis.REDIS_PASSWORD}}@candidate-redis.railway.internal:6379' },
   });
   const ingress = service('validation-ingress', {
     build: build('trusted'), healthcheck: '/healthz', healthcheckTimeout: 120, deploy: deploy(1, 512),
@@ -58,7 +64,7 @@ export default defineRailway(ctx => {
   });
 
   return project(PROJECT, {
-    resources: [ledger, guard, postgres, candidate, ingress],
+    resources: [ledger, guard, postgres, redis, candidate, ingress],
     // The operator owns the sealed key and the allowance. The controller sets the candidate before each run.
     variables: { ignore: ['RAILWAY_*', 'provider-guard/ARCANOS_VALIDATION_OPENAI_API_KEY', 'provider-guard/ARCANOS_VALIDATION_PAID_ALLOWANCE_MICRO_USD',
       'candidate-backend/ARCANOS_VALIDATION_CANDIDATE_SHA', 'candidate-backend/ARCANOS_VALIDATION_PROFILE'] },

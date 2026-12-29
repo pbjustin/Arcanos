@@ -1,31 +1,265 @@
 # ARCANOS live validation
 
-Use `npm run validate:live` to plan and run local validation for an exact open
-`pbjustin/Arcanos` PR targeting `main`. The default resolves the current head,
-detects affected domains, and writes a provider-free plan. `--commit-sha`
-requires the supplied SHA to match the current head. `--domain` and
-`--profile` accept comma-separated selections. Shared changes also select the
-cross-domain offline evaluation.
+`npm run validate:live` checks one exact revision of ARCANOS and writes a JSON
+and a Markdown report. You choose three things. None of them decides about the
+others.
 
-## Operator commands
+| Choice | Options |
+| --- | --- |
+| Which code | `--source local`, `commit`, `main` or a full commit SHA, or `--pr <number>` |
+| What is checked | `--suite`, `--domain` or `--profile` |
+| Where it runs | `--target local`, `railway` or `hybrid` |
 
-Run these commands from a reviewed controller checkout with Node 24.18.1 and
-npm 11.16.0. On Windows, run them in PowerShell. Replace the example PR number
-with the reviewed PR. The commands in this section require `--target local`.
-Only a [registered hosted profile](#isolated-hosted-validation-on-railway)
-accepts `--target railway`. Every other Railway request and every combined
-target is rejected before any operator file is read or a paid plan is claimed.
-`--offline-only` creates an exact candidate checkout
-and builds it without inherited service credentials. It also accepts an
-absolute `--candidate-dir` for an existing clean, reviewed checkout with
-dependencies and build output. Use a disposable host or credential-free CI for
-candidate code that has not been reviewed.
+Nothing is ever paid by default. A [paid run](#paid-runs) needs a digest that a
+person has approved, and exact limits.
+
+Run the commands from a reviewed controller checkout with Node 24.18.1 and npm
+11.16.0. On Windows, run them in PowerShell.
+
+```powershell
+# Your uncommitted work, before you commit it
+npm.cmd run validate:live -- --suite maintenance --source local --target local
+
+# A database migration in a pull request, with a disposable PostgreSQL
+npm.cmd run validate:live -- --suite database --pr 1640 --target local
+
+# The Tutor tests on merged main
+npm.cmd run validate:live -- --domain tutor --source main --target local
+
+# The same kinds of checks on Railway, without this computer
+npm.cmd run validate:live -- --suite maintenance --source main --target railway
+npm.cmd run validate:live -- --domain gaming --source main --target railway
+
+# The Python console and its two questions on Railway
+npm.cmd run validate:live -- --domain daemon --source main --target railway
+```
+
+A command for `railway` or `hybrid` first prints a plan. It deploys nothing until
+you pass the digest of one planned stage. See
+[isolated hosted validation](#isolated-hosted-validation-on-railway).
+
+## Which code
+
+| Source | What is checked | Where it can run |
+| --- | --- | --- |
+| `--source local` | Your uncommitted work, as a [snapshot](#uncommitted-work) | This computer |
+| `--source commit` | The commit that is checked out here, also one that was never pushed. Uncommitted edits stay out | This computer |
+| `--source main` | The newest commit of `main` on GitHub. It is looked up once and kept for the whole run, also when `main` moves on | Everywhere |
+| `--source <SHA>` | Exactly this commit. Unless it is already here, it has to be in `main` or the newest commit of a branch of `pbjustin/Arcanos`, because GitHub also answers for commits of forks | Everywhere, once it is pushed |
+| `--pr <number>` | The current head of an open pull request. `--commit-sha` also requires this exact head | Everywhere |
+
+A pull request is needed only for the profiles that were approved for one specific
+PR, and for a paid run on this computer. Reports without a pull request have no
+`prNumber`, `baseSha` and `planSha256`, and they support no merge.
+
+`--source` and `--suite` run at once and are always provider-free. Add `--plan-only`
+to see the plan only. `--pr` without a suite starts with a plan, because that plan can
+be paid for later. Add `--offline-only` to run its free checks, and `--rehearse` to
+start the validation runtime with synthetic replies as well.
+
+The candidate gets a directory of its own, which only holds what the selected checks
+need. `--evidence-dir` has to name a new or an unused directory. With `--candidate-dir` you
+bring a prepared checkout, whose compiled files have to come from the selected commit. A documentation check installs nothing. Its code runs on this computer, so
+select only code that you trust. The controller proves the commit, a clean checkout
+and the absence of any detour before and after every check, around every rehearsal and
+right before the report is written. If something changed, the affected results become
+`INVALIDATED`, nothing else runs, no digest is given, and the run ends with
+`LIVE_VALIDATION_CANDIDATE_CHANGED`.
+
+### Uncommitted work
+
+`--source local` turns your uncommitted work into one commit inside the candidate's own
+repository. The same work always gives the same commit SHA. Your checkout, index and
+branches stay as they are, and nothing is sent anywhere.
+
+Ignored files never get in. Environment files, credential files, databases, archives,
+logs, links and files above 5 MiB stay out as well, and the report names each one with
+the reason. If a changed line looks like a credential or like the address of a reachable
+service with its password, no copy is made, and the message names only the file and line.
+The rule is the one of `npm run guard:commit`. It knows the usual shapes, so it is a safety
+net and no proof.
+
+A snapshot cannot be paid, and it cannot go to Railway, because Railway builds from
+GitHub. Commit and push first.
+
+## What is checked
+
+There are three levels. Each one shows something that the level before cannot.
+
+| Level | What it is | Select it with | Cost |
+| --- | --- | --- | --- |
+| 1 Maintenance | Quick checks without any service | `--suite` | Free |
+| 2 Integration | The same code with a disposable PostgreSQL, Redis and worker | `--suite` | Free |
+| 3 Live behavior | A reviewed profile through the real entry point of the application | `--profile`, `--domain` | Free with synthetic replies, [paid](#paid-runs) with a real provider |
+
+A suite is a list of commands that this repository already has. CI runs the same ones.
+`--suite` takes one name or several with commas.
+
+| Suite | Level | Checks | Services | On Railway |
+| --- | --- | --- | --- | --- |
+| `docs` | 1 | Documentation | None | Yes |
+| `types` | 1 | Type checking and source boundaries | None | Yes |
+| `lint` | 1 | Linting | None | Yes |
+| `build` | 1 | Complete build | None | Yes |
+| `dependencies` | 1 | Lockfile, npm audit policy and parser security | None | No |
+| `config` | 1 | Configuration | None | Yes |
+| `startup-fast` | 1 | Compiled app, startup and health without services | None | Yes |
+| `maintenance` | 1 | Everything that is quick and needs no service | None | Yes |
+| `unit` | 1 | All unit tests of the root workspace, which takes much longer | None | No |
+| `database` | 2 | Migrations, connections and every PostgreSQL suite of CI | PostgreSQL | Yes |
+| `redis` | 2 | Redis admission, the BullMQ queue and lost connections | Redis | Yes |
+| `worker` | 2 | Worker process, job claims and queues | PostgreSQL, Redis | Yes |
+| `auth` | 2 | Authentication and device credentials | PostgreSQL | Yes |
+| `api` | 2 | Routes, contracts and OpenAPI | None | Yes |
+| `recovery` | 2 | Failure handling and recovery | PostgreSQL, Redis | Yes |
+| `startup` | 2 | The production start as web and worker | PostgreSQL, Redis | Yes |
+| `integration` | 2 | All of level 2 | PostgreSQL, Redis | No |
+| `core` | 1 | Core without a database | None | Yes |
+| `core-database` | 2 | Core with PostgreSQL | PostgreSQL | Yes |
+| `daemon` | 1 | Python daemon without a database | None | No |
+| `daemon-database` | 2 | Python daemon with PostgreSQL | PostgreSQL | No |
+| `gaming` | 1 | Gaming without a database | None | Yes |
+| `gaming-database` | 2 | Gaming with PostgreSQL | PostgreSQL | Yes |
+| `booker` | 1 | Booker without a database | None | Yes |
+| `booker-database` | 2 | Booker with PostgreSQL | PostgreSQL | Yes |
+| `tutor` | 1 | Tutor without a database | None | Yes |
+| `trinity` | 1 | Trinity without a database | None | Yes |
+| `clear` | 1 | CLEAR without a database | None | Yes |
+
+If a module stores data, its suite with `-database` adds the tests that need PostgreSQL.
+`maintenance` takes about five minutes on a developer's computer, `database` about six and
+`unit` about sixteen. A suite that is not available on Railway needs something that the
+candidate container does not have, or more time than a hosted run may take.
+
+Two checks of `dependencies` ask the npm registry. The Gaming tests read two public wiki
+pages. No other check needs the internet once the packages are installed.
+
+### Modules
+
+`--domain` names a module: `core`, `daemon`, `gaming`, `booker`, `tutor`, `trinity` or
+`clear`. On this computer it runs the shared checks and the module's own tests. On Railway
+it selects the conversation that is mainly about this module, and otherwise its suite.
+
+| Module | Own provider-free tests | Reviewed conversation or workflow |
+| --- | --- | --- |
+| Core | `core`, `core-database` | `core-regression`, `core-honesty-diagnostic` here, `core-daemon-foundation` on Railway |
+| Python daemon | `daemon`, `daemon-database` | `daemon-windows`, `daemon-windows-resilience` here, `core-daemon-fern` on Railway or hybrid |
+| Gaming | `gaming`, `gaming-database` | `gaming-guide`, `gaming-gta-iv`, `gaming-gta-iv-dual`, `gaming-semantic-v2` here, `gaming-coordinated-1631` for one PR |
+| Booker | `booker`, `booker-database` | None. A free pass says nothing about answers of a real model |
+| Tutor | `tutor` | None. A free pass says nothing about answers of a real model |
+| Trinity, CLEAR | `trinity`, `clear` | None of their own |
+
+Shared parts know no module. To add one, add its test files to
+[the catalog](../scripts/live-validation-suites.mjs). A conversation also needs a
+[profile, an evaluator and, for a new kind of client, a driver](#register-another-profile).
+
+## Where it runs
+
+| Target | Backend and services | Client | This computer |
+| --- | --- | --- | --- |
+| `local` | Here, with disposable services | Here | Has to stay on |
+| `railway` | The isolated Railway environment | On Railway, next to the candidate | Only starts the run, or is not needed at all with the [private controller](#one-private-railway-controller) |
+| `hybrid` | The isolated Railway environment | The real Windows console here | Has to stay on |
+
+Nothing is ever replaced by something else. If a profile has no client for the target
+that you named, the command says so and stops. `--pr <number> --target railway` without
+`--remote-python` keeps its old meaning, which is the same as `hybrid`.
+
+### Disposable services on this computer
+
+Only checks that name a service get one. A documentation or lint check starts nothing.
+
+```powershell
+# Docker or Podman. Without an option the first one that answers is used, and the report names it.
+npm.cmd run validate:live -- --suite integration --source local --target local --container-engine podman
+
+# PostgreSQL 18 programs instead of a container
+npm.cmd run validate:live -- --suite database --source local --target local --postgres-bin C:\absolute\pgsql\bin
+```
+
+Each service gets a loopback port of its own. PostgreSQL also gets a new password.
+The native Redis process starts in a fresh private data directory with snapshots
+and append-only persistence disabled. It cannot load a dump from the caller's
+directory. An existing database cannot be named. After success, failure and cancellation everything is
+stopped and checked again, and a service that is still there makes the run `BLOCKED`. If a
+service cannot be started, its checks do not run, the others do, and the result is
+`INCOMPLETE` with the reason.
+
+If the controller itself is killed, nobody is left to clean up. A container then ends by
+itself after two hours. PostgreSQL programs go on. Stop them with `pg_ctl stop -D` and the
+directory below `services` in the evidence directory.
+
+Some checks use Python. `--windows-python` or `ARCANOS_VALIDATION_PYTHON` names the
+interpreter. The daemon suites need `daemon-python` installed there with its `dev` extra. If a
+package is missing, the report names it instead of reporting a failed test.
+
+## Results
+
+The JSON report, the Markdown report, the line on the console and the exit code always
+give the same result.
+
+| Result | Meaning | Exit code |
+| --- | --- | --- |
+| `PASS` | Every mandatory check passed, and so did every planned rehearsal or paid profile | 0 |
+| `PLANNED` | Only a plan was made. Nothing ran | 0 |
+| `FAILED` | A mandatory check, a rehearsal or a paid profile failed | 1 |
+| `BLOCKED` | Something gave no valid result, for example because the checked-out code changed | 1 |
+| `CANCELLED` | The run was stopped | 1 |
+| `INCOMPLETE` | Something mandatory did not run, for example because a service was not available | 1 |
+
+Test commands need a zero exit and consistent runner counts. Jest suite and
+assertion details must agree with its totals when present. The same applies to
+pytest collection counts. A failed test, cancellation or execution error
+prevents a pass even with a zero exit. Missing, malformed or contradictory
+counts and a run with no passing tests cannot establish success.
+The hosted controller checks the receipt against its own suite catalog. Build,
+lint and other commands without test counters still use their process result.
+A test command that ran no test counts as `BLOCKED`, whatever its exit code says. A check that
+needs another operating system is optional. If it did not run, the report names it with
+the reason, and the result does not cover it. Windows behavior is therefore never
+reported as tested on Linux, or the other way round.
+
+`coverage` says for each module whether its own tests ran (`DEDICATED_TESTS`) or only
+checks that every module shares (`SHARED_CHECKS_ONLY`). A shared backend evaluation is
+never the acceptance of one module.
+
+`requirements` lists what this run needs, and `spending` what it may spend. Both depend
+on the source, target, mode and profile that you chose. Without a paid authorization the
+spending is always 0. The plan of a pull request also has `futurePaidRun`. This is only
+information about a later paid run, which needs its own authorization.
+
+The checked-out candidate and the reports stay in the evidence directory. The console
+line names it, so that you can delete it.
+
+## Paid runs
+
+Only a real provider can show how a model behaves, and that costs money. It takes a plan,
+a person who approves exactly its digest, and the exact limits of the profile.
+
+| Where | Which code | Where the provider key is |
+| --- | --- | --- |
+| [Railway](#isolated-hosted-validation-on-railway) | A pull request, `main` or a pushed commit | Sealed in the provider guard. It never reaches this computer or the candidate |
+| This computer | A pull request only | Typed or piped in for one run, as described [below](#local-runs-of-a-pull-request) |
+
+A digest covers the exact revision, profile, limits and target, and it works once. A run
+whose outcome is uncertain is never sent again by itself.
+
+## Local runs of a pull request
+
+`--pr <number>` alone writes a provider-free plan: it resolves the current head, detects
+the affected domains and prints a digest. `--domain` and `--profile` accept
+comma-separated selections. Shared changes also select the cross-domain evaluation.
 
 ```powershell
 $PrNumber = 1234
 npm.cmd run validate:live -- --pr $PrNumber --target local
 npm.cmd run validate:live -- --pr $PrNumber --target local --profile core-regression --offline-only --rehearse
 ```
+
+`--offline-only` creates an exact candidate checkout and builds it without inherited
+service credentials. It also accepts an absolute `--candidate-dir` for an existing clean,
+reviewed checkout with dependencies and build output. Use a disposable host or
+credential-free CI for candidate code that has not been reviewed.
 
 The last command runs the selected provider-free gates and starts the real
 validation runtime on loopback. It verifies authenticated readiness, rejects
@@ -291,10 +525,23 @@ and recovery with synthetic provider responses.
 
 ## Isolated hosted validation on Railway
 
-A registered *hosted profile* runs the exact candidate backend, its database and a
-trusted provider guard in one separate Railway project. The first profile,
-`core-daemon-foundation`, uses the same seven questions for the remote Python
-client and native Windows acceptance. PR #1637 is its first candidate.
+A registered *hosted profile* runs the exact candidate, its services and a trusted
+provider guard in one separate Railway project. The code can be merged `main`, a pushed
+commit or an open pull request. The client runs next to the candidate
+(`--target railway`) or on this computer (`--target hybrid`).
+
+| Profile | What it does | Client on Railway | Client here | Paid run |
+| --- | --- | --- | --- | --- |
+| `core-daemon-fern` | [Two questions about a plant](#the-two-questions-about-fern) to the real Python console | Linux console | Windows console | At most USD 0.50, with either client |
+| `core-daemon-fern-worker` | The same two questions, admitted by Redis and answered by a separate worker | Linux console | Windows console | Never |
+| `core-daemon-foundation` | Seven questions with durable jobs and recovery | Linux console, rehearsals only | Windows console | At most USD 0.50, with the client here |
+| `suite-<name>` | One [suite](#what-is-checked) as commands of the candidate | Yes | None | Never |
+
+`--domain daemon` selects `core-daemon-fern`, `--domain core` selects
+`core-daemon-foundation`, and `--suite` a suite. `--profile` takes the name itself. Before
+`core-daemon-fern` existed, `--domain daemon` meant the seven questions, also for a pull
+request. A digest that was approved for them needs `--profile core-daemon-foundation` now.
+
 **Arcanos Universal Validation** already exists. Reuse its private
 `isolated-validation` environment. Verify resource identities and eligibility
 again for every session. Provisioning, container tests and hosted receipts are
@@ -313,7 +560,7 @@ of its files names one.
 | Layer | What it owns | Files |
 | --- | --- | --- |
 | Shared infrastructure | Identity, authorization, credentials, limits, accounting, deployment and cleanup | `scripts/start-live-validation-hosted.mjs`, `infra/live-validation/hosted/`, and every `scripts/live-validation-hosted-*.mjs` that the next row does not name |
-| Profile | Questions, backend settings, model stages, prices, limits, client and verdict | The definition in `examples/live-validation/`, the registry in `scripts/live-validation-hosted-profiles.mjs`, and the profile modules `-acceptance.mjs`, `-core-daemon.mjs`, `-daemon-driver.mjs`, `-python-driver.mjs` and `-containers.mjs` |
+| Profile | Questions, backend settings, model stages, prices, limits, client and verdict | The definition in `examples/live-validation/`, the registry in `scripts/live-validation-hosted-profiles.mjs`, and the profile modules `-acceptance.mjs`, `-core-daemon.mjs`, `-daemon-fern.mjs`, `-daemon-driver.mjs`, `-python-driver.mjs` and `-containers.mjs` |
 
 ```text
 Trusted controller                 Railway project "Arcanos Universal Validation"
@@ -321,8 +568,13 @@ controller ── signed commands ──►  validation-ingress   the only publi
 Windows console or Python client ─►       │
                                          ├──► provider-guard      sealed provider key, durable ledger
                                          └──► candidate-backend ──► provider-guard
-                                                    └──► candidate-postgres   PostgreSQL 18, no volume
+                                                    ├──► candidate-postgres   PostgreSQL 18, no volume
+                                                    └──► candidate-redis      Redis 7, no volume, only if a profile needs it
 ```
+
+A profile can also ask for one worker. It is a second process of the candidate with the
+worker role of production, in the same service. The verdict then requires that this worker
+did every job, because the web process would otherwise answer by itself.
 
 ### Who holds which credential
 
@@ -356,6 +608,10 @@ provider key. The candidate's build stage has no credential at all.
 
 ### Remote Python transport
 
+The Python console of the candidate can run on Railway, next to the backend. Then neither
+the run nor a later paid run needs this computer. This is the client of
+`--target railway --source`, and of a pull request with `--remote-python`.
+
 Use an authorized, disposable Linux controller outside the candidate services.
 For a Railway sandbox choose the verified environment ID, isolated networking,
 no private or public domain, no service imports, no checkpoint, a short idle
@@ -364,7 +620,7 @@ npm 11.16.0. The trusted controller needs Git and no installed project packages.
 Do not use GitHub Actions. Keep all credentials out of the checkout, command
 arguments, build inputs, shell history and logs.
 
-1. Inspect the open candidate and the reviewed controller source on GitHub. Verify
+1. Inspect the candidate and the reviewed controller source on GitHub. Verify
    the private project, environment, service and volume IDs, ingress port,
    resource limits, notification rules, absence of triggers, unrelated variables,
    staged changes, TCP proxies and active deployments. Use the existing
@@ -390,11 +646,18 @@ arguments, build inputs, shell history and logs.
    reviewed non-secret values. Use fresh output directories outside the checkout.
 
 ```bash
-selection=(--pr "$PR" --commit-sha "$CANDIDATE" --profile core-daemon-foundation
-           --target railway --remote-python --operator-dir "$OPERATOR")
-node scripts/validate-live.mjs "${selection[@]}" --plan-only --evidence-dir "$PLAN_DIR"
+# Merged main or one commit. For a pull request use --pr "$PR" --commit-sha "$CANDIDATE" --remote-python instead of --source.
+selection=(--source "$CANDIDATE" --profile core-daemon-fern --target railway --operator-dir "$OPERATOR")
+node scripts/validate-live.mjs "${selection[@]}" --evidence-dir "$PLAN_DIR"
 node scripts/validate-live.mjs "${selection[@]}" --authorize-plan "$DIGEST" --evidence-dir "$RUN_DIR"
+
+# The paid run. It needs its own approval, the key in the guard, and the directories of the three passed rehearsals.
+node scripts/validate-live.mjs "${selection[@]}" --authorize-plan "$PAID_DIGEST" --evidence-dir "$PAID_DIR" \
+  --max-spend-micro-usd 500000 --max-provider-requests 10 --rehearsal-receipts "$NORMAL,$MAXIMUM,$INTERRUPTED"
 ```
+
+`--source main` also works. It looks up `main` once and prints the commit. Name that commit
+in the following commands, because `main` may move on.
 
 The project-token path reads two protected lines, the controller passphrase and then
 the Railway **project token scoped to this exact environment**. Use a secret
@@ -408,10 +671,45 @@ digests in order, one at a time. Check the signed receipt, revision, ledger,
 and cleanup after each. A failed attempt stays consumed. A separately authorized
 corrective run uses `--attempt 2` for both planning and execution.
 
-#### One private Railway controller for the complete provider-free set
+#### The two questions about Fern
 
-Use this option when the management calls must continue after the initiating
-computer disconnects. Codex uses the connected Railway integration for
+`core-daemon-fern` is the smallest real conversation with the Python console:
+
+1. My plant is named Fern. Suggest two short names for its watering reminder.
+2. Use the second suggestion in a one-sentence reminder, and include my plant's name.
+
+The second question makes sense only with the first answer, so it shows whether the
+context was kept. The verdict checks the actual console, the Core route, one clean
+conversation, one submission for each question, complete answers, the plant's name, the
+second name in one sentence, the provider's own records, the ledger and the cleanup.
+Transport can pass even when the words only mention both names. The controller
+checks that the first answer proposes the names and the second gives a clear
+watering instruction outside the title. If either turn only establishes a
+mention, that criterion reports `MENTION_ONLY` and the verdict is
+`REVIEW_REQUIRED` unless another criterion fails. A reader can then assess
+less direct paraphrases. The normal synthetic rehearsal uses an unambiguous
+reminder and runs automatically.
+
+Its limits are two questions, ten provider requests and USD 0.50. The guard reserves the
+highest possible price of every request before it leaves, including reasoning. Both
+questions at their longest would reserve about USD 0.31.
+
+The verdict judges what the console delivered, not what the provider wrote. The final
+stage of the backend can shorten or replace an answer. At `bdf0fda71` it drops the second
+suggestion if the answer ends with an offer such as "Want me to write the reminder text
+too?", and it replaces a reminder that contains the name "Fern Check". Such a run ends as
+`FAILED` or `REVIEW_REQUIRED` although the provider answered well, and its authorization is
+used up. Settle that in the backend before you pay for a run.
+
+The plant is made up, so the signed receipt of the remote client contains both answers.
+A person can read them without this computer. A pass with this Linux console says nothing
+about native Windows, and the other way round.
+
+#### One private Railway controller
+
+Use this option when nothing may depend on the initiating computer. The provider-free
+set and, in a later session, one approved paid run both work this way. Codex uses the
+connected Railway integration for
 bootstrap, readback and final removal. The temporary `validation-controller`
 service handles the Railway API calls during the set. It runs the approved
 checkout on Linux without project dependencies. It has no listener or public
@@ -419,11 +717,15 @@ or private management endpoint. Never put tokens in its service variables.
 
 1. Verify the existing isolated project, environment, four workload IDs,
    ledger, notification review and absence of running or pending work.
-   Confirm the candidate head, its base and the exact controller revision.
-   For a merged controller, pin the current protected `main` commit and use
-   a candidate based on that same revision. For a controller under review,
+   Confirm the candidate and the exact controller revision. The candidate is a
+   commit that `main` contains, the head of a branch, or an open pull request.
+   Merged `main` may be the controller and the candidate at once. The candidate
+   then still runs in its own service without any right of the controller. For a
+   merged controller, pin a commit of the protected `main`. A pull request as the
+   candidate needs exactly that commit as its base. For a controller under review,
    require a separate open draft in the same repository with the same base
-   and no preview label. Never switch from one source to the other on failure.
+   and no preview label. It can only rehearse. Never switch from one source to the
+   other on failure.
    Create one **empty** service named
    `validation-controller` in that environment only. Require one replica,
    1 vCPU, 1,000,000,000 bytes of memory, `NEVER` restart, no sleep, zero
@@ -432,28 +734,37 @@ or private management endpoint. Never put tokens in its service variables.
    [controller.Dockerfile](../infra/live-validation/hosted/controller.Dockerfile).
    Leave start, health check and build command overrides empty.
 2. Use only the non-secret variable `ARCANOS_VALIDATION_OPERATOR_SESSION`.
-   Its value is the base64url encoding of a JSON object with the fields
-   below. Set it with deployment skipped. Confirm no other variable is
+   Write the fields below into a JSON file outside the repository, and let this
+   command check it and print the value:
+
+   ```bash
+   node scripts/live-validation-hosted-operator.mjs session /absolute/session.json 30
+   ```
+
+   It applies the checks of the controller itself, contacts nothing, and also prints
+   the digest and limits of the paid run that would belong to this session. Set the
+   variable with deployment skipped. Confirm no other variable is
    configured for this service.
 
    | Field | Required value |
    | --- | --- |
-   | `mode` | First `preflight`. Use `run` only for an authorized new set. |
+   | `mode` | First `preflight`, which only plans. `run` rehearses, and needs its own authorization. `paid` executes the one approved paid plan. |
    | `serviceId`, `workspaceId` | Verified controller service and workspace identifiers |
    | `controllerSha` | Exact reviewed, pushed controller commit, also checked against the running deployment |
    | `controllerRef` or `controllerPr` | Use exactly one. Set `controllerRef` to `refs/heads/main` for the merged controller, or `controllerPr` to the numeric draft PR number during review. |
-   | `pr` | Exact candidate `prNumber`, `commitSha`, `baseSha`, `treeSha` |
-   | `profileId`, `profileSha256` | Registered transport profile and its pinned digest |
+   | `pr` | Exact candidate `prNumber`, `commitSha`, `baseSha`, `treeSha`. Without a pull request, `prNumber` and `baseSha` are both `null`. |
+   | `profileId`, `profileSha256` | Registered profile with a client on Railway, and its pinned digest |
    | `target` | The reviewed target object with `controllerPublicKey: null` and an empty reviewed notification list |
-   | `expiresAtMs` | Absolute Unix milliseconds, at most 30 minutes ahead. Expiry prevents further starts and preserves cleanup. |
+   | `expiresAtMs` | Absolute Unix milliseconds, at most 30 minutes ahead. The command above adds it. Expiry prevents further starts and preserves cleanup. A suite that needs longer does not fit into a session. A paid run is admitted only if its whole duration still fits, which is ten minutes for `core-daemon-fern`. Otherwise nothing is spent, and the same approval works in a new session. |
+   | `approval` | Only for `paid`, and copied unchanged from the `REHEARSED` event of the session that rehearsed |
 
 3. Pin the source to the exact controller commit. If the connector needs a
    branch to resolve that commit, specify the reviewed branch explicitly
    along with the immutable pin. Reject a branch-only source or an automatic
    deployment trigger. Inspect the patch and commit only this service's changes.
    Preflight verifies the active revisions, reads the candidate Git objects
-   without checking them out, creates three zero-provider-cost plans, and
-   exits without a login or a deployment of the four roles. Confirm the
+   without checking them out, creates the zero-provider-cost plans, and
+   exits without a login or a deployment of the roles. Confirm the
    deployment ID, the `PREFLIGHT` and `DONE` events and zero running replicas.
 4. For the authorized run set a new expiry and `mode` with deployment skipped,
    then deploy the exact controller SHA with its current settings. Approve
@@ -482,8 +793,27 @@ or private management endpoint. Never put tokens in its service variables.
    private home removal. CLI logout erases the local grant copy. Server-side
    account revocation is separate. Check all five replica counts and pending
    work independently. Remove only this temporary service by ID, then verify
-   the original four definitions and ledger remain with no compute running.
+   the original definitions and ledger remain with no compute running.
    Never treat a successful build or controller exit as proof of cleanup.
+
+A paid run is a second session, after a separate approval:
+
+1. The `REHEARSED` event of a passed `run` session contains `approval`: the digest and exact
+   limits of the paid plan, and a signed statement about the three rehearsals. It holds no
+   secret and authorizes nothing by itself. A person compares its digest with the one that
+   the `session` command prints, and approves it.
+2. Bind the sealed provider key and the allowance to `provider-guard` as in
+   [the paid preparation](#provision-the-project-once), without a deployment.
+3. Set `mode` to `paid`, copy `approval` in, and run the `session` command again. Then
+   deploy the same merged controller commit, and approve the sign-in. The controller executes
+   exactly this plan once. The guard's ledger has to know all three rehearsals, so a
+   statement about runs that never happened is worthless. `main` may have moved on
+   meanwhile, as long as it still contains the commit.
+4. After `RESULT` and `RELEASED`, the event `REMOVE_PROVIDER_KEY` names the two variables
+   that you have to remove now. It also appears if the run failed.
+
+A second paid run needs `"attempt": 2` in `approval`, a new digest and a new approval. An
+uncertain one is never repeated automatically.
 
 #### Railway sandbox with an authenticated Codex connection
 
@@ -511,7 +841,8 @@ invalidates the deployment. The project-token path still rejects any index.
    In a fresh private directory outside the checkout, prepare a public-only
    JSON file for one approved plan. Its fields are `target` (the reviewed
    target object), `workspaceId`, `sandboxId`, `controllerSha`, `profileId`,
-   `pr` (with `prNumber`, `commitSha`, `baseSha`, `treeSha`), `rehearsal`,
+   `pr` (with `prNumber`, `commitSha`, `baseSha`, `treeSha`, where a commit without a
+   pull request has `null` for the number and the base), `rehearsal`,
    `attempt` and `planSha256`. Inspect with
    `node scripts/live-validation-hosted-sandbox.mjs inspect "$SPEC"`.
 3. Start the authorized command detached in the VM with a bounded timeout,
@@ -542,25 +873,34 @@ reviewed candidates. The controller checks the client, terminal entry point,
 runner, memory, transport, fixture and policy files against Git. It compares reads, answer
 hashes, failure states and usage with the ingress, PostgreSQL and guard.
 
-Version 3 keeps the `RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT` receipt scope.
-The normal scenario runs the candidate's public `arcanos.cli` module in a Linux
-pseudo-terminal. It types the seven questions and follows the console's
+Rehearsals of this client have the `RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT` receipt
+scope, and its paid run has `RAILWAY_LIVE_OPENAI`.
+The normal scenario and the paid run use the candidate's public `arcanos.cli` module
+in a Linux pseudo-terminal. It types the reviewed questions and follows the console's
 `/resume` instructions for the original jobs. The backend uses
 `GPT_ROUTE_ASYNC_CORE_DEFAULT=true`. The relay verifies the CLI's own session,
-messages and route without inserting an execution mode. A pass requires seven
-answers displayed once, seven saved conversations, 14 matching SQLite message
-rows after exit and matching ingress answer digests. Only counts, states and
-hashes leave the candidate service. The transcript and profile are temporary.
+messages and route without inserting an execution mode. A pass requires every
+answer displayed once, one saved conversation for each question, two matching SQLite
+message rows for each after exit and matching ingress answer digests. Only counts, states
+and hashes leave the candidate service, and for `core-daemon-fern` also its two answers.
+The transcript and profile are temporary.
 
 Maximum and interrupted use `tests/fixtures/daemon_core_client.py` and
 check PostgreSQL persistence only. All three leave protected restart recovery
-`NOT_ASSESSED`. They cannot authorize a paid run. The Windows CI selection
-separately checks the actual console and protected recovery with synthetic
-responses, independent of Railway. The optional Linux container preflight uses
-`node scripts/live-validation-hosted-containers.mjs --remote-python --pr "$PR" --candidate-sha "$CANDIDATE" --base-sha "$BASE" --controller-sha "$CONTROLLER" --rehearsal normal --report "$EMPTY_DIR"`
-in an isolated credential-free Docker host. Even on a Railway VM it retains
-the `LOCAL_HOSTED_TOPOLOGY_PROVIDER_FREE` scope. The default container command
-uses the HTTP infrastructure client only.
+`NOT_ASSESSED`. For `core-daemon-foundation` they cannot authorize a paid run. For
+`core-daemon-fern` they can open a paid run with the same remote client and nothing else.
+The Windows CI selection separately checks the actual console and protected recovery with
+synthetic responses, independent of Railway.
+
+Rehearse the same thing in containers first. It costs nothing and needs no Railway:
+
+```bash
+node scripts/live-validation-hosted-containers.mjs --profile core-daemon-fern --remote-python --candidate-sha "$CANDIDATE" --rehearsal normal --report "$EMPTY_DIR"
+```
+
+Use an isolated credential-free Docker or Podman host. Even on a Railway VM it retains
+the `LOCAL_HOSTED_TOPOLOGY_PROVIDER_FREE` scope. Without `--remote-python` the command
+uses the HTTP infrastructure client only. `--profile suite-<name>` runs one suite.
 
 Export only sanitized receipts, seals, public verification material and deployment
 journals before destroying the sandbox. Verify the absence of running and pending
@@ -569,6 +909,11 @@ and verify that the sandbox is gone. Preserve the guard volume and reusable
 project. Include sandbox VM time and egress in the hosting estimate.
 
 ### Native Windows commands
+
+The console runs on this computer, and everything else on Railway. That is
+`--target hybrid`. It takes `--source main`, a full commit SHA or `--pr`. The examples use
+a pull request with `--target railway`, which still means the same without
+`--remote-python`.
 
 Run these from a reviewed, committed controller checkout. The first one creates,
 deploys and spends nothing. It resolves the current PR head and prints one digest
@@ -669,6 +1014,9 @@ closed run.
 | `interrupted` | The guard is replaced during a question. The run ends, keeps its reservation and cannot be continued or replayed |
 | `failures` | One provider error, one missing reply, one refusal, one answer cut at the output limit and one that the backend has to withhold. Not needed for a paid run |
 
+A suite has `normal` only. It runs its commands on a writable copy of the candidate, and
+the receipt keeps the state, the test counts and the duration of each one, but no output.
+
 Rehearsals use synthetic replies and are refused if any provider key is present.
 They say nothing about reasoning quality. All kinds, and a paid run, follow the
 same rules for every question that was admitted. In the interrupted rehearsal the old
@@ -710,6 +1058,12 @@ production database, variable or domain. No step below is meant to deploy anythi
 If a deployment appears all the same, stop it on Railway, and find out why before you
 go on.
 
+The infrastructure file also describes `candidate-redis`. Only profiles that need Redis use
+it: `core-daemon-fern-worker` and the suites `redis`, `worker`, `recovery` and `startup`.
+A project without this service stays valid. Then remove the entry `redis` from
+`target.json`, and every other profile works as before. Adding the service to an existing
+project is a change on Railway and needs its own approval.
+
 1. Update the Railway CLI to 5.42.1 or later. `railway upgrade --check` names the command
    for your installation. If it came from npm, that is on Windows
    `npm.cmd install -g @railway/cli@latest`. Then create the operator directory outside
@@ -741,7 +1095,7 @@ go on.
    Turn off PR deployments and bot PR environments, and add no webhook.
 4. In the operator directory run `npm install --ignore-scripts`, `railway link`
    and, with `ARCANOS_VALIDATION_CONTROLLER_PUBLIC_KEY` set to the printed public
-   key, `railway config plan`. Review five additions, then run `railway config apply`.
+   key, `railway config plan`. Review the additions, then run `railway config apply`.
    The plan can announce a deployment for each new service, although the file names no
    source that could be built. Step 8 shows whether anything was deployed all the same.
 5. Generate the only public address, and no TCP proxy:
@@ -855,11 +1209,14 @@ deployment or removing the controller's temporary bindings.
 Estimated, and no limit, from Railway's prices of December 2026, as if each service
 used everything that it may:
 
-| | Three roles | Database | Network | Storage |
-| --- | --- | --- | --- | --- |
-| Run of 10 minutes | USD 0.026 | USD 0.007 | below USD 0.001 | |
-| Run of 60 minutes | USD 0.153 | USD 0.042 | below USD 0.001 | |
-| Each month, also without a run | | | | up to USD 0.15 for the ledger volume of 1 GB |
+| | Three roles | Database | Redis, if a profile needs it | Network | Storage |
+| --- | --- | --- | --- | --- | --- |
+| Run of 10 minutes | USD 0.026 | USD 0.007 | about USD 0.006 | below USD 0.001 | |
+| Run of 60 minutes | USD 0.153 | USD 0.042 | about USD 0.036 | below USD 0.001 | |
+| Each month, also without a run | | | | | up to USD 0.15 for the ledger volume of 1 GB |
+
+A hosted run may take at most 30 minutes. In containers with the same limits
+`database` took five minutes, `maintenance` seven and `gaming-database` twelve.
 
 Builds are free. Railway bills the workspace, which also pays for production. A
 workspace spending limit would therefore affect both.
@@ -897,12 +1254,15 @@ prevents a second use of an authorization.
    platform's ceilings. A backend setting is one short word, which leaves no room for
    a URL, a host with a port or a connection string, and the usual kinds of keys are
    refused. A short password looks like any other word, so a reviewer has to read
-   every value. The contract also refuses Redis, workers and any other PostgreSQL major
-   version, because no shared support exists for them. Each submission route names the
+   every value. A profile can ask for PostgreSQL 18, Redis 7 and one worker. It gets each
+   of them isolated and disposable, and the contract refuses every other version and
+   number. A worker needs the database, because it takes its jobs from there. Each submission route names the
    place of its question (`promptPath`), and each model stage its accepted reasoning
    efforts and, if it sends any, its exact sampling settings. No question may be a part
    of another one, and questions are asked one after the other.
    `synthetic.failures` is optional and adds the `failures` rehearsal.
+   `rehearsalDriver` names a client that can run next to the candidate, and
+   `remoteModes` says whether that client may also make the paid run.
 2. Review it and add it with its digest to
    [the registry](../scripts/live-validation-hosted-profiles.mjs), to the list of
    trusted files and to both Dockerfiles. Any later edit changes the digest.
@@ -912,14 +1272,33 @@ prevents a second use of an authorization.
    blocked. `evidence`, `cleanup`, `unsupported` and `limitations` are for readers.
 4. Rehearse it. The guard, ledger, ingress and Railway project stay as they are.
 
-Gaming, Tutor, Booker and MCP clients have no hosted profile. The synthetic
-profiles in the tests prove that the infrastructure is shared, not that those
-domains are covered.
+A suite needs none of this. An entry in
+[the catalog](../scripts/live-validation-suites.mjs) with `hosted: true` is a hosted profile
+by itself, and it can neither ask nor spend anything.
+
+Gaming, Tutor, Booker and MCP clients have no hosted conversation. On Railway their
+suites run existing tests, which say nothing about answers of a real model.
+
+### Compared with production
+
+Every hosted report, and a local one with the suite `startup`, compares its settings with what
+this repository tracks about production: `railway.json` and the pinned Node version. It says for each setting whether
+both agree (`SAME`), differ (`DIFFERENT`) or could not be compared (`NOT_VERIFIED`), with
+the reason. Production itself is never read. A value that only Railway knows is therefore
+`NOT_VERIFIED`, and a list without a difference is no proof of parity.
+
+The suite `startup` is closest to production. It starts the web and the worker role with
+the production command, the integrity check, `NODE_ENV=production`, every literal setting of
+`railway.json`, PostgreSQL and Redis. A hosted conversation cannot do that, because
+production mode requires a public gateway address, which the contract refuses.
 
 ### Known limits of the evidence
 
-- The backend runs with `NODE_ENV=development`, because its production mode needs
-  Redis for provider admission.
+- The backend of a conversation runs with `NODE_ENV=development`. See
+  [the comparison with production](#compared-with-production).
+- The commands of a suite are the candidate's own code. A suite shows how a reviewed commit
+  behaves. It is no protection against a commit that was written to fake its own tests,
+  and the network traffic of these commands is not observed.
 - The profile sets the route deadline to 60 seconds, so a hosted pass does not
   describe the production default of 6 seconds. That default was measured
   separately on this topology without a provider, with questions that need one

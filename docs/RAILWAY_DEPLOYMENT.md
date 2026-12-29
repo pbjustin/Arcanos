@@ -46,9 +46,9 @@ uses the private **Arcanos Universal Validation** project and its
 service, variable, network or credential with the two paths above. Its
 infrastructure file stays under `infra/live-validation/hosted/`. The trusted
 controller can run as a temporary private service or in an isolated Railway
-sandbox. For a merged controller, pin the reviewed protected `main` commit
-and match it to the candidate's base using the
-[private controller procedure](LIVE_VALIDATION.md#one-private-railway-controller-for-the-complete-provider-free-set).
+sandbox. It checks merged `main`, a pushed commit or an open pull request. For a
+merged controller, pin a reviewed commit of the protected `main` using the
+[private controller procedure](LIVE_VALIDATION.md#one-private-railway-controller).
 Only `validation-ingress` gets a public domain. Follow the
 [remote transport runbook](LIVE_VALIDATION.md#remote-python-transport) before
 binding sources or launching workloads.

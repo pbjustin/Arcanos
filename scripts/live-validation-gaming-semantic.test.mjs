@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import contract from '../packages/protocol/schemas/v1/tools/arcanos-gaming/contract.schema.json' with { type: 'json' };
 import { canonicalLiveValidationJson, validationHash } from './live-validation-bootstrap.mjs';
+import { completedCheck } from './live-validation-checks-testkit.mjs';
 import { LIVE_VALIDATION_SEMANTIC_LIMITS as limits, LIVE_VALIDATION_SEMANTIC_PROFILE as profile } from './live-validation-budget.mjs';
 import { LIVE_VALIDATION_PROJECT_ID } from './live-validation-target.mjs';
 import { readLiveValidationProfiles, scopedLiveValidationSuite } from './live-validation-profiles.mjs';
@@ -280,9 +281,7 @@ function fixture(t, mutate, { hosted = true, probeIsolation = false, signal, prN
     readOperatorFile: file => files[path.basename(file)],
     createManifest: () => manifest, claimDirectory: path.join(dir, 'claims'),
     readCredential: () => { state.credentials++; return Buffer.from('sk-offline-fixture-' + 'z'.repeat(36)); },
-    runProcess: async (_exe, _args, options) => ({ status: 'PASS', ...(options.captureJson ? { observation: {
-      revision: head, evidenceMode: 'provider-free', acceptance: 'incomplete', runner: {
-        status: 'completed', selectedTests: 1, observedTests: 1, failedTests: 0 } } } : {}) }),
+    runProcess: async (_exe, args, options) => completedCheck(args, options, { revision: head }),
     runLocal: args => runLocalLiveValidation(args, { createBuildManifest: () => manifest,
       ...(probeIsolation || state.intercept ? { fetchImplementation: state.intercept ?? probe } : {}),
       startChild: config => loopback(config, state) })

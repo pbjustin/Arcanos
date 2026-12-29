@@ -197,7 +197,8 @@ export function createHostedGuard({ ledger, registry, publicKey, identity, apiKe
     const [operation, model] = operationOf(request.method, request.url);
     if (!operation) return refuse('LIVE_VALIDATION_PROVIDER_URL_FORBIDDEN');
     const { profile } = run;
-    if (profile.provider.operations[operation] === 'refuse') return refuse(`LIVE_VALIDATION_HOSTED_${operation.toUpperCase()}_NOT_IN_PROFILE`, { trip: false });
+    // A backend may try an operation that its profile leaves out, and take its own failure path. A suite asks no provider at all.
+    if (profile.provider.operations[operation] === 'refuse') return refuse(`LIVE_VALIDATION_HOSTED_${operation.toUpperCase()}_NOT_IN_PROFILE`, { trip: profile.suite !== undefined });
     if (operation === 'modelList') return replyHosted(response, { object: 'list', data: [] });
     if (operation === 'modelLookup') {
       if (!profile.provider.models.some(item => item.id === model)) return refuse('LIVE_VALIDATION_MODEL_UNAPPROVED');

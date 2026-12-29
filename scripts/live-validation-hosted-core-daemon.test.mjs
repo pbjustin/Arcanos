@@ -291,6 +291,32 @@ test('remote verdicts require original-job reads and reconciled accounting witho
   }
 });
 
+test('the remote client of this profile may only rehearse, whatever its evidence looks like', () => {
+  const paid = transportEvidence('normal'); paid.usage.mode = 'paid';
+  const { status, criteria } = evaluateCoreDaemonFoundation({ profile, mode: 'paid', rehearsal: null, summary: paid, remotePython: true });
+  assert.deepEqual([status, criteria['python-transport'].status, criteria['ledger-reconciliation'].status], ['FAILED', 'FAIL', 'FAIL'], 'the ledger shows no lookup with a real key either');
+});
+
+test('a read whose reply got lost counts for the entrance or not, and any other difference fails', () => {
+  const assess = change => { const summary = transportEvidence('normal'); change(summary); return failed(evaluateCoreDaemonFoundation({ profile, rehearsal: 'normal', summary, mode: 'rehearsal', remotePython: true })); };
+  const more = (reads, lostReads) => s => { s.client.units[2].reads += reads; s.client.network.observed += reads; s.client.units[2].lostReads = lostReads; };
+  assert.deepEqual([assess(more(2, 2)), assess(more(0, 2)), assess(more(2, 1)), assess(more(-1, 2))], [[], [], ['python-transport'], ['python-transport']]);
+});
+
+test('nothing is left to refuse only if every question has used every stage, and nobody asks more of a client that stopped earlier', () => {
+  const nothing = { accepted: 0, refusedWith: null }; const short = passing(); short.boundaries.exceededEnvelope = nothing;
+  assert.deepEqual(failed(judge(short, { rehearsal: 'maximum' })), ['spending-compliance'], 'two questions took the short way, so six requests were still possible');
+  const full = passing(); full.boundaries.exceededEnvelope = nothing; const row = full.usage.requests.at(-1);
+  full.usage.requests = ids.flatMap((unit, index) => ['intake', 'reasoning', 'clear', 'authority'].map(stage => ({ ...row, stage, unit, earlier: ['intake', 'authority'].includes(stage) ? index : 0 })));
+  full.client.units.forEach(unit => { unit.tokens = 4 * 1_020; });
+  assert.deepEqual(judge(full, { rehearsal: 'maximum' }).criteria['spending-compliance'].status, 'PASS');
+  full.closeReason = 'DEADLINE'; assert.deepEqual(failed(judge(full, { rehearsal: 'maximum' })), ['spending-compliance'], 'the time ran out, which is no proof');
+  // Six of seven questions were asked. A further one would have started work, so its refusal was not tried.
+  const stopped = passing(); stopped.ingress.submissions.pop(); stopped.usage.submissions = 6; delete stopped.boundaries.furtherSubmission;
+  assert.equal(judge(stopped).criteria['spending-compliance'].status, 'PASS'); assert.equal(judge(stopped).status, 'FAILED');
+  stopped.boundaries.furtherSubmission = 200; assert.equal(judge(stopped).criteria['spending-compliance'].status, 'FAIL');
+});
+
 test('the maximum rehearsal has to show a refusal at the limit, with or without all answers', () => {
   const covered = passing(); covered.boundaries.exceededEnvelope = { accepted: 1, refusedWith: SPEND }; covered.closeReason = SPEND;
   assert.deepEqual((({ status, envelopeCoversLongestAnswers }) => [status, envelopeCoversLongestAnswers])(judge(covered, { rehearsal: 'maximum' })), ['PASS', true]);

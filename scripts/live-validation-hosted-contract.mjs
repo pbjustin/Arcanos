@@ -24,9 +24,20 @@ export const HOSTED_CREDENTIAL_CHECK_TIMEOUT_MS = 15_000;
 export const hostedAdmissionTimeoutMs = profile => 30_000 + HOSTED_CREDENTIAL_CHECK_TIMEOUT_MS * profile.provider.credentialChecks.length;
 /** Provider operations that candidate code can attempt. Everything else closes the run. */
 const HOSTED_PROVIDER_OPERATIONS = Object.freeze({
-  responses: ['forward'], modelList: ['local', 'refuse'], modelLookup: ['local', 'refuse'], embeddings: ['refuse']
+  responses: ['forward', 'refuse'], modelList: ['local', 'refuse'], modelLookup: ['local', 'refuse'], embeddings: ['refuse']
 });
+/** What the shared topology can start next to a candidate, isolated and disposable. Nothing else may be declared. */
 const SUPPORTED_POSTGRES = [18];
+const SUPPORTED_REDIS = [7];
+const SUPPORTED_WORKERS = 1;
+/** Limits that let a run ask or spend something. A suite has to declare all of them as zero. */
+const SPENDING_LIMITS = Object.freeze(['maxSubmissions', 'maxRequests', 'maxSpendMicroUsd', 'maxTotalTokens', 'maxInputTokensPerRequest', 'maxOutputTokensPerRequest']);
+/** The rehearsals of a profile. A suite has one kind, because it holds no conversation that could be cut or grow long. */
+export const hostedRehearsalsOf = profile => profile.suite ? Object.freeze(['normal']) : HOSTED_REHEARSALS;
+export const hostedRehearsalKindsOf = profile => profile.suite ? Object.freeze(['normal'])
+  : HOSTED_REHEARSAL_KINDS.filter(kind => kind !== 'failures' || profile.synthetic.failures);
+/** Whether the client of this profile may run next to the candidate, without the operator's computer, in this mode. */
+export const allowsRemoteClient = (profile, mode) => profile.rehearsalDriver !== undefined && (profile.remoteModes ?? ['rehearsal']).includes(mode);
 
 /**
  * @typedef {object} HostedProfile
@@ -35,16 +46,20 @@ const SUPPORTED_POSTGRES = [18];
  * @property {string} domain Primary domain. @property {string[]} covers Domains whose hosted coverage it provides.
  * @property {number[]} defaultForPullRequests PRs that select it without an explicit --profile.
  * @property {string[]} targets Execution targets. @property {string[]} modes `rehearsal` and, if reviewed, `paid`.
- * @property {{postgres: {major: number}|null, redis: null, workers: number, nativeWindowsClient: boolean}} infrastructure
+ * @property {{postgres: {major: number}|null, redis: {major: number}|null, workers: number, nativeWindowsClient: boolean}} infrastructure
  * @property {string} driver Name of the client in the controller's own registry. @property {{id: string, units: {id: string, prompt: string}[]}} fixture
- * @property {string} [rehearsalDriver] Optional transport for provider-free runs in the candidate container.
+ * @property {string} [rehearsalDriver] Optional client in the candidate container. It needs no computer of the operator.
+ * @property {string[]} [remoteModes] Modes in which that client may run. Without this entry, rehearsals only.
+ * @property {string} [suite] Existing repository checks to run instead of a conversation. Such a profile can neither ask nor spend.
  * @property {object} candidate Entry point, reviewed non-secret settings and read-only database evidence.
  * @property {{routes: object[]}} ingress The only backend routes that an authenticated client can reach.
  * @property {object} provider Models, prices, operations and model stages. @property {object} limits Hard limits of one run.
  * @property {{provider: 0, job: 0, replacementGeneration: 0}} retries Always zero.
  * @property {object} synthetic Replies for provider-free rehearsals, and optionally the calls that fail in one of them.
  * @property {{evaluator: string, criteria: string[]}} acceptance Every criterion named here has to get a result.
- * @property {{sanitized: string[], private: string[]}} evidence For the reader. @property {string[]} cleanup For the reader.
+ * @property {{sanitized: string[], private: string[], publicAnswers?: boolean}} evidence For the reader. `publicAnswers` lets the
+ *   bounded answers of a harmless fixture into the signed receipt, so that a person can read them without this computer.
+ * @property {string[]} cleanup For the reader.
  * @property {string[]} unsupported For the reader. @property {string[]} limitations For the reader.
  */
 
@@ -53,17 +68,29 @@ export class HostedContractError extends Error {
 }
 export function requireHosted(condition, code, field) { if (!condition) throw new HostedContractError(code, field); }
 
-/** A remote rehearsal uses only protected input. Inspect names without reading credential values. */
+/** No provider key may be where a run is controlled. Only names are inspected, and no value is read. */
+export function assertNoProviderCredential(environment) {
+  requireHosted(!Object.keys(environment).some(name => /(?:OPENAI|ANTHROPIC|GEMINI|MISTRAL|COHERE|GROQ|AZURE_AI|BEDROCK).*KEY/iu.test(name)),
+    'LIVE_VALIDATION_HOSTED_LOCAL_CREDENTIAL_FORBIDDEN');
+}
+/** A dedicated remote controller uses only protected input, so it may not hold any other credential either. */
 export function assertRemoteRehearsalEnvironment(environment) {
   requireHosted(!environment.GITHUB_ACTIONS, 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID');
-  const names = Object.keys(environment).map(name => name.toUpperCase());
-  requireHosted(!names.some(name => /(?:OPENAI|ANTHROPIC|GEMINI|MISTRAL|COHERE|GROQ|AZURE_AI|BEDROCK).*KEY/u.test(name)),
-    'LIVE_VALIDATION_HOSTED_LOCAL_CREDENTIAL_FORBIDDEN');
-  assertValidationRoleCredentials('hosted', Object.fromEntries(names.map(name => [name, ''])));
+  assertNoProviderCredential(environment);
+  assertValidationRoleCredentials('hosted', Object.fromEntries(Object.keys(environment).map(name => [name.toUpperCase(), ''])));
 }
+
+const SHA = /^(?!0{40}$)[a-f0-9]{40}$/u;
+/**
+ * What a run checks. A pull request names its number and its base. A commit of this repository without one names
+ * neither, and both are null. Anything in between is no subject.
+ */
+export const isHostedSubject = ({ prNumber, baseSha }) => prNumber === null ? baseSha === null
+  : Number.isSafeInteger(prNumber) && prNumber > 0 && SHA.test(baseSha ?? '');
 
 /** The controller and an external connection must agree on the same one-shot plan. */
 export function hostedPlanDigest({ pr, controllerSha, targetSha256, profile, profileSha256, attempt, stage, clientScope }) {
+  requireHosted(isHostedSubject(pr), 'LIVE_VALIDATION_HOSTED_SUBJECT_INVALID');
   return validationHash({ version: 'arcanos-hosted-plan/v1', prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha, treeSha: pr.treeSha,
     controllerRevision: controllerSha, target: 'railway', targetSha256, profile: { id: profile.id, version: profile.version, sha256: profileSha256 },
     limits: { ...profile.limits }, attempt, ...stage, ...clientScope });
@@ -134,24 +161,24 @@ const PROFILE = shape({
   targets: list(oneOf('railway'), 1, 1, same), modes: list(oneOf(...HOSTED_MODES), 1, 2, same),
   infrastructure: shape({
     postgres: (value, path) => value === null || shape({ major: integer(1, 99) })(value, path),
-    redis: rule(value => value === null || plain(value)), workers: integer(0, 16), nativeWindowsClient: flag
+    redis: (value, path) => value === null || shape({ major: integer(1, 99) })(value, path), workers: integer(0, 16), nativeWindowsClient: flag
   }),
   driver: slug,
-  fixture: shape({ id: slug, units: list(shape({ id: slug, prompt: text(1_536) }), 1, HOSTED_PLATFORM_CAPS.maxSubmissions, item => item.id) }),
+  fixture: shape({ id: slug, units: list(shape({ id: slug, prompt: text(1_536) }), 0, HOSTED_PLATFORM_CAPS.maxSubmissions, item => item.id) }),
   candidate: shape({
     entry: text(120, /^dist\/[a-z0-9-]+\.js$/u), readinessPath: text(120, /^\/[a-z0-9/-]*$/u),
     environment: map(ENVIRONMENT_NAME, text(200), 64), generatedSecrets: list(text(81, ENVIRONMENT_NAME), 0, 8, same),
     databaseEvidence: list(shape({ id: slug, sql: text(600, /^SELECT [^;]+$/u) }), 0, 8, item => item.id)
   }),
   ingress: shape({ routes: list(shape({ id: slug, method: oneOf('GET', 'POST'), path: text(120, /^\/[a-z0-9{}/_-]*$/u),
-    maxBodyBytes: integer(0, 1_048_576), submission: flag }, { promptPath: KEYS, answerPath: KEYS }), 1, 16, item => item.id) }),
+    maxBodyBytes: integer(0, 1_048_576), submission: flag }, { promptPath: KEYS, answerPath: KEYS }), 0, 16, item => item.id) }),
   provider: shape({
-    models: list(shape({ id: text(81, MODEL), inputMicroUsdPerToken: rate, outputMicroUsdPerToken: rate }), 1, 8, item => item.id),
+    models: list(shape({ id: text(81, MODEL), inputMicroUsdPerToken: rate, outputMicroUsdPerToken: rate }), 0, 8, item => item.id),
     operations: shape(Object.fromEntries(Object.entries(HOSTED_PROVIDER_OPERATIONS).map(([name, policies]) => [name, oneOf(...policies)]))),
-    credentialChecks: list(text(81, MODEL), 0, 8, same), stages: list(stage, 1, 16, item => item.id),
+    credentialChecks: list(text(81, MODEL), 0, 8, same), stages: list(stage, 0, 16, item => item.id),
     requestTimeoutMs: integer(1_000, 120_000)
   }),
-  limits: shape(Object.fromEntries(Object.entries(HOSTED_PLATFORM_CAPS).map(([name, cap]) => [name, integer(1, cap)]))),
+  limits: shape(Object.fromEntries(Object.entries(HOSTED_PLATFORM_CAPS).map(([name, cap]) => [name, integer(SPENDING_LIMITS.includes(name) ? 0 : 1, cap)]))),
   // Declared so that a reviewer sees them. No profile can turn a retry on.
   retries: shape({ provider: oneOf(0), job: oneOf(0), replacementGeneration: oneOf(0) }),
   synthetic: shape({ delayMs: map(/^[a-z0-9-]+(?:\/[a-z0-9-]+)?$/u, integer(0, 30_000), 32), replies: map(SLUG, syntheticReply, 16) }, {
@@ -160,9 +187,9 @@ const PROFILE = shape({
     failures: map(/^[a-z0-9-]+\/[a-z0-9-]+$/u, shape({}, { error: oneOf(true), timeout: oneOf(true), refusal: text(400), incomplete: oneOf('max_output_tokens', 'content_filter'), text: text(400) }), 16)
   }),
   acceptance: shape({ evaluator: text(80, /^[a-z0-9-]+\/v[1-9]$/u), criteria: list(slug, 1, 24, same), mayReportIncomplete: list(slug, 0, 8, same) }),
-  evidence: shape({ sanitized: list(sentence, 1, 24), private: list(sentence, 0, 24) }),
+  evidence: shape({ sanitized: list(sentence, 1, 24), private: list(sentence, 0, 24) }, { publicAnswers: flag }),
   cleanup: list(sentence, 1, 24), unsupported: list(sentence, 0, 24), limitations: list(sentence, 0, 24)
-}, { rehearsalDriver: oneOf('railway-python') });
+}, { rehearsalDriver: oneOf('railway-python', 'railway-suite'), remoteModes: list(oneOf(...HOSTED_MODES), 1, 2, same), suite: slug });
 
 function freeze(value) {
   if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); }
@@ -179,10 +206,26 @@ export function defineHostedProfile(definition) {
   const stages = new Set(provider.stages.map(item => item.id));
   const units = new Set(fixture.units.map(item => item.id));
 
-  requireHosted(infrastructure.redis === null && infrastructure.workers === 0
-    && (infrastructure.postgres === null || SUPPORTED_POSTGRES.includes(infrastructure.postgres.major)),
+  requireHosted((infrastructure.postgres === null || SUPPORTED_POSTGRES.includes(infrastructure.postgres.major))
+    && (infrastructure.redis === null || SUPPORTED_REDIS.includes(infrastructure.redis.major))
+    // A worker takes its jobs from the database, so without one it would only look like a tested worker.
+    && infrastructure.workers <= SUPPORTED_WORKERS && (infrastructure.workers === 0 || infrastructure.postgres !== null),
   'LIVE_VALIDATION_HOSTED_INFRASTRUCTURE_UNSUPPORTED', 'profile.infrastructure');
   check(profile.covers.includes(profile.domain), 'covers');
+  check(!profile.remoteModes || profile.rehearsalDriver && profile.remoteModes.every(mode => profile.modes.includes(mode)), 'remoteModes');
+  check((profile.rehearsalDriver === 'railway-suite') === (profile.suite !== undefined), 'suite');
+  if (profile.suite) {
+    // A suite runs commands that the candidate already has. It has no question, no route, no model and nothing to spend.
+    check(units.size === 0 && ingress.routes.length === 0 && models.size === 0 && stages.size === 0 && provider.credentialChecks.length === 0
+      && Object.values(provider.operations).every(policy => policy === 'refuse') && profile.modes.join() === 'rehearsal' && !infrastructure.nativeWindowsClient
+      && SPENDING_LIMITS.every(name => limits[name] === 0) && limits.maxConcurrency === 1 && candidate.databaseEvidence.length === 0
+      && Object.keys(synthetic.replies).length === 0 && Object.keys(synthetic.delayMs).length === 0 && !synthetic.contextUnit && !synthetic.failures
+      && profile.acceptance.mayReportIncomplete.length === 0, 'suite');
+    for (const [name, value] of Object.entries(candidate.environment)) check(isHostedEnvironmentNameAllowed(name) && isHostedEnvironmentValueAllowed(name, value), `candidate.environment.${name}`);
+    return freeze(profile);
+  }
+  check(units.size > 0 && ingress.routes.length > 0 && models.size > 0 && stages.size > 0 && provider.operations.responses === 'forward', 'provider');
+  check(SPENDING_LIMITS.every(name => limits[name] >= 1), 'limits');
   // The guard recognizes a question inside a longer text, so none may be a part of another one.
   check(fixture.units.every(item => fixture.units.every(other => other === item || !item.prompt.includes(other.prompt))), 'fixture.units');
   check(limits.maxSubmissions === units.size, 'limits.maxSubmissions');

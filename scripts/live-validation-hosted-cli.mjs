@@ -14,18 +14,22 @@ import { Writable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { createLiveValidationGitHubApi, readTrustedRunnerGitState } from './live-validation-controller.mjs';
-import { cleanHostedClient, createHostedDriver, createRemoteRehearsalDriver, hostedEvaluator } from './live-validation-hosted-acceptance.mjs';
+import { cleanHostedClient, createHostedDriver, createRemoteHostedDriver, hostedEvaluator, selectRemoteClient } from './live-validation-hosted-acceptance.mjs';
 import { hostedTrustedSourceSha256 } from './live-validation-hosted-build.mjs';
-import { assertRemoteRehearsalEnvironment, hostedPlanDigest, HOSTED_REHEARSAL_KINDS, HOSTED_REHEARSALS, requireHosted } from './live-validation-hosted-contract.mjs';
+import { allowsRemoteClient, assertNoProviderCredential, assertRemoteRehearsalEnvironment, hostedPlanDigest, HOSTED_REHEARSAL_KINDS, hostedRehearsalKindsOf, hostedRehearsalsOf,
+  isHostedSubject, requireHosted } from './live-validation-hosted-contract.mjs';
 import { createLocalHostedTopology } from './live-validation-hosted-local.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
 import { assertHostedSandboxTarget, createHostedRailwayApi, createHostedSandboxOperator, createHostedServiceOperator, createRailwayHostedTopology,
   HOSTED_JOURNAL, readHostedJournal } from './live-validation-hosted-railway.mjs';
-import { sandboxRequest } from './live-validation-hosted-sandbox.mjs';
-import { runHostedValidation } from './live-validation-hosted-run.mjs';
-import { HOSTED_ENVIRONMENT_NAME, HOSTED_PROJECT_NAME, HOSTED_SERVICE_NAMES, HOSTED_TARGET_VERSION, hostedTargetSha256, validateHostedTarget } from './live-validation-hosted-target.mjs';
+import { hostedOperatorScope, sandboxRequest } from './live-validation-hosted-sandbox.mjs';
+import { compareWithProduction, hostedProfileSettings, readProductionExpectations, startupCheckSettings, STARTUP_CHECK } from './live-validation-parity.mjs';
+import { hostedRehearsalScope, isHostedHeadSettled, runHostedValidation } from './live-validation-hosted-run.mjs';
+import { HOSTED_ENVIRONMENT_NAME, HOSTED_PROJECT_NAME, HOSTED_SERVICE_NAMES, HOSTED_TARGET_VERSION, hostedSessionTargetSha256, hostedTargetSha256, validateHostedTarget } from './live-validation-hosted-target.mjs';
 import { callHosted, createHostedControllerKey, hostedCode, hostedPublicKeyOf, openHostedMessage, persistHosted, readHostedPrivateKey, readHostedPublicKey,
   sealHostedCommand, sealHostedMessage, sha256 } from './live-validation-hosted-wire.mjs';
+import { isValidationSource, linkCandidate, LOCAL_SOURCES, resolveHostedSubject, runGit } from './live-validation-source.mjs';
+import { selectSuites } from './live-validation-suites.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHA = /^(?!0{40}$)[a-f0-9]{40}$/u;
@@ -34,18 +38,24 @@ const INVALID = 'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID';
 export const HOSTED_RECEIPT_FILE = 'hosted-run.json';
 const SEAL_FILE = 'hosted-run.seal.json';
 const RECEIPT_VERSION = 'arcanos-hosted-receipt/v1';
+const REHEARSALS_VERSION = 'arcanos-hosted-rehearsals/v1';
+const REHEARSALS_REQUIRED = 'LIVE_VALIDATION_HOSTED_REHEARSALS_REQUIRED';
+const CANCELLED = 'LIVE_VALIDATION_CANCELLED';
+/** What a command says about itself when nothing stopped it. Whether its runs have passed is another question. */
+const FINISHED = ['LIVE_VALIDATION_OFFLINE_COMPLETE', 'LIVE_VALIDATION_EXECUTION_COMPLETE'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 /** The version of Railway's package that this infrastructure file was checked with. It belongs to no workspace here. */
 const RAILWAY_SDK_VERSION = '3.26.0';
 /** Deliberately slow, so that a stolen key file does not give away its passphrase. */
 const KEY_DERIVATION = { N: 2 ** 17, r: 8, p: 1, maxmem: 2 ** 28 };
 const isOutside = (root, file) => { const relative = path.relative(root, file); return relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative); };
 /** Published prices of December 2026 for the declared resource limits, as if a run used all of them. Railway bills the workspace: this is no limit. */
-const HOSTED_RAILWAY_ESTIMATE = Object.freeze({ basis: 'prices of December 2026, not a limit', tenMinuteRunUsd: Object.freeze({ compute: 0.026, database: 0.007, network: 0.001 }),
-  sixtyMinuteRunUsd: Object.freeze({ compute: 0.153, database: 0.042, network: 0.001 }), storageUsdPerMonth: 0.15 });
+const HOSTED_RAILWAY_ESTIMATE = Object.freeze({ basis: 'prices of December 2026, not a limit', tenMinuteRunUsd: Object.freeze({ compute: 0.026, database: 0.007, redis: 0.006, network: 0.001 }),
+  sixtyMinuteRunUsd: Object.freeze({ compute: 0.153, database: 0.042, redis: 0.035, network: 0.001 }), storageUsdPerMonth: 0.15 });
 
 export function parseHostedArguments(argv) {
-  const fields = { '--pr': 'prNumber', '--commit-sha': 'commitSha', '--target': 'target', '--domain': 'domain', '--profile': 'profile', '--attempt': 'attempt', '--rehearsal': 'rehearsal',
-    '--candidate-dir': 'candidateDirectory', '--evidence-dir': 'evidenceDirectory', '--operator-dir': 'operatorDirectory', '--postgres-bin': 'postgresBin', '--windows-python': 'windowsPython', '--driver-python': 'driverPython',
+  const fields = { '--pr': 'prNumber', '--commit-sha': 'commitSha', '--source': 'source', '--target': 'target', '--domain': 'domain', '--profile': 'profile', '--suite': 'suite', '--attempt': 'attempt', '--rehearsal': 'rehearsal',
+    '--candidate-dir': 'candidateDirectory', '--evidence-dir': 'evidenceDirectory', '--operator-dir': 'operatorDirectory', '--postgres-bin': 'postgresBin', '--redis-bin': 'redisBin', '--windows-python': 'windowsPython', '--driver-python': 'driverPython',
     '--controller-sandbox': 'sandboxId', '--operator-workspace': 'workspaceId',
     '--authorize-plan': 'authorization', '--max-spend-micro-usd': 'maxSpendMicroUsd', '--max-provider-requests': 'maxRequests', '--rehearsal-receipts': 'rehearsalReceipts' };
   const switches = { '--plan-only': 'planOnly', '--offline-only': 'offlineOnly', '--rehearse': 'rehearse', '--connect': 'connect', '--inspect': 'inspect', '--cleanup': 'cleanup',
@@ -70,16 +80,21 @@ export function parseHostedArguments(argv) {
   };
   count('prNumber', 1_000_000_000); count('attempt', 100); count('maxSpendMicroUsd', 1_000_000_000); count('maxRequests', 1_000);
   args.attempt ??= 1;
-  requireHosted(!args.sandboxId && !args.workspaceId || args.sandboxId && args.workspaceId && args.remotePython, INVALID, 'sandbox');
-  requireHosted(args.prNumber && args.target === 'railway' && (!args.commitSha || SHA.test(args.commitSha)) && (!args.authorization || HASH.test(args.authorization))
+  // One source, and one that Railway can fetch. A source without a pull request names its exact commit itself.
+  requireHosted(!args.source || !args.prNumber && !args.commitSha, 'LIVE_VALIDATION_SOURCE_WITH_PR');
+  requireHosted(!args.source || isValidationSource(args.source), 'LIVE_VALIDATION_SOURCE_INVALID');
+  requireHosted(!LOCAL_SOURCES.includes(args.source), 'LIVE_VALIDATION_SOURCE_NOT_ON_GITHUB');
+  requireHosted(!args.sandboxId && !args.workspaceId || args.sandboxId && args.workspaceId && args.operatorDirectory && args.attempt <= 2 && args.target === 'railway' && (args.remotePython || args.source)
+    && !args.rehearse && !args.connect && !args.inspect && !args.cleanup, INVALID, 'sandbox');
+  requireHosted((args.prNumber || args.source) && ['railway', 'hybrid'].includes(args.target) && (!args.commitSha || SHA.test(args.commitSha)) && (!args.authorization || HASH.test(args.authorization))
     && [args.planOnly, args.offlineOnly, args.authorization, args.connect, args.inspect, args.cleanup].filter(Boolean).length <= 1, INVALID);
   requireHosted(Boolean(args.offlineOnly) === Boolean(args.rehearse) && (!args.rehearsal || args.rehearse && HOSTED_REHEARSAL_KINDS.includes(args.rehearsal)), INVALID, 'rehearse');
   requireHosted(args.authorization || !args.maxSpendMicroUsd && !args.maxRequests && !args.rehearsalReceipts, INVALID, 'authorization');
   requireHosted(!args.cleanup || args.evidenceDirectory && args.operatorDirectory, INVALID, 'cleanup');
   requireHosted(!(args.connect || args.inspect) || args.operatorDirectory, INVALID, 'operatorDirectory');
-  requireHosted(!args.remotePython || args.commitSha && args.operatorDirectory && args.attempt <= 2 && !args.rehearse && !args.connect && !args.inspect && !args.cleanup
-    && !args.candidateDirectory && !args.postgresBin && !args.driverPython && !args.windowsPython && !args.maxSpendMicroUsd && !args.maxRequests && !args.rehearsalReceipts, INVALID, 'remotePython');
-  for (const name of ['candidateDirectory', 'evidenceDirectory', 'operatorDirectory', 'postgresBin', 'windowsPython', 'driverPython']) requireHosted(!args[name] || path.isAbsolute(args[name]), INVALID, name);
+  requireHosted(!args.remotePython || (args.commitSha || args.source) && args.operatorDirectory && args.attempt <= 2 && !args.rehearse && !args.connect && !args.inspect && !args.cleanup
+    && !args.candidateDirectory && !args.postgresBin && !args.redisBin && !args.driverPython && !args.windowsPython, INVALID, 'remotePython');
+  for (const name of ['candidateDirectory', 'evidenceDirectory', 'operatorDirectory', 'postgresBin', 'redisBin', 'windowsPython', 'driverPython']) requireHosted(!args[name] || path.isAbsolute(args[name]), INVALID, name);
   args.rehearsalReceipts = args.rehearsalReceipts?.split(',');
   requireHosted(!args.rehearsalReceipts || args.rehearsalReceipts.every(item => path.isAbsolute(item)), INVALID, 'rehearsalReceipts');
   return args;
@@ -173,48 +188,125 @@ export function writeHostedReceipt(directory, summary, privateKey) {
   writeFileSync(path.join(directory, HOSTED_RECEIPT_FILE), text, { flag: 'wx', mode: 0o600 });
   writeFileSync(path.join(directory, SEAL_FILE), JSON.stringify(sealHostedMessage(privateKey, { version: RECEIPT_VERSION, sha256: sha256(text) })) + '\n', { flag: 'wx', mode: 0o600 });
 }
-/** A paid run needs all three rehearsals of exactly the same candidate, controller, profile and target, signed by this controller. */
-function assertHostedRehearsals(directories, { publicKey, commitSha, controllerSha, profileSha256, targetSha256 }) {
-  const code = 'LIVE_VALIDATION_HOSTED_REHEARSALS_REQUIRED';
-  requireHosted(Array.isArray(directories) && directories.length === HOSTED_REHEARSALS.length, code);
+/** A paid run needs every rehearsal of exactly the same source, controller, profile, target and client, signed by this controller. */
+function assertHostedRehearsals(directories, { publicKey, pr, controllerSha, profile, profileSha256, targetSha256, remote }) {
+  const kinds = hostedRehearsalsOf(profile);
+  requireHosted(Array.isArray(directories) && directories.length === kinds.length, REHEARSALS_REQUIRED);
   const receipts = directories.map(directory => {
     let text; let seal;
-    try { text = readFileSync(path.join(directory, HOSTED_RECEIPT_FILE), 'utf8'); seal = JSON.parse(readFileSync(path.join(directory, SEAL_FILE), 'utf8')); } catch { requireHosted(false, code); }
+    try { text = readFileSync(path.join(directory, HOSTED_RECEIPT_FILE), 'utf8'); seal = JSON.parse(readFileSync(path.join(directory, SEAL_FILE), 'utf8')); } catch { requireHosted(false, REHEARSALS_REQUIRED); }
     requireHosted(openHostedMessage(publicKey, seal, RECEIPT_VERSION).sha256 === sha256(text), 'LIVE_VALIDATION_HOSTED_SIGNATURE_INVALID');
     return JSON.parse(text);
   });
-  requireHosted(receipts.every(receipt => receipt.status === 'PASS' && receipt.scope === 'RAILWAY_PROVIDER_FREE_REHEARSAL' && receipt.paidProviderRequests === 0 && receipt.cleanup?.status === 'PASS'
-    && receipt.commitSha === commitSha && receipt.controllerSha === controllerSha && receipt.profile?.sha256 === profileSha256 && receipt.targetSha256 === targetSha256)
-    && HOSTED_REHEARSALS.every(kind => receipts.some(receipt => receipt.rehearsal === kind)), code);
+  requireHosted(receipts.every(receipt => receipt.status === 'PASS' && receipt.scope === hostedRehearsalScope(profile, remote) && receipt.paidProviderRequests === 0 && receipt.cleanup?.status === 'PASS'
+    && receipt.prNumber === pr.prNumber && receipt.commitSha === pr.commitSha && receipt.controllerSha === controllerSha && receipt.profile?.sha256 === profileSha256 && receipt.targetSha256 === targetSha256)
+    && kinds.every(kind => receipts.some(receipt => receipt.rehearsal === kind)), REHEARSALS_REQUIRED);
   return { runIds: receipts.map(receipt => receipt.runId), envelopeCoversLongestAnswers: receipts.find(receipt => receipt.rehearsal === 'maximum').envelopeCoversLongestAnswers === true };
+}
+
+const rehearsalKinds = (profile, remote) => remote ? hostedRehearsalsOf(profile) : hostedRehearsalKindsOf(profile);
+/** What a request can plan. The client next to the candidate has its own modes, and a controller in a sandbox never pays. */
+export const hostedStagesOf = (profile, { remote, sandboxId } = {}) => [...rehearsalKinds(profile, remote).map(rehearsal => ({ mode: 'rehearsal', rehearsal })), { mode: 'paid', rehearsal: null }]
+  .filter(({ mode }) => profile.modes.includes(mode) && (!remote || allowsRemoteClient(profile, mode)) && !(mode === 'paid' && sandboxId));
+
+/** What one set of rehearsals was about. The resources are named without the signing key, because each session has its own. */
+const rehearsedSubject = ({ pr, controllerSha, profile, profileSha256, target }) => ({ subject: { prNumber: pr.prNumber, baseSha: pr.baseSha, commitSha: pr.commitSha, treeSha: pr.treeSha },
+  controllerSha, profile: { id: profile.id, sha256: profileSha256 }, clientScope: profile.rehearsalDriver, resourcesSha256: hostedSessionTargetSha256(target) });
+/**
+ * One compact signed statement that every rehearsal of a set has passed, for a controller whose files end with it. It
+ * holds no answer and no secret. `openHostedRehearsals` decides later what it is worth.
+ */
+export function sealHostedRehearsals(receipts, { privateKey, ...set }) {
+  const kinds = hostedRehearsalsOf(set.profile);
+  requireHosted(receipts.length === kinds.length && kinds.every((kind, index) => receipts[index].rehearsal === kind && receipts[index].status === 'PASS'), REHEARSALS_REQUIRED);
+  return sealHostedMessage(privateKey, { version: REHEARSALS_VERSION, ...rehearsedSubject(set), status: 'PASS', runs: Object.fromEntries(receipts.map(receipt => [receipt.rehearsal, receipt.runId])),
+    envelopeCoversLongestAnswers: receipts.find(receipt => receipt.rehearsal === 'maximum')?.envelopeCoversLongestAnswers === true });
+}
+/**
+ * Accept such a statement only for exactly the same source, controller, profile, client and resources. The signature
+ * shows that nobody has changed it. That those runs really happened, the durable ledger has to confirm before a paid
+ * run is admitted, because the key of an earlier session is known only from the person who approves this one.
+ */
+export function openHostedRehearsals({ attestation, publicKey } = {}, set) {
+  requireHosted(attestation && typeof publicKey === 'string', REHEARSALS_REQUIRED);
+  const { version: _version, status, runs, envelopeCoversLongestAnswers, ...about } = openHostedMessage(readHostedPublicKey(publicKey), attestation, REHEARSALS_VERSION);
+  const kinds = hostedRehearsalsOf(set.profile); const runIds = kinds.map(kind => runs?.[kind]);
+  requireHosted(status === 'PASS' && typeof envelopeCoversLongestAnswers === 'boolean' && validationHash(about) === validationHash(rehearsedSubject(set))
+    && Object.keys(runs ?? {}).length === kinds.length && runIds.every(id => UUID.test(id ?? '')) && new Set(runIds).size === kinds.length, REHEARSALS_REQUIRED);
+  return { runIds, envelopeCoversLongestAnswers };
+}
+
+/**
+ * The one verdict of this command, which its report, the console line and the exit code share. A person still has to
+ * judge the answers of a real provider, so such a run never ends as a plain PASS.
+ */
+export function verdictOfHosted(code, executions) {
+  if (code === 'LIVE_VALIDATION_PLAN_READY') return { status: 'PLANNED', code };
+  if (code === CANCELLED || executions.some(job => job.code === CANCELLED)) return { status: 'CANCELLED', code: CANCELLED };
+  const having = status => executions.find(job => job.status === status);
+  const failed = having('FAILED');
+  if (failed) {
+    const suite = failed.receipt.suiteVerdict;
+    // A different mandatory criterion can fail after every command passed.
+    const code = suite?.status === 'PASS' ? failed.receipt.code : suite?.code;
+    return { status: 'FAILED', code: code ?? (failed.mode === 'paid' ? 'LIVE_VALIDATION_EXECUTION_FAILED' : 'LIVE_VALIDATION_REHEARSAL_FAILED') };
+  }
+  if (!FINISHED.includes(code) || having('BLOCKED')) return { status: 'BLOCKED', code: FINISHED.includes(code) ? having('BLOCKED').code : code };
+  return { status: ['REVIEW_REQUIRED', 'PASS_WITH_REPORTED_INCOMPLETE'].find(having) ?? 'PASS', code };
+}
+
+/** Tracked files of this controller against what the profile really runs with. Nothing here asks Railway. */
+function compareProfile(profile) {
+  const read = name => readFileSync(path.join(ROOT, name), 'utf8');
+  const effective = hostedProfileSettings(profile, read);
+  const starts = profile.suite && selectSuites([profile.suite]).checks.some(check => check.id === STARTUP_CHECK);
+  return compareWithProduction(readProductionExpectations(read), starts ? { ...startupCheckSettings(read), build: effective.build } : effective);
 }
 
 function markdownOf(report) {
   const usd = micro => (micro / 1_000_000).toFixed(2);
-  return ['# ARCANOS hosted live validation', '', `PR #${report.prNumber} at \`${report.commitSha}\`, profile **${report.profile.id}** version ${report.profile.version}.`, '',
-    `Result **${report.code}**. Recommendation **${report.mergeRecommendation}**. Production was not changed.`, '',
+  const subject = report.prNumber === null
+    ? `Commit \`${report.commitSha}\`, selected as ${report.source === 'main' ? 'merged main' : 'one named commit'} and ${report.containedIn === 'main' ? 'contained in main' : 'the head of a branch'}. No pull request is involved`
+    : `PR #${report.prNumber} at \`${report.commitSha}\``;
+  return ['# ARCANOS hosted live validation', '', `${subject}, profile **${report.profile.id}** version ${report.profile.version}. The client runs ${report.client === 'remote' ? 'next to the candidate on Railway' : 'on the operator\'s computer'}.`, '',
+    `Result **${report.status}** (${report.code}). Recommendation **${report.mergeRecommendation}**. Production was not changed.`, '',
+    `Spending authorized by this command: USD ${usd(report.spending.authorizedMicroUsd)}.${report.futurePaidRun
+      ? ` A later paid run needs its own approval and could reserve at most USD ${usd(report.futurePaidRun.ceiling.maxSpendMicroUsd)}.` : ''}`, '',
     '## Plans', '', ...report.plans.map(plan => `- ${plan.rehearsal ? 'Provider-free rehearsal "' + plan.rehearsal + '"' : 'Paid run, at most USD ' + usd(plan.maxSpendMicroUsd)}, attempt ${plan.attempt}: ${plan.planSha256 ? '`' + plan.planSha256 + '`' : 'no digest yet'}`), '',
     ...(report.missing.length ? ['Before a plan can be authorized:', '', ...report.missing.map(item => `- ${item}`), ''] : []),
     '## Executions', '', ...(report.executions.length ? report.executions.flatMap(job => [`- ${job.receipt?.scope ?? job.target} ${job.rehearsal ?? job.mode} **${job.status}** (${job.code})`,
       ...Object.entries(job.receipt?.criteria ?? {}).map(([id, item]) => `  - ${id} **${item.status}**`),
       ...(job.receipt?.finalUsage ? [`  - ${job.receipt.finalUsage.requests} provider requests, USD ${usd(job.receipt.finalUsage.committedMicroUsd)} committed${job.receipt.mode === 'paid' ? '' : ' (synthetic)'}.`] : []),
-      ...(job.receipt?.headAfterRun && job.receipt.headAfterRun !== 'CURRENT' ? [`  - The pull request could not be confirmed after the run (${job.receipt.headAfterRun}).`] : []),
+      ...(job.receipt?.headAfterRun && !isHostedHeadSettled(job.receipt.headAfterRun) ? [`  - The pull request could not be confirmed after the run (${job.receipt.headAfterRun}).`] : []),
       ...(job.receipt?.cleanup ? [`  - Cleanup **${job.receipt.cleanup.status}**${job.receipt.cleanup.failures.length ? ' (' + job.receipt.cleanup.failures.join(', ') + ')' : ''}.`] : [])]) : ['None.']), '',
+    '## Compared with production', '', `Production was not read. ${report.parity.same} settings agree with the files that this repository tracks, ${report.parity.different} differ and ${report.parity.notVerified} could not be verified. That is no proof of parity.`, '',
+    ...report.parity.rows.filter(row => row.status === 'DIFFERENT').map(row => `- ${row.setting}: ${row.expected} in the files, ${row.effective ?? 'not set'} here. ${row.reason}`), '',
     '## Remaining acceptance', '', ...report.remaining.map(item => `- ${item}`), ''].join('\n');
+}
+
+/** One public commit without its history, in an empty repository of this run. Git itself proves that the content belongs to its name. */
+function fetchCandidateObjects({ root, store, commitSha }) {
+  linkCandidate({ root, candidate: store });
+  runGit(store, ['fetch', '--quiet', '--depth=1', '--no-tags', 'origin', commitSha]);
 }
 
 /** `dependencies` brings the helpers of the universal controller. Its module waits for this one, so it cannot be imported here. */
 export async function runHostedLiveValidation(argv, profile, dependencies) {
   const args = parseHostedArguments(argv);
   const service = dependencies.railwayController;
-  requireHosted(!service || args.remotePython && !args.sandboxId && !args.workspaceId, 'LIVE_VALIDATION_CONTROLLER_IDENTITY_INVALID');
+  /**
+   * Whether the client runs next to the candidate. Every combination that this profile cannot serve has ended here. The
+   * other three operations run no client, and above all a cleanup must never be refused because of one.
+   */
+  const remote = !(args.connect || args.inspect || args.cleanup) && selectRemoteClient(args, profile, dependencies.createDriver ? { native: true } : {});
+  requireHosted(!service || remote && !args.sandboxId && !args.workspaceId, 'LIVE_VALIDATION_CONTROLLER_IDENTITY_INVALID');
   const { repositoryRoot: root = ROOT, environment = process.env, signal, registry = HOSTED_PROFILES, assertCandidateHasNoLocalSettings, claimPaidPlan, evidenceDirectory,
     inspectUniversalPr, prepareCandidate, publicGitHub, askOperator = askSecrets, notify = text => console.error(text) } = dependencies;
   const execution = args.rehearse || args.authorization || args.connect || args.inspect || args.cleanup;
-  requireHosted(!args.remotePython || profile.rehearsalDriver === 'railway-python', 'LIVE_VALIDATION_HOSTED_DRIVER_UNSUPPORTED');
   requireHosted(environment.GITHUB_ACTIONS !== 'true' || !execution, 'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID');
   // Presence only. A provider key on this computer contradicts what every run has to show. Everything else stays possible.
-  if (args.remotePython) assertRemoteRehearsalEnvironment(environment);
+  if (args.remotePython || service || args.sandboxId) assertRemoteRehearsalEnvironment(environment);
+  else if (remote && (args.rehearse || args.authorization)) assertNoProviderCredential(environment);
   else requireHosted(!(args.rehearse || args.authorization) || !Object.keys(environment).some(name => /OPENAI.*KEY/iu.test(name) && environment[name]), 'LIVE_VALIDATION_HOSTED_LOCAL_CREDENTIAL_FORBIDDEN');
   const github = dependencies.github ?? (environment.GITHUB_TOKEN ? createLiveValidationGitHubApi({ token: environment.GITHUB_TOKEN }) : publicGitHub());
   const gitState = dependencies.readGitState ?? readTrustedRunnerGitState;
@@ -222,7 +314,7 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
   const profileSha256 = registry.digest(profile.id);
 
   const createRailway = dependencies.createRailwayTopology ?? createRailwayHostedTopology; const createApi = dependencies.createApi ?? createHostedRailwayApi;
-  const operation = (code, fields) => ({ report: { code, commitSha: null, baseSha: null, planSha256: null, envelope: null, offline: [], executions: [], ...fields } });
+  const operation = (code, fields) => ({ report: { status: ['LIVE_VALIDATION_HOSTED_ENVIRONMENT_READY', 'LIVE_VALIDATION_HOSTED_CLEANUP_COMPLETE'].includes(code) ? 'PASS' : 'BLOCKED', code, commitSha: null, baseSha: null, planSha256: null, envelope: null, offline: [], executions: [], ...fields } });
   /** Railway builds the commit from GitHub, so it has to be there. */
   const assertPushed = async head => {
     const pushed = await github.get(`/repos/pbjustin/Arcanos/commits/${head}`, { signal }).catch(() => null);
@@ -252,12 +344,14 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
     const target = readTarget(args.operatorDirectory, [root]);
     // Pin the same authenticated snapshot for close, stop and reporting, even if the file changes.
     const journal = readHostedJournal(args.evidenceDirectory, target);
-    requireHosted(journal.prNumber === args.prNumber && journal.profileId === profile.id
-      && (!args.commitSha || args.commitSha === journal.candidateSha), 'LIVE_VALIDATION_CLEANUP_STATE_INVALID');
-    const { runId = null } = journal;
+    // Main may have moved on since the run, so its name selects nothing here. The signed journal names the commit.
+    const commitSha = args.commitSha ?? (args.source === 'main' ? undefined : args.source);
+    requireHosted(journal.prNumber === (args.prNumber ?? null) && journal.profileId === profile.id
+      && (!commitSha || commitSha === journal.candidateSha), 'LIVE_VALIDATION_CLEANUP_STATE_INVALID');
+    const { runId = null } = journal; const { prNumber } = journal;
     const { privateKey, token } = await readOperatorCredentials(args.operatorDirectory, [root], target, askOperator);
     const topology = createRailway({ api: createApi({ token }), target, profile, controllerSha: journal.controllerSha,
-      prNumber: args.prNumber, recoveryJournal: journal,
+      prNumber, recoveryJournal: journal,
       candidateSha: journal.candidateSha, credential: journal.inventory?.sealedProviderKey ? 'sealed' : 'absent', directory: args.evidenceDirectory });
     // The address may have moved since the run. Then a stranger would get the signed command, and the answer would be
     // reported as what this run had spent. So nothing is sent before Railway has confirmed that the address is still ours.
@@ -273,18 +367,23 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
       { commitSha: journal.candidateSha, cleanup: { ...stopped, status, failures, runId, ...(refusal ? { closeNotSent: refusal } : {}), ...(runId && !usage ? { usageReadback: 'unavailable' } : {}), closeReason: usage?.closeReason ?? null, usage: usage?.usage ?? null } });
   }
 
-  const inspected = await inspectUniversalPr(github, args, { includeFiles: false, signal });
-  const commit = await github.get(`/repos/pbjustin/Arcanos/commits/${inspected.commitSha}`, { signal });
-  const pr = { ...inspected, treeSha: commit?.commit?.tree?.sha };
-  requireHosted(commit?.sha === pr.commitSha && SHA.test(pr.treeSha ?? ''), 'LIVE_VALIDATION_GITHUB_METADATA_UNAVAILABLE');
-  let currentHead = 'CURRENT';
-  /** One request. GitHub allows only 60 an hour without a credential, and a run asks three times. */
+  // One exact commit, whatever selected it. A pull request also has a number and a base, and a commit without one has neither.
+  const pr = await (dependencies.resolveSubject ?? resolveHostedSubject)(github, args, { signal, inspectUniversalPr });
+  requireHosted(isHostedSubject(pr) && SHA.test(pr.commitSha ?? '') && SHA.test(pr.treeSha ?? ''), 'LIVE_VALIDATION_GITHUB_METADATA_UNAVAILABLE');
+  const pinned = pr.prNumber === null;
+  let currentHead = pinned ? 'NO_PR' : 'CURRENT';
+  /**
+   * One request. GitHub allows only 60 an hour without a credential, and a run asks three times. A commit without a pull
+   * request was pinned when it was looked up. It cannot change, so main may move on without ending a run.
+   */
   const assertCurrentHead = async requestSignal => {
+    if (pinned) { requestSignal?.throwIfAborted(); return 'NO_PR'; }
     currentHead = 'UNVERIFIED';
     const observed = await github.get(`/repos/pbjustin/Arcanos/pulls/${pr.prNumber}`, { signal: requestSignal });
     const [head, base] = [observed?.state === 'open' && observed.head?.sha === pr.commitSha, observed?.base?.sha === pr.baseSha];
     currentHead = head && base ? 'CURRENT' : 'MOVED';
     requireHosted(head, 'LIVE_VALIDATION_PR_HEAD_GATE_FAILED'); requireHosted(base, 'LIVE_VALIDATION_PR_BASE_MOVED');
+    return currentHead;
   };
 
   let trusted = null;
@@ -297,7 +396,6 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
   if (candidate) assertCandidate();
   const checkouts = [root, ...(candidate ? [candidate] : [])];
   const target = args.operatorDirectory ? readTarget(args.operatorDirectory, checkouts) : null;
-  const targetSha256 = target ? hostedTargetSha256(target) : null;
   const { sandboxId } = args; const workspaceId = service?.workspaceId ?? args.workspaceId;
   if (service) {
     assertHostedSandboxTarget(target, workspaceId, service.controller.serviceId);
@@ -312,17 +410,32 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
       && environment.RAILWAY_ENVIRONMENT_ID === target.environmentId, 'LIVE_VALIDATION_SANDBOX_SCOPE_INVALID');
   }
   const directory = evidenceDirectory(args.evidenceDirectory, root, candidate);
+  /**
+   * Where the objects of the candidate commit can be read as data. If this checkout does not have them, they are fetched
+   * into an own empty repository of this run, so that the operator's checkout, branches and history stay as they are.
+   */
+  const candidateObjects = () => {
+    if (candidate) return candidate;
+    try { git(root, ['cat-file', '-e', pr.commitSha + '^{commit}']); return root; } catch { /* It was never fetched here. */ }
+    const store = path.join(directory, 'candidate-objects');
+    try { (dependencies.fetchCandidateObjects ?? fetchCandidateObjects)({ root, store, commitSha: pr.commitSha }); } catch { requireHosted(false, 'LIVE_VALIDATION_SOURCE_UNAVAILABLE'); }
+    return store;
+  };
 
   const { limits } = profile;
   const envelope = { maxSpendMicroUsd: limits.maxSpendMicroUsd, maxRequests: limits.maxRequests, maxWorkflows: limits.maxSubmissions, durationMs: limits.durationMs };
-  const kinds = HOSTED_REHEARSAL_KINDS.filter(kind => kind !== 'failures' || profile.synthetic.failures);
-  const stages = [...kinds.map(rehearsal => ({ mode: 'rehearsal', rehearsal })), { mode: 'paid', rehearsal: null }]
-    .filter(stage => profile.modes.includes(stage.mode) && (!args.remotePython || HOSTED_REHEARSALS.includes(stage.rehearsal)));
-  const missing = [...(trusted ? [] : ['Commit the controller checkout. A plan names one exact controller commit.']), ...(target ? [] : ['Name the operator directory with the target file of the isolated Railway project (--operator-dir).'])];
+  const kinds = rehearsalKinds(profile, remote);
+  const stages = hostedStagesOf(profile, { remote, sandboxId: args.sandboxId });
+  const lacksRedis = Boolean(target && profile.infrastructure.redis && !target.services.redis);
+  const missing = [...(trusted ? [] : ['Commit the controller checkout. A plan names one exact controller commit.']), ...(target ? [] : ['Name the operator directory with the target file of the isolated Railway project (--operator-dir).']),
+    ...(lacksRedis ? ['Add the service candidate-redis to the isolated Railway project and to its target file. This profile needs it.'] : [])];
   const binding = service ? { controller: service.controller, workspaceId } : sandboxId ? { sandboxId, workspaceId } : {};
-  const clientScope = args.remotePython ? { clientScope: profile.rehearsalDriver, ...binding } : {};
-  const plans = stages.map(stage => ({ ...stage, ...clientScope, attempt: args.attempt, maxSpendMicroUsd: stage.mode === 'paid' ? limits.maxSpendMicroUsd : 0,
-    planSha256: missing.length ? null : hostedPlanDigest({ pr, controllerSha: trusted.head, targetSha256, profile, profileSha256, attempt: args.attempt, stage, clientScope }) }));
+  const scopeOf = mode => remote ? hostedOperatorScope({ target, profile, mode, ...binding }) : { targetSha256: hostedTargetSha256(target), clientScope: {} };
+  const plans = stages.map(stage => {
+    const scope = target ? scopeOf(stage.mode) : remote ? { clientScope: { clientScope: profile.rehearsalDriver } } : {};
+    return { ...stage, ...scope.clientScope, attempt: args.attempt, maxSpendMicroUsd: stage.mode === 'paid' ? limits.maxSpendMicroUsd : 0,
+      planSha256: missing.length ? null : hostedPlanDigest({ pr, controllerSha: trusted.head, profile, profileSha256, attempt: args.attempt, stage, ...scope }) };
+  });
 
   // Both report files are taken before anything runs. A result must not be lost because an earlier report is in its place.
   const jsonFile = path.join(directory, 'hosted-live-validation.json'); const markdownFile = path.join(directory, 'hosted-live-validation.md');
@@ -330,35 +443,41 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
   const reports = [jsonFile, markdownFile].map(file => openSync(file, 'wx', 0o600));
 
   const executions = []; const notes = [];
+  if (args.source === 'main') notes.push(`Main was looked up once. Name this commit with --source ${pr.commitSha} in the following commands, and main may move on.`);
+  let authorizedMicroUsd = 0;
   let code = 'LIVE_VALIDATION_PLAN_READY'; let planSha256 = null;
   /** The client and the verdict of a run. Creating them checks the operator's paths. */
   const createClient = () => {
-    const driver = args.remotePython
-      ? createRemoteRehearsalDriver(profile, name => git(root, ['cat-file', 'blob', `${pr.commitSha}:${name}`], 'buffer'))
+    const objects = remote && !profile.suite ? candidateObjects() : undefined;
+    // The tree that GitHub names, that the image measures and that the client's files are read from has to be the same one.
+    if (objects) requireHosted(git(objects, ['rev-parse', pr.commitSha + '^{tree}']).trim() === pr.treeSha, 'LIVE_VALIDATION_CANDIDATE_SHA_MISMATCH');
+    const driver = remote
+      ? (dependencies.createRemoteDriver ?? createRemoteHostedDriver)(profile, name => git(objects, ['cat-file', 'blob', `${pr.commitSha}:${name}`], 'buffer'))
       : (dependencies.createDriver ?? createHostedDriver)(profile, { controllerRoot: root, candidateRoot: candidate, python: args.windowsPython, driverPython: args.driverPython });
     // Railway can need many minutes to build. The checkouts that give the client its code must still be the same then, and afterwards.
     const assertCheckouts = () => {
-      if (!args.remotePython) assertCandidate();
+      if (candidate || !remote) assertCandidate();
       let head; try { ({ head } = trusted ? gitState(root) : { head: null }); } catch { /* It has uncommitted changes by now. */ }
       requireHosted(!trusted || head === trusted.head, 'LIVE_VALIDATION_HOSTED_CONTROLLER_CHANGED');
     };
-    return { evaluate: (dependencies.evaluator ?? hostedEvaluator)(profile), driver: { ...driver, async run(input) { assertCheckouts(); const receipt = await driver.run(input); assertCheckouts(); return receipt; } } };
+    return { evaluate: (dependencies.evaluator ?? hostedEvaluator)(profile), driver: { ...driver, async run(input) { assertCheckouts(); const receipt = await driver.run(input); input.keep?.(receipt); assertCheckouts(); return receipt; } } };
   };
   const directoryOf = (topologyKind, stage) => path.join(directory, `${topologyKind}-${stage.rehearsal ?? stage.mode}-${args.attempt}`);
   /** One run in its own directory, on whichever topology. */
-  async function execute({ stage, plan, topologyKind, topology, privateKey, controllerSha, client: { driver, evaluate }, priorRuns }) {
+  async function execute({ stage, plan, targetSha256, topologyKind, topology, privateKey, controllerSha, client: { driver, evaluate }, priorRuns }) {
     const runDirectory = directoryOf(topologyKind, stage); const client = path.join(runDirectory, 'client');
     mkdirSync(client, { recursive: true, mode: 0o700 });
-    const receipt = await runHostedValidation({ topology, registry, profile, privateKey, pr, planSha256: plan, targetSha256: targetSha256 ?? validationHash({ topology: 'local' }),
-      attempt: args.attempt, mode: stage.mode, rehearsal: stage.rehearsal, directory: client, driver, evaluate, signal, priorRuns, assertCurrentHead });
+    const receipt = await runHostedValidation({ topology, registry, profile, privateKey, pr, planSha256: plan, targetSha256,
+      attempt: args.attempt, mode: stage.mode, rehearsal: stage.rehearsal, directory: client, driver, evaluate, signal, endsAtMs: service?.expiresAtMs, priorRuns, assertCurrentHead });
     writeHostedReceipt(runDirectory, receipt, privateKey);
-    executions.push({ domain: profile.domain, profile: profile.id, target: 'railway', ...stage, controllerSha, status: topologyKind === 'local' && receipt.status === 'PASS' ? 'REHEARSED' : receipt.status, code: receipt.code, directory: runDirectory, receipt });
+    executions.push({ domain: profile.domain, profile: profile.id, target: args.target, ...stage, controllerSha, status: topologyKind === 'local' && receipt.status === 'PASS' ? 'REHEARSED' : receipt.status, code: receipt.code, directory: runDirectory, receipt });
     return receipt;
   }
 
   try {
     if (args.rehearse) {
       requireHosted(!profile.infrastructure.postgres || args.postgresBin, 'LIVE_VALIDATION_HOSTED_POSTGRES_REQUIRED');
+      requireHosted(!profile.infrastructure.redis || args.redisBin, 'LIVE_VALIDATION_HOSTED_REDIS_REQUIRED');
       if (!candidate) {
         ({ candidate } = await prepareCandidate({ pr, directory, environment, signal, documentationOnly: false }));
         assertCandidate();
@@ -366,27 +485,30 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
       const keys = createHostedControllerKey(); const controllerSha = trusted?.head ?? git(root, ['rev-parse', 'HEAD']).trim();
       if (!trusted) notes.push('The controller checkout had uncommitted changes. Its receipts describe the files on disk.');
       const client = createClient();
-      requireHosted(!args.rehearsal || kinds.includes(args.rehearsal), 'LIVE_VALIDATION_HOSTED_MODE_UNSUPPORTED');
       for (const rehearsal of args.rehearsal ? [args.rehearsal] : kinds) {
         const stage = { mode: 'rehearsal', rehearsal };
         const topology = (dependencies.createLocalTopology ?? createLocalHostedTopology)({ controllerRoot: root, candidateRoot: candidate, controllerSha, candidateSha: pr.commitSha, treeSha: pr.treeSha, profile,
-          publicKey: keys.publicKey, directory: path.join(directoryOf('local', stage), 'topology'), postgresBin: args.postgresBin });
-        const receipt = await execute({ stage, plan: validationHash({ local: true, rehearsal, attempt: args.attempt, commitSha: pr.commitSha }), topologyKind: 'local', topology, client, privateKey: readHostedPrivateKey(keys.privateKey), controllerSha });
-        requireHosted(receipt.code !== 'LIVE_VALIDATION_CANCELLED', 'LIVE_VALIDATION_CANCELLED');
+          publicKey: keys.publicKey, directory: path.join(directoryOf('local', stage), 'topology'), postgresBin: args.postgresBin, redisBin: args.redisBin });
+        const receipt = await execute({ stage, plan: validationHash({ local: true, rehearsal, attempt: args.attempt, commitSha: pr.commitSha }), targetSha256: target ? hostedTargetSha256(target) : validationHash({ topology: 'local' }),
+          topologyKind: 'local', topology, client, privateKey: readHostedPrivateKey(keys.privateKey), controllerSha });
+        requireHosted(receipt.code !== CANCELLED, CANCELLED);
       }
-      code = executions.every(job => job.status === 'REHEARSED') ? 'LIVE_VALIDATION_OFFLINE_COMPLETE' : 'LIVE_VALIDATION_OFFLINE_GATE_FAILED';
+      code = 'LIVE_VALIDATION_OFFLINE_COMPLETE';
     } else if (args.authorization) {
+      requireHosted(!lacksRedis, 'LIVE_VALIDATION_HOSTED_REDIS_REQUIRED');
       const plan = plans.find(item => item.planSha256 === args.authorization);
-      requireHosted(plan && (args.remotePython ? plan.mode === 'rehearsal' && HOSTED_REHEARSALS.includes(plan.rehearsal)
-        : candidate && (args.windowsPython && args.driverPython || !profile.infrastructure.nativeWindowsClient)), plan ? 'LIVE_VALIDATION_PAID_PREREQUISITE_REQUIRED' : 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
-      if (args.remotePython) requireHosted(git(root, ['rev-parse', pr.commitSha + '^{tree}']).trim() === pr.treeSha, 'LIVE_VALIDATION_CANDIDATE_SHA_MISMATCH');
-      const paid = plan.mode === 'paid';
+      requireHosted(plan, 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
+      requireHosted(remote || candidate && (args.windowsPython && args.driverPython || !profile.infrastructure.nativeWindowsClient), 'LIVE_VALIDATION_PAID_PREREQUISITE_REQUIRED');
+      const paid = plan.mode === 'paid'; const { targetSha256 } = scopeOf(plan.mode);
       // Limits have to be repeated for a paid run, and make no sense for a run that cannot spend.
       requireHosted(paid ? args.maxSpendMicroUsd === limits.maxSpendMicroUsd && args.maxRequests === limits.maxRequests : !args.maxSpendMicroUsd && !args.maxRequests && !args.rehearsalReceipts,
         'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
       let priorRuns = [];
       if (paid) {
-        const rehearsals = assertHostedRehearsals(args.rehearsalReceipts, { publicKey: readHostedPublicKey(target.controllerPublicKey), commitSha: pr.commitSha, controllerSha: trusted.head, profileSha256, targetSha256 });
+        const set = { pr, controllerSha: trusted.head, profile, profileSha256, target };
+        // The files of an earlier session of the private service are gone. It left one signed statement about them instead.
+        const rehearsals = service ? openHostedRehearsals(service.rehearsals, set)
+          : assertHostedRehearsals(args.rehearsalReceipts, { ...set, publicKey: readHostedPublicKey(target.controllerPublicKey), targetSha256, remote });
         priorRuns = rehearsals.runIds;
         if (!rehearsals.envelopeCoversLongestAnswers) notes.push('The rehearsals showed that the limits do not cover the longest possible answers. The guard may stop this run before the last question.');
       }
@@ -405,22 +527,34 @@ export async function runHostedLiveValidation(argv, profile, dependencies) {
       await assertCurrentHead(signal);
       planSha256 = plan.planSha256;
       claimPaidPlan(planSha256, dependencies.claimDirectory);
+      if (paid) authorizedMicroUsd = limits.maxSpendMicroUsd;
       notify(JSON.stringify({ status: 'DEPLOYING', runDirectory, cleanup: service || sandboxId ? 'Continue signed operator steps through cleanup. Reconcile any missing replies against the deployment journal.'
         : 'If this command is interrupted, repeat it with --cleanup --evidence-dir and this directory.' }));
-      const receipt = await execute({ stage, plan: planSha256, topologyKind: 'railway', topology, client, priorRuns, privateKey, controllerSha: trusted.head });
-      code = receipt.status === 'BLOCKED' ? receipt.code : 'LIVE_VALIDATION_EXECUTION_COMPLETE';
+      await execute({ stage, plan: planSha256, targetSha256, topologyKind: 'railway', topology, client, priorRuns, privateKey, controllerSha: trusted.head });
+      code = 'LIVE_VALIDATION_EXECUTION_COMPLETE';
     }
-  } catch (error) { code = signal?.aborted ? 'LIVE_VALIDATION_CANCELLED' : hostedCode(error, 'LIVE_VALIDATION_UNIVERSAL_BLOCKED'); }
+  } catch (error) { code = signal?.aborted ? CANCELLED : hostedCode(error, 'LIVE_VALIDATION_UNIVERSAL_BLOCKED'); }
+  const verdict = verdictOfHosted(code, executions);
 
   if (executions.some(job => job.receipt.environment?.webhooks === 'REVIEWED_BY_OPERATOR')) notes.push('Railway did not let the project token read the notification rules. That none of them calls a webhook rests on the review that the operator recorded in target.json.');
   const reviewed = executions.some(job => job.mode === 'paid' && ['PASS', 'REVIEW_REQUIRED', 'PASS_WITH_REPORTED_INCOMPLETE'].includes(job.status));
-  const remaining = [...notes, ...(args.remotePython ? ['Native Windows acceptance remains separate. Transport receipts cannot authorize a paid run.'] : []),
-    ...(executions.some(job => job.receipt.scope === 'RAILWAY_PROVIDER_FREE_REHEARSAL' || job.receipt.scope === 'RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT') || reviewed ? [] : ['The profile has not run on Railway. A local rehearsal is not hosted acceptance.']),
-    reviewed ? 'A person has to read the private answers and judge the reasoning.' : 'Paid acceptance needs its own authorization after three passed rehearsals on Railway.',
+  const paidStage = stages.some(stage => stage.mode === 'paid');
+  const remaining = [...notes, ...(remote && profile.infrastructure.nativeWindowsClient ? ['Native Windows acceptance remains separate. '
+      + (paidStage ? 'These rehearsals can open a paid run of the same remote client only.' : 'Transport receipts cannot authorize a paid run.')] : []),
+    ...(executions.some(job => job.receipt.scope === hostedRehearsalScope(profile, remote)) || reviewed ? [] : ['The profile has not run on Railway. A local rehearsal is not hosted acceptance.']),
+    profile.suite ? 'A suite shows that existing checks pass for this commit. It is no acceptance of a provider, a conversation or a running backend.'
+      : reviewed ? `A person has to read the ${remote && profile.evidence.publicAnswers ? 'answers in the signed receipt' : 'private answers'} and judge the reasoning.`
+        : paidStage ? 'Paid acceptance needs its own authorization after three passed rehearsals on Railway.'
+          : args.sandboxId ? 'A sandbox can only rehearse. A paid run needs the private controller or a project token.'
+            : profile.modes.includes('paid') ? 'Paid acceptance needs the native client of this profile (--target hybrid) and its own authorization.' : 'This profile can only rehearse, so it is no acceptance of a provider.',
     ...(executions.some(job => job.receipt.cleanup?.status !== 'PASS') ? [args.rehearse ? 'Cleanup is incomplete. The receipt names what this computer still holds of the local rehearsal.' : 'Cleanup is incomplete. Repeat it with --cleanup and the directory of that run.'] : [])];
-  const report = { version: 'arcanos-hosted-validation-report/v1', prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha, treeSha: pr.treeSha, controllerRevision: trusted?.head ?? null, target: 'railway', currentHead, code,
-    profile: { id: profile.id, version: profile.version, sha256: profileSha256, domain: profile.domain, covers: [...profile.covers] }, planSha256, envelope, estimatedRailwayCost: { ...HOSTED_RAILWAY_ESTIMATE }, plans, missing,
-    offline: [], executions, remaining, unsupported: [...profile.unsupported], limitations: [...profile.limitations], productionChanged: false, mergeRecommendation: 'ACCEPTANCE_INCOMPLETE' };
+  const report = { version: 'arcanos-hosted-validation-report/v1', status: verdict.status, source: pr.source ?? 'pr', ...(pr.containedIn ? { containedIn: pr.containedIn } : {}),
+    prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha, treeSha: pr.treeSha, controllerRevision: trusted?.head ?? null, target: args.target, client: remote ? 'remote' : 'native', currentHead, code: verdict.code,
+    profile: { id: profile.id, version: profile.version, sha256: profileSha256, domain: profile.domain, covers: [...profile.covers] }, planSha256, envelope,
+    // What this command itself was allowed to spend, and separately the most that a later paid run could reserve.
+    spending: { mode: authorizedMicroUsd ? 'PAID' : 'PROVIDER_FREE', authorizedMicroUsd, authorizedRequests: authorizedMicroUsd ? limits.maxRequests : 0 },
+    futurePaidRun: authorizedMicroUsd || !paidStage ? null : { authorized: false, ceiling: envelope, requirements: ['approved-plan-digest', 'passed-railway-rehearsals', 'sealed-provider-key-in-guard', 'guard-allowance'] }, estimatedRailwayCost: { ...HOSTED_RAILWAY_ESTIMATE }, parity: compareProfile(profile), plans, missing,
+    offline: [], executions, remaining, unsupported: [...profile.unsupported], limitations: [...profile.limitations], productionChanged: false, mergeRecommendation: pinned ? 'NOT_APPLICABLE_NO_PR' : 'ACCEPTANCE_INCOMPLETE' };
   try {
     for (const [index, text] of [JSON.stringify(report, null, 2) + '\n', markdownOf(report)].entries()) { writeFileSync(reports[index], text); closeSync(reports[index]); }
   } catch { throw Object.assign(new Error('report'), { code: 'LIVE_VALIDATION_REPORT_WRITE_FAILED', jsonFile, markdownFile, failedFiles: [jsonFile, markdownFile], recoveryReport: report }); }

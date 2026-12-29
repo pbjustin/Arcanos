@@ -128,6 +128,25 @@ describe('commit guard large staged diff handling', () => {
     expect(result.stderr).not.toContain(literal);
   });
 
+  it('blocks the current shapes of provider keys, GitHub tokens and private keys', () => {
+    const body = 'a1B2c3D4'.repeat(6);
+    for (const literal of [`sk-proj-${body}`, `sk-ant-api03-${body}`, `github_pat_${body}`, ['-----BEGIN', 'PRIVATE KEY-----'].join(' ')]) {
+      const result = runCommitGuard(createTemporaryRepository({ 'settings.ts': `export const value = '${literal}';` }));
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('settings.ts:1');
+      expect(result.stderr).not.toContain(body);
+    }
+  });
+
+  it('blocks the address of a reachable service with its password, but not a disposable one', () => {
+    const password = 'a1B2c3D4e5';
+    const statusFor = (host: string) => runCommitGuard(createTemporaryRepository({ 'settings.txt': `postgresql://user:${password}@${host}/database` })).status;
+
+    expect(['db.arcanos-production.com:5432', 'proxy.rlwy.net:41234'].map(statusFor)).toEqual([1, 1]);
+    expect(['127.0.0.1:5432', 'localhost:5432', 'candidate-postgres.railway.internal:5432', 'database.invalid'].map(statusFor)).toEqual([0, 0, 0, 0]);
+  });
+
   it('keeps unquoted sensitive values blocked outside source code', () => {
     const temporaryRepository = createTemporaryRepository({
       'unsafe-reference.txt': 'token: configuration.token',

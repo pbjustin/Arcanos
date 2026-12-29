@@ -6,24 +6,33 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createHostedDriver, createRemoteRehearsalDriver, hostedEvaluator, selectHostedProfile } from './live-validation-hosted-acceptance.mjs';
+import { createHostedDriver, createRemoteRehearsalDriver, HOSTED_EXPLANATIONS, hostedEvaluator, selectHostedProfile } from './live-validation-hosted-acceptance.mjs';
 import { PYTHON_CLIENT_FILES } from './live-validation-hosted-python-driver.mjs';
 import { validationHash } from './live-validation-bootstrap.mjs';
 import { sealHostedMessage, sha256 } from './live-validation-hosted-wire.mjs';
-import { HOSTED_RECEIPT_FILE, initializeHostedOperatorDirectory, lockControllerKey, parseHostedArguments, runHostedLiveValidation, unlockControllerKey, writeHostedReceipt } from './live-validation-hosted-cli.mjs';
+import { HOSTED_RECEIPT_FILE, hostedStagesOf, initializeHostedOperatorDirectory, lockControllerKey, parseHostedArguments, runHostedLiveValidation, unlockControllerKey, writeHostedReceipt, verdictOfHosted } from './live-validation-hosted-cli.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
 import { HOSTED_JOURNAL } from './live-validation-hosted-railway.mjs';
-import { CANDIDATE_SHA, CONTROLLER_SHA, createSyntheticDriver, defer, evaluateSynthetic, lessonDefinition, PROVIDER_KEY, registryOf, scoreDefinition, scratch, startRoles, TREE_SHA } from './live-validation-hosted-testkit.mjs';
+import { HOSTED_SUITE_DEFINITIONS } from './live-validation-hosted-suite.mjs';
+import { ask, CANDIDATE_SHA, CONTROLLER_SHA, createSyntheticDriver, defer, evaluateSynthetic, lessonDefinition, PROVIDER_KEY, registryOf, scoreDefinition, scratch, startRoles, TREE_SHA } from './live-validation-hosted-testkit.mjs';
 import { hostedResourcesSha256, hostedTargetSha256 } from './live-validation-hosted-target.mjs';
 import { createHostedControllerKey, hostedPublicKeyOf, openHostedCommand, readHostedPrivateKey, readHostedPublicKey } from './live-validation-hosted-wire.mjs';
-import { inspectUniversalPr, isFailedUniversalReport, parseUniversalLiveArguments, runUniversalLiveValidation } from './validate-live.mjs';
+import { explainValidationCode } from './live-validation-messages.mjs';
+import { selectSuites } from './live-validation-suites.mjs';
+import { inspectUniversalPr, isFailedUniversalReport, parseUniversalLiveArguments, runUniversalLiveValidation, universalSummary } from './validate-live.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE_SHA = 'b'.repeat(40);
 const refused = code => ({ code });
 const forbidden = name => () => assert.fail(name + ' must not be used');
 const PASSPHRASE = 'test passphrase of the operator'; const TOKEN = 'test-project-token-of-the-operator';
-const createGitHub = ({ number = 11, head = () => CANDIDATE_SHA, base = () => BASE_SHA, pushed = true } = {}) => ({ async get(route) {
+const createGitHub = ({ number = 11, head = () => CANDIDATE_SHA, base = () => BASE_SHA, pushed = true, main = () => CANDIDATE_SHA, inMain = () => true, heads = () => [] } = {}) => ({ async get(route) {
+  // Lookups without a pull request: main, a commit of this repository or of a fork, and what main contains.
+  if (route === '/repos/pbjustin/Arcanos/git/ref/heads/main') return { object: { sha: main() } };
+  const [, kind, named] = /\/(git\/commits|compare|commits)\/([a-f0-9]{40})(?:$|\.\.\.main\?|\/branches-where-head$)/u.exec(route) ?? [];
+  if (kind === 'git/commits') return { sha: named, tree: { sha: TREE_SHA } };
+  if (kind === 'compare') return inMain(named) ? { status: named === main() ? 'identical' : 'ahead', merge_base_commit: { sha: named } } : { status: 'diverged', merge_base_commit: { sha: BASE_SHA } };
+  if (route.endsWith('/branches-where-head')) return heads(named).map(sha => ({ name: 'feature', commit: { sha } }));
   if (route === `/repos/pbjustin/Arcanos/pulls/${number}`) return { number, state: 'open', changed_files: 1, head: { sha: head(), repo: { full_name: 'pbjustin/Arcanos' } }, base: { sha: base(), ref: 'main', repo: { full_name: 'pbjustin/Arcanos' } } };
   const sha = /\/commits\/([a-f0-9]{40})$/u.exec(route)?.[1];
   if (sha === CONTROLLER_SHA && !pushed) throw Object.assign(new Error('404'), { code: 'LIVE_VALIDATION_GITHUB_METADATA_UNAVAILABLE' });
@@ -47,6 +56,53 @@ test('only one registered profile that covers the request selects hosted validat
   for (const target of ['local', 'both', 'railway,local']) assert.equal(select('--pr', '1637', '--target', target), undefined, target);
   const registry = registryOf(lessonDefinition(), scoreDefinition());
   assert.equal(selectHostedProfile(['--pr', '22', '--target', 'railway'], registry).id, 'synthetic-score', 'a new profile needs no change of the selection');
+});
+
+test('one domain prefers its own conversation, then the suite of that module, and nothing is chosen by default', () => {
+  const [suite] = HOSTED_SUITE_DEFINITIONS; const lesson = lessonDefinition({ covers: ['synthetic-school', 'synthetic-sports', 'synthetic-music'] });
+  const suiteOf = module => ({ ...suite, id: 'suite-' + module, suite: module, domain: module, covers: [module] });
+  const registry = registryOf(lesson, scoreDefinition(), suiteOf('synthetic-school'), suiteOf('synthetic-music'), suiteOf('synthetic-art'));
+  const select = (...argv) => selectHostedProfile([...argv, '--source', 'main', '--target', 'railway'], registry)?.id;
+  assert.deepEqual([['--domain', 'synthetic-school'], ['--domain', 'synthetic-sports'], ['--domain', 'synthetic-music'], ['--domain', 'synthetic-art'], ['--domain', 'synthetic-school,synthetic-sports'], ['--suite', 'synthetic-school'], ['--profile', 'suite-synthetic-art']].map(argv => select(...argv)),
+    ['synthetic-lesson', 'synthetic-score', 'suite-synthetic-music', 'suite-synthetic-art', 'synthetic-lesson', 'suite-synthetic-school', 'suite-synthetic-art']);
+  for (const argv of [[], ['--domain', 'synthetic-dance'], ['--domain', 'synthetic-art,synthetic-school'], ['--profile', 'synthetic-lesson,synthetic-score']]) assert.equal(select(...argv), undefined, argv.join(' '));
+  assert.equal(selectHostedProfile(['--domain', 'synthetic-school', '--source', 'main', '--target', 'local'], registry), undefined);
+  // The profiles that really are registered.
+  const real = domain => selectHostedProfile(['--domain', domain, '--source', 'main', '--target', 'railway'])?.id;
+  assert.deepEqual([real('core'), real('daemon'), real('core,daemon'), selectHostedProfile(['--suite', 'docs', '--pr', '1640', '--target', 'railway']).id], ['core-daemon-foundation', 'core-daemon-fern', 'core-daemon-foundation', 'suite-docs']);
+});
+
+test('a combination that cannot run is refused with its own reason, before anything is read or asked', async t => {
+  const untouched = { ...inert, environment: {}, github: { get: forbidden('GitHub') }, readGitState: forbidden('Git'), git: forbidden('Git'), evidenceDirectory: forbidden('a directory') };
+  const place = path.resolve('/operator'); const plan = ['--authorize-plan', 'f'.repeat(64)]; const rehearse = ['--offline-only', '--rehearse'];
+  const main = ['--source', 'main', '--target', 'railway']; const docs = ['--suite', 'docs']; const fern = ['--profile', 'core-daemon-fern']; const foundation = ['--profile', 'core-daemon-foundation'];
+  const paid = [...plan, '--max-spend-micro-usd', '500000', '--max-provider-requests', '10'];
+  const cases = [
+    ['LIVE_VALIDATION_SOURCE_WITH_PR', [...main, ...docs, '--pr', '11']], ['LIVE_VALIDATION_SOURCE_WITH_PR', [...main, ...fern, '--commit-sha', CANDIDATE_SHA]],
+    ['LIVE_VALIDATION_SOURCE_INVALID', ['--source', 'origin/main', '--target', 'railway', ...docs]],
+    ...['local', 'commit'].flatMap(source => ['railway', 'hybrid'].map(target => ['LIVE_VALIDATION_SOURCE_NOT_ON_GITHUB', ['--source', source, '--target', target, ...fern]])),
+    ['LIVE_VALIDATION_RAILWAY_DEFERRED', main], ['LIVE_VALIDATION_RAILWAY_DEFERRED', ['--source', 'main', '--target', 'both', ...docs]], ['LIVE_VALIDATION_RAILWAY_DEFERRED', [...main, '--profile', 'core-daemon-fren']],
+    ['LIVE_VALIDATION_HOSTED_ONE_SUITE_PER_RUN', [...main, '--suite', 'docs,types']], ['LIVE_VALIDATION_SUITE_UNKNOWN', [...main, '--suite', 'nonsense']], ['LIVE_VALIDATION_SUITE_SELECTION_CONFLICT', [...main, ...docs, '--domain', 'core']],
+    ['LIVE_VALIDATION_HOSTED_SUITE_HYBRID_UNSUPPORTED', ['--source', 'main', '--target', 'hybrid', ...docs]], ['LIVE_VALIDATION_HOSTED_SUITE_UNPAID', [...main, ...docs, ...paid]],
+    ['LIVE_VALIDATION_HOSTED_REMOTE_PAID_UNAVAILABLE', [...main, ...foundation, ...paid]],
+    ['LIVE_VALIDATION_HOSTED_CLIENT_CONFLICT', [...main, ...fern, '--candidate-dir', place]], ['LIVE_VALIDATION_HOSTED_CLIENT_CONFLICT', [...main, ...fern, ...rehearse, '--windows-python', place]], ['LIVE_VALIDATION_HOSTED_CLIENT_CONFLICT', [...main, ...docs, '--postgres-bin', place]],
+    ['LIVE_VALIDATION_HOSTED_CLIENT_CONFLICT', ['--source', 'main', '--target', 'hybrid', ...fern, '--remote-python', '--operator-dir', place]],
+    ['LIVE_VALIDATION_HOSTED_CONTAINER_CLIENT_REQUIRED', [...main, ...fern, ...rehearse, '--postgres-bin', place]], ['LIVE_VALIDATION_HOSTED_MODE_UNSUPPORTED', [...main, ...docs, ...rehearse, '--rehearsal', 'maximum']],
+    ['LIVE_VALIDATION_HOSTED_LOCAL_CREDENTIAL_FORBIDDEN', [...main, ...fern, ...paid, '--local-key-stdin']]
+  ];
+  for (const [code, argv] of cases) await assert.rejects(runUniversalLiveValidation(argv, untouched), refused(code), argv.join(' '));
+  // A profile without one of the two clients, and a suite that only this computer can run.
+  const registry = registryOf(lessonDefinition()); const { createDriver: _native, ...own } = untouched;
+  const hosted = argv => runHostedLiveValidation(argv, registry.get('synthetic-lesson'), { ...own, registry });
+  await assert.rejects(hosted(main), refused('LIVE_VALIDATION_HOSTED_REMOTE_CLIENT_UNAVAILABLE'));
+  await assert.rejects(hosted(['--source', 'main', '--target', 'hybrid']), refused('LIVE_VALIDATION_HOSTED_NATIVE_CLIENT_UNAVAILABLE'));
+  assert.throws(() => selectHostedProfile([...main, ...docs], registry), refused('LIVE_VALIDATION_HOSTED_SUITE_LOCAL_ONLY'));
+  // The command prints a reason next to every one of these codes.
+  for (const code of [...cases.map(([name]) => name), 'LIVE_VALIDATION_HOSTED_REMOTE_CLIENT_UNAVAILABLE', 'LIVE_VALIDATION_HOSTED_NATIVE_CLIENT_UNAVAILABLE', 'LIVE_VALIDATION_HOSTED_SUITE_LOCAL_ONLY', 'LIVE_VALIDATION_HOSTED_REDIS_REQUIRED']) {
+    assert.match(HOSTED_EXPLANATIONS[code] ?? explainValidationCode(code) ?? '', /^[-A-Z].{20,}\.$/u, code);
+  }
+  assert.ok(Object.values(HOSTED_EXPLANATIONS).every(text => text.length <= 330));
+  assert.equal(existsSync(place), false);
 });
 
 test('every other Railway request stays blocked before any input or output', async () => {
@@ -106,9 +162,13 @@ test('remote transport plans bind the driver and permit only the three provider-
   const native = (await plan(args)).report.plans;
   assert.ok(report.plans.every(p => p.mode === 'rehearsal' && p.maxSpendMicroUsd === 0 && p.clientScope === 'railway-python'
     && p.planSha256 && !native.some(n => n.planSha256 === p.planSha256)));
-  for (const extra of [['--offline-only', '--rehearse'], ['--candidate-dir', operator], ['--windows-python', operator], ['--attempt', '3'],
-    ['--authorize-plan', native.at(-1).planSha256, '--max-spend-micro-usd', '500000']]) {
+  for (const extra of [['--offline-only', '--rehearse'], ['--candidate-dir', operator], ['--windows-python', operator], ['--attempt', '3']]) {
     assert.throws(() => parseHostedArguments([...remote, ...extra]), refused('LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID'));
+  }
+  // The remote client of this profile may only rehearse. A request to pay for it is refused before anything is read.
+  const untouched = { ...inert, environment: {}, github: { get: forbidden('GitHub') }, readGitState: forbidden('Git') };
+  for (const extra of [['--max-spend-micro-usd', '500000'], ['--max-provider-requests', '28'], ['--rehearsal-receipts', operator]]) {
+    await assert.rejects(runUniversalLiveValidation([...remote, '--authorize-plan', native.at(-1).planSha256, ...extra], untouched), refused('LIVE_VALIDATION_HOSTED_REMOTE_PAID_UNAVAILABLE'), extra[0]);
   }
   for (const item of native) assert.equal((await plan([...remote, '--authorize-plan', item.planSha256])).report.code, 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
   const run = env => plan([...remote, '--authorize-plan', report.plans[0].planSha256], env);
@@ -161,6 +221,14 @@ test('the passphrase is read from the operator, shown nowhere, and a provider ke
   assert.equal(existsSync(other), false);
 });
 
+/** The client that the launcher starts next to the synthetic candidate. It asks the entrance with the credential of the run. */
+const askEverything = async ({ profile, token }, origin) => { const units = [];
+  for (const unit of profile.fixture.units) { const reply = await ask(origin, token, { prompt: unit.prompt }); units.push({ id: unit.id, status: reply.status, value: await reply.json() }); }
+  return { id: 'railway-python', completed: true, units }; };
+/** A profile whose client may run next to the candidate, also in a paid run, and the operator's command for it. */
+const REMOTE = { definition: lessonDefinition({ rehearsalDriver: 'railway-python', remoteModes: ['rehearsal', 'paid'], synthetic: { ...lessonDefinition().synthetic, delayMs: { answer: 700 } } }), select: ['--source', 'main', '--target', 'railway'], client: askEverything };
+const answer = init => Response.json(init.method === 'GET' ? { id: 'model-a', object: 'model' } : { id: 'r', model: 'model-a', status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Real words.' }] }], usage: { input_tokens: 20, output_tokens: 5 } });
+
 /** An operator with a filled target, both secrets and a checkout state, and Railway played by the in-process roles on one ledger. */
 async function createOperator(t, change = {}) {
   const definition = change.definition ?? lessonDefinition({ synthetic: { ...lessonDefinition().synthetic, delayMs: { answer: 700 } } });
@@ -169,19 +237,20 @@ async function createOperator(t, change = {}) {
   const target = { ...JSON.parse(readFileSync(path.join(operator, 'target.json'), 'utf8')), projectId: randomUUID(), environmentId: randomUUID(), ledgerVolumeId: randomUUID(), publicOrigin: 'https://validation-ingress-isolated.up.railway.app',
     services: { guard: randomUUID(), ingress: randomUUID(), candidate: randomUUID(), postgres: randomUUID() } };
   writeFileSync(path.join(operator, 'target.json'), JSON.stringify(target));
-  const state = { head: CANDIDATE_SHA, base: BASE_SHA, pushed: true, controller: CONTROLLER_SHA, checkout: CANDIDATE_SHA, passphrase: PASSPHRASE, inspection: null, webhooks: 'NONE', evidence: 0 };
-  const dependencies = { ...inert, registry, environment: {}, github: { get: route => createGitHub({ head: () => state.head, base: () => state.base, pushed: state.pushed }).get(route) },
+  const state = { select: change.select ?? ['--pr', '11', '--target', 'railway'], main: CANDIDATE_SHA, inMain: true, heads: [], head: CANDIDATE_SHA, base: BASE_SHA, pushed: true, controller: CONTROLLER_SHA, checkout: CANDIDATE_SHA, passphrase: PASSPHRASE, inspection: null, webhooks: 'NONE', evidence: 0 };
+  const { client } = change; let entrance;
+  const dependencies = { ...inert, registry, environment: {}, github: { get: route => createGitHub({ head: () => state.head, base: () => state.base, pushed: state.pushed, main: () => state.main, inMain: () => state.inMain, heads: () => state.heads }).get(route) },
     readGitState: directory => { if (directory === candidate) return { head: state.checkout }; if (!state.controller) throw new Error('dirty'); return { head: state.controller }; },
-    git: (directory, parameters) => parameters[0] === 'cat-file' ? readFileSync(path.join(ROOT, parameters[2].split(':')[1])) : TREE_SHA + '\n',
+    git: (directory, parameters) => parameters[1] === '-e' ? '' : parameters[0] === 'cat-file' ? readFileSync(path.join(ROOT, parameters[2].split(':')[1])) : TREE_SHA + '\n',
     askOperator: async questions => { asked.push(...questions); return questions.map(question => /passphrase/iu.test(question) ? state.passphrase : TOKEN); }, notify: text => messages.push(JSON.parse(text)),
     claimPaidPlan: plan => { if (claims.has(plan)) throw Object.assign(new Error('claimed'), { code: 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN' }); claims.add(plan); }, createApi: ({ token }) => { assert.equal(token, TOKEN); return {}; },
     createRailwayTopology: options => ({ kind: 'railway', expected: { controllerSha: CONTROLLER_SHA, sourceSha256: 'e'.repeat(64) }, note: value => notes.push(value),
       async inspect() { if (state.inspection) throw Object.assign(new Error('refused'), { code: state.inspection }); return { services: 4, sealedProviderKey: options.credential === 'sealed', webhooks: state.webhooks, unreviewedNotificationRuleIds: [] }; },
-      async start() { const roles = await startRoles(t, { definitions: [definition], controllerPublicKey: options.target.controllerPublicKey, ledgerFile, ...(options.credential === 'sealed' ? change.paid : {}) }); started.push({ options, roles }); Object.assign(this, { roles }); return { ...await roles.topology.start(), environment: await this.inspect() }; },
+      async start() { const roles = await startRoles(t, { definitions: [definition], profileId: definition.id, controllerPublicKey: options.target.controllerPublicKey, ledgerFile, ...(client ? { createClient: () => ({ stop() {}, run: input => client(input, entrance) }) } : {}), ...(options.credential === 'sealed' ? change.paid : {}) }); entrance = roles.origins.ingress; started.push({ options, roles }); Object.assign(this, { roles }); return { ...await roles.topology.start(), environment: await this.inspect() }; },
       restart(role) { return this.roles.topology.restart(role); }, async stop() { await this.roles?.stop(); return { status: 'PASS', stopped: ['guard'], failures: [] }; } }),
-    createDriver: () => createSyntheticDriver(change.inspect), evaluator: () => input => ({ ...evaluateSynthetic(input), ...(input.rehearsal === 'maximum' ? { envelopeCoversLongestAnswers: false } : {}) }), ...change.dependencies };
+    createDriver: () => createSyntheticDriver(change.inspect), createRemoteDriver: () => ({ remote: true, readPrivate: () => null, run: ({ runRemote }) => runRemote() }), evaluator: () => input => ({ ...evaluateSynthetic(input), ...(input.rehearsal === 'maximum' ? { envelopeCoversLongestAnswers: false } : {}) }), ...change.dependencies };
   const root = path.join(scratch(t), 'evidence');
-  const run = (...extra) => runHostedLiveValidation(['--pr', '11', '--target', 'railway', '--operator-dir', operator, '--candidate-dir', candidate, '--evidence-dir', path.join(root, String(state.evidence += 1)), ...extra], registry.get('synthetic-lesson'), dependencies);
+  const run = (...extra) => runHostedLiveValidation([...state.select, '--operator-dir', operator, ...(client ? [] : ['--candidate-dir', candidate]), '--evidence-dir', path.join(root, String(state.evidence += 1)), ...extra], registry.get(definition.id), dependencies);
   const planOf = async (kind, ...extra) => (await run(...extra)).report.plans.find(plan => (plan.rehearsal ?? plan.mode) === kind).planSha256;
   return { run, planOf, claims, started, asked, messages, notes, state, operator, candidate, target, root, registry, dependencies, controllerPublicKey };
 }
@@ -231,6 +300,161 @@ test('three rehearsals, then one paid run: each digest works once, and no step c
   const everything = JSON.stringify([paid, operator.messages, operator.notes]);
   for (const secret of [PROVIDER_KEY, PASSPHRASE, TOKEN]) assert.equal(everything.includes(secret), false);
   assert.notEqual(await operator.planOf('paid', '--attempt', '2'), paidPlan, 'another attempt needs another authorization');
+});
+
+test('a plan for merged main authorizes nothing, and keeps working by its commit when main moves on', { timeout: 60_000 }, async t => {
+  const operator = await createOperator(t, REMOTE); const { state } = operator; const { report, markdownFile } = await operator.run();
+  assert.deepEqual([report.code, report.source, report.containedIn, report.prNumber, report.baseSha, report.commitSha, report.treeSha, report.currentHead, report.mergeRecommendation, report.target, report.client],
+    ['LIVE_VALIDATION_PLAN_READY', 'main', 'main', null, null, CANDIDATE_SHA, TREE_SHA, 'NO_PR', 'NOT_APPLICABLE_NO_PR', 'railway', 'remote']);
+  assert.deepEqual([report.spending, report.futurePaidRun.authorized, report.futurePaidRun.ceiling, report.missing, report.executions], [{ mode: 'PROVIDER_FREE', authorizedMicroUsd: 0, authorizedRequests: 0 }, false, { maxSpendMicroUsd: 6_000, maxRequests: 4, maxWorkflows: 2, durationMs: 60_000 }, [], []]);
+  assert.deepEqual(report.plans.map(plan => [plan.mode, plan.rehearsal, plan.clientScope, plan.maxSpendMicroUsd]), [['rehearsal', 'normal', 'railway-python', 0], ['rehearsal', 'maximum', 'railway-python', 0], ['rehearsal', 'interrupted', 'railway-python', 0], ['paid', null, 'railway-python', 6_000]]);
+  assert.equal(new Set(report.plans.map(plan => plan.planSha256)).size, 4);
+  const text = readFileSync(markdownFile, 'utf8');
+  assert.match(text, /selected as merged main and contained in main\. No pull request is involved/u); assert.match(text, /next to the candidate on Railway/u); assert.match(text, /authorized by this command: USD 0\.00\. A later paid run needs its own approval/u);
+  assert.ok(report.remaining.some(item => item.includes('--source ' + CANDIDATE_SHA)));
+  assert.deepEqual([operator.started.length, operator.claims.size, operator.asked.length], [0, 0, 0]);
+
+  // The commit's own name gives the same plan. Afterwards main has a newer commit, which nobody has planned.
+  const named = ['--source', CANDIDATE_SHA, '--target', 'railway']; state.select = named;
+  assert.deepEqual((await operator.run()).report.plans, report.plans);
+  Object.assign(state, { select: REMOTE.select, main: '1'.repeat(40) }); const [normal] = report.plans;
+  assert.equal((await operator.run('--authorize-plan', normal.planSha256)).report.code, 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
+  assert.deepEqual([operator.started.length, operator.claims.size, operator.asked.length], [0, 0, 0]);
+  state.select = named; const { report: rehearsed } = await operator.run('--authorize-plan', normal.planSha256); const [{ receipt }] = rehearsed.executions;
+  assert.deepEqual([rehearsed.code, receipt.status, receipt.scope, receipt.source, receipt.containedIn, receipt.prNumber, receipt.headAfterRun, receipt.paidProviderRequests, rehearsed.spending.authorizedMicroUsd],
+    ['LIVE_VALIDATION_EXECUTION_COMPLETE', 'PASS', 'RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT', 'commit', 'main', null, 'NO_PR', 0, 0]);
+  assert.equal(rehearsed.mergeRecommendation, 'NOT_APPLICABLE_NO_PR');
+});
+
+test('a commit that only a fork has is refused, and one that a branch of this repository points to is not', async t => {
+  const operator = await createOperator(t, REMOTE); const { state } = operator; state.inMain = false;
+  for (const source of ['main', CANDIDATE_SHA]) { state.select = ['--source', source, '--target', 'railway']; await assert.rejects(operator.run(), refused('LIVE_VALIDATION_SOURCE_FOREIGN')); }
+  assert.equal(existsSync(operator.root), false, 'not even a report directory is made');
+  state.heads = [CANDIDATE_SHA]; const { report, markdownFile } = await operator.run();
+  assert.deepEqual([report.code, report.source, report.containedIn], ['LIVE_VALIDATION_PLAN_READY', 'commit', 'branch']);
+  assert.match(readFileSync(markdownFile, 'utf8'), /one named commit and the head of a branch/u);
+});
+
+test('three rehearsals next to the candidate open one paid run of the same client, without a computer for the client', { timeout: 90_000 }, async t => {
+  const calls = []; const fetchImplementation = async (_url, init) => { calls.push(init.method); assert.equal(init.headers.authorization, 'Bearer ' + PROVIDER_KEY); return answer(init); };
+  const operator = await createOperator(t, { ...REMOTE, paid: { apiKey: PROVIDER_KEY, allowanceMicroUsd: 6_000, fetchImplementation } });
+  const { report } = await operator.run(); const paidPlan = report.plans.at(-1).planSha256; const caps = ['--max-spend-micro-usd', '6000', '--max-provider-requests', '4']; const receipts = [];
+  const codeOf = async (...extra) => (await operator.run('--authorize-plan', paidPlan, ...extra)).report.code;
+  assert.equal(await codeOf(), 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED', 'without repeated limits');
+  assert.equal(await codeOf(...caps), 'LIVE_VALIDATION_HOSTED_REHEARSALS_REQUIRED');
+  for (const plan of report.plans.slice(0, 3)) {
+    const { report: rehearsed } = await operator.run('--authorize-plan', plan.planSha256); const [execution] = rehearsed.executions; receipts.push(execution.directory);
+    assert.deepEqual([execution.status, execution.receipt.scope, execution.receipt.rehearsal], ['PASS', 'RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT', plan.rehearsal]);
+  }
+  const all = ['--rehearsal-receipts', receipts.join()];
+  assert.equal(await codeOf('--max-spend-micro-usd', '6001', '--max-provider-requests', '4', ...all), 'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
+  assert.equal(await codeOf(...caps, '--rehearsal-receipts', receipts.slice(1).join()), 'LIVE_VALIDATION_HOSTED_REHEARSALS_REQUIRED');
+  assert.deepEqual([calls.length, operator.claims.size, operator.started.length], [0, 3, 3]);
+  const { report: paid } = await operator.run('--authorize-plan', paidPlan, ...caps, ...all); const [{ receipt }] = paid.executions;
+  assert.deepEqual([paid.code, receipt.status, receipt.scope, receipt.clientScope, receipt.prNumber, receipt.paidProviderRequests, calls, operator.started.at(-1).options.credential], ['LIVE_VALIDATION_EXECUTION_COMPLETE', 'PASS', 'RAILWAY_LIVE_OPENAI', 'railway-python', null, 3, ['GET', 'POST', 'POST'], 'sealed']);
+  assert.deepEqual([paid.spending, paid.futurePaidRun], [{ mode: 'PAID', authorizedMicroUsd: 6_000, authorizedRequests: 4 }, null]);
+  assert.equal(await codeOf(...caps, ...all), 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
+  for (const secret of [PROVIDER_KEY, PASSPHRASE, TOKEN]) assert.equal(JSON.stringify([paid, operator.messages, operator.notes]).includes(secret), false);
+});
+
+test('a paid run next to the candidate accepts only receipts of that client and that source', async t => {
+  const operator = await createOperator(t, REMOTE); const paid = (await operator.run()).report.plans.at(-1).planSha256;
+  const privateKey = unlockControllerKey(readFileSync(path.join(operator.operator, 'controller.key'), 'utf8'), PASSPHRASE);
+  const right = { status: 'PASS', scope: 'RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT', paidProviderRequests: 0, cleanup: { status: 'PASS' }, prNumber: null, commitSha: CANDIDATE_SHA, controllerSha: CONTROLLER_SHA, profile: { sha256: operator.registry.digest('synthetic-lesson') }, targetSha256: hostedTargetSha256(operator.target) };
+  const code = async change => { const directories = ['normal', 'maximum', 'interrupted'].map(rehearsal => { const directory = scratch(t); writeHostedReceipt(directory, { ...right, rehearsal, runId: randomUUID(), ...change }, privateKey); return directory; });
+    return (await operator.run('--authorize-plan', paid, '--max-spend-micro-usd', '6000', '--max-provider-requests', '4', '--rehearsal-receipts', directories.join())).report.code; };
+  operator.state.inspection = 'LIVE_VALIDATION_PROVIDER_KEY_REQUIRED'; // The step after the receipts. It shows that they were accepted.
+  assert.equal(await code({}), 'LIVE_VALIDATION_PROVIDER_KEY_REQUIRED');
+  for (const change of [{ scope: 'RAILWAY_PROVIDER_FREE_REHEARSAL' }, { scope: 'LOCAL_HOSTED_TOPOLOGY_PROVIDER_FREE' }, { prNumber: 11 }, { prNumber: undefined }, { commitSha: '1'.repeat(40) }]) assert.equal(await code(change), 'LIVE_VALIDATION_HOSTED_REHEARSALS_REQUIRED', JSON.stringify(change));
+  assert.deepEqual([operator.started.length, operator.claims.size], [0, 0]);
+});
+
+test('a provider key on the controlling computer blocks every run on Railway, but no plan', async t => {
+  const operator = await createOperator(t, REMOTE); const [normal] = (await operator.run()).report.plans; const { dependencies } = operator;
+  for (const name of ['OPENAI_API_KEY', 'ARCANOS_VALIDATION_OPENAI_API_KEY', 'OpenAI_Key', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY']) {
+    dependencies.environment = { [name]: PROVIDER_KEY }; await assert.rejects(operator.run('--authorize-plan', normal.planSha256), refused('LIVE_VALIDATION_HOSTED_LOCAL_CREDENTIAL_FORBIDDEN'), name);
+    assert.equal((await operator.run()).report.code, 'LIVE_VALIDATION_PLAN_READY');
+  }
+  dependencies.environment = { GITHUB_ACTIONS: 'true' }; await assert.rejects(operator.run('--authorize-plan', normal.planSha256), refused('LIVE_VALIDATION_HOSTED_INVOCATION_INVALID'));
+  assert.deepEqual([operator.started.length, operator.claims.size, operator.asked.length], [0, 0, 0]);
+});
+
+test('hybrid is the client on this computer, for a pull request and for a commit without one', { timeout: 60_000 }, async t => {
+  const operator = await createOperator(t, { definition: REMOTE.definition, select: ['--pr', '11', '--target', 'hybrid'] }); const { state } = operator;
+  const digests = async (...select) => { state.select = select; const { report } = await operator.run(); assert.equal(report.client, 'native'); return report.plans.map(plan => plan.planSha256); };
+  // For a pull request it is another word for what `railway` has always meant, so both give the same plans.
+  assert.deepEqual(await digests('--pr', '11', '--target', 'hybrid'), await digests('--pr', '11', '--target', 'railway'));
+  const pinned = await digests('--source', 'main', '--target', 'hybrid'); const { report } = await operator.run('--authorize-plan', pinned[0]);
+  assert.deepEqual([report.target, report.executions[0].target, report.executions[0].receipt.scope, report.executions[0].receipt.clientScope, report.executions[0].receipt.prNumber, report.executions[0].status], ['hybrid', 'hybrid', 'RAILWAY_PROVIDER_FREE_REHEARSAL', undefined, null, 'PASS']);
+  state.select = REMOTE.select; const other = await runHostedLiveValidation([...state.select, '--operator-dir', operator.operator, '--evidence-dir', path.join(scratch(t), 'e')], operator.registry.get('synthetic-lesson'), operator.dependencies);
+  assert.equal(other.report.client, 'remote'); assert.ok(other.report.plans.every(plan => !pinned.includes(plan.planSha256)), 'another client is another plan');
+});
+
+/** What the suite client reports about the catalog's own commands. */
+const suiteClient = (change = {}) => async ({ profile }) => ({ id: 'railway-suite', suite: profile.suite, completed: true, commitSha: CANDIDATE_SHA, treeSha: TREE_SHA, unchanged: true, preparedMs: 5,
+  checks: selectSuites([profile.suite]).checks.map(({ id }) => ({ id, status: 'PASS', exitCode: 0, elapsedMs: 5, evidenceSha256: 'e'.repeat(64), ...change })) });
+const SUITE = { definition: HOSTED_SUITE_DEFINITIONS.find(item => item.suite === 'docs'), select: ['--suite', 'docs', '--source', 'main', '--target', 'railway'], client: suiteClient(), dependencies: { createRemoteDriver: undefined, evaluator: undefined } };
+
+test('a suite has one free plan, runs next to the candidate and is judged from its own list of checks', { timeout: 60_000 }, async t => {
+  const operator = await createOperator(t, SUITE); const { report } = await operator.run();
+  assert.deepEqual([report.plans.map(plan => [plan.mode, plan.rehearsal, plan.maxSpendMicroUsd]), report.spending.authorizedMicroUsd, report.futurePaidRun, report.envelope.maxSpendMicroUsd, report.envelope.maxRequests, report.client], [[['rehearsal', 'normal', 0]], 0, null, 0, 0, 'remote']);
+  const { report: passed } = await operator.run('--authorize-plan', report.plans[0].planSha256); const [{ receipt }] = passed.executions;
+  assert.deepEqual([passed.code, receipt.status, receipt.scope, receipt.clientScope, receipt.finalUsage.requests, receipt.source, Object.values(receipt.criteria).map(item => item.status)], ['LIVE_VALIDATION_EXECUTION_COMPLETE', 'PASS', 'RAILWAY_PROVIDER_FREE_SUITE', 'railway-suite', 0, 'main', ['PASS', 'PASS', 'PASS', 'PASS']]);
+  assert.ok(passed.remaining.some(item => /no acceptance of a provider/u.test(item)) && !passed.remaining.some(item => /[Pp]aid acceptance|Windows/u.test(item)), passed.remaining.join());
+  assert.equal(isFailedUniversalReport(passed), false);
+  // The same suite for a pull request needs no other client either.
+  operator.state.select = ['--suite', 'docs', '--pr', '11', '--target', 'railway']; const pull = (await operator.run()).report;
+  assert.deepEqual([pull.client, pull.prNumber, pull.source, pull.mergeRecommendation, pull.plans[0].planSha256 === report.plans[0].planSha256], ['remote', 11, 'pr', 'ACCEPTANCE_INCOMPLETE', false]);
+
+  const failing = await createOperator(t, { ...SUITE, client: suiteClient({ status: 'FAILED', exitCode: 1 }) });
+  const { report: failed } = await failing.run('--authorize-plan', await failing.planOf('normal'));
+  assert.deepEqual([failed.executions[0].status, failed.executions[0].receipt.failedCriteria, isFailedUniversalReport(failed)], ['FAILED', ['checks'], true]);
+});
+
+test('a contradictory hosted receipt fails the controller, both reports, console and exit decision', { timeout: 60_000 }, async t => {
+  const operator = await createOperator(t, { ...SUITE, definition: HOSTED_SUITE_DEFINITIONS.find(item => item.suite === 'core'),
+    select: ['--suite', 'core', '--source', 'main', '--target', 'railway'], client: suiteClient({ tests: { passed: 1, failed: 1, skipped: 0, files: 1 } }) });
+  const result = await operator.run('--authorize-plan', await operator.planOf('normal'));
+  const { report, jsonFile, markdownFile } = result;
+  const { receipt } = report.executions[0];
+  assert.deepEqual([receipt.client.checks[0].status, receipt.suiteVerdict.status, receipt.criteria.checks.status], ['FAILED', 'FAILED', 'FAIL']);
+  for (const view of [report, JSON.parse(readFileSync(jsonFile, 'utf8')), universalSummary(result)]) {
+    assert.deepEqual([view.status, view.code, isFailedUniversalReport(view)], ['FAILED', 'LIVE_VALIDATION_OFFLINE_GATE_FAILED', true]);
+  }
+  assert.match(readFileSync(markdownFile, 'utf8'), /Result \*\*FAILED\*\* \(LIVE_VALIDATION_OFFLINE_GATE_FAILED\)/u);
+  assert.equal(receipt.finalUsage.requests, 0);
+});
+
+test('a suite can also be rehearsed on this computer, and that is never called hosted', { timeout: 60_000 }, async t => {
+  const made = []; const createLocalTopology = options => { let roles; made.push(options); return { kind: 'local', expected: { controllerSha: CONTROLLER_SHA, sourceSha256: 'e'.repeat(64) }, stop: async () => { await roles?.stop(); return { status: 'PASS', stopped: [], failures: [] }; },
+    async start() { roles = await startRoles(t, { definitions: [SUITE.definition], profileId: SUITE.definition.id, controllerPublicKey: options.publicKey, createClient: () => ({ stop() {}, run: SUITE.client }) }); return roles.topology.start(); } }; };
+  const operator = await createOperator(t, { ...SUITE, dependencies: { ...SUITE.dependencies, createRailwayTopology: forbidden('a Railway deployment'), claimPaidPlan: forbidden('a claim'), createLocalTopology } });
+  const { report } = await operator.run('--offline-only', '--rehearse', '--candidate-dir', operator.candidate);
+  assert.deepEqual([report.code, report.client, report.executions.map(job => [job.rehearsal, job.status, job.receipt.scope])], ['LIVE_VALIDATION_OFFLINE_COMPLETE', 'remote', [['normal', 'REHEARSED', 'LOCAL_HOSTED_TOPOLOGY_PROVIDER_FREE']]]);
+  assert.ok(report.remaining.some(item => /has not run on Railway/u.test(item)) && made.length === 1 && made[0].profile.suite === 'docs');
+});
+
+test('the client files of a commit that this checkout lacks are fetched beside it, never into it', async t => {
+  const fetched = []; const read = []; const operator = await createOperator(t, { ...REMOTE, dependencies: { fetchCandidateObjects: ({ root, store, commitSha }) => { fetched.push([root === ROOT, path.relative(operator.root, store), commitSha]); },
+    git: (directory, parameters) => { read.push([directory === ROOT, parameters[0], parameters[1]]); if (parameters[1] === '-e') throw new Error('unknown object'); return parameters[0] === 'cat-file' ? readFileSync(path.join(ROOT, parameters[2].split(':')[1])) : TREE_SHA + '\n'; } } });
+  assert.equal((await operator.run('--authorize-plan', await operator.planOf('normal'))).report.code, 'LIVE_VALIDATION_EXECUTION_COMPLETE');
+  assert.deepEqual(fetched, [[true, path.join('2', 'candidate-objects'), CANDIDATE_SHA]]);
+  assert.deepEqual(read.filter(([, , parameter]) => parameter.startsWith(CANDIDATE_SHA)), [[false, 'rev-parse', CANDIDATE_SHA + '^{tree}']], 'its tree is compared with the one that GitHub names');
+  operator.dependencies.fetchCandidateObjects = () => { throw new Error('offline'); };
+  assert.equal((await operator.run('--authorize-plan', await operator.planOf('maximum'))).report.code, 'LIVE_VALIDATION_SOURCE_UNAVAILABLE');
+  assert.equal(operator.claims.size, 1, 'the authorization is still unused');
+});
+
+test('a profile that needs Redis gets no digest before the target names it', async t => {
+  const infrastructure = { postgres: { major: 18 }, redis: { major: 7 }, workers: 1, nativeWindowsClient: false }; const operator = await createOperator(t, { ...REMOTE, definition: { ...REMOTE.definition, infrastructure } });
+  const { report } = await operator.run();
+  assert.deepEqual([report.missing.length, report.plans.every(plan => plan.planSha256 === null)], [1, true]); assert.match(report.missing[0], /candidate-redis/u);
+  assert.equal((await operator.run('--authorize-plan', 'f'.repeat(64))).report.code, 'LIVE_VALIDATION_HOSTED_REDIS_REQUIRED');
+  writeFileSync(path.join(operator.operator, 'target.json'), JSON.stringify({ ...operator.target, services: { ...operator.target.services, redis: randomUUID() } }));
+  const complete = (await operator.run()).report; assert.deepEqual([complete.missing, complete.plans.every(plan => /^[a-f0-9]{64}$/u.test(plan.planSha256))], [[], true]);
+  // A local rehearsal of the native client needs the program instead.
+  operator.state.select = ['--source', 'main', '--target', 'hybrid', '--offline-only', '--rehearse', '--candidate-dir', operator.candidate]; assert.equal((await operator.run('--postgres-bin', ROOT)).report.code, 'LIVE_VALIDATION_HOSTED_REDIS_REQUIRED');
+  assert.deepEqual([operator.started.length, operator.claims.size], [0, 0]);
 });
 
 test('a deployment is refused if the plan no longer describes what would run', { timeout: 60_000 }, async t => {
@@ -285,12 +509,34 @@ test('a report names what a person still has to settle, for a hosted run and for
   assert.ok(local.remaining.some(item => /Cleanup is incomplete/u.test(item)) && !local.remaining.some(item => /--cleanup/u.test(item)), local.remaining.join());
 });
 
-test('the command ends with an error for a failed or blocked run only', () => {
-  const report = (code, ...statuses) => ({ code, offline: [], executions: statuses.map(status => ({ status, receipt: {} })) });
-  for (const [code, ...statuses] of [['LIVE_VALIDATION_PLAN_READY'], ['LIVE_VALIDATION_HOSTED_ENVIRONMENT_READY'], ['LIVE_VALIDATION_HOSTED_CLEANUP_COMPLETE'], ['LIVE_VALIDATION_OFFLINE_COMPLETE', 'REHEARSED'], ['LIVE_VALIDATION_EXECUTION_COMPLETE', 'PASS'], ['LIVE_VALIDATION_EXECUTION_COMPLETE', 'REVIEW_REQUIRED'],
-    ['LIVE_VALIDATION_EXECUTION_COMPLETE', 'PASS_WITH_REPORTED_INCOMPLETE']]) assert.equal(isFailedUniversalReport(report(code, ...statuses)), false, code + statuses);
-  for (const [code, ...statuses] of [['LIVE_VALIDATION_CLEANUP_BLOCKED'], ['LIVE_VALIDATION_AUTODEPLOY_FORBIDDEN'], ['LIVE_VALIDATION_EXECUTION_COMPLETE', 'FAILED'], ['LIVE_VALIDATION_EXECUTION_COMPLETE', 'PASS', 'BLOCKED']]) assert.equal(isFailedUniversalReport(report(code, ...statuses)), true, code + statuses);
-  assert.equal(isFailedUniversalReport({ ...report('LIVE_VALIDATION_OFFLINE_COMPLETE'), offline: [{ status: 'FAILED' }] }), true);
+test('a plan offers only what the same controller could execute', () => {
+  const [fern, foundation, worker] = ['core-daemon-fern', 'core-daemon-foundation', 'core-daemon-fern-worker'].map(id => HOSTED_PROFILES.get(id));
+  const names = (profile, options) => hostedStagesOf(profile, options).map(stage => stage.rehearsal ?? stage.mode);
+  assert.deepEqual(names(fern, { remote: true }), ['normal', 'maximum', 'interrupted', 'paid']);
+  assert.deepEqual(names(fern, { remote: true, sandboxId: 'sandbox' }), ['normal', 'maximum', 'interrupted'], 'a sandbox never deploys next to a key');
+  assert.deepEqual(names(fern), ['normal', 'maximum', 'interrupted', 'failures', 'paid']);
+  assert.deepEqual([names(foundation, { remote: true }).includes('paid'), names(foundation).includes('paid'), names(worker).includes('paid')], [false, true, false]);
+});
+
+test('the report, the exit code and the summary share one verdict, and a failed run never reads like a complete one', () => {
+  const job = (status, code = null, extra = {}) => ({ status, code, mode: 'rehearsal', receipt: {}, ...extra });
+  const verdict = (code, ...jobs) => { const { status, code: reason } = verdictOfHosted('LIVE_VALIDATION_' + code, jobs); return [status, reason.replace('LIVE_VALIDATION_', ''), isFailedUniversalReport({ status })]; };
+  for (const [actual, expected] of [
+    [verdict('PLAN_READY'), ['PLANNED', 'PLAN_READY', false]],
+    [verdict('OFFLINE_COMPLETE', job('REHEARSED'), job('REHEARSED')), ['PASS', 'OFFLINE_COMPLETE', false]],
+    [verdict('EXECUTION_COMPLETE', job('PASS')), ['PASS', 'EXECUTION_COMPLETE', false]],
+    [verdict('EXECUTION_COMPLETE', job('REVIEW_REQUIRED', null, { mode: 'paid' })), ['REVIEW_REQUIRED', 'EXECUTION_COMPLETE', false]],
+    [verdict('EXECUTION_COMPLETE', job('PASS_WITH_REPORTED_INCOMPLETE')), ['PASS_WITH_REPORTED_INCOMPLETE', 'EXECUTION_COMPLETE', false]],
+    [verdict('EXECUTION_COMPLETE', job('FAILED')), ['FAILED', 'REHEARSAL_FAILED', true]],
+    [verdict('EXECUTION_COMPLETE', job('FAILED', null, { mode: 'paid' })), ['FAILED', 'EXECUTION_FAILED', true]],
+    [verdict('EXECUTION_COMPLETE', job('FAILED', null, { receipt: { suiteVerdict: { code: 'LIVE_VALIDATION_OFFLINE_INCOMPLETE' } } })), ['FAILED', 'OFFLINE_INCOMPLETE', true]],
+    [verdict('EXECUTION_COMPLETE', job('FAILED', null, { receipt: { code: 'LIVE_VALIDATION_HOSTED_CRITERIA_FAILED', suiteVerdict: { status: 'PASS', code: 'LIVE_VALIDATION_OFFLINE_COMPLETE' } } })), ['FAILED', 'HOSTED_CRITERIA_FAILED', true]],
+    [verdict('OFFLINE_COMPLETE', job('REHEARSED'), job('FAILED')), ['FAILED', 'REHEARSAL_FAILED', true]],
+    [verdict('OFFLINE_COMPLETE', job('REHEARSED'), job('BLOCKED', 'LIVE_VALIDATION_HOSTED_CLIENT_INCOMPLETE')), ['BLOCKED', 'HOSTED_CLIENT_INCOMPLETE', true]],
+    [verdict('HOSTED_REDIS_REQUIRED'), ['BLOCKED', 'HOSTED_REDIS_REQUIRED', true]],
+    [verdict('EXECUTION_COMPLETE', job('BLOCKED', 'LIVE_VALIDATION_CANCELLED')), ['CANCELLED', 'CANCELLED', true]],
+    [verdict('CANCELLED'), ['CANCELLED', 'CANCELLED', true]]
+  ]) assert.deepEqual(actual, expected);
 });
 
 test('a run counts only if both checkouts stayed the same while the client ran', { timeout: 60_000 }, async t => {
@@ -298,21 +544,23 @@ test('a run counts only if both checkouts stayed the same while the client ran',
     const operator = await createOperator(t, { inspect: async () => { Object.assign(operator.state, change); } });
     const { report } = await operator.run('--authorize-plan', await operator.planOf('normal'));
     assert.deepEqual([report.code, report.executions[0].status, report.executions[0].receipt.cleanup.status], [code, 'BLOCKED', 'PASS']);
+    // The run does not count, but what the client has seen may have cost money, so it stays readable.
+    assert.equal(report.executions[0].receipt.client?.completed, true);
   }
 });
 
 test('a paid run accepts only passed rehearsals of exactly the same candidate, controller, profile and target', async t => {
   const operator = await createOperator(t); const { report } = await operator.run(); const paid = report.plans.at(-1).planSha256;
   const privateKey = unlockControllerKey(readFileSync(path.join(operator.operator, 'controller.key'), 'utf8'), PASSPHRASE);
-  const right = { status: 'PASS', scope: 'RAILWAY_PROVIDER_FREE_REHEARSAL', paidProviderRequests: 0, cleanup: { status: 'PASS' }, commitSha: CANDIDATE_SHA, controllerSha: CONTROLLER_SHA, profile: { sha256: operator.registry.digest('synthetic-lesson') }, targetSha256: hostedTargetSha256(operator.target) };
+  const right = { status: 'PASS', scope: 'RAILWAY_PROVIDER_FREE_REHEARSAL', paidProviderRequests: 0, cleanup: { status: 'PASS' }, prNumber: 11, commitSha: CANDIDATE_SHA, controllerSha: CONTROLLER_SHA, profile: { sha256: operator.registry.digest('synthetic-lesson') }, targetSha256: hostedTargetSha256(operator.target) };
   const code = async (change, key = privateKey) => {
     const directories = ['normal', 'maximum', 'interrupted'].map(rehearsal => { const directory = scratch(t); writeHostedReceipt(directory, { ...right, rehearsal, runId: randomUUID(), ...(rehearsal === 'maximum' ? change : {}) }, key); return directory; });
     return (await operator.run('--authorize-plan', paid, '--max-spend-micro-usd', '6000', '--max-provider-requests', '4', '--rehearsal-receipts', directories.join())).report.code;
   };
   operator.state.inspection = 'LIVE_VALIDATION_PROVIDER_KEY_REQUIRED'; // The step after the receipts. It shows that they were accepted.
   assert.equal(await code({}), 'LIVE_VALIDATION_PROVIDER_KEY_REQUIRED');
-  for (const change of [{ status: 'FAILED' }, { status: 'BLOCKED' }, { cleanup: { status: 'FAIL' } }, { cleanup: undefined }, { scope: 'LOCAL_HOSTED_TOPOLOGY_PROVIDER_FREE' }, { paidProviderRequests: 1 }, { paidProviderRequests: null }, { commitSha: '1'.repeat(40) }, { controllerSha: '1'.repeat(40) },
-    { profile: { sha256: '1'.repeat(64) } }, { targetSha256: '1'.repeat(64) }, { rehearsal: 'failures' }, { rehearsal: 'normal' }]) assert.equal(await code(change), 'LIVE_VALIDATION_HOSTED_REHEARSALS_REQUIRED', JSON.stringify(change));
+  for (const change of [{ status: 'FAILED' }, { status: 'BLOCKED' }, { cleanup: { status: 'FAIL' } }, { cleanup: undefined }, { scope: 'LOCAL_HOSTED_TOPOLOGY_PROVIDER_FREE' }, { paidProviderRequests: 1 }, { paidProviderRequests: null }, { commitSha: '1'.repeat(40) }, { prNumber: 12 }, { prNumber: null }, { controllerSha: '1'.repeat(40) },
+    { scope: 'RAILWAY_PROVIDER_FREE_PYTHON_TRANSPORT' }, { scope: 'RAILWAY_PROVIDER_FREE_SUITE' }, { profile: { sha256: '1'.repeat(64) } }, { targetSha256: '1'.repeat(64) }, { rehearsal: 'failures' }, { rehearsal: 'normal' }]) assert.equal(await code(change), 'LIVE_VALIDATION_HOSTED_REHEARSALS_REQUIRED', JSON.stringify(change));
   assert.equal(await code({}, readHostedPrivateKey(createHostedControllerKey().privateKey)), 'LIVE_VALIDATION_HOSTED_SIGNATURE_INVALID');
   assert.deepEqual([operator.started.length, operator.claims.size], [0, 0]);
 });
@@ -392,6 +640,13 @@ test('cleanup closes the interrupted run first, uses its journal and starts noth
   assert.deepEqual([readdirSync(directory), cleaned], [[HOSTED_JOURNAL], [['synthetic-lesson', path.join(directory, 'client')]]]);
   clean = false; const left = (await cleanup()).report; clean = true;
   assert.deepEqual([left.code, left.cleanup.status, left.cleanup.failures], ['LIVE_VALIDATION_CLEANUP_BLOCKED', 'FAIL', ['client:LIVE_VALIDATION_HOSTED_CLIENT_FILES_LEFT']]);
+
+  // A run without a pull request says so in its journal. Its commit selects it, and so does main, wherever main is by now.
+  const cleanupOf = (...source) => runHostedLiveValidation([...source, '--target', 'railway', '--cleanup', '--operator-dir', operator.operator, '--evidence-dir', directory], operator.registry.get('synthetic-lesson'), operator.dependencies);
+  await assert.rejects(cleanupOf('--source', CANDIDATE_SHA), refused('LIVE_VALIDATION_CLEANUP_STATE_INVALID'), 'this journal belongs to a pull request');
+  journal({ prNumber: null });
+  for (const source of [CANDIDATE_SHA, 'main']) assert.deepEqual([(await cleanupOf('--source', source)).report.code, made.at(-1).prNumber], ['LIVE_VALIDATION_HOSTED_CLEANUP_COMPLETE', null]);
+  for (const source of [['--source', '1'.repeat(40)], ['--pr', '11']]) await assert.rejects(cleanupOf(...source), refused('LIVE_VALIDATION_CLEANUP_STATE_INVALID'));
 
   // The services still run and know the run. Its spending is read before they are stopped.
   const runId = randomUUID(); const usage = { requests: 5, committedMicroUsd: 40 };

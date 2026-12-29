@@ -11,13 +11,14 @@ import { pathToFileURL } from 'node:url';
 import { createHostedCandidateManifest } from './live-validation-hosted-candidate.mjs';
 import { requireHosted } from './live-validation-hosted-contract.mjs';
 
-/** Every file that a hosted role imports. A test derives the same list from the import statements. */
+/** Every file that a hosted role imports, and the one that a suite starts as a program. A test derives the same list from the import statements. */
 export const HOSTED_TRUSTED_FILES = Object.freeze([
-  'examples/live-validation/hosted-core-daemon-foundation.json',
-  'scripts/live-validation-bootstrap.mjs', 'scripts/live-validation-budget.mjs', 'scripts/live-validation-core-policy.mjs',
-  'scripts/live-validation-egress.mjs', 'scripts/live-validation-hosted-authorization.mjs', 'scripts/live-validation-hosted-build.mjs',
+  'examples/live-validation/hosted-core-daemon-foundation.json', 'examples/live-validation/hosted-core-daemon-fern.json',
+  'scripts/live-validation-bootstrap.mjs', 'scripts/live-validation-budget.mjs', 'scripts/live-validation-checks.mjs', 'scripts/live-validation-core-policy.mjs',
+  'scripts/live-validation-egress.mjs', 'scripts/live-validation-startup.mjs', 'scripts/live-validation-suites.mjs', 'scripts/live-validation-hosted-suite.mjs',
+  'scripts/live-validation-hosted-authorization.mjs', 'scripts/live-validation-hosted-build.mjs',
   'scripts/live-validation-hosted-candidate.mjs', 'scripts/live-validation-hosted-contract.mjs', 'scripts/live-validation-hosted-egress.mjs',
-  'scripts/live-validation-hosted-core-daemon.mjs', 'scripts/live-validation-hosted-python-driver.mjs',
+  'scripts/live-validation-hosted-core-daemon.mjs', 'scripts/live-validation-hosted-daemon-fern.mjs', 'scripts/live-validation-hosted-python-driver.mjs',
   'scripts/live-validation-hosted-guard.mjs', 'scripts/live-validation-hosted-ingress.mjs', 'scripts/live-validation-hosted-ledger.mjs',
   'scripts/live-validation-hosted-profiles.mjs', 'scripts/live-validation-hosted-synthetic.mjs', 'scripts/live-validation-hosted-wire.mjs',
   'scripts/live-validation-target.mjs', 'scripts/start-live-validation-hosted.mjs',

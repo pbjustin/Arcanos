@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import fs, { globSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { readLiveValidationProfiles } from './live-validation-profiles.mjs';
-import { detectUniversalDomains, selectUniversalValidation, universalOfflineEnvironment,
+import { SUITES } from './live-validation-suites.mjs';
+import { detectUniversalDomains, executionRequirements, moduleCoverage, selectUniversalValidation, universalOfflineEnvironment,
   UNIVERSAL_DOMAINS, UNIVERSAL_PROFILES } from './live-validation-universal-policy.mjs';
 
 const checkout = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -72,7 +73,8 @@ test('Gaming and cross-domain gates run focused suites and skill contracts on th
       id: 'gaming-regressions', runner: 'node', cwd: 'candidate', prerequisites: ['shared-packages'],
       args: ['scripts/run-jest.mjs', '--runInBand', '--runTestsByPath',
         'tests/live-validation-gaming-adapter.test.ts', 'tests/trinity-gaming-intake.test.ts',
-        'tests/chatgpt-gaming-contract.test.ts', 'tests/gaming-skill-composition.test.ts', '--coverage=false']
+        'tests/chatgpt-gaming-contract.test.ts', 'tests/gaming-skill-composition.test.ts', '--coverage=false'],
+      covers: ['gaming'], tests: 'jest'
     });
   }
   assert.ok(select({ domains: ['core'] }).offlineGates.every(gate => gate.id !== 'gaming-regressions'));
@@ -171,14 +173,49 @@ test('Windows keeps portable provider-free coverage and reports each POSIX suite
   const windows = select({ domains: ['core'] }).offlineGates;
   const runtime = windows.find(gate => gate.id === 'live-runtime-regressions');
   const posix = windows.find(gate => gate.id === 'live-validation-posix-regressions');
-  assert.ok(runtime.args.includes('scripts/live-validation-core-runtime.test.mjs'));
-  assert.ok(runtime.args.includes('scripts/live-validation-daemon.test.mjs'));
+  // Together the two patterns name every suite of the candidate exactly once, also one that is added later.
+  const files = ({ args }) => globSync(args[1], { cwd: checkout }).map(file => file.replaceAll('\\', '/')).sort();
+  assert.deepEqual(files(posix), ['bootstrap', 'contract', 'controller', 'workflow'].map(name => `scripts/live-validation-${name}.test.mjs`));
+  assert.deepEqual([...files(runtime), ...files(posix)].sort(), files({ args: ['--test', 'scripts/live-validation-*.test.mjs'] }));
   assert.equal(posix.skipReason, 'LIVE_VALIDATION_POSIX_RUNNER_REQUIRED');
   assert.equal(posix.optional, true);
-  for (const suite of posix.args.slice(1)) assert.equal(runtime.args.includes(suite), false);
   const linux = select({ domains: ['core'], platform: 'linux' }).offlineGates;
   assert.deepEqual(linux.find(gate => gate.id === runtime.id).args, ['--test', 'scripts/live-validation-*.test.mjs']);
   assert.ok(linux.every(gate => gate.id !== posix.id));
+});
+
+test('a job needs a credential, an authorization or a PR only in the mode and for the profile that really uses them', () => {
+  const needs = (profile, source, mode, rehearse) => executionRequirements({ profile, source, mode, rehearse });
+  for (const [source, identity] of [['main', 'exact-commit'], [checkout, 'exact-commit'], ['commit', 'exact-commit'], ['local', 'exact-local-snapshot'], ['pr', 'exact-pr-head']]) {
+    for (const mode of ['plan', 'provider-free']) assert.deepEqual(needs('core-regression', source, mode), [identity, 'reviewed-profile'], source + mode);
+    assert.deepEqual(needs('core-regression', source, 'provider-free', true), [identity, 'reviewed-profile', 'verified-artifact', 'clean-candidate-build']);
+  }
+  assert.deepEqual(needs('core-regression', 'pr', 'paid'), ['exact-pr-head', 'reviewed-profile', 'verified-artifact', 'clean-candidate-build',
+    'dedicated-validation-provider-credential', 'aggregate-paid-authorization', 'dedicated-key-stdin']);
+  assert.deepEqual(needs('daemon-windows', 'main', 'provider-free', true).at(-1), 'native-windows-driver');
+  // Only a profile that was approved for one PR genuinely needs that PR.
+  assert.equal(needs('core-context-diagnostic', 'main', 'plan')[0], 'exact-pr-head');
+});
+
+test('a module that somebody names brings its own tests, and shared checks never count as its acceptance', () => {
+  const ids = plan => plan.offlineGates.map(gate => gate.id);
+  for (const module of ['tutor', 'booker']) {
+    const named = select({ domains: [module], changedFiles: ['src/services/unrelated.ts'] });
+    const own = named.offlineGates.filter(gate => gate.covers?.includes(module));
+    assert.ok(own.length > 0 && SUITES[module].checks.every(id => ids(named).includes(id)), module);
+    // The same module, merely reached by a shared change.
+    const reached = select({ changedFiles: ['package.json'] });
+    assert.ok(reached.domains.includes(module) && reached.offlineGates.every(gate => !gate.covers?.includes(module)));
+
+    const [shared] = moduleCoverage([module], [{ id: 'backend-evaluation', status: 'PASS' }]);
+    assert.deepEqual([shared.scope, shared.status, shared.tests.passed], ['SHARED_CHECKS_ONLY', 'NOT_COVERED', 0]);
+    assert.match(shared.note, new RegExp('--suite ' + module, 'u'));
+    const [covered] = moduleCoverage([module], [{ id: 'backend-evaluation', status: 'PASS' },
+      { id: 'own', status: 'PASS', exitCode: 0, covers: [module], tests: { passed: 12, failed: 0, skipped: 1 } }]);
+    assert.deepEqual([covered.scope, covered.status, covered.checks, covered.tests], ['DEDICATED_TESTS', 'PASS', ['own'], { passed: 12, failed: 0, skipped: 1 }]);
+    const [failed] = moduleCoverage([module], [{ id: 'own', status: 'FAILED', covers: [module], tests: { passed: 12, failed: 1, skipped: 0 } }]);
+    assert.equal(failed.status, 'FAILED');
+  }
 });
 
 test('provider fixtures point to the reviewed loader and invalid selections fail closed', () => {
