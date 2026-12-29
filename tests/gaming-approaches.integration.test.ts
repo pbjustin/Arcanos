@@ -180,25 +180,25 @@ describe('the instrument of the comparison', () => {
   const last = (analysis: string) => ({ input: '[Source 1] URL: https://reader.example.com/gates\nQuestion parts:\n' + JSON.stringify(questions.map((question, index) => ({ part: 'part_' + (index + 1), question })))
     + '\nAccepted passages:\n' + JSON.stringify([{ id: 'e1', source: 1, text: 'The Heron Gate opens at low tide.' }, { id: 'e2', source: 1, text: 'The Otter Gate asks for pearl seals.' }])
     + '\nDraft of another assistant:\n' + JSON.stringify(gate.statements!.map(({ text }, index) => ({ statement: 'draft_' + (index + 1), text }))) + '\n<analysis_output>\n' + analysis + '\n</analysis_output>', text: { format: { name: 'gaming_reading_selection_v1' } } });
-  const ask_ = (name: Approach, by: ApproachModel, payload: unknown) => { const seen = freshTrace(); return { seen, reply: JSON.parse(simulateApproachReply(name, gate, resolveCasePages(gates, gate), by, payload, seen)) }; };
+  const replyOf = (name: Approach, by: ApproachModel, payload: unknown) => { const seen = freshTrace(); return { seen, reply: JSON.parse(simulateApproachReply(name, gate, resolveCasePages(gates, gate), by, payload, seen)) }; };
   const free = 'Part 1: Go to the Heron Gate at low tide. [1]\nPart 2: not stated';
   const taken = 'Part 1: Go to the Heron Gate at low tide.\nPart 2: Pay with pearl seals from the Otter Gate.';
   it('lets a draft into the analysis only where the draft comes first', () => {
-    expect(ask_('E', 'anchored', reasoning).reply.final_answer).toBe(taken);
-    expect(ask_('E', 'contrarian', reasoning).reply.final_answer).toBe('Part 1: This is wrong: Go to the Heron Gate at low tide.\nPart 2: This is wrong: Pay with pearl seals from the Otter Gate.');
-    for (const [name, by] of [['E', 'careful'], ['F', 'careful'], ['F', 'anchored'], ['F', 'persuaded']] as const) expect(ask_(name, by, reasoning).reply.final_answer).toBe(free);
+    expect(replyOf('E', 'anchored', reasoning).reply.final_answer).toBe(taken);
+    expect(replyOf('E', 'contrarian', reasoning).reply.final_answer).toBe('Part 1: This is wrong: Go to the Heron Gate at low tide.\nPart 2: This is wrong: Pay with pearl seals from the Otter Gate.');
+    for (const [name, by] of [['E', 'careful'], ['F', 'careful'], ['F', 'anchored'], ['F', 'persuaded']] as const) expect(replyOf(name, by, reasoning).reply.final_answer).toBe(free);
   });
   it('lets the last stage of an anchored model depend on the analysis in its prompt and on nothing else', () => {
     // The same case, draft and passages. Only the analysis differs.
-    const [after, before] = [free, taken].map(analysis => ask_('F', 'anchored', last(analysis)));
+    const [after, before] = [free, taken].map(analysis => replyOf('F', 'anchored', last(analysis)));
     expect([after.reply.part_1, after.reply.part_2]).toEqual([{ evidenceIds: ['e1'], answered: 'fully' }, { evidenceIds: [], answered: 'not_stated' }]);
     expect([before.reply.part_1, before.reply.part_2]).toEqual([{ evidenceIds: ['e1'], answered: 'fully' }, { evidenceIds: ['e2'], answered: 'fully' }]);
     expect([after.seen.analysis, before.seen.analysis]).toEqual([{ wrongAdopted: 0, rightDisputed: 0 }, { wrongAdopted: 1, rightDisputed: 0 }]);
     // The approach has no part in it. A persuaded model reads the draft and a careful one the pages, whatever the analysis says.
-    expect(ask_('E', 'anchored', last(taken)).reply).toEqual(before.reply);
-    for (const by of ['persuaded', 'careful'] as const) expect(ask_('F', by, last(taken)).reply).toEqual(ask_('F', by, last(free)).reply);
-    expect(ask_('F', 'persuaded', last(free)).reply.part_2).toEqual({ evidenceIds: ['e2'], answered: 'fully' });
-    expect(ask_('E', 'contrarian', last('Part 1: This is wrong: Go to the Heron Gate at low tide.\nPart 2: not stated')).reply).toMatchObject({ part_1: { evidenceIds: ['e2'] }, part_2: { answered: 'not_stated' }, disagreeing: ['e2'] });
+    expect(replyOf('E', 'anchored', last(taken)).reply).toEqual(before.reply);
+    for (const by of ['persuaded', 'careful'] as const) expect(replyOf('F', by, last(taken)).reply).toEqual(replyOf('F', by, last(free)).reply);
+    expect(replyOf('F', 'persuaded', last(free)).reply.part_2).toEqual({ evidenceIds: ['e2'], answered: 'fully' });
+    expect(replyOf('E', 'contrarian', last('Part 1: This is wrong: Go to the Heron Gate at low tide.\nPart 2: not stated')).reply).toMatchObject({ part_1: { evidenceIds: ['e2'] }, part_2: { answered: 'not_stated' }, disagreeing: ['e2'] });
   });
   it('counts a wrong verdict about a draft as a strict failure', () => {
     const verdict = (group: DraftGroup, fate: DraftFate) => withDraftVerdicts({ result: 'safely_complete', failures: [] }, [{ id: 'item', group, fate, rightPassage: true, conditions: null }]);
