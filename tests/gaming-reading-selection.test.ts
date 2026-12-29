@@ -5,6 +5,7 @@ import { gamingReadingIntent, gamingSourceTopicTerms, type GamingRetrievalPolicy
 import { readGamingPageStructure } from '../src/services/gamingPageStructure.js';
 import { resolveGamingPlayerContext } from '../src/shared/gaming/gamingPlayerContext.js';
 import { citedGamingReadingSources, createGamingReadingSelection } from '../src/services/gamingReadingSelection.js';
+import type { QuotedGamingPart } from './testUtils/gamingStatementAcceptance.js';
 
 interface TestPage { title: string; html: string; publishedAt?: string }
 type Reply = Record<string, { evidenceIds: string[]; answered: string } | string[]>;
@@ -27,13 +28,13 @@ function select(question: string, pages: TestPage[], input: Partial<GamingRetrie
   /** The id of the offered passage that holds this text. */
   const id = (text: string, source?: number) => catalog.find(row => row.id && row.text!.includes(text) && (source === undefined || row.source === source))!.id!;
   const questions = (JSON.parse(parts) as Array<{ question: string }>).map(({ question: words }) => words);
-  /** A reasoning stage that read the same passages and restates for each part what the reply chooses. */
-  const agreeing = (reply: Reply) => questions.map((_words, index) => {
+  /** A reasoning stage that read the same passages and quotes for each part what the reply chooses. */
+  const agreeing = (reply: Reply) => questions.map((_words, index): QuotedGamingPart => {
     const { evidenceIds = [] } = (reply['part_' + (index + 1)] ?? {}) as { evidenceIds?: string[] };
-    return 'Part ' + (index + 1) + ': ' + (evidenceIds.flatMap(chosen => catalog.find(row => row.id === chosen)?.text ?? []).join(' ') || 'not stated');
-  }).join('\n');
-  const render = (reply: Reply | string, analysis = typeof reply === 'string' ? '' : agreeing(reply)) =>
-    selection!.render(typeof reply === 'string' ? reply : JSON.stringify({ disagreeing: [], ...reply }), analysis);
+    return { quotes: evidenceIds.flatMap(chosen => catalog.find(row => row.id === chosen)?.text ?? []), answered: 'fully' };
+  });
+  const render = (reply: Reply | string, readings = typeof reply === 'string' ? [] : agreeing(reply)) =>
+    selection!.render(typeof reply === 'string' ? reply : JSON.stringify({ disagreeing: [], ...reply }), readings);
   return { selection: selection!, knowledge, parts: questions, catalog, id, render };
 }
 const part = (...evidenceIds: string[]) => ({ evidenceIds, answered: evidenceIds.length ? 'fully' : 'not_stated' });
@@ -343,6 +344,8 @@ describe('what an answer says about itself', () => {
     const { selection, id, render } = select('How do I open the vault?', [shrine]);
     expect(render({ part_1: { evidenceIds: [id('Light the vault')], answered: 'partly' } })).toContain('answer this question only in part.');
     expect(selection.notStated).toHaveLength(1);
+    // The more careful one of two stages counts.
+    expect(render({ part_1: part(id('Light the vault')) }, [{ quotes: ['Light the vault'], answered: 'partly' }])).toContain('answer this question only in part.');
   });
 
   it('names one of several things that no passage mentions', () => {
@@ -356,14 +359,14 @@ describe('what an answer says about itself', () => {
     const harbor = select('How do I relight the beacon and how do I open the tide gate?', [tasks]);
     const beacon = harbor.id('beacon');
     // The part that a passage answers stays, and the other one is named as open. No warning excuses unrelated steps.
-    const analysis = 'Part 1: Carry lamp oil to the beacon to relight it. [1]\nPart 2: Use the brass wheel. [1]';
-    expect(harbor.render({ part_1: part(beacon), part_2: part(beacon) }, analysis)).toBe('Carry lamp oil to relight the beacon. [1]\n\nThis answer does not cover this part of your question: how do I open the tide gate.');
+    const readings: QuotedGamingPart[] = [{ quotes: ['Carry lamp oil to relight the beacon.'], answered: 'fully' }, { quotes: ['Use the brass wheel to open the tide gate.'], answered: 'fully' }];
+    expect(harbor.render({ part_1: part(beacon), part_2: part(beacon) }, readings)).toBe('Carry lamp oil to relight the beacon. [1]\n\nThis answer does not cover this part of your question: how do I open the tide gate.');
     expect(harbor.selection.delivery).toBe('PARTIAL');
-    expect(harbor.render({ part_1: part(beacon), part_2: part(harbor.id('tide gate')) }, analysis)).not.toMatch(/does not cover|could not confirm/u);
+    expect(harbor.render({ part_1: part(beacon), part_2: part(harbor.id('tide gate')) }, readings)).not.toMatch(/does not cover|could not confirm/u);
     const missions = { title: 'Missions', html: '<h1>Missions</h1><h2>Vigilante missions</h2><p>Use the police computer after midnight.</p><h2>Taxi missions</h2><p>Call Roman on the phone.</p>' };
     const taxi = select('How do I start the taxi missions?', [missions]);
-    for (const said of ['Part 1: Use the police computer after midnight. [1]', 'Part 1: Call Roman. [1]', 'Part 1: not stated'])
-      expect(() => taxi.render({ part_1: part(taxi.id('police computer')) }, said)).toThrow();
+    for (const reading of [{ quotes: ['Use the police computer after midnight.'], answered: 'fully' }, { quotes: ['Call Roman on the phone.'], answered: 'fully' }, { quotes: [], answered: 'not_stated' }] as QuotedGamingPart[])
+      expect(() => taxi.render({ part_1: part(taxi.id('police computer')) }, [reading])).toThrow();
     expect(taxi.selection.notStated).toEqual(['How do I start the taxi missions']);
     expect(taxi.render({ part_1: part(taxi.id('Call Roman')) })).toBe('Taxi missions: Call Roman on the phone. [1]');
   });
@@ -389,7 +392,7 @@ describe('what an answer says about itself', () => {
     const { knowledge, id } = select('What does the Ember Ring do?', [{ title: 'Ember Ring', html: '<h1>Ember Ring</h1><p>The Ember Ring heals you.</p>' }]);
     const [record] = knowledge.evidence!;
     const read = (evidence: unknown[]) => createGamingReadingSelection({ prompt: 'What does the Ember Ring do?', game: 'Lanternfall', mode: 'guide', coverageIntent: { focusTerms: ['ember', 'ring'] } } as unknown as GamingRetrievalPolicyInput,
-      { ...knowledge, evidence } as GamingStoredKnowledgeContext, [], () => undefined, () => undefined, false)!.render(JSON.stringify({ part_1: part(id('heals you')), disagreeing: [] }));
+      { ...knowledge, evidence } as GamingStoredKnowledgeContext, [], () => undefined, () => undefined, false)!.render(JSON.stringify({ part_1: part(id('heals you')), disagreeing: [] }), [{ quotes: ['The Ember Ring heals you.'], answered: 'fully' }]);
     const notice = 'Only a part of the quoted page was considered. The rest can hold further conditions.';
     expect(read([record])).not.toContain(notice);
     expect(read([{ ...record, structure: { ...record.structure, of: 2 } }])).toMatch(new RegExp('\\n\\n' + notice.replace(/\./gu, '\\.') + '$', 'u'));

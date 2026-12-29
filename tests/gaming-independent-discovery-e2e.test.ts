@@ -4,7 +4,7 @@ import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { checkPrintedGamingPassages, forgeGamingSelection, isGamingPassageSelection, printedGamingPassages, readOfferedGamingPassages,
-  selectDraftedGamingPassages, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
+  quoteGamingEvidence, selectDraftedGamingPassages, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 // Held-out, authored SYNTHETIC material. These fixtures make no claim that the
@@ -204,7 +204,7 @@ beforeEach(() => {
       stages.push('reasoning');
       output = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
         chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer only acquired gameplay claims'],
-        blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: draft(payload) });
+        blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: draft(payload), ...quoteGamingEvidence(payload) });
     } else if (input.includes('Gaming guide intake policy: compact-v1')) {
       stages.push('intake'); output = 'Use the acquired guide passages, preserve qualifications and spoiler limits, and cite each factual recommendation.';
     } else {

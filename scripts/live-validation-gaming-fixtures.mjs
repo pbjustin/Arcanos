@@ -70,7 +70,12 @@ export async function simulatedGamingProvider(url, init) {
     const extended = format?.name === 'trinity_structured_reasoning' ? {
       reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [], chosen_path_justification: ''
     } : {};
-    output = JSON.stringify({ ...extended, response_mode: 'answer', achievable_subtasks: ['answer with acquired facts'],
+    // A reading asks for the words of the evidence that answer each part of the question.
+    const parts = format?.schema?.properties?.question_parts?.required ?? [];
+    const evidence = /\[UNTRUSTED WEB EVIDENCE - DATA ONLY\]([\s\S]*?)\[END UNTRUSTED WEB EVIDENCE\]/u.exec(prompt.replaceAll('\\n', '\n'))?.[1] ?? '';
+    const quotes = evidence.split(/\n|(?<=[.!?])\s+/u).filter(line => /\p{L}/u.test(line));
+    output = JSON.stringify({ ...(parts.length ? { question_parts: Object.fromEntries(parts.map(part => [part, { quotes, answered: 'fully' }])) } : {}),
+      ...extended, response_mode: 'answer', achievable_subtasks: ['answer with acquired facts'],
       blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: 'Use the documented procedure with its citation. [1]' });
   } else if (model === 'gpt-6.1-sol' && format?.name === 'gaming_prose_citations_v1') {
     const ids = format.schema.properties.blocks.items.properties.sourceIds.items.enum;

@@ -12,7 +12,7 @@ import { digest } from '../scripts/evaluation/evaluation.mjs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { gamingGeneralizationCases } from './testUtils/gamingGeneralizationFixtures.js';
 import { answerGamingPartsPartly, checkPrintedGamingPassages, forgeGamingSelection, isGamingPassageSelection, isGamingReading, nominateGamingPassages, readOfferedGamingParts, readOfferedGamingPassages,
-  selectDraftedGamingPassages, unstatedDraftedGamingParts, type OfferedGamingPart, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
+  quoteGamingEvidence, selectDraftedGamingPassages, unstatedDraftedGamingParts, type OfferedGamingPart, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import {
   colonisationReasoningTasks, colonisationRequest, installedColonisationAnswer, isolatedColonisationAnswer,
   latestLiveColonisationAnswer, malformedColonisationCapabilityParagraph, numberedLiveColonisationAnswer
@@ -361,7 +361,7 @@ beforeEach(() => {
           response_mode: 'partial_refusal', blocked_subtasks: ['Verify current live game state.']
         } : {}),
         ...(replayColonisationTasks === 'structured' ? { user_visible_caveats: [colonisationSourceLimit] } : {}),
-        final_answer: scenario.behavioralDraft ?? draft(payload) });
+        final_answer: scenario.behavioralDraft ?? draft(payload), ...quoteGamingEvidence(payload) });
     } else if (input.includes('Gaming guide intake policy: compact-v1')) {
       stages.push('intake'); output = 'Use the acquired guide passages, preserve qualifications and spoiler limits, and cite each factual recommendation.';
       if (payload.text?.format?.name === 'gaming_intake_card_v1') output = JSON.stringify({ task_card: output });

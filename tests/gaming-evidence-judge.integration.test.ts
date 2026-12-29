@@ -9,7 +9,7 @@ import { configureLiveValidationModelRuntime } from '../scripts/start-live-valid
 import { COORDINATED_MODEL_POLICY, coordinatedStageModels } from '../scripts/live-validation-budget.mjs';
 import { LIVE_VALIDATION_CORE_REGRESSION_MODELS } from '../scripts/live-validation-core-policy.mjs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { readOfferedGamingParts, readOfferedGamingPassages, selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
+import { quoteGamingEvidence, readOfferedGamingParts, readOfferedGamingPassages, selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
 
 // Authored public page and SDK responses. Keep the normal signed MCP route,
 // acquisition policy, CLEAR, Trinity, judge dispatch and delivery binding.
@@ -90,7 +90,7 @@ async function run(kind: Case, route: 'prose' | 'reading' = 'prose') {
       output = JSON.stringify({ blocks: [{ text: draft, sourceIds }] });
     } else if (format?.startsWith('trinity_structured_reasoning')) {
       output = JSON.stringify({ response_mode: 'answer', achievable_subtasks: ['explain beacons'], blocked_subtasks: [],
-        user_visible_caveats: [], claim_tags: [], final_answer: draft });
+        user_visible_caveats: [], claim_tags: [], final_answer: draft, ...quoteGamingEvidence({ input, text }) });
     } else {
       const task = 'Explain what lighting the beacons does using the supplied guide.';
       output = format === 'gaming_intake_card_v1' ? JSON.stringify({ task_card: task }) : task;

@@ -1860,7 +1860,7 @@ function reviewActionClaims(
   segment: string, evidence: ReturnType<typeof createToolEvidenceReview>,
   context?: HonestySubjectContext, documentedVersion?: string,
   reported?: ReturnType<NonNullable<TrinityRunOptions['reviewGamingClaim']>>,
-  // Game text and requested wording never meet: a Gaming answer is not reviewed as wording that the user asked for.
+  // A Gaming answer is not reviewed as wording that the user asked for. Only its caveats can be, in their second pass, by the same rules as in Core.
   { gaming = false, requestedWording = false }: { gaming?: boolean; requestedWording?: boolean } = {}
 ) {
   const releaseText = reported === true || reported === 'linked' || reported === 'limitation'

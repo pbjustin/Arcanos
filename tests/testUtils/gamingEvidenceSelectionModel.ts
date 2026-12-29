@@ -13,7 +13,7 @@
  * remembers those parts, so a test can treat both contracts alike.
  */
 
-import { framedRequest, messageText } from './gamingStatementAcceptance.js';
+import { gamingPartsToRead, offeredGamingSentences, type QuotedGamingPart } from './gamingStatementAcceptance.js';
 
 export interface OfferedGamingFact { relation: string; attribute: string; value: string; unit: string; condition: string }
 export interface OfferedGamingPassage {
@@ -302,7 +302,7 @@ export function checkPrintedGamingPassages(response: string, catalog: readonly O
   return { missing, extra: answer.split('').filter((_, index) => !covered[index]).join('').replace(/\s+/gu, ' ').trim() };
 }
 
-interface OfferedGamingSelection { sourceCatalog: string; render: (candidate: string, analysis?: string) => string }
+interface OfferedGamingSelection { sourceCatalog: string; render: (candidate: string, readings?: readonly QuotedGamingPart[]) => string }
 
 /**
  * For suites that replace the whole Trinity run: produce what Trinity returns
@@ -317,26 +317,26 @@ export function deliverDraftedGamingAnswer(runOptions: { gamingEvidenceClaims?: 
   const parts = readOfferedGamingParts(contract.sourceCatalog);
   const reply = selectDraftedGamingPassages(readOfferedGamingPassages(contract.sourceCatalog), draft, share, parts,
     parts.filter(({ words }) => openWords !== undefined && words?.includes(openWords)).map(({ part }) => part));
-  return contract.render(reply, agreeGamingAnalysis(contract.sourceCatalog, reply));
+  return contract.render(reply, agreeGamingReadings(contract.sourceCatalog, reply));
 }
 
-/** An analysis that restates exactly what a reply chooses. For tests that render a selection without a reasoning stage. */
-export function agreeGamingAnalysis(sourceCatalog: string, reply: string): string | undefined {
+/** A reasoning stage that quotes exactly what a reply chooses. For tests that render a selection without one. */
+export function agreeGamingReadings(sourceCatalog: string, reply: string): QuotedGamingPart[] | undefined {
   if (!sourceCatalog.includes(READING_PREFIX)) return;
   const catalog = readOfferedGamingPassages(sourceCatalog);
   const chosen = JSON.parse(reply) as Record<string, { evidenceIds?: string[] }>;
-  return readOfferedGamingParts(sourceCatalog).map((_part, index) => 'Part ' + (index + 1) + ': '
-    + ((chosen['part_' + (index + 1)]?.evidenceIds ?? []).flatMap(id => catalog.find(item => item.id === id)?.text ?? []).join(' ') || 'not stated')).join('\n');
+  return readOfferedGamingParts(sourceCatalog).map((_part, index) => {
+    const quotes = (chosen['part_' + (index + 1)]?.evidenceIds ?? []).flatMap(id => catalog.find(item => item.id === id)?.text ?? []);
+    return { quotes, answered: quotes.length ? 'fully' : 'not_stated' };
+  });
 }
 
 /**
- * A reasoning stage that reads its evidence and restates all of it for every part of the question.
- * The final selection of a reading is compared with that analysis. For tests about anything else than relevance.
+ * A reasoning stage that quotes all of its evidence for every part of the question.
+ * A chosen passage has to hold such a quotation. For tests about anything else than relevance.
  */
-export function restateGamingEvidence(payload: { instructions?: string; input?: unknown }): string {
-  const prompt = framedRequest(messageText(payload));
-  const parts = prompt.includes('[QUESTION PARTS]\n') ? JSON.parse(prompt.slice(prompt.indexOf('[QUESTION PARTS]\n') + 17).split('\n')[0]) as unknown[] : [];
-  const start = prompt.indexOf('[UNTRUSTED WEB EVIDENCE - DATA ONLY]');
-  const evidence = start < 0 ? '' : prompt.slice(start, prompt.indexOf('[END UNTRUSTED WEB EVIDENCE]', start)).split('\n').slice(3).join(' ').replace(/\s+/gu, ' ').trim();
-  return parts.length ? parts.map((_part, index) => 'Part ' + (index + 1) + ': ' + (evidence || 'not stated')).join('\n') : evidence || 'See the pages.';
+export function quoteGamingEvidence(payload: Parameters<typeof offeredGamingSentences>[0]): { question_parts?: Record<string, QuotedGamingPart> } {
+  const parts = gamingPartsToRead(payload);
+  const quotes = offeredGamingSentences(payload);
+  return parts.length ? { question_parts: Object.fromEntries(parts.map(part => [part, { quotes, answered: quotes.length ? 'fully' : 'not_stated' }])) } : {};
 }

@@ -3,7 +3,7 @@ import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js
 import { gamingSourceAcceptanceCases, gamingSourceAcceptanceHtml } from './fixtures/gaming-source-acceptance.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/gamingPromptCore.js';
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
-import { checkPrintedGamingPassages, isGamingPassageSelection, readOfferedGamingParts, readOfferedGamingPassages, selectDraftedGamingPassages,
+import { checkPrintedGamingPassages, isGamingPassageSelection, quoteGamingEvidence, readOfferedGamingParts, readOfferedGamingPassages, selectDraftedGamingPassages,
   type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
@@ -101,7 +101,7 @@ beforeEach(() => {
       text = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [],
         alternatives_considered: [], chosen_path_justification: '', response_mode: 'answer',
         achievable_subtasks: ['answer using the acquired guide'], blocked_subtasks: [], user_visible_caveats: [],
-        claim_tags: [], final_answer: answer });
+        claim_tags: [], final_answer: answer, ...quoteGamingEvidence(payload) });
     } else if (stages.length % 3 === 0) {
       stages.push('intake');
       expect(input).toContain(expectedQuestion);
