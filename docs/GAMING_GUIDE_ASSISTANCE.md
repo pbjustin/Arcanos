@@ -502,7 +502,6 @@ a question for a live evaluation.
 | --- | --- | --- |
 | This answer does not cover this part of your question: ... | A part has no passage. A part that would read as an act of ARCANOS, such as "Should I save my gold?", is named by its number | yes |
 | No quoted passage names ... | One of several things that the question names side by side is missing | yes |
-| This answer does not cover ... any further | The same, but an accepted passage is about it. The answer shows that passage | yes |
 | The accepted sources answer only a part of this: ... | The reply reports a part as partly answered | yes |
 | The steps come from different pages. None of them states in which order the pages belong together. | Two chosen pages that are no series bring lists of steps for one part | no |
 | An accepted page reports that this changed. Another one, dated ..., still describes the earlier state: ... | See the next section. The reported change stands above it. For one page: "The page reports that this changed. Elsewhere it still describes the earlier state: ..." | no |

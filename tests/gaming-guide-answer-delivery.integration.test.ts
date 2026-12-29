@@ -2312,9 +2312,7 @@ describe.each([
     expect(result).toMatchObject({ state: 'discovery_required', nextAction: 'search', reason: 'ACCEPTED_PARTIAL_EVIDENCE',
       coverageSatisfied: false, gapAssessmentStatus: 'assessed' });
     expect(result.answer!.response).toContain(records[0].draft);
-    // The other accepted page is shown under its subject and with its own citation, and does not count as the answer.
-    const other = result.answer!.sources.findIndex(source => source.url === records[1].url) + 1;
-    expect(result.answer!.response).toMatch(new RegExp('An accepted page says about Golden Seeds: [^\\n]*' + records[1].draft.replaceAll('.', '\\.') + ' \\[' + other + '\\]', 'u'));
+    expect(result.answer!.response).not.toContain(records[1].draft);
     // The player learns which of the two subjects stays open.
     const notices = result.answer!.response.split('\n\n').filter(block => !/ \[\d+\]$/u.test(block)).join(' ');
     expect(notices).toMatch(/golden seeds/iu);

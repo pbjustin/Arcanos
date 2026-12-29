@@ -775,9 +775,6 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       answer.push(...printEarlier(earlier), ...follows);
       // A request for a review alone begins with the review.
       if (reviewed && !parts.length) answer.push(...reviewed.lines);
-      // What an accepted page says about a side without an answer is better than its silence.
-      const beside = new Map(unnamed.flatMap(name => { const passage = passages.filter(item => !told.includes(item) && !stray(item) && names(about(item), name)).sort((left, right) => Number(headings(right).some(heading => names(heading, name))) - Number(headings(left).some(heading => names(heading, name))))[0]; return passage ? [[name, passage] as const] : []; }));
-      for (const [name, passage] of beside) if (!others.has(passage)) others.set(passage, 'An accepted page says about ' + name);
       for (const [passage, lead] of [...others].filter(([item]) => !against.has(item)).slice(0, 3)) answer.push(lead + ': ' + print(passage.page, [passage]).map(range => range.text).join(' '));
       if (divided) {
         const { lines, notice } = printDivision(division, !answer.length, unsettled.length ? stillOpen(unsettled) : '');
@@ -796,8 +793,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
         ...(unproven.length ? [gamingUnprovenAmountsNotice(oldDates) + stillOpen(unproven)] : []),
         ...(uncovered.length ? ['This answer does not cover ' + (uncovered.length > 1 ? 'these parts' : 'this part') + ' of your question: ' + list(uncovered).join('; ') + '.'
           + undecided.map(({ index, why }) => ' ' + refusedGamingAdvice(why, parts.length > 1 ? '“' + parts[index] + '”' : 'it')).join('')] : []),
-        ...(unnamed.length > beside.size ? ['No quoted passage names ' + unnamed.filter(name => !beside.has(name)).join(' or ') + '.'] : []),
-        ...(beside.size ? ['This answer does not cover ' + [...beside.keys()].join(' or ') + ' any further.'] : []),
+        ...(unnamed.length ? ['No quoted passage names ' + unnamed.join(' or ') + '.'] : []),
         ...(partly.length ? [parts.length === 1 ? 'The accepted sources answer this question only in part.'
           : 'The accepted sources answer only a part of this: ' + list(partly).join('; ') + '.'] : [])];
       // The gaps of a review stand in the review.

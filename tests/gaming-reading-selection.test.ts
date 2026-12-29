@@ -373,15 +373,6 @@ describe('what an answer says about itself', () => {
     expect(builds.render({ part_1: part(builds.id('Ricochet')) })).toContain('No quoted passage names Lance.');
   });
 
-  it('shows what an accepted page says about the side that the answer leaves open, and still names the gap', () => {
-    const pilot = { title: 'Pilot builds', html: '<h1>Pilot builds</h1><h2>Ricochet</h2><p>The Ricochet build deals little damage to one armored target.</p><h2>Lance</h2><p>The Lance build needs seven cores. You stand still for a second before every shot.</p><h2>Paint</h2><p>Every build can be painted.</p>' };
-    const { id, render } = select('Is the Lance or the Ricochet Pilot better against one armored target?', [pilot]);
-    const answer = render({ part_1: part(id('Ricochet build')) });
-    expect(answer).toContain('An accepted page says about Lance: The Lance build needs seven cores. You stand still for a second before every shot. [1]');
-    expect(answer).toContain('This answer does not cover Lance any further.');
-    expect(answer).not.toMatch(/No quoted passage names|painted/u);
-  });
-
   it('does not present a passage as the answer that states something else', () => {
     const tasks = { title: 'Harbor tasks', html: '<h1>Harbor tasks</h1><h2>Beacon</h2><p>Carry lamp oil to relight the beacon.</p><h2>Pump house</h2><p>Use the brass wheel to open the tide gate.</p>' };
     const harbor = select('How do I relight the beacon and how do I open the tide gate?', [tasks]);
