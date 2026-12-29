@@ -49,11 +49,14 @@ export interface GamingAdvice {
 }
 const TEXTS = ['part', 'player', 'aim', 'stance', 'choice', 'over'] as const;
 
+const strict = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
+/** Sentences that a model copies from passages. */
+export const gamingQuotationListSchema = (idList: { items: Record<string, unknown> }) => ({ type: 'array', items: strict({ evidenceId: idList.items, sentence: { type: 'string' } }) });
+
 /** The wire shape. A model writes the fields in this order, so its grounds stand before its judgement. */
 export function gamingAdviceSchema(parts: readonly string[], idList: { items: Record<string, unknown> }): Record<string, unknown> {
-  const strict = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
   return { type: 'array', items: strict({ part: { type: 'string', enum: [...parts] }, player: { type: 'string' }, aim: { type: 'string', enum: Object.keys(AIMS) },
-    deciding: { type: 'array', items: strict({ evidenceId: idList.items, sentence: { type: 'string' } }) },
+    deciding: gamingQuotationListSchema(idList),
     stance: { type: 'string', enum: Object.keys(STANCES) }, choice: { type: 'string' }, over: { type: 'string' }, drawbacks: idList }) };
 }
 
@@ -66,11 +69,13 @@ export const GAMING_ADVICE_INSTRUCTIONS = ' Where the player asks what to take, 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 const hasKeys = (value: Record<string, unknown>, keys: readonly string[]) => Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 
+export const isGamingQuotationList = (value: unknown): value is Array<{ evidenceId: string; sentence: string }> => Array.isArray(value)
+  && value.every(item => isRecord(item) && hasKeys(item, ['evidenceId', 'sentence']) && typeof item.evidenceId === 'string' && typeof item.sentence === 'string');
+
 /** Accept only the exact shape. The meaning of the fields is checked later, one proposal at a time. */
 export function readGamingAdvice(value: unknown, parts: readonly string[]): GamingAdvice[] | undefined {
-  const isDeciding = (item: unknown) => isRecord(item) && hasKeys(item, ['evidenceId', 'sentence']) && typeof item.evidenceId === 'string' && typeof item.sentence === 'string';
   return Array.isArray(value) && value.every(item => isRecord(item) && hasKeys(item, [...TEXTS, 'deciding', 'drawbacks']) && TEXTS.every(key => typeof item[key] === 'string')
-    && Array.isArray(item.deciding) && item.deciding.every(isDeciding) && Array.isArray(item.drawbacks) && item.drawbacks.every(id => typeof id === 'string')
+    && isGamingQuotationList(item.deciding) && Array.isArray(item.drawbacks) && item.drawbacks.every(id => typeof id === 'string')
     && parts.includes(item.part as string) && Object.hasOwn(AIMS, item.aim as string) && Object.hasOwn(STANCES, item.stance as string)) ? value as GamingAdvice[] : undefined;
 }
 

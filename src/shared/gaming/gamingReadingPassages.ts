@@ -400,7 +400,7 @@ export function scopeGamingReadingSections(text: string, record: { text: string;
   const foreign = new Set(words && sections.flatMap((path, section) => {
     const own = kept.filter(item => item.section === section);
     // Without its heading, the section began in the record before.
-    return own[0]?.role === 'heading' && !gamingSectionRelates(path, own.map(({ line }) => line), words) && !own.some(({ line }) => governs(line)) ? [section] : [];
+    return own[0]?.role === 'heading' && !gamingSectionRelates(path, own.map(({ line }) => line), words) && !own.some(({ line }) => gamingGoverns(line)) ? [section] : [];
   }));
   return kept.filter(({ role, section }) => role === 'heading' || !foreign.has(section)).map(({ line }) => line).join('\n');
 }
@@ -424,7 +424,8 @@ const INSTRUCTION = new RegExp(String.raw`(?:^|[.!?]\s+|\n)(?:(?:Then|Next|First
 /** Whether a text tells somebody to do something. */
 export const gamingInstructs = (text: string): boolean => INSTRUCTION.test(text);
 
-const governs = (text: string) => RESTRICTION.test(text) || CHANGE.test(text) || STATES_AMOUNT.test(text) || INSTRUCTION.test(text);
+/** Whether a text limits, changes, counts or instructs. Without it, an answer can be wrong. */
+export const gamingGoverns = (text: string): boolean => RESTRICTION.test(text) || CHANGE.test(text) || STATES_AMOUNT.test(text) || INSTRUCTION.test(text);
 
 /**
  * Whether a passage can be shown to a player who has not allowed spoilers. Its
@@ -435,11 +436,11 @@ const governs = (text: string) => RESTRICTION.test(text) || CHANGE.test(text) ||
  */
 export function gamingPassageRelates(blocks: readonly GamingReadingBlock[], { start, end }: GamingReadingPassage, words: readonly string[]): boolean {
   const { path } = blocks[start];
-  return gamingSectionRelates(path, blocks.filter(block => block.path === path && block.kind !== 'heading').map(block => block.text), words) || governs(blocks.slice(start, end).map(block => block.text).join(' '));
+  return gamingSectionRelates(path, blocks.filter(block => block.path === path && block.kind !== 'heading').map(block => block.text), words) || gamingGoverns(blocks.slice(start, end).map(block => block.text).join(' '));
 }
 
 /** One sentence of a page by its place. The same words can stand elsewhere on the page, also at the end of another sentence. */
-export interface GamingSentencePlace { text: string; block: number; sentence: number; /** The beginning that is still printed where the sentence is shortened. */ left?: string }
+export interface GamingSentencePlace { text: string; block: number; sentence: number; /** What is still printed where the sentence is shortened. */ left?: string }
 
 /**
  * The sentences of a passage that nothing explains: no word of the question, no
@@ -454,7 +455,7 @@ export function gamingStorySentences(blocks: readonly GamingReadingBlock[], { st
   const told = intro && intro.kind !== 'item' && gamingSourceTopicTerms(intro.text).some(word => words.some(wanted => gamingSameWord(word, wanted)));
   const kinds = ['prose', 'label', ...(told ? [] : ['item'])];
   const sentences = blocks.slice(start, end).flatMap(({ kind, text }, at) => (kind === 'prose' || kind === 'label' ? gamingReadingSentences(text) : [text])
-    .map((sentence, position) => ({ text: sentence, block: start + at, sentence: position, story: kinds.includes(kind) && SENTENCE_END.test(sentence) && /\p{L}/u.test(sentence) && !governs(sentence)
+    .map((sentence, position) => ({ text: sentence, block: start + at, sentence: position, story: kinds.includes(kind) && SENTENCE_END.test(sentence) && /\p{L}/u.test(sentence) && !gamingGoverns(sentence)
       && !gamingSourceTopicTerms(sentence).some(word => words.some(wanted => gamingSameWord(word, wanted))) })));
   for (let at = sentences.length - 2; at >= 0; at--) if (!sentences[at + 1].story && BACK_REFERENCE.test(sentences[at + 1].text)) sentences[at].story = false;
   const entries: GamingSentencePlace[][] = [];
@@ -465,9 +466,16 @@ export function gamingStorySentences(blocks: readonly GamingReadingBlock[], { st
   return entries;
 }
 
+/** A sentence with a mark in the place of a part that stands between commas, brackets or dashes. "Talk to Dorin, who betrays you later, at the pier." can lose the middle. */
+export function gamingSentenceWithout(sentence: string, part: string): string | undefined {
+  const at = part ? sentence.indexOf(part) : -1;
+  const [before, after] = [sentence.slice(0, Math.max(at, 0)).trimEnd(), sentence.slice(at + part.length).trimStart()];
+  return at > 0 && /[,(–—-]$/u.test(before) && /^(?:[,)–—-]|[.!?]?$)/u.test(after) ? (before.slice(0, -1).trimEnd() + ' ' + OMITTED + after.replace(/^[,)–—-]\s*/u, ' ')).trim() : undefined;
+}
+
 /** The blocks of a page with a mark in the place of each of these sentences. */
 export function hideGamingSentences(blocks: readonly GamingReadingBlock[], hidden: readonly GamingSentencePlace[]): readonly GamingReadingBlock[] {
-  const places = new Map(hidden.map(({ block, sentence, left }) => [block + ':' + sentence, left ? left + ' ' + OMITTED : OMITTED]));
+  const places = new Map(hidden.map(({ block, sentence, left }) => [block + ':' + sentence, !left ? OMITTED : left.includes(OMITTED) ? left : left + ' ' + OMITTED]));
   return !places.size ? blocks : blocks.map((block, index) => {
     let from = 0;
     let text = '';

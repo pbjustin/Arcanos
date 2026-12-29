@@ -684,6 +684,44 @@ describe('the sources of a printed reading', () => {
   });
 });
 
+describe('a sentence that the reply calls a reveal', () => {
+  const tell = (question: string, text: string, sentence: string, { quote = '', ...input }: Partial<GamingRetrievalPolicyInput> & { quote?: string } = {}) => {
+    const { catalog, id, render } = select(question, [{ title: 'Lanternfall guide', html: '<h1>Lanternfall guide</h1><h2>The Quiet Ferry</h2>' + text }], input);
+    const chosen = id(text.replace(/<[^>]*>/gu, '').split('.')[0].slice(0, 12));
+    return render({ part_1: part(chosen), ...(input.spoilerMode === 'full' || input.mode === 'build' ? {} : { reveals: [{ evidenceId: chosen, sentence }] as never }) },
+      [{ quotes: [quote || catalog.find(row => row.id === chosen)!.text!], answered: 'fully' }]).replace(/^The Quiet Ferry:\s*/u, '').split('\n\n')[0];
+  };
+  const question = 'How do I finish the quest The Quiet Ferry?';
+
+  it.each([
+    ['a sentence with a word of the question', '<p>Talk to Dorin at the pier. Dorin betrays you at the end of The Quiet Ferry. Carry the crate home.</p>', 'Dorin betrays you at the end of The Quiet Ferry.', 'Talk to Dorin at the pier. (…) Carry the crate home. [1]'],
+    ['a part between commas', '<p>Talk to Dorin, who betrays you later, at the pier. Carry the crate home.</p>', 'who betrays you later', 'Talk to Dorin (…) at the pier. Carry the crate home. [1]'],
+    ['an item of a list', '<ul><li>Talk to Dorin at the pier</li><li>Dorin of The Quiet Ferry betrays you</li><li>Carry the crate home</li></ul>', 'Dorin of The Quiet Ferry betrays you', '- Talk to Dorin at the pier\n- (…)\n- Carry the crate home [1]']
+  ])('is left out: %s', (_what, text, sentence, answer) => { expect(tell(question, text, sentence)).toBe(answer); });
+
+  it.each([
+    ['a step', '<p>Talk to Dorin at the pier. Carry the crate home.</p>', 'Carry the crate home.'], ['a limit', '<p>Talk to Dorin at the pier. The Quiet Ferry never runs at night.</p>', 'The Quiet Ferry never runs at night.'],
+    ['an amount', '<p>Talk to Dorin at the pier. The Quiet Ferry pays 40 pearls.</p>', 'The Quiet Ferry pays 40 pearls.'], ['a part without its own commas', '<p>Talk to Dorin at the pier. Dorin waits on The Quiet Ferry for you.</p>', 'waits on The Quiet Ferry'],
+    ['words that stand nowhere', '<p>Talk to Dorin at the pier. Dorin waits on The Quiet Ferry for you.</p>', 'Mira waits on The Quiet Ferry for you.']
+  ])('stays where it holds %s', (_what, text, sentence) => { expect(tell(question, text, sentence)).toBe(text.replace(/<[^>]*>/gu, '') + ' [1]'); });
+
+  it('stays where it is the answer, and where the player allows spoilers or asks for a build', () => {
+    const text = '<p>Dorin betrays you in The Quiet Ferry. Talk to him at the pier.</p>';
+    const told = 'Dorin betrays you in The Quiet Ferry.';
+    expect(tell('Who betrays me in The Quiet Ferry?', text, told, { quote: told })).toContain(told);
+    expect(tell(question, text, told, { quote: 'Talk to him at the pier.' })).toBe('(…) Talk to him at the pier. [1]');
+    for (const input of [{ spoilerMode: 'full' as const }, { mode: 'build' as const }]) expect(tell(question, text, told, input)).toContain(told);
+  });
+
+  it('is asked for only where the story is guarded, and names only offered passages', () => {
+    const page = [{ title: 'Ferry', html: '<h1>Ferry</h1><p>Talk to Dorin at the pier.</p>' }];
+    const guarded = select(question, page);
+    expect(Object.keys((guarded.selection.format.json_schema.schema as { properties: object }).properties)).toContain('reveals');
+    expect(() => guarded.render({ part_1: part(guarded.id('Talk')), reveals: [{ evidenceId: 'e9', sentence: 'Talk to Dorin at the pier.' }] as never })).toThrow();
+    expect(Object.keys((select(question, page, { spoilerMode: 'full' }).selection.format.json_schema.schema as { properties: object }).properties)).not.toContain('reveals');
+  });
+});
+
 describe('a player who limits the story', () => {
   const mode = (words: string) => resolveGamingPlayerContext(undefined, 'How do I open the vault? ' + words);
 

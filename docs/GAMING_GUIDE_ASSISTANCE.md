@@ -442,43 +442,44 @@ judgement and returns up to three in `advice`:
 | --- | --- |
 | `part` | The part of the question, or `review` for a plan |
 | `player`, `aim` | The exact words of the player that it answers, and what counts most: staying alive, simple play, damage, speed, a low price, flexibility, getting ahead or nothing |
-| `premises`, `speaks_against` | The passages that it rests on, and those with drawbacks |
+| `deciding` | One to four sentences that decide it, each copied exactly from a passage |
 | `stance`, `choice`, `over` | For or against what, and what that is preferred to |
-| `reason` | One or two short sentences |
+| `drawbacks` | Passages with something to weigh against the choice |
 
-The backend publishes it only if
+The model decides what to recommend and which facts decide it. It writes no reason: no
+rule about words can prove a free explanation, and an unproven one could state an effect
+that no page knows. The backend publishes the judgement only if
 
-- accepted passages name the choice and what it is compared with. Of several things
-  that the question names side by side, each one needs a passage;
-- no later change overrides a passage that it rests on;
-- the words of the player stand in the request or in an explicit context field. A
-  denied or imagined wish does not count, nor what only the frontend reads into the
-  request;
-- the passages bear on it. The reason uses one of their facts, they speak of what the
-  player asks for, or they say opposite things about the two options;
-- they contradict nothing in the reason: no number, name, denial, object, owner or
-  comparison.
+- each deciding sentence stands on the passage that it names. One that no page holds
+  refuses the whole judgement;
+- none of them was replaced by a later change, tells only how it was, is hidden as a part
+  of the story, or forbids the choice;
+- they speak of the choice, and of what it is preferred to. Of several things that the
+  question names side by side, the accepted pages describe each one;
+- the words of the player stand in the request or in an explicit context field, and the
+  player does not deny them. What only the frontend reads into the request does not count;
+- no second judgement on the same part contradicts it.
 
-The line "ARCANOS recommends: Fog Step over War Cry" and the sentence "This is
-ARCANOS's own judgement, not a statement of a source." are the server's. The reason
-stands there in the words of the model only where an accepted sentence about the same
-thing states each clause of it, with its numbers, conditions and denials, or where a
-clause only weighs, such as "armor matters more for you". Otherwise the server prints
-the deciding words of the passages behind "What decides it". A sentence about a third
-thing, about one level of a thing or without a clear owner proves nothing. Every
-passage that the recommendation rests on is printed with its citation, and so is what
-speaks against it. Who asks for advice reads it first. Who asks for a fact reads the
-fact first.
+The answer then says "ARCANOS recommends: Fog Step over War Cry", repeats the player's
+whole sentence, names the aim, and prints the deciding sentences whole, as the page has
+them, with their citations. "It breaks stuns" is printed from the sentence on that names
+the thing, or with the heading that does. "This is ARCANOS's own judgement, not a statement
+of a source." stands beside them. Under "Consider this too" follow the drawbacks that the
+reply names, and up to two sentences of the accepted pages that demand something for the
+choice or rule something out for it, such as "Kindle cannot be used in the Arena". The
+backend finds these without the reply. Who asks for advice reads it first. Who asks for a
+fact reads the fact first.
 
 A recommendation answers its part of the question, also where the reasoning stage
 found no page that states the choice or only a part of it. The part stays open where
 the final stage itself calls it partly answered. A refused recommendation adds no
-passage. The answer then says why there is none, if the question asks for one, and
-keeps the facts.
+passage. The answer then names the part as not covered, says why there is no
+recommendation, and keeps the facts.
 
-These rules compare words. They show that a reason is not made up. They cannot show
-that a judgement is wise, and a right reason in free words is often replaced by the
-words of the page.
+These rules show that every fact beside a recommendation is one of the pages, and whose it
+is. They cannot show that the judgement is wise. A model that recommends the wrong thing for
+a player shows it beside the facts that speak against it. Whether real models judge well is
+a question for a live evaluation.
 
 #### What the answer says about itself
 
@@ -568,10 +569,12 @@ guide, a sentence that nothing explains is printed as `(…)` unless the reply
 names it in `keep`: it shares no word with the question and states no limit,
 change, amount or instruction. No rule about wording can tell which of these
 give the story away, so the model decides, and a reply that names none leaves
-gaps instead of spoilers. Any other sentence is always printed, also when it
-gives something away. An explicit limit keeps the strict route, which filters
-single sentences. "Do not tell me anything about the story" is such a limit. A
-permission is read from the text only as a sentence of its own, such as "Spoilers
+gaps instead of spoilers. A sentence that shares a word with the question is printed
+unless the reply copies it, or a part of it between commas, into `reveals`. The backend
+then leaves out exactly that, unless it holds a step, a limit, an amount or the answer
+that the reasoning stage quoted. What the model does not notice is still printed.
+An explicit limit keeps the strict route, which filters single sentences. "Do not tell
+me anything about the story" is such a limit. A permission is read from the text only as a sentence of its own, such as "Spoilers
 allowed." or "Include full spoilers." Any other remark about spoilers, also "I don't
 mind spoilers", keeps the strict route, because no rule can find every limit beside
 it. The frontend can set `spoilerTolerance` instead. Build and meta pages have no such
@@ -637,27 +640,29 @@ written them.
 Intake and reasoning do not see it. The reasoning stage is told that a plan is withheld,
 and judges first what a good plan needs. The final stage receives the plan after the
 passages and names, for each statement, the passages that are about it and whether they
-agree, conflict or limit it. The backend trusts that only so far: a passage that shares
-no word with the statement is dropped, and one that proves it wrong is found without the
-reply.
+agree, conflict or limit it. This only orders the review. A passage that shares no word with
+the statement is dropped, and a verdict is the backend's own.
 
 | What the answer says about a statement | When |
 | --- | --- |
-| This matches an accepted source | An accepted sentence has the same words in the same order. It confirms nothing where the page asks it, where the next sentence limits or corrects it, or where the plan only says "it" |
-| ARCANOS disagrees with this | An accepted sentence says the same with another number or the contrary, reports a change of it, or denies the same verb and object of the thing that the statement names |
+| ARCANOS disagrees with this | An accepted sentence says the same of the same thing with another number or the contrary, or reports a change of it |
+| This matches an accepted source | An accepted sentence, or a clause of it, says the same with the same numbers |
 | An accepted source says about this | The reply connects the two, or the passage shares most words with the statement. The backend gives no verdict |
 | Only the plan names, only the source names | The statement lists several things, and the passage lists the like |
 | No matching wording was found | Neither finds a passage. The statement is repeated as not checked, such as a name for a pet |
+
+What is wrong stands first, then what the reply calls a conflict, and what is right after it.
+There is no verdict where a condition, an estimate, another name or a word more on one side
+can mean another case, where the numbers differ by less than a twentieth, where the page asks
+the sentence, lists it among wrong beliefs or limits it in the next one, or where the plan only
+says "it". An error in other words gets no verdict either: "my way out of a stun" stands beside
+"does not break stuns", and the player sees both.
 
 After the statements stand the passages that the plan leaves out, with the names that it
 lacks, and the recommendation for the plan. No passage is printed twice: "As quoted
 above" repeats only the sentence that matters. The review is partial, and the statements
 stand in `missingCoverage`, where the reply looked past a statement or nothing was
 compared.
-
-A page that quotes a sentence as a rumour or a wrong claim still counts as a match. An
-error in other words gets no verdict: "my way out of a stun" stands beside "does not
-break stuns", and the player sees both.
 
 `reviewTarget` sets a draft of another assistant beside the passages in the same way, and
 `planFirst` lets intake and reasoning read a plan before they judge. Both are
