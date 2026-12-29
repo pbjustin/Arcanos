@@ -86,7 +86,9 @@ databaseTest('compiled authenticated MCP, real SQL queue/worker, protected loopb
   expect(groundedRequests).toHaveLength(4);
   expect(groundedRequests.every((request: { selectedEvidenceReceived?: boolean }) => request.selectedEvidenceReceived === true)).toBe(true);
   expect(receipt.provider).toBe('synthetic loopback HTTP; real SDK/adapter/Trinity');
-  expect(receipt.providerRequests).toHaveLength(receipt.generated + receipt.audited);
+  // The first round of the revoked source reads a page without the route, and this provider refuses that one request.
+  expect(receipt.refused).toBe(1);
+  expect(receipt.providerRequests).toHaveLength(receipt.generated + receipt.audited - receipt.refused);
   expect(receipt.audited).toBe(0);
   expect(receipt.checks).toContain('presentation-only generation did not dispatch an answer audit');
   expect(receipt.checks).toContain('presentation policy reached both final provider requests');

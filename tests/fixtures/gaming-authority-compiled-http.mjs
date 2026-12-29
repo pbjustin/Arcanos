@@ -67,6 +67,8 @@ const GAME = 'Amber Pilgrim';
 const PROMPT = 'How do I cross the obsidian observatory?';
 let generated = 0;
 let audited = 0;
+/** Requests that this provider did not answer. */
+let refused = 0;
 const providerRequests = [];
 let provider;
 if (!readMode) {
@@ -154,7 +156,7 @@ if (!readMode) {
           ['response.completed', { response }]]) res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
         res.end();
       } else { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(response)); }
-    } catch (error) { console.error('Synthetic provider request rejected:', error.message); res.statusCode = 500; res.end(JSON.stringify({ error: { message: error.message } })); }
+    } catch (error) { refused += 1; console.error('Synthetic provider request rejected:', error.message); res.statusCode = 500; res.end(JSON.stringify({ error: { message: error.message } })); }
   });
   await new Promise(done => provider.listen(0, '127.0.0.1', done));
   const providerOrigin = `http://127.0.0.1:${provider.address().port}`;
@@ -519,6 +521,8 @@ try {
       const { discoverGamingSources } = await load('services/gamingSourceDiscovery.js');
       foundGuides = await discoverGamingSources({ game: confirmedGame, prompt: PROMPT,
         mode: 'guide', edition: 'base-game', queryVariants: true,
+        // A name leaves only when the frontend asks for it and a public page shows it.
+        semanticTerms: ['Obsidian Observatory'], publicPages: [{ title: 'Obsidian Observatory', text: 'You find the Obsidian Observatory beyond the crystal bridge.' }],
         provider: { id: 'synthetic-compiled-host', version: 'v1', isConfigured: () => true, async search(input) {
           searchRequests.push({ query: input.query, resultLimit: input.resultLimit });
           return [{ url: confirmedUrl, title: `${confirmedGame} obsidian observatory walkthrough guide`,
@@ -642,7 +646,7 @@ try {
       assert.ok(groundedRequests.every(item => item.selectedEvidenceReceived === true));
     });
     console.log('GAMING_HTTP_RECEIPT ' + JSON.stringify({ schema, compiled: true, sourceIdentity, provider: 'synthetic loopback HTTP; real SDK/adapter/Trinity', checks,
-      acquiredPaths, generated, audited, providerRequests, hybridRevocation,
+      acquiredPaths, generated, audited, refused, providerRequests, hybridRevocation,
       freshProcess: JSON.parse(child.stdout.split('GAMING_HTTP_RECEIPT ').at(-1).split(/\r?\n/u)[0]), states }));
   }
 } finally {
