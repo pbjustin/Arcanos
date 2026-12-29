@@ -172,7 +172,9 @@ holds a bad answer that shows it and a similar good one that does not. Where the
 frozen corpus is silent, the criterion stands there with its reason.
 
 Without a variable, and so in CI, the suite fails every case with a failure, for
-both models. A supported question without an answer is counted and fails nothing.
+both models. These replays give every page room. The cases with long pages run a
+second time with the 5,000 characters of evidence that a deployment without settings
+reads, because the end of a page can be missing then. A supported question without an answer is counted and fails nothing.
 Exceptions are possible for the careless model only. Each needs a reason and
 fails its case as soon as it is no longer needed. `ARCANOS_V7_MODE=observe`
 measures the baseline of another tree without judging it.
