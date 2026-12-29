@@ -69,7 +69,10 @@ const QUESTION_WORDS: ReadonlyArray<readonly [asks: RegExp, shows: RegExp]> = [
   [/\bwhere\b/iu, /\b(?:in|inside|into|at|on|under|below|beneath|above|over|near|by|beside|behind|between|from|through|around|across|along|outside|north|south|east|west|left|right)\b/iu],
   [/\bwhen\b|\bhours\b|\bwhat\s+(?:time|day)\b/iu, /\d|\b(?:when|after|before|until|during|once|while|if|every|daily|always|never|at|morning|noon|evening|night|midnight|dawn|dusk|tide|spring|summer|autumn|winter)\b/iu],
   [/\bwhy\b/iu, /\b(?:because|since|so|due|as|cause\p{L}*|reason|thanks)\b/iu],
-  [/\bhow\s+(?!(?:to|do|does|did|can|could|should|would|must|much|many|long|often|far|is|are|about|come)\b)\p{L}+\s+(?:is|are|was|were|do|does|can|will)\b/iu, new RegExp(NUMBER, 'iu')]];
+  [/\bhow\s+(?!(?:to|do|does|did|can|could|should|would|must|much|many|long|often|far|is|are|about|come)\b)\p{L}+\s+(?:is|are|was|were|do|does|can|will)\b/iu, new RegExp(NUMBER, 'iu')],
+  // "Which materials do I need?" is answered by "The raft is built from reeds and ropes."
+  [/\b(?:ingredient|material|component)s?\b|\bwhat\b[^,;?]*\bto\s+(?:build|make|craft|cook|brew|forge)\b/iu,
+    /\b(?:needs?|requires?|takes?|uses?|costs?|consists?|(?:made|built|crafted|cooked|brewed|forged)\s+(?:of|from|with|out))\b/iu]];
 /** Verbs that say nothing of what is asked: "What goes into the stew?", "What do I need for the raft?" */
 const LIGHT = /^(?:go|goes|going|take|takes|need|needs|use|uses|happen|happens|make|makes|come|comes|work|works|good)$/u;
 /** "Before I make another trip, what goes into the gauge?" does not ask about the trip. */
@@ -201,11 +204,12 @@ function isAboutAnother(part: GamingAskedPart, { text, heading, title, page }: G
 export function gamingPassagesThatAnswer<Passage>(parts: readonly GamingAskedPart[], readings: ReadonlyArray<GamingPartReading | undefined>, chosen: ReadonlyArray<readonly Passage[]>,
   view: (passage: Passage) => GamingPassageView, game: string): Passage[][] {
   /** Whether a sentence speaks of the asked thing, by itself or with "it". "How much is it?" names none. */
-  const speaksOf = ({ names, things, answer }: GamingAskedPart, quote: string, { heading, text }: GamingPassageView) => {
+  const speaksOf = ({ names, things, answer }: GamingAskedPart, quote: string, { heading, title, text }: GamingPassageView) => {
     const all = (names.length ? names.map(words) : things).filter(name => name.length > 0);
     const refers = REFERS_BACK.test(quote);
-    // "The door opens at low tide." below its heading says when. An instruction below a heading can be for anything.
-    return !all.length || all.some(name => holdsAll(words([refers || answer ? heading : '', refers ? text : quote].join(' ')), name));
+    // "The door opens at low tide." below its heading, or on a page of its own, says when. An instruction there can be for anything, and "Captain Orla rests at night." is about her.
+    const place = refers || answer && !gamingBeginsWithName(quote) ? heading || title : '';
+    return !all.length || all.some(name => holdsAll(words(place + ' ' + (refers ? text : quote)), name));
   };
   /** Whether another part got the same quotation. */
   const repeated = (quotation: string, index: number) => readings.some((other, at) => at !== index && other?.quotes.some(quote => plain(quote) === plain(quotation)));
