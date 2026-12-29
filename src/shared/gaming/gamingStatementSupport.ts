@@ -1,0 +1,440 @@
+import { gamingBlockDependsOn, gamingReportsChange, gamingSameWord } from './gamingReadingPassages.js';
+
+/** A sentence of accepted text. `about` holds what its page says it is about, nearest first. */
+export interface GamingPremiseSentence {
+  text: string;
+  about: readonly string[];
+  /** The sentence after it corrects or limits it. */
+  limited?: boolean;
+}
+
+// The next sentence takes something back. "It comes back later." only goes on.
+const TAKES_BACK = /^(?:however|but|yet|though|although|instead|otherwise|unless|until|except|only|not)\b/iu;
+/** Sentences in page order with what they are about: the ones before them, the headings above them, innermost first, and the title. */
+export function gamingPremiseSentences(sentences: readonly string[], above: readonly string[]): GamingPremiseSentence[] {
+  return sentences.map((text, at) => {
+    const next = sentences[at + 1];
+    return { text, about: [...sentences.slice(0, at).reverse(), ...above],
+      ...(next !== undefined && (TAKES_BACK.test(next) || gamingReportsChange(next) && gamingBlockDependsOn(text, next)) ? { limited: true } : {}) };
+  });
+}
+
+/** The thing that a judgement is about, and what it is compared with. The second one can be empty. */
+export type GamingOptions = readonly [choice: string, over: string];
+
+const list = (words: string) => new Set(words.split(' '));
+// Closed classes of English. None of them names a thing or an effect of a game.
+const SKIPPED = list('a an the is are be been being do does has have get gets');
+const NEGATORS = list('not no never without nor neither none nothing');
+const POINTERS = list('it this that these those they he she');
+const PERSONS = list('i you we me my your our us');
+const PREPOSITIONS = list('of to in on at by for from with into as than about over instead rather against under between out up down off away back');
+const JOINTS = list('because since so while whereas and but although though yet then also plus which that who or');
+const MODALS = list('can will would should could');
+const PRAISE = list('better best good right fit fits fitting suit suits suitable safe safer safest simple simpler simplest easy easier easiest useful helpful worth sensible');
+const JUDGEMENT = new Set([...PRAISE, ...list('well fine more most less least enough here too still just first take choose pick use start begin stay go keep play drop leave skip avoid swap prefer '
+  + 'recommend suggest advise treat choice option answer reason judgement advice one both either why how what where')]);
+const WEIGHING = list('matter matters count counts weigh weighs');
+const MORE = list('more higher greater larger bigger longer');
+const LESS = list('less fewer lower smaller shorter');
+/** What a sentence says with one of these holds only sometimes, held once, or is what somebody says. */
+const HEDGES = list('can may might could would should must sometimes often usually probably maybe perhaps seems seem reportedly allegedly claim claims say says said believe believes '
+  + 'rumor rumour was were had used formerly almost nearly');
+const CONDITIONS = list('if when whenever while unless until once only except during after before');
+/** "While the shield is active" says no more than that the shield is used. */
+const IN_USE = list('active on up running use used using activate activated cast casting wear wearing worn equip equipped hold holding inside in you with');
+const QUANTITIES = list('twice double doubles doubled triple triples tripled quarter dozen dozens hundred hundreds thousand thousands');
+const NUMBERS: Readonly<Record<string, string>> = { half: '#50%', two: '#2', three: '#3', four: '#4', five: '#5', six: '#6', seven: '#7', eight: '#8', nine: '#9', ten: '#10', eleven: '#11', twelve: '#12' };
+const isMark = (word: string | undefined) => word !== undefined && /^[.,;:!?()…–—]$/u.test(word);
+const isStop = (word: string | undefined) => word !== ',' && isMark(word);
+const isNumber = (word: string | undefined) => word?.startsWith('#') === true;
+const isOption = (word: string | undefined) => word === '§0' || word === '§1';
+const isWord = (word: string | undefined): word is string => word !== undefined && /^\p{L}/u.test(word);
+
+const parsed = new Map<string, readonly string[]>();
+/** The words, numbers and marks of a text. A number begins with "#", and "half" is 50%. "~" stands behind the owner of a thing: "the fiend ~ health". */
+function parse(text: string): readonly string[] {
+  let words = parsed.get(text);
+  if (words) return words;
+  words = (text.normalize('NFKC').toLowerCase().replace(/[’‘]/gu, "'").replace(/\bcan(?:'t|not)\b/gu, 'can not').replace(/\bwon't\b/gu, 'will not').replace(/n't\b/gu, ' not')
+    .replace(/\b(it|that|this|he|she|what|there|here)'s\b/gu, '$1 is').replace(/(?<=\p{L})'s\b|(?<=\p{L}s)'(?= \p{L})/gu, ' ~ ').replace(/'/gu, ' ')
+    .replace(/(\d),(?=\d{3}\b)/gu, '$1').replace(/\s*(?:%|\bper ?cent\b)/gu, '% ').replace(/(?<=\p{L})-(?=\p{L})/gu, ' ')
+    .match(/\d+(?:\.\d+)?%?|\p{L}+|[.,;:!?()…–—~]/gu) ?? []).map(word => NUMBERS[word] ?? (/^\d/u.test(word) ? '#' + word : word));
+  if (parsed.size > 4_000) parsed.clear();
+  parsed.set(text, words);
+  return words;
+}
+const wordsOf = (text: string) => parse(text).filter(word => word !== '~');
+const stem = (word: string) => { const short = word.length > 4 ? word.replace(/(?:ing|ed|es|s)$/u, '') : word.replace(/(?<=^\p{L}{3})s$/u, ''); return short.length < 3 ? word : short; };
+/** The same word in any of its forms. */
+const same = (left: string | undefined, right: string | undefined) => left === right || isWord(left) && isWord(right) && (stem(left) === stem(right) || gamingSameWord(left, right));
+/** A word that says something: none of the closed classes above. */
+const speaks = (word: string | undefined): word is string => isWord(word) && ![SKIPPED, NEGATORS, POINTERS, PERSONS, PREPOSITIONS, JOINTS, MODALS].some(words => words.has(word));
+const shares = (left: readonly string[], right: readonly string[]) => left.some(word => right.some(other => same(word, other)));
+
+const nameWords = (name: string) => wordsOf(name).filter((word, at) => !isMark(word) && !(at === 0 && ['a', 'an', 'the'].includes(word)));
+const standsAt = (text: readonly string[], at: number, name: readonly string[]) => name.length > 0 && name.every((word, index) => text[at + index] !== undefined && same(text[at + index], word));
+
+/** Whether a text holds a name as it is written, in any form of its words. "The power of blood" does not name "Blood Is Power". */
+export function gamingNamesThing(text: string, name: string): boolean {
+  const [words, wanted] = [wordsOf(text), nameWords(name)];
+  return words.some((_word, at) => standsAt(words, at, wanted));
+}
+
+/** The words of a text with its options as single words, "§0" and "§1". Of "Lance build" and "Mender build", "Lance" alone names the first. */
+function markOptions(text: string, options: GamingOptions): string[] {
+  const names = options.map(nameWords);
+  const [choice, over] = names;
+  const kind = choice.length > 1 && over.length > 1 && same(choice.at(-1), over.at(-1));
+  const forms = names.flatMap((name, index) => [{ name, index }, ...(kind ? [{ name: name.slice(0, -1), index }] : [])]).filter(({ name }) => name.length)
+    .sort((left, right) => right.name.length - left.name.length);
+  const words = wordsOf(text);
+  const marked: string[] = [];
+  for (let at = 0; at < words.length;) {
+    const found = forms.find(({ name }) => standsAt(words, at, name));
+    marked.push(found ? '§' + found.index : words[at]);
+    at += found ? found.name.length : 1;
+  }
+  return marked;
+}
+
+/** Whose things a text speaks of: "your health", "the fiend's health", "the health of the fiend". */
+function possessionsOf(text: string): Array<{ thing: string; owner: string }> {
+  const words = parse(text);
+  return words.flatMap((word, at) => word === '~' && speaks(words[at + 1]) && isWord(words[at - 1]) ? [{ thing: words[at + 1], owner: words[at - 1] }]
+    : (word === 'your' || word === 'my') && speaks(words[at + 1]) && words[at + 2] !== '~' ? [{ thing: words[at + 1], owner: 'you' }]
+      : word === 'of' && speaks(words[at - 1]) && ['the', 'a', 'an', 'your'].includes(words[at + 1]) && speaks(words[at + 2]) ? [{ thing: words[at - 1], owner: words[at + 2] }] : []);
+}
+
+interface Premise {
+  words: readonly string[];
+  /** The option that the sentence is about: the one it names, else the nearest one that stands before or above it. */
+  owner?: string;
+  limited: boolean;
+  /** "The Frost Ward is a defensive module" says what kind of thing it is, and nothing that could decide for or against it. */
+  classifies: boolean;
+  possessions: ReturnType<typeof possessionsOf>;
+}
+function readPremise({ text, about, limited }: GamingPremiseSentence, options: GamingOptions): Premise {
+  let owner: string | undefined;
+  for (const place of [text, ...about]) {
+    const named = [...new Set(markOptions(place, options).filter(isOption))];
+    if (named.length) { owner = named.length === 1 ? named[0] : undefined; break; }
+  }
+  const all = markOptions(text, options).filter((word, at, words) => at > 0 || !['the', 'a', 'an'].includes(word) || !isOption(words[1]));
+  let subject = owner;
+  const words = all.filter((word, at) => !SKIPPED.has(word) && !(word === 'can' && NEGATORS.has(all[at + 1]))).map((word, at, read) => {
+    if (isOption(word)) subject = word;
+    // "It does not break stuns." and ", so it clears groups": the pronoun is the thing that the sentence is about.
+    return subject && ['it', 'this', 'they'].includes(word) && (at === 0 || JOINTS.has(read[at - 1]) || isMark(read[at - 1])) ? subject : word;
+  });
+  return { words, owner, limited: limited === true || all.includes('?'), possessions: possessionsOf(text),
+    classifies: isOption(all[0]) && ['is', 'are'].includes(all[1]) && ['a', 'an', 'the', 'one'].includes(all[2]) && !all.includes('only') };
+}
+
+type Verdict = 'stated' | 'contradicted' | 'open' | 'neutral';
+
+/** Where the words of a clause stand together in a sentence. A denial between them is noted, and "gives you health" holds "gives health". */
+function runAt(sentence: readonly string[], from: number, clause: readonly string[]): { end: number; denied: boolean } | undefined {
+  let at = from;
+  let denied = false;
+  for (const [index, word] of clause.entries()) {
+    while (index > 0 && (NEGATORS.has(sentence[at]) || sentence[at] === 'you' && word !== 'you')) {
+      if (NEGATORS.has(sentence[at])) denied = !denied;
+      at++;
+    }
+    if (sentence[at] === undefined || !same(sentence[at], word)) return;
+    at++;
+  }
+  return { end: at, denied };
+}
+
+/** Who does it. The run has to begin a clause: any other word before it would be its real subject. */
+function subjectAt({ words, owner }: Premise, from: number): { subject?: string; denied: boolean; whole: boolean } {
+  let at = from - 1;
+  let denied = false;
+  for (; at >= 0 && NEGATORS.has(words[at]); at--) denied = !denied;
+  if (at < 0) return { subject: owner, denied, whole: true };
+  if (isOption(words[at])) return { subject: words[at], denied, whole: true };
+  if (!JOINTS.has(words[at]) && !isMark(words[at])) return { denied, whole: false };
+  // "It breaks stuns and gives you swiftness": one subject for both, as long as no other clause stands between them.
+  const before = words.slice(0, at);
+  const named = Math.max(before.lastIndexOf('§0'), before.lastIndexOf('§1'));
+  return named < 0 ? { subject: owner, denied, whole: !before.some(speaks) } : { subject: before[named], denied, whole: !before.slice(named).some(isMark) };
+}
+
+/** Whether a sentence limits what one of its clauses says, in words that the clause does not hold. */
+function limits({ words, limited }: Premise, from: number, end: number, subject: string | undefined): boolean {
+  if (limited) return true;
+  if (words[end] !== undefined && !isMark(words[end]) && !['and', 'but', 'so', 'because', 'instead', 'rather', 'which', 'then'].includes(words[end])) return true;
+  return words.some((word, at) => {
+    if (at >= from && at < end) return false;
+    // "10 stacks of might" is no guess.
+    if (HEDGES.has(word)) return !(word === 'might' && words[at - 1] === 'of') && Math.abs(at - (at < from ? from : end - 1)) <= 3;
+    // "Only the Bulwark blocks it" and "it is the only one that blocks it" both say that it does.
+    if (!CONDITIONS.has(word) || word === 'only' && (isOption(words[at + 1]) || isOption(words[at - 1]))) return false;
+    const rest = words.slice(at + 1);
+    const stop = rest.findIndex(isMark);
+    const condition = stop < 0 ? rest : rest.slice(0, stop);
+    return !(subject && condition.includes(subject) && condition.every(other => other === subject || IN_USE.has(other)));
+  });
+}
+
+/** The amounts in a text with the words they count, or the label of their field. "One" is soft, because it can be a pronoun. */
+function countsOf(words: readonly string[]): Array<{ value: string; near: string[]; soft: boolean }> {
+  return words.flatMap((word, at) => {
+    if (!isNumber(word) && word !== 'one') return [];
+    const next = words.slice(at + 1, at + 6);
+    const stop = next.findIndex(other => isMark(other) || isNumber(other) || JOINTS.has(other));
+    const after = (stop < 0 ? next : next.slice(0, stop)).filter(speaks).slice(0, 2);
+    const field = words.slice(Math.max(words.lastIndexOf(';', at), words.lastIndexOf('.', at)) + 1, at);
+    const label = field.includes(':') ? field.slice(0, field.lastIndexOf(':')).filter(speaks) : [];
+    const before = after.length || label.length ? [] : words.slice(Math.max(0, at - 6), at).filter(speaks).slice(-3);
+    return [{ value: word === 'one' ? '#1' : word, near: [...after, ...label, ...before], soft: word === 'one' }];
+  });
+}
+
+/** What a sentence denies, and of what. */
+function denialsOf(premise: Premise): Array<{ subject?: string; words: string[] }> {
+  return premise.words.flatMap((word, at) => {
+    if (!NEGATORS.has(word)) return [];
+    const rest = premise.words.slice(at + 1);
+    const stop = rest.findIndex(other => isMark(other) || JOINTS.has(other));
+    const words = (stop < 0 ? rest : rest.slice(0, stop)).filter(other => !NEGATORS.has(other));
+    return words.some(speaks) ? [{ subject: subjectAt(premise, at).subject, words }] : [];
+  });
+}
+
+/** Whether one clause of a sentence holds these words in their order and denies none of them. */
+function holdsInOrder(sentence: readonly string[], claims: readonly string[]): boolean {
+  let found = 0;
+  for (const word of sentence) {
+    if (found === claims.length || isMark(word) || NEGATORS.has(word)) break;
+    if (same(word, claims[found])) found++; else if (!found) return false;
+  }
+  return found === claims.length;
+}
+
+interface Reading { premises: readonly Premise[]; accepted: readonly Premise[]; player: readonly string[] }
+
+/** A clause that only weighs or values the options. It states nothing about the game. */
+const isJudgement = (clause: readonly string[]) => clause.every(word => !isNumber(word) && (!speaks(word) || JUDGEMENT.has(word)));
+
+/** "Armor matters more for you than the dash": a judgement on two things that the premises or the player speak of. */
+function isWeighing(clause: readonly string[], { premises, player }: Reading): boolean {
+  const verb = clause.findIndex(word => WEIGHING.has(word));
+  const known = (side: readonly string[]) => {
+    const thing = side.filter(word => speaks(word) && !JUDGEMENT.has(word));
+    return !side.some(word => isNumber(word) || NEGATORS.has(word)) && (!thing.length
+      || [...premises.map(({ words }) => words), player].some(words => words.some((_word, at) => runAt(words, at, thing))));
+  };
+  return verb >= 0 && known(clause.slice(0, verb)) && known(clause.slice(verb + 1));
+}
+
+/** "The Bulwark has more armor", where the premises give one amount of it for each option. */
+function compareAmounts(clause: readonly string[], subject: string, { premises }: Reading): Verdict {
+  const at = clause.findIndex(word => MORE.has(word) || LESS.has(word));
+  const measure = clause.slice(at + 1).filter(word => speaks(word) && !JUDGEMENT.has(word));
+  if (at < 0 || !measure.length || clause.slice(0, at).some(word => speaks(word) || NEGATORS.has(word))) return 'open';
+  const amount = (option: string) => {
+    const values = [...new Set(premises.filter(({ owner }) => owner === option).flatMap(({ words }) => countsOf(words))
+      .filter(({ near }) => measure.every(word => near.some(other => same(word, other)))).map(({ value }) => value))];
+    return values.length === 1 && !values[0].endsWith('%') ? Number(values[0].slice(1)) : NaN;
+  };
+  const difference = amount(subject) - amount(subject === '§0' ? '§1' : '§0');
+  return Number.isNaN(difference) ? 'open' : difference !== 0 && difference > 0 === MORE.has(clause[at]) ? 'stated' : 'contradicted';
+}
+
+/**
+ * Whether a clause gives the verb of a sentence another object: "heals the
+ * fiend" where the page says "sacrifices the fiend's health to heal you", or
+ * "puts bleeding on enemies" where it says "on you".
+ */
+function changesObject(claims: readonly string[], subject: string, accepted: readonly Premise[]): boolean {
+  const isRole = (word: string | undefined) => word !== undefined && (PERSONS.has(word) || speaks(word));
+  return speaks(claims[0]) && accepted.some(premise => (premise.owner === subject || premise.words.includes(subject)) && premise.words.some((_word, from) => {
+    let shared = 0;
+    while (shared < claims.length && runAt(premise.words, from, claims.slice(0, shared + 1))) shared++;
+    if (!shared || shared === claims.length) return false;
+    let at = runAt(premise.words, from, claims.slice(0, shared))!.end;
+    // "Sacrifices 50% of your health" is about the health.
+    while (isNumber(premise.words[at]) || premise.words[at] === 'of') at++;
+    const there = premise.words[at];
+    const here = claims[shared] === 'your' ? claims[shared + 1] : claims[shared];
+    // "One hit" beside "one heavy hit" and the passive "skills are locked" beside "locks skills" name the same object.
+    if (!isRole(there) || !isRole(here) || premise.words.slice(at, at + 3).some(word => same(word, here)) || same(premise.words[from - 1], here)) return false;
+    return PERSONS.has(there) || PERSONS.has(claims[shared]) || shared === 1 && premise.words.some(word => same(word, here));
+  }));
+}
+
+/** Whether the premises state one clause. If it speaks of an option, that one stands first. */
+function readClause(clause: readonly string[], reading: Reading): Verdict {
+  const { premises, accepted, player } = reading;
+  const subject = isOption(clause[0]) ? clause[0] : undefined;
+  const rest = clause.slice(subject ? 1 : 0);
+  const denied = rest.filter(word => NEGATORS.has(word)).length % 2 === 1;
+  const claims = rest.filter(word => !NEGATORS.has(word) && !SKIPPED.has(word) && !(MODALS.has(word) && word !== 'can'));
+  if (!claims.length) return 'neutral';
+  // The player's own words, said back: "you panic a lot".
+  const own = claims.map(word => ({ you: 'i', your: 'my' })[word] ?? word);
+  if (!subject && !denied && own.some(speaks) && player.some((_word, at) => runAt(player, at, own))) return 'neutral';
+  // "The Bulwark has 140 armor" beside the field "Armor: 140".
+  const things = claims.filter(word => !PREPOSITIONS.has(word));
+  if (subject && !denied && things.some(isNumber) && premises.some(({ words, owner }) => owner === subject && words.includes(':')
+    && words.join(' ').split(' ; ').some(field => things.every(word => field.split(' ').some(other => same(word, other)))))) return 'stated';
+  const variants = [claims, ...(claims.includes('can') ? [claims.filter(word => word !== 'can')] : [])];
+  const find = (among: readonly Premise[]) => among.flatMap(premise => variants.flatMap(words => premise.words.flatMap((_word, from) => {
+    const run = runAt(premise.words, from, words);
+    const place = run && subjectAt(premise, from);
+    return place?.whole ? [{ premise, from, end: run!.end, subject: place.subject, denied: place.denied !== run!.denied }] : [];
+  })));
+  const ofSubject = (run: { subject?: string }) => !subject || run.subject === subject;
+  const everywhere = find(accepted);
+  // What denies the general denies the special: "does not block hits" leaves no two hits, and "needs the iron key" leaves no "needs no key".
+  const deniesMore = (among: readonly Premise[]) => subject !== undefined && among.some(premise => !premise.limited && !premise.words.some(word => CONDITIONS.has(word))
+    && denialsOf(premise).some(item => item.subject === subject && claims.some((_word, from) => holdsInOrder(claims.slice(from), item.words))));
+  const refuted = everywhere.some(run => ofSubject(run) && run.denied !== denied) || (denied ? claims.some(speaks) && accepted.some(premise => premise.words.some((_word, from) => {
+    const place = subjectAt(premise, from);
+    return place.whole && !place.denied && ofSubject(place) && holdsInOrder(premise.words.slice(from), claims);
+  })) : deniesMore(accepted));
+  if (find(premises).some(run => ofSubject(run) && run.denied === denied && !limits(run.premise, run.from, run.end, run.subject)) || denied && deniesMore(premises)) return refuted ? 'open' : 'stated';
+  // The page denies it, or says it of the other option.
+  if (refuted || subject && everywhere.some(run => isOption(run.subject) && run.subject !== subject && run.denied === denied)) return 'contradicted';
+  if (!subject) return 'open';
+  const compared = compareAmounts(rest, subject, reading);
+  return compared !== 'open' ? compared : changesObject(claims, subject, accepted) ? 'contradicted' : 'open';
+}
+
+export interface GamingReasonInput {
+  options: GamingOptions;
+  stance: 'for' | 'against';
+  /** The player's own words that the judgement rests on. */
+  player: string;
+  /** Everything in which a name can stand: the premises with their headings, the player's request and the game. */
+  known: string;
+}
+
+/**
+ * What accepted sentences say about a reason in a model's words.
+ *
+ * - `stated`: every clause stands in one premise sentence, with its subject, its
+ *   numbers, its denial and its conditions, or it only weighs and values.
+ * - `contradicted`: a number, a name, a denial, an object or an owner is another
+ *   one than the pages give.
+ * - `open`: neither. No comparison of words can prove a free paraphrase.
+ *
+ * `usesFact` says whether the reason touches a premise at all, beyond the names
+ * of its options and the kind of thing they are.
+ */
+export function checkGamingReason(reason: string, { options, stance, player, known }: GamingReasonInput, premises: readonly GamingPremiseSentence[],
+  accepted: readonly GamingPremiseSentence[] = premises): { verdict: 'stated' | 'contradicted' | 'open'; usesFact: boolean } {
+  const reading: Reading = { premises: premises.map(item => readPremise(item, options)), accepted: accepted.map(item => readPremise(item, options)),
+    player: wordsOf(player).filter(word => !SKIPPED.has(word) && word !== 'am') };
+  const marked = markOptions(reason, options);
+  const facts = reading.premises.filter(({ classifies }) => !classifies).flatMap(({ words }) => words.filter(speaks));
+  const usesFact = marked.some(word => speaks(word) && !['better', 'best', 'good', 'player', 'players', 'one'].includes(word) && facts.some(fact => same(word, fact)));
+  const wrong = { verdict: 'contradicted' as const, usesFact };
+  // A name in the middle of a sentence that nobody wrote, or an amount in words.
+  const written = wordsOf([known, ...options].join(' '));
+  if ([...reason.matchAll(/(?<=[\p{L}\p{N},;'’”")] )\p{Lu}[\p{L}\p{N}'’-]+/gu)].some(([name]) => wordsOf(name).some(word => speaks(word) && !written.some(other => same(word, other))))
+    || marked.some(word => QUANTITIES.has(word) && !facts.some(fact => same(word, fact)))) return wrong;
+  // "Your health" where the page speaks of the health of another one.
+  if (possessionsOf(reason).some(({ thing, owner }) => {
+    const others = reading.accepted.filter(({ words }) => marked.some(word => speaks(word) && !same(word, thing) && words.some(other => same(word, other))))
+      .flatMap(({ possessions }) => possessions).filter(item => same(item.thing, thing));
+    return others.length > 0 && others.every(item => !same(item.owner, owner));
+  })) return wrong;
+
+  // A part begins at every full mark, and at a comma or a joining word before a new subject.
+  const begins = (at: number) => isOption(marked[at]) || [POINTERS, PERSONS].some(words => words.has(marked[at])) || ['a', 'an', 'the'].includes(marked[at]);
+  const cuts = [0, ...marked.flatMap((word, at) => isStop(word) || at > 0 && (word === ',' || JOINTS.has(word)) && (begins(at + 1) || JOINTS.has(marked[at + 1]) && begins(at + 2)) ? [at] : []), marked.length];
+  const partOf = (from: number, end: number) => {
+    const words = marked.slice(from, end);
+    while (words.length && (isMark(words[0]) || JOINTS.has(words[0]) && !(POINTERS.has(words[0]) && words.length > 1 && !isOption(words[1]) && !POINTERS.has(words[1]) && !PERSONS.has(words[1])))) words.shift();
+    while (isMark(words.at(-1))) words.pop();
+    while (['a', 'an', 'the'].includes(words[0])) words.shift();
+    // "It" is the option that was named last.
+    return POINTERS.has(words[0]) ? [marked.slice(0, from + 1).filter(isOption).at(-1) ?? '§0', ...words.slice(1)] : words;
+  };
+  const compares = marked.includes('§0') && marked.includes('§1');
+  let said: string[] = [];
+  const read = (from: number, end: number): Verdict => {
+    const part = partOf(from, end);
+    if (!part.length) return 'neutral';
+    const option = isOption(part[0]);
+    // "..., and the Drifter does not" denies what was said before.
+    if (option && said.length && part.some(word => NEGATORS.has(word)) && part.slice(1).every(word => [SKIPPED, NEGATORS, MODALS].some(words => words.has(word)))) return readClause([part[0], 'not', ...said], reading);
+    if (isJudgement(part)) {
+      // Praise of the option that the judgement speaks against would turn it round. Where both are named, "it" can be either.
+      const praises = option && (!compares || isOption(marked[from]) || isOption(marked[from + 1]) || isOption(marked[from + 2])) && !part.includes('than') && part.filter(isOption).length === 1 && part.some(word => PRAISE.has(word));
+      return praises && (part.some(word => NEGATORS.has(word)) === (part[0] === '§0')) === (stance === 'for') ? 'contradicted' : 'neutral';
+    }
+    if (isWeighing(part, reading)) return 'neutral';
+    if (option) said = part.slice(1).filter(word => !NEGATORS.has(word) && !SKIPPED.has(word));
+    return readClause(part, reading);
+  };
+  // Read as much as possible as one clause, because a condition belongs to what it limits.
+  const reached: Array<'stated' | 'neutral' | undefined> = ['neutral'];
+  for (let end = 1; end < cuts.length; end++) for (let from = end - 1; from >= 0 && !marked.slice(cuts[from] + 1, cuts[end]).some(isStop); from--) {
+    const verdict = reached[from] && read(cuts[from], cuts[end]);
+    if ((verdict === 'stated' || verdict === 'neutral') && reached[end] !== 'stated') reached[end] = verdict === 'stated' ? verdict : reached[from];
+  }
+  const whole = reached[cuts.length - 1];
+  const parts = cuts.slice(1).map((end, at) => [cuts[at], end] as const);
+  // Every amount needs a sentence that counts the same thing for the same option.
+  if (parts.some(([from, end]) => {
+    const part = partOf(from, end);
+    return countsOf(part).some(({ value, near, soft }) => {
+      if (reading.player.includes(value)) return false;
+      const counts = reading.accepted.flatMap(({ words, owner }) => countsOf(words).filter(count => !near.length || shares(count.near, near)).map(count => ({ value: count.value, owner })));
+      const right = counts.filter(count => count.value === value);
+      return !(soft && !counts.length) && (!right.length || isOption(part[0]) && right.every(({ owner }) => isOption(owner) && owner !== part[0]));
+    });
+  })) return wrong;
+  // Where a part cannot be proven, the others can still show an error.
+  if (!whole) return parts.some(([from, end]) => read(from, end) === 'contradicted') ? wrong : { verdict: 'open', usesFact };
+  return { verdict: 'stated', usesFact: usesFact || whole === 'stated' };
+}
+
+/** Two premises that say opposite things about two options: one breaks stuns, and the other does not. */
+function oppositePremises(premises: readonly Premise[]): Premise[] {
+  const read = premises.filter(({ owner, limited, classifies }) => isOption(owner) && !limited && !classifies);
+  for (const denial of read) for (const { words: denied } of denialsOf(denial)) {
+    const other = read.find(premise => premise.owner !== denial.owner && premise.words.some((_word, from) => holdsInOrder(premise.words.slice(from), denied) && !subjectAt(premise, from).denied));
+    if (other) return [other, denial];
+  }
+  return [];
+}
+
+/**
+ * Whether premises bear on a choice although the reason names none of their
+ * facts: one of them speaks of what the player asks for, or they say opposite
+ * things about the two options. What a premise denies does not speak for a choice.
+ */
+export function gamingPremisesBearOn(player: string, stance: 'for' | 'against', options: GamingOptions, premises: readonly GamingPremiseSentence[]): boolean {
+  const wanted = markOptions(player, options).filter(word => speaks(word) && !JUDGEMENT.has(word));
+  const read = premises.map(item => readPremise(item, options));
+  return oppositePremises(read).length > 0 || read.some(({ words, owner, classifies }) => !classifies && isOption(owner)
+    && !(stance === 'for' && owner === '§0' && words.some(word => NEGATORS.has(word))) && shares(words.filter(speaks), wanted));
+}
+
+/**
+ * The words of the premises that a judgement turns on, one sentence for each
+ * option: what they say opposite things about, else what shares most words with
+ * the reason and with what the player asks for. Of a table row, only its fields.
+ */
+export function gamingDecidingWords(said: string, options: GamingOptions, premises: readonly GamingPremiseSentence[]): Array<{ option: string; text: string }> {
+  const wanted = markOptions(said, options).filter(word => speaks(word) && !['better', 'best', 'good', 'player', 'players'].includes(word));
+  const read = premises.map(item => ({ item, premise: readPremise(item, options) }));
+  const opposite = oppositePremises(read.map(({ premise }) => premise));
+  const score = (words: readonly string[]) => wanted.filter((word, at) => wanted.indexOf(word) === at && words.some(other => speaks(other) && same(word, other))).length;
+  return options.flatMap((option, index) => {
+    const own = option ? read.filter(({ premise }) => premise.owner === '§' + index && !premise.classifies) : [];
+    const [best] = opposite.length ? own.filter(({ premise }) => opposite.includes(premise)) : own.filter(({ premise }) => score(premise.words) > 0)
+      // Of two that share as much, the shorter one says it more directly.
+      .sort((left, right) => score(right.premise.words) - score(left.premise.words) || left.premise.words.length - right.premise.words.length);
+    if (!best) return [];
+    const fields = /^[^:;]+: [^;]+;/u.test(best.item.text) ? best.item.text.split(/;\s*/u).filter(field => score(wordsOf(field)) > 0) : [];
+    return [{ option, text: (fields.length ? fields.join('; ') : best.item.text).replace(/[.\s]+$/u, '') }];
+  });
+}
