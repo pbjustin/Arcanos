@@ -100,10 +100,12 @@ export function splitGamingPlanRequest(request: string): { question: string; pla
   while (end > 1 && asks(blocks[end - 1])) end--;
   const last = /^([\s\S]*[.!\n])\s*([^.!?\n]+\?)\s*$/u.exec(blocks[end - 1]);
   const plan = [...blocks.slice(0, end - 1), last ? last[1] : blocks[end - 1]].join('\n\n').trim();
-  const question = [before, last?.[2], ...blocks.slice(end)].map(part => part?.trim()).filter(Boolean).join('\n\n');
-  if (!question || plan.includes('?') || !gamingQuestionParts(question).some(part => REVIEW.test(part)) || !readGamingProposal(plan).items.length) return;
+  const asked = [before, last?.[2], ...blocks.slice(end)].flatMap(part => part?.trim() || []);
+  // Without a word for a plan, a question that asks for nothing but a review has to show that there is one. "Two things: my bow broke. Is it good to buy arrows?" is no plan.
+  const wanted = named ? REVIEW : ONLY_REVIEW;
+  if (!asked.length || plan.includes('?') || !asked.some(text => gamingQuestionParts(text).some(part => wanted.test(part))) || !readGamingProposal(plan).items.length) return;
   // A block without an introduction has to look like a plan: more than one statement or line.
-  return introduced || readGamingProposal(plan).items.length > 1 ? { question, plan } : undefined;
+  return introduced || readGamingProposal(plan).items.length > 1 ? { question: asked.join('\n\n'), plan } : undefined;
 }
 
 export type GamingProposalVerdict = 'same' | 'different' | 'both' | 'related' | 'unchecked';

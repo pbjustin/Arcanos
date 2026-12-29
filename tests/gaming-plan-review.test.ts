@@ -22,6 +22,7 @@ describe('a request for a review and the plan in it', () => {
     ['a draft of the frontend', 'What is wrong with this answer?\n\nProposed answer:\nTake the Iron Hammer. It breaks walls.', 'What is wrong with this answer?', 'Take the Iron Hammer. It breaks walls.'],
     ['what somebody else said, on one line', 'ChatGPT suggested this for the marsh: Take the Iron Hammer. It breaks walls. Is that right?', 'ChatGPT suggested this for the marsh.\n\nIs that right?', 'Take the Iron Hammer. It breaks walls.'],
     ['what somebody else said, as a list', 'ChatGPT gave me this for the marsh:\n- Take the Iron Hammer.\n- It breaks walls.\nIs it correct?', 'ChatGPT gave me this for the marsh.\n\nIs it correct?', '- Take the Iron Hammer.\n- It breaks walls.'],
+    ['a plan with a question of its own about it', "Here's the strategy: burn the nets, then ring the bell. Will this work against the Salt Queen?", 'Will this work against the Salt Queen?', 'burn the nets, then ring the bell.'],
     ['a list right behind the question', 'Can you check my plan and tell me what is wrong?\n- Iron Hammer first.\n- Tower Ward second.', 'Can you check my plan and tell me what is wrong?', '- Iron Hammer first.\n- Tower Ward second.']
   ])('are divided: %s', (_name, request, question, plan) => {
     expect(splitGamingPlanRequest(request)).toEqual({ question, plan });
@@ -37,6 +38,9 @@ describe('a request for a review and the plan in it', () => {
     ['nothing before the plan', 'The plan so far:\n' + steps],
     ['a list of the game', 'Which route is best?\n\nThe north gate opens at noon. The mill is closed.'],
     ['another colon', 'One thing: how do I open the mill?'],
+    ['what the player is and wants', 'New player here: I always play alone and I die a lot. Is it good to pick the Warden, or should I pick the Drifter?'],
+    ['a find and what it is for', 'Quick one: I found the Moth Key in the attic. Does it work on the cellar door?'],
+    ['a question before a list', 'Does it work in co-op?\n- We are three players.\n- One of us plays on PC.'],
     ['an ordinary question', 'What does the Tower Ward do?']
   ])('stay one question where the form leaves a doubt: %s', (_name, request) => {
     expect(splitGamingPlanRequest(request)).toBeUndefined();
