@@ -383,15 +383,6 @@ describe('a page', () => {
     expect(outranks(official('2026-08-02'), official('2024-03-02'))).toBe(false);
     expect(outranks({ publishedAt: '2026-08-02' }, { publishedAt: '2024-03-02' })).toBe(false);
   });
-
-  it('names the case that it is about where the other page is about another one', () => {
-    const name = (left: Page[0], right: Page[0]) => { const { standing, at } = judge(flask, [[left, ['The Tide Flask restores 40 health.']], [right, ['The Tide Flask restores 20 health.']]]); return standing.caseName(at('1.0'), at('2.0')); };
-    expect(name({ freshnessMetadata: { platforms: ['PC'] } }, { freshnessMetadata: { platforms: ['PlayStation 5'] } })).toBe('PC');
-    expect(name({ edition: 'Java' }, { edition: 'Bedrock' })).toBe('Java edition');
-    expect(name({ freshnessMetadata: { patch: '1.2' } }, { freshnessMetadata: { patch: '1.4' } })).toBe('version 1.2');
-    expect(name({ freshnessMetadata: { platforms: ['PC'] } }, { freshnessMetadata: { platforms: ['PC'] } })).toBeUndefined();
-    expect(name({ freshnessMetadata: { platforms: ['PC'] } }, {})).toBeUndefined();
-  });
 });
 
 describe('a passage as a reason for advice', () => {

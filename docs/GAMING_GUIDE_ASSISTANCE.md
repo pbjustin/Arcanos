@@ -498,7 +498,7 @@ a question for a live evaluation.
 | The accepted passages say different things about this. ARCANOS did not decide which of them applies. | See below. Both sides are printed, with the dates of their pages where both have one. The part stays open | yes |
 | The accepted passages may contradict each other on this. ARCANOS could not confirm it and did not decide which of them applies. | One page rules out what the other names, or only the reply reports a disagreement | yes |
 | Further accepted passages that can contradict this: ... | There are more than six. Six are printed | yes |
-| Another accepted passage gives a different number: ... | Another page gives a different amount of what the question asks for, in other words. It can belong to another seller, level or case. Where the pages are about two platforms, editions or releases, the notice names the other one. At most three are shown | no |
+| Another accepted passage gives a different number: ... | Another page gives a different amount of what the question asks for, in other words. It can belong to another seller, level or case. At most three are shown | no |
 | The same page also says: ... | Another section of the page denies in other words what the quoted one says | no |
 | ARCANOS could not confirm that these passages hold every step. | A walkthrough or the completion of an objective was asked for | yes |
 | Quoted passages describe the game as it was when their pages were written. | A quoted passage speaks of the latest patch, the live servers or "right now", or the question asks how it is today | no |

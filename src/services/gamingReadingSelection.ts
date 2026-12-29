@@ -19,7 +19,7 @@ import { isGamingPassagePrintable, isGamingSourcePartiallyExtracted, withoutGami
 import { gamingSelectionRejection } from './gamingEvidenceSelection.js';
 import { asksOnlyForGamingReview, GAMING_DRAFT_VIEWS, GAMING_REVIEW_INSTRUCTIONS, printGamingProposalReview, reviewGamingProposal, type GamingDraftView, type GamingProposal } from './gamingProposalReview.js';
 import { asksForGamingChoice, explicitGamingContext, findGamingPlayerWords, gamingAdviceSchema, GAMING_ADVICE_INSTRUCTIONS, gamingQuotationListSchema, GAMING_REVIEW_PART, isGamingQuotationList, judgeGamingAdvice, printGamingRecommendation, readGamingAdvice,
-  refusedGamingAdvice, type GamingAdvice, type GamingGround, type GamingPremise } from './gamingRecommendation.js';
+  refusedGamingAdvice, type GamingAdvice, type GamingGround, type GamingPremise, type GamingRecommendation } from './gamingRecommendation.js';
 
 const MAX_ANSWER_CHARS = 12_000;
 const MAX_CATALOG_CHARS = 20_000;
@@ -462,6 +462,128 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
     return lines;
   };
 
+  // ---------------------------------------------------------------- what a passage is about
+
+  const find = (id: string) => passages.find(item => item.id === id)!;
+  // A passage about another item than the asked one is no answer when the
+  // accepted pages say the same about the asked item.
+  const stray = (item: Passage) => within(item).some(left => sentences.some(right => gamingStatementIsSibling(left, right, subject)))
+    && !within(item).some(right => sentences.some(left => gamingStatementIsSibling(left, right, subject)));
+  // What a passage is about: its own words and the headings above it. The title counts for the whole page.
+  const headings = (item: Passage) => item.page.blocks[item.start].path.filter(([, level]) => level > 1).map(([title]) => title);
+  const about = (item: Passage) => [printGamingPassage(item.page.blocks, item), ...headings(item)].join(' ');
+  const titleOf = (item: Passage) => [knowledge.sources[item.page.source - 1].title, ...item.page.blocks[item.start].path
+    .filter(([, level]) => level === 1).map(([title]) => title)].join(' ');
+  const holds = (text: string, word: string) => gamingSourceTopicTerms(text).some(other => gamingSameWord(word, other));
+  const names = (text: string, name: string) => gamingSourceTopicTerms(name).every(word => holds(text, word));
+  // A left-out passage under "Taxi missions", as asked, is closer than the chosen ones under "Vigilante missions".
+  const closer = (items: readonly Passage[], part: string) => readable.some(item => !items.includes(item) && headings(item).some(title => names(part, title)
+    && !gamingSourceTopicTerms(title).every(word => items.some(other => holds(about(other) + ' ' + titleOf(other), word)))
+    && items.every(other => headings(other).some(own => gamingSourceTopicTerms(own).some(word => holds(title, word)) && !names(part, own)))));
+  const view = (item: Passage, text = printGamingPassage(item.page.blocks, item)) => ({ text, heading: headings(item).join('. '), title: titleOf(item), page: pageText(item.page) });
+
+  // ---------------------------------------------------------------- what a judgement can rest on
+
+  const isHidden = ({ item, at }: { item: Passage; at: Sentence }) => hidden.some(entry => entry.item === item && entry.places.some(place => place.block === at.index && place.text === at.text));
+  /**
+   * The sentences that a reply calls reveals. Only the model can say that one with a word of the question gives the story away.
+   * It never takes out what governs the answer, or what was quoted as the answer.
+   */
+  const readReveals = (reveals: Reply['reveals'], readings: ReadonlyArray<{ quotes: readonly string[] }>): StoryEntry[] => {
+    const isAnswer = (text: string) => readings.some(({ quotes }) => quotes.some(quote => gamingHoldsQuotation({ text, heading: '', title: '', page: '' }, quote)));
+    return reveals.flatMap(({ evidenceId, sentence: told }) => within(find(evidenceId)).flatMap(at => {
+      const whole = gamingReadingSentences(told).some(piece => gamingStatementsEqual(piece, at.text));
+      const left = whole ? undefined : gamingSentenceWithout(at.text, told.trim());
+      const text = whole ? at.text : told;
+      return (whole || left) && !gamingGoverns(text) && !isAnswer(text) ? [{ item: find(evidenceId), places: [placeOf(at, left).place] }] : [];
+    }));
+  };
+  let replaced: ReadonlyMap<Sentence, Sentence> | undefined;
+  /** The statements that a report of a change on another passage has replaced. */
+  const replacedBy = () => replaced ??= new Map(sentences.flatMap(at => { const change = standing.replacement(at); return change && isExplainedElsewhere(at, change) ? [[at, change.by] as const] : []; }));
+  /** Those that a judgement or a review can meet. The answer itself sets back what it replaces. */
+  const setAside = (reply: Reply): ReadonlyMap<Sentence, Sentence> => reply.advice.length || draft.length ? replacedBy() : new Map();
+  // A judgement cannot rest on a sentence that the answer hides, that a report of a change has replaced, or that only tells how it was.
+  const premise = (item: Passage): GamingPremise<Passage> => ({ passage: item, sentences: within(item).map(({ text }) => text),
+    above: [...headings(item).reverse(), pageTitle(item.page), ...item.page.blocks[item.start].path.filter(([, level]) => level === 1).map(([title]) => title)].filter(Boolean),
+    lost: place => { const at = within(item)[place]; return replacedBy().has(at) || standing.past(at) ? 'superseded' : isHidden({ item, at }) ? 'hidden' : undefined; } });
+  const statementsOf = ({ passage, from, to }: GamingGround<Passage>) => within(passage).slice(from, to + 1);
+  /** The statements of other pages that say the opposite of a ground about the things that a judgement is about. */
+  const disputes = (ground: GamingGround<Passage>, { choice, over }: Pick<GamingAdvice, 'choice' | 'over'>) => {
+    const about = gamingQuestionSubject(': ' + [choice, over].filter(Boolean).join(', '));
+    return sentences.filter(right => right.source !== ground.passage.page.source && !replacedBy().has(right) && statementsOf(ground).some(left => gamingStatementsDisagree(left, right, about) === 'opposite'));
+  };
+  const judge = (reply: Reply) => judgeGamingAdvice(reply.advice, { premise: id => premise(find(id)), accepted: reply.advice.length ? readable.map(premise) : [], quotable,
+    standing: (ground, choice, over): GamingPassageStanding => {
+      const state = standing.passage(statementsOf(ground));
+      return state !== 'superseded' && (reply.disagreeing.includes(ground.passage.id) || disputes(ground, { choice, over }).length) ? 'contested' : state;
+    },
+    playerSaid: quote => ['denied', 'unknown'].includes(gamingPlayerStanding(input, quote)) ? undefined : findGamingPlayerWords(quote, input.prompt, explicitGamingContext(input)),
+    unstated: new Set(reply.parts.flatMap((part, index) => part.answered === 'not_stated' ? [adviceParts[index]] : [])),
+    named: part => gamingNamesSideBySide(parts[adviceParts.indexOf(part)] ?? '', input.game), request: [input.prompt, input.game ?? ''].join(' ') });
+
+  // ---------------------------------------------------------------- what pages say against each other
+
+  /** What stands against a quoted answer, and whether the words of the pages show it. */
+  interface Division {
+    /** The sources that take part in a disagreement. */
+    sides: Set<number>;
+    contested: Set<Sentence>;
+    /** The passages that the reply calls disagreeing, without those that a report of a change explains. */
+    reported: readonly Passage[];
+    /** Passages to print beside the answer. Those that are certain say the opposite in the same words. */
+    against: Set<Passage>;
+    certain: Set<Passage>;
+    /** Passages with another amount, which can belong to another case. Each has its own lead. */
+    others: Map<Passage, string>;
+  }
+  /** Nothing where a page says the opposite and its passage cannot be printed. */
+  const divide = (reply: Reply, { earlier, pairs }: ReturnType<typeof compare>, used: readonly Passage[], advice: readonly GamingRecommendation<Passage>[], quoted: (at: Sentence) => boolean): Division | undefined => {
+    const division: Division = { sides: new Set(), contested: new Set(), reported: [], against: new Set(), certain: new Set(), others: new Map() };
+    const { sides, contested, against, certain, others } = division;
+    const add = (right: Sentence, isCertain: boolean) => { const passage = quoted(right) ? undefined : pieceAt(right); if (passage) against.add(passage); if (passage && isCertain) certain.add(passage); return passage; };
+    for (const { left, right, relation } of pairs) {
+      if (earlier.has(left) || earlier.has(right)) continue;
+      // Another amount in other words can belong to another seller or another case, and one page can limit elsewhere what it says here. Both are shown without a judgement.
+      if (relation === 'other_case' || relation === 'other_amount' || relation === 'limits') {
+        const [passage, day] = [quoted(right) ? undefined : pieceAt(right), dayOf(right)];
+        if (passage && !others.has(passage)) others.set(passage, relation === 'limits' ? 'The same page also says' : 'Another accepted passage gives a different number' + (day ? '. It is dated ' + day : ''));
+        continue;
+      }
+      const isOpposite = relation === 'opposite';
+      if (!add(right, isOpposite) && !quoted(right) && isOpposite) return;
+      sides.add(left.source).add(right.source);
+      if (isOpposite) contested.add(left).add(right);
+    }
+    // What a recommendation rests on can be disputed although the question names nothing.
+    for (const item of advice.filter(({ contested: isContested }) => isContested)) for (const ground of item.deciding) for (const right of disputes(ground, item)) {
+      sides.add(ground.passage.page.source).add(right.source);
+      contested.add(right);
+      add(right, true);
+    }
+    // The model can also see a disagreement that no comparison of words shows, or one that is none. What a report of a change explains is no disagreement,
+    // and neither is a passage that stands alone.
+    const explained = new Set([...[...earlier].map(([at, { by }]) => [at, by]), ...setAside(reply)].flatMap(pair => pair.map(passageAt)));
+    const differing = reply.disagreeing.map(find).filter(passage => !explained.has(passage));
+    division.reported = new Set([...differing, ...used]).size > 1 ? differing : [];
+    for (const passage of division.reported) {
+      sides.add(passage.page.source);
+      if (!within(passage).slice(0, 1).every(quoted)) against.add(passage);
+    }
+    return division;
+  };
+  /** Both sides with their dates, and the server's own sentence that it did not decide, with what stays `open` by that. */
+  const printDivision = ({ sides, contested, against, certain }: Division, isFirst: boolean, open: string): { lines: string[]; notice: string } => {
+    const lines = [...against].sort((left, right) => Number(certain.has(right)) - Number(certain.has(left))).slice(0, MAX_AGAINST).map((passage, at) =>
+      (isFirst && !at ? '' : certain.has(passage) ? (sides.size > 1 ? 'Another accepted passage' : 'The same page') + ' states something different: ' : 'Another accepted passage may contradict this: ')
+        + print(passage.page, [passage]).map(range => range.text).join(' '));
+    if (against.size > MAX_AGAINST) lines.push('Further accepted passages that can contradict this: ' + (against.size - MAX_AGAINST) + '.');
+    const dates = [...sides].sort().flatMap(source => { const day = standing.day(source); return day ? ['source ' + source + ' is dated ' + day] : []; });
+    const notice = (contested.size ? 'The accepted passages say different things about this. ARCANOS did not decide which of them applies.'
+      : 'The accepted passages may contradict each other on this. ARCANOS could not confirm it and did not decide which of them applies.') + open;
+    return { lines: [...lines, (sides.size > 1 && dates.length === sides.size ? 'By their own dates, ' + dates.join(' and ') + '. ' : '') + notice], notice };
+  };
+
   return {
     matchesEvidence,
     matches: answer => approved !== undefined && answer === approved && matchesEvidence(),
@@ -518,59 +640,15 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       if (named.some(id => !ids.includes(id)) || reply.keep.some(id => !optional.has(id))) return unbound('UNKNOWN_EVIDENCE_IDENTIFIER');
       const kept = reply.keep.map(id => optional.get(id)!);
       shortened = [];
-      hidden = stories.filter(entry => !kept.some(other => other.item.page === entry.item.page && other.places[0].text === entry.places[0].text));
-      const find = (id: string) => passages.find(item => item.id === id)!;
-      // Only the model can say that a sentence with a word of the question gives the story away. It never takes out what governs the answer, or what was quoted as the answer.
-      const isAnswer = (text: string) => readings.some(({ quotes }) => quotes.some(quote => gamingHoldsQuotation({ text, heading: '', title: '', page: '' }, quote)));
-      if (guardsStory) hidden.push(...reply.reveals.flatMap(({ evidenceId, sentence: told }) => within(find(evidenceId)).flatMap(at => {
-        const whole = gamingReadingSentences(told).some(piece => gamingStatementsEqual(piece, at.text));
-        const left = whole ? undefined : gamingSentenceWithout(at.text, told.trim());
-        const text = whole ? at.text : told;
-        return (whole || left) && !gamingGoverns(text) && !isAnswer(text) ? [{ item: find(evidenceId), places: [placeOf(at, left).place] }] : [];
-      })));
-      // A passage about another item than the asked one is no answer when the
-      // accepted pages say the same about the asked item.
-      const stray = (item: Passage) => within(item).some(left => sentences.some(right => gamingStatementIsSibling(left, right, subject)))
-        && !within(item).some(right => sentences.some(left => gamingStatementIsSibling(left, right, subject)));
-      // What a passage is about: its own words and the headings above it. The title counts for the whole page.
-      const headings = (item: Passage) => item.page.blocks[item.start].path.filter(([, level]) => level > 1).map(([title]) => title);
+      hidden = [...stories.filter(entry => !kept.some(other => other.item.page === entry.item.page && other.places[0].text === entry.places[0].text)), ...guardsStory ? readReveals(reply.reveals, readings) : []];
       const selected = reply.parts.map(part => part.answered === 'not_stated' ? [] : part.evidenceIds.map(find).filter(item => !stray(item)));
-      const isHidden = ({ item, at }: { item: Passage; at: Sentence }) => hidden.some(entry => entry.item === item && entry.places.some(place => place.block === at.index && place.text === at.text));
-      const replacedBy = new Map(reply.advice.length || draft.length ? sentences.flatMap(at => { const change = standing.replacement(at); return change && isExplainedElsewhere(at, change) ? [[at, change.by] as const] : []; }) : []);
-      // A judgement cannot rest on a sentence that the answer hides, that a report of a change has replaced, or that only tells how it was.
-      const premise = (item: Passage): GamingPremise<Passage> => ({ passage: item, sentences: within(item).map(({ text }) => text),
-        above: [...headings(item).reverse(), pageTitle(item.page), ...item.page.blocks[item.start].path.filter(([, level]) => level === 1).map(([title]) => title)].filter(Boolean),
-        lost: place => { const at = within(item)[place]; return replacedBy.has(at) || standing.past(at) ? 'superseded' : isHidden({ item, at }) ? 'hidden' : undefined; } });
-      const statementsOf = ({ passage, from, to }: GamingGround<Passage>) => within(passage).slice(from, to + 1);
-      /** The statements of other pages that say the opposite of a ground about the things that a judgement is about. */
-      const disputes = (ground: GamingGround<Passage>, choice: string, over: string) => {
-        const about = gamingQuestionSubject(': ' + [choice, over].filter(Boolean).join(', '));
-        return sentences.filter(right => right.source !== ground.passage.page.source && !replacedBy.has(right) && statementsOf(ground).some(left => gamingStatementsDisagree(left, right, about) === 'opposite'));
-      };
-      const worth = (ground: GamingGround<Passage>, choice: string, over: string): GamingPassageStanding => {
-        const state = standing.passage(statementsOf(ground));
-        return state !== 'superseded' && (reply.disagreeing.includes(ground.passage.id) || disputes(ground, choice, over).length) ? 'contested' : state;
-      };
-      const advice = judgeGamingAdvice(reply.advice, { premise: id => premise(find(id)), accepted: readable.map(premise), standing: worth, quotable,
-        playerSaid: quote => ['denied', 'unknown'].includes(gamingPlayerStanding(input, quote)) ? undefined : findGamingPlayerWords(quote, input.prompt, explicitGamingContext(input)),
-        unstated: new Set(reply.parts.flatMap((part, index) => part.answered === 'not_stated' ? [adviceParts[index]] : [])),
-        named: part => gamingNamesSideBySide(parts[adviceParts.indexOf(part)] ?? '', input.game), request: [input.prompt, input.game ?? ''].join(' ') });
-      const about = (item: Passage) => [printGamingPassage(item.page.blocks, item), ...headings(item)].join(' ');
-      const titleOf = (item: Passage) => [knowledge.sources[item.page.source - 1].title, ...item.page.blocks[item.start].path
-        .filter(([, level]) => level === 1).map(([title]) => title)].join(' ');
-      const holds = (text: string, word: string) => gamingSourceTopicTerms(text).some(other => gamingSameWord(word, other));
-      const names = (text: string, name: string) => gamingSourceTopicTerms(name).every(word => holds(text, word));
-      // A left-out passage under "Taxi missions", as asked, is closer than the chosen ones under "Vigilante missions".
-      const closer = (items: readonly Passage[], part: string) => readable.some(item => !items.includes(item) && headings(item).some(title => names(part, title)
-        && !gamingSourceTopicTerms(title).every(word => items.some(other => holds(about(other) + ' ' + titleOf(other), word)))
-        && items.every(other => headings(other).some(own => gamingSourceTopicTerms(own).some(word => holds(title, word)) && !names(part, own)))));
+      const advice = judge(reply);
       // What does not state the answer is not shown as the answer. The part stays open, like one that the reply reports as not stated.
-      const view = (item: Passage, text = printGamingPassage(item.page.blocks, item)) => ({ text, heading: headings(item).join('. '), title: titleOf(item), page: pageText(item.page) });
       const facts = gamingPassagesThatAnswer(asked, readings, selected.map((items, index) => closer(items, parts[index]) ? [] : items), view, input.game ?? '');
       // A quotation can hold more than one sentence or row. Each of them can still answer the part without the others.
       const single = readings.map(reading => reading && { ...reading, quotes: reading.quotes.flatMap(quote => quote.split(/\n+/u)).flatMap(gamingReadingSentences) });
       const stated = compare(facts, (item, index, text) => gamingPassagesThatAnswer([asked[index]], [single[index]], [[item]], () => view(item, text), input.game ?? '')[0].length > 0);
-      const { earlier, pairs, cut, past } = stated;
+      const { earlier, cut, past } = stated;
       // "Which shield should I take?" is answered by an accepted recommendation. No page has to state the choice then, because its
       // grounds speak of it. A refused one adds no passage.
       const advised = (index: number) => advice.accepted.filter(item => item.part === adviceParts[index]);
@@ -596,7 +674,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       counts.coverageGaps = missing.length + unnamed.length + undecided.length;
       if (advice.refused.length) reasons.add('UNSUPPORTED');
       const review = proposal && reviewGamingProposal(proposal, draft, { named: reply.draft.map(entry => entry.map(find)), views: reply.views }, { passages, known: [input.prompt, input.game, input.class].filter(Boolean).join('\n'), game: input.game ?? '',
-        about, text: item => printGamingPassage(item.page.blocks, item), premise, statements: item => within(item).flatMap((statement, at) => replacedBy.has(statement) ? [] : [{ statement, at }]), isHidden: (item, at) => isHidden({ item, at: within(item)[at] }) });
+        about, text: item => printGamingPassage(item.page.blocks, item), premise, statements: item => within(item).flatMap((statement, at) => replacedBy().has(statement) ? [] : [{ statement, at }]), isHidden: (item, at) => isHidden({ item, at: within(item)[at] }) });
       const sourceIds = (items: readonly Passage[]) => new Set(items.map(item => knowledge.sources[item.page.source - 1].sourceId));
       const quotes = [...new Set([...chosen, ...review?.passages ?? []])];
       const cited = sourceIds([...used, ...quotes]);
@@ -613,51 +691,16 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       const undated = answers.map((items, index) => input.requestedVersion ? [] : items.flatMap(within).filter(at => !earlier.has(at) && !isNamed(at) && standing.outdated(at, parts[index])));
       const outdated = new Set(undated.flat());
       // What was set back or rests on an amount that may no longer hold leaves a mark, also in a passage that a judgement or a review quotes.
-      const left = [...[...new Set([...cut, ...withHanging(replacedBy.keys())])].map(at => placeOf(at)), ...[...outdated].flatMap(restingOn)];
-      shortened = left;
+      shortened = [...[...new Set([...cut, ...withHanging(setAside(reply).keys())])].map(at => placeOf(at)), ...[...outdated].flatMap(restingOn)];
       // Pages stand in the order of the reply, parts of one series in their own. Within a page, its own order holds.
       const printTurns = () => orderGamingSeries([...new Set(quotes.map(item => item.page))], pageTitle).map(page => ({ page, ranges: print(page, quotes.filter(item => item.page === page)) }));
       let printed = printTurns();
       const quoted = ({ page, index }: Sentence) => printed.some(entry => entry.page === page
         && entry.ranges.some(range => index >= range.start && index < range.end));
-      const against = new Set<Passage>();
-      const others = new Map<Passage, string>();
-      const sides = new Set<number>();
-      const contested = new Set<Sentence>();
-      const certain = new Set<Passage>();
-      for (const { left, right, relation } of pairs) {
-        if (earlier.has(left) || earlier.has(right)) continue;
-        const passage = quoted(right) ? undefined : pieceAt(right);
-        // Another amount in other words can belong to another seller or another case, and one page can limit elsewhere what it says here. Both are shown without a judgement.
-        if (relation === 'other_case' || relation === 'other_amount' || relation === 'limits') {
-          const [day, name] = [dayOf(right), standing.caseName(right, left)];
-          if (passage && !others.has(passage)) others.set(passage, relation === 'limits' ? 'The same page also says'
-            : (name && quotable(name) ? 'Another accepted page is about ' + name + ' and gives a different number' : 'Another accepted passage gives a different number') + (day ? '. It is dated ' + day : ''));
-          continue;
-        }
-        if (!passage && !quoted(right) && relation === 'opposite') { counts.contradicted++; reasons.add('CONTRADICTED'); return finish(); }
-        sides.add(left.source).add(right.source);
-        if (relation === 'opposite') contested.add(left).add(right);
-        if (passage) against.add(passage);
-        if (passage && relation === 'opposite') certain.add(passage);
-      }
-      // What a recommendation rests on can be disputed although the question names nothing.
-      for (const { deciding, choice, over } of advice.accepted.filter(item => item.contested)) for (const ground of deciding) for (const right of disputes(ground, choice, over)) {
-        sides.add(ground.passage.page.source).add(right.source);
-        contested.add(right);
-        const passage = quoted(right) ? undefined : pieceAt(right);
-        if (passage) { against.add(passage); certain.add(passage); }
-      }
-      // The model can also see a disagreement that no comparison of words shows, or one that is none. What a report of a change explains is no disagreement,
-      // and neither is a passage that stands alone.
-      const explained = new Set([...[...earlier].map(([at, { by }]) => [at, by]), ...replacedBy].flatMap(pair => pair.map(passageAt)));
-      const differing = reply.disagreeing.map(find).filter(passage => !explained.has(passage));
-      const reported = new Set([...differing, ...used]).size > 1 ? differing : [];
-      for (const passage of reported) {
-        sides.add(passage.page.source);
-        if (!within(passage).slice(0, 1).every(quoted)) against.add(passage);
-      }
-      const divided = sides.size > 0;
+      const division = divide(reply, stated, used, advice.accepted, quoted);
+      if (!division) { counts.contradicted++; reasons.add('CONTRADICTED'); return finish(); }
+      const { contested, reported, against, others } = division;
+      const divided = division.sides.size > 0;
       const list = (indexes: number[]) => indexes.map(index => parts[index]);
       const stillOpen = (indexes: number[]) => parts.length > 1 ? ' This leaves a part of your question open: ' + list(indexes).join('; ') + '.' : '';
       // A part stays open where its own passages are disputed on what it asks.
@@ -694,14 +737,9 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       if (reviewed && !parts.length) answer.push(...reviewed.lines);
       for (const [passage, lead] of [...others].filter(([item]) => !against.has(item)).slice(0, 3)) answer.push(lead + ': ' + print(passage.page, [passage]).map(range => range.text).join(' '));
       if (divided) {
-        for (const passage of [...against].sort((left, right) => Number(certain.has(right)) - Number(certain.has(left))).slice(0, MAX_AGAINST)) answer.push((!answer.length ? '' : certain.has(passage) ? (sides.size > 1 ? 'Another accepted passage' : 'The same page') + ' states something different: ' : 'Another accepted passage may contradict this: ')
-          + print(passage.page, [passage]).map(range => range.text).join(' '));
-        if (against.size > MAX_AGAINST) answer.push('Further accepted passages that can contradict this: ' + (against.size - MAX_AGAINST) + '.');
-        const dates = [...sides].sort().flatMap(source => { const day = standing.day(source); return day ? ['source ' + source + ' is dated ' + day] : []; });
-        const notice = contested.size ? 'The accepted passages say different things about this. ARCANOS did not decide which of them applies.'
-          : 'The accepted passages may contradict each other on this. ARCANOS could not confirm it and did not decide which of them applies.';
-        answer.push((sides.size > 1 && dates.length === sides.size ? 'By their own dates, ' + dates.join(' and ') + '. ' : '') + notice + (unsettled.length ? stillOpen(unsettled) : ''));
-        if (unsettled.length) disputed.push(notice + stillOpen(unsettled));
+        const { lines, notice } = printDivision(division, !answer.length, unsettled.length ? stillOpen(unsettled) : '');
+        answer.push(...lines);
+        if (unsettled.length) disputed.push(notice);
         counts.contradicted = Math.max(1, against.size);
         reasons.add('CONTRADICTED');
       }

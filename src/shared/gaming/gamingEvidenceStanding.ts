@@ -124,8 +124,6 @@ export interface GamingEvidenceStanding<Statement> {
   aged(statement: Statement): boolean;
   /** Whether a statement of an old page gives an amount that patches change, asked for or not. */
   changeable(statement: Statement): boolean;
-  /** The platform, edition or release that only the page of the first statement is about, as its metadata names it. */
-  caseName(statement: Statement, other: Statement): string | undefined;
   /** Whether a statement gives an amount of the same thing as one of the others. */
   sameAmount(statement: Statement, others: readonly Statement[]): boolean;
   /** Whether the first of two statements comes from an official page that is not older than the other page. */
@@ -313,17 +311,12 @@ export function createGamingEvidenceStanding<Statement extends GamingPageStateme
 
   const sameAmount = (item: Statement, others: readonly Statement[]) => others.some(other => sameThing(item, other) && amounts(item).some(amount => amounts(other).some(said => gamingSameMeasure(amount, said))));
 
-  const caseName = (item: Statement, other: Statement) => (['platform', 'edition', 'release'] as const).flatMap(kind => {
-    const [own, theirs] = [recorded(item, kind), recorded(other, kind)];
-    return own.length && theirs.length && !own.some(value => theirs.some(known => known.toLowerCase() === value.toLowerCase())) ? [(kind === 'release' ? 'version ' : '') + own.join(' and ') + (kind === 'edition' && !/edition/iu.test(own[0]) ? ' edition' : '')] : [];
-  })[0];
-
   const changeable = (item: Statement) => aged(item) && tuned(item, '').length > 0;
   const passage = (own: readonly Statement[]): GamingPassageStanding => own.some(item => { const change = replacement(item); return change && !own.includes(change.by); }) ? 'superseded'
     : own.some(item => statements.some(other => !own.includes(other) && !replacement(other) && relation(item, other) === 'opposite')) ? 'contested' : own.some(changeable) ? 'dated' : 'usable';
 
   const dated = (item: Statement) => { const at = writtenAt(item); return at && { day: at.words, entry: at !== pages.get(item.source) }; };
-  return { replacement, relation, outdated, aged, sameAmount, caseName, changeable, passage, datesPage, past: history, since, dated, day: source => pages.get(source)?.words,
+  return { replacement, relation, outdated, aged, sameAmount, changeable, passage, datesPage, past: history, since, dated, day: source => pages.get(source)?.words,
     outranks: (left, right) => records[left.source - 1]?.official === true && !records[right.source - 1]?.official && timeOf(left) !== undefined && timeOf(right) !== undefined && !isAfter(timeOf(right), timeOf(left)) };
 }
 

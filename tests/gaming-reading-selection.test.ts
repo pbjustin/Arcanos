@@ -634,14 +634,12 @@ describe('a statement that no longer holds, or that nobody confirms', () => {
     expect(modes.selection.delivery).toBe('VERIFIED');
   });
 
-  it('is named with its platform where another page is about another one', () => {
-    const on = (platform: string) => ({ freshnessMetadata: { platforms: [platform] } });
-    const { selection, id, render } = select(question, [flask('<p>The Tide Flask restores 40 health.</p>', { publishedAt: '2026-08-02', ...on('PlayStation 5') }), news('The Tide Flask restores 25 health.', on('PC'))], {}, [], { now });
-    expect(render({ part_1: part(id('25 health')) })).toBe('June update: The Tide Flask restores 25 health. [2]\n\n'
-      + 'Another accepted page is about PlayStation 5 and gives a different number. It is dated 2026-08-02: Effect: The Tide Flask restores 40 health. [1]');
-    expect(selection.delivery).toBe('VERIFIED');
-    const same = select(question, [flask('<p>The Tide Flask restores 40 health.</p>', { publishedAt: '2026-08-02', ...on('PC') }), news('The Tide Flask restores 25 health.', on('PC'))], {}, [], { now });
-    expect(same.render({ part_1: part(same.id('25 health')) })).toContain('ARCANOS did not decide which of them applies.');
+  it.each([['PlayStation 5', 'VERIFIED'], ['PC', 'PARTIAL']])('leaves two amounts for a page about %s and one about PC as %s', (platform, delivery) => {
+    const on = (name: string) => ({ freshnessMetadata: { platforms: [name] } });
+    const { selection, id, render } = select(question, [flask('<p>The Tide Flask restores 40 health.</p>', { publishedAt: '2026-08-02', ...on(platform) }), news('The Tide Flask restores 25 health.', on('PC'))], {}, [], { now });
+    const answer = render({ part_1: part(id('25 health')) });
+    expect(answer).toContain(delivery === 'VERIFIED' ? 'Another accepted passage gives a different number. It is dated 2026-08-02: ' : 'ARCANOS did not decide which of them applies.');
+    expect(selection.delivery).toBe(delivery);
   });
 
   it('stands below an official page of the game that is not older', () => {
