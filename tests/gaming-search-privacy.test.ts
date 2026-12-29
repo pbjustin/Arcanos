@@ -135,7 +135,7 @@ describe('what shows that a name is public', () => {
     // General words beside the question, where they are a password, a guild or a second character.
     ['Our server pass is dungeon key chest. How do I join a raid?', 'Dungeon key chest raid', 'TOPIC_NOT_PUBLIC'], ['Our server pass is dungeon key chest. How do I join a raid?', 'Join a raid', 'join raid'],
     ['my alt potion lost her mount, how do i get a mount back', 'Potion mount', 'TOPIC_NOT_PUBLIC'], ['my alt potion raid got deleted, how do i get her back', 'Potion raid', 'TOPIC_NOT_PUBLIC'], ['my ign is loot raid key btw, how can others find it', 'Find loot raid key', 'TOPIC_NOT_PUBLIC'], ['the seed? potion chest gate. where is a map for it', 'Potion chest gate map', 'TOPIC_NOT_PUBLIC'], ['We raid on friday. Our guild is loot party.', 'Loot party raid', 'TOPIC_NOT_PUBLIC'], ['is boss loot potion a strong pw for a server', 'Boss loot potion', 'TOPIC_NOT_PUBLIC'],
-    ['I am level 20. How do I change my character class?', 'Character class', 'character class'], ['I keep dying. Find a good weapon build.', 'Weapon build', 'weapon build'],
+    ['I am level 20. How do I change my character class?', 'Character class', 'character class'], ['The arena gate: how do I open it?', 'Open the arena gate', 'open arena gate'], ['I keep dying. Find a good weapon build.', 'Weapon build', 'weapon build'],
     // A handle and an address made of general words.
     ['How do I invite loot_party?', 'Invite loot_party', 'TOPIC_NOT_PUBLIC'], ['Can boss.gate@guild.test join my raid?', 'Raid invite for boss.gate@guild.test', 'TOPIC_NOT_PUBLIC'], ['how do i invite boss#4711', 'Invite boss#4711', 'TOPIC_NOT_PUBLIC'],
     // The name of a platform, and people and a pet that have the name of one.

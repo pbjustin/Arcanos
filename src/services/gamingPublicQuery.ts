@@ -63,9 +63,11 @@ const namedByPlayer = (text: string): string[] => [...text.normalize("NFKC").mat
 /**
  * The requests in a message. "Our server pass is dungeon key. How do I open the chest?" asks about the chest. Where none is
  * recognised, the whole message is one part. If that has several sentences or clauses, nobody knows which of them asks. A
- * follow-up such as "How do I get it back?" has the words that it refers to behind a colon. They come from beside the request.
+ * follow-up such as "How do I get it back?" gets the words that it refers to behind a colon. They come from beside the request,
+ * unlike those of "The copper gate: how do I open it?", which the player wrote so.
  */
-const requestsOf = (question: string, game: string): string => gamingQuestionParts(question, game).map(part => part.replace(/: (?!.*: ).*$/u, ""))
+const requestsOf = (question: string, game: string): string => gamingQuestionParts(question, game)
+  .map(part => question.replace(/\s+/gu, " ").toLowerCase().includes(part.toLowerCase()) ? part : part.replace(/: (?!.*: ).*$/u, ""))
   .filter((part, _at, all) => !/[.!?]\s|\n/u.test(part) && (gamingAsksByForm(part) || all.length < 2 && !/[,;]\s/u.test(part))).join("\n");
 /** Words that a text writes large inside a sentence, as it writes names. "Chapter 2" is no name. */
 const writtenAsNames = (text: string): string[] => text.normalize("NFKC").match(/(?<=[\p{L}\p{N},;'’"”)] ["'“‘(]?)\p{Lu}[\p{L}\p{N}]*(?![\p{L}\p{N}]| \d)/gu)?.map(stem) ?? [];
