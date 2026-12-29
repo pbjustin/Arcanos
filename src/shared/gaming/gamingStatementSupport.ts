@@ -528,6 +528,69 @@ export function gamingPremisesBearOn(player: string, stance: 'for' | 'against', 
     && !(stance === 'for' && owner === '§0' && words.some(word => NEGATORS.has(word))) && shares(words.filter(speaks), wanted));
 }
 
+// "From inside it" and "from there" say where, and not what.
+const PLACES = list('inside outside there here within');
+const INSIDE = list('in inside within');
+const ORDER = list('first then next later last');
+
+/** The things that a text names. The first word of a sentence is capitalised whatever it is: "For the Tower Ward" names the ward. */
+export function gamingNamesIn(text: string): string[] {
+  return [...new Set([...text.matchAll(NAME)].flatMap(({ 0: name, index }) => {
+    if (!/(?:^|[.!?:]\s*|\n(?:- )?)$/u.test(text.slice(0, index))) return [name];
+    const [first] = name.split(' ');
+    if (first === name) return [];
+    return speaks(first.toLowerCase()) ? [name] : [name.slice(first.length + 1).replace(/^(?:(?:of|the|in|to) )+/u, '')];
+  }))];
+}
+
+/**
+ * Whether a sentence of a page shows by its words that a statement is wrong. It
+ * speaks of a thing that the statement names, and either denies in one clause
+ * what the statement says of it, with the same verb and object, or gives another
+ * amount of the same, which no accepted sentence gives as the statement does.
+ * A statement with a condition or an order of steps can mean another case. No
+ * verdict is given on it.
+ */
+export function gamingSentenceRefutes(statement: string, sentence: GamingPremiseSentence, accepted: readonly GamingPremiseSentence[]): boolean {
+  return gamingNamesIn(statement).some(name => {
+    const options: GamingOptions = [name, ''];
+    const premise = readPremise(sentence, options);
+    if (premise.owner !== '§0' || premise.limited || premise.words.some((_word, at) => setsCondition(premise.words, at, '§0'))) return false;
+    const said = markOptions(statement, options).filter(word => !SKIPPED.has(word));
+    if (said.some(word => NEGATORS.has(word) || CONDITIONS.has(word) || ORDER.has(word))) return false;
+    const begins = said.indexOf('§0');
+    const later = said.slice(begins + 1);
+    const denies = premise.words.some((word, at) => {
+      if (!NEGATORS.has(word)) return false;
+      const bound = (other: string) => isMark(other) || JOINTS.has(other);
+      const from = premise.words.slice(0, at).reduce((last, other, index) => bound(other) ? index + 1 : last, 0);
+      const stop = premise.words.findIndex((other, index) => index > at && bound(other));
+      const clause = premise.words.slice(from, stop < 0 ? undefined : stop);
+      const denied = clause.filter(other => speaks(other) && !PLACES.has(other));
+      const verb = premise.words.slice(at + 1).find(speaks);
+      const inside = clause.some((other, index) => INSIDE.has(other) && ['§0', 'it'].includes(clause[index + 1]));
+      // "Keep summoning minions" claims what "minions cannot be summoned" denies. "The minion summons are locked" does not.
+      const claims = (words: readonly string[], ends: (rest: readonly string[]) => boolean) => denied.every(other => words.some(own => same(other, own))) && words.some((own, index) => same(own, verb)
+        && words.slice(index + 1, index + 4).some((next, step) => denied.some(other => !same(other, verb) && same(other, next)) && ends(words.slice(index + step + 2))));
+      return denied.length > 1 && clause.filter(other => NEGATORS.has(other)).length === 1 && (claims(later, () => true)
+        // "I summon minions from inside it": the place stands right behind, because "I summon minions for the fight in it" can mean before.
+        || inside && claims(said.slice(0, begins + 1), rest => { const place = rest[0] === 'from' ? rest.slice(1) : rest; return INSIDE.has(place[0]) && place[1] === '§0'; }));
+    });
+    if (denies) return true;
+    // "At the harbour" and "at the mill" can both have a price.
+    const elsewhere = said.some((word, at) => ['at', 'in', 'on', 'during', 'against', 'near', 'from', 'with'].includes(word) && speaks(said[at + 1]) && !premise.words.some(other => same(other, said[at + 1])));
+    const counts = countsOf(said).filter(({ soft }) => !soft);
+    // A sentence that names nothing can give the amount for the same thing.
+    const readAll = () => accepted.map(item => ({ ...readPremise(item, options), names: gamingNamesIn(item.text).length })).filter(({ owner, names }) => owner === '§0' || owner === undefined && !names);
+    return !elsewhere && counts.length === 1 && counts.some(({ value, near }) => {
+      const other = countsOf(premise.words).filter(count => !count.soft && shares(count.near, near));
+      const more = said.filter(word => speaks(word) && !near.some(own => same(word, own)) && premise.words.some(own => same(word, own)));
+      return other.length === 1 && other[0].value !== value && more.length > 0
+        && !readAll().some(({ words }) => countsOf(words).some(count => count.value === value && shares(count.near, near)));
+    });
+  });
+}
+
 /**
  * The words of the premises that a judgement turns on, one sentence for each
  * option: what they say opposite things about, else what shares most words with

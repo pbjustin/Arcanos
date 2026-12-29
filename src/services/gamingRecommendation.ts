@@ -1,4 +1,5 @@
 import { checkGamingReason, gamingDecidingWords, gamingNamesThing, gamingPremisesBearOn, type GamingOptions, type GamingPremiseSentence } from '@shared/gaming/gamingStatementSupport.js';
+import type { GamingPlayerContext } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingLexicalTokens } from '@shared/gaming/gamingRetrievalPolicy.js';
 
 /** What a judgement can put first, as the answer says it. None of them states a fact about the game. */
@@ -53,7 +54,7 @@ export function gamingAdviceSchema(parts: readonly string[], idList: Record<stri
 }
 
 export const GAMING_ADVICE_INSTRUCTIONS = ' Where the player asks what to take, do or change, add your own judgement under advice, if the passages support one. Otherwise leave advice empty. '
-  + 'It is a judgement and needs no passage that recommends the same, but every fact in it does. player holds the words of the request that it answers, copied exactly, or nothing. aim is what counts most for this player. '
+  + 'Review the judgement of the analysis, where it holds one, and keep what the passages support. It needs no passage that recommends the same, but every fact in it does. player holds the words of the request that it answers, copied exactly, or nothing. aim is what counts most for this player. '
   + 'premises are the passages that it rests on, for both sides of a comparison. choice is what you advise for or against, and over is what you prefer it to, or nothing. Write both names as a passage writes them. '
   + 'reason is one or two short sentences in the language of the passages. Name each thing, and give each fact with its own number, condition and denial in the words of one premise. Beside that use only general words such as better, safer, simpler or matters more. '
   + 'Never state an effect, number, requirement or outcome that no premise states. speaks_against lists the passages with drawbacks of the choice. Give no advice for a part whose facts the passages do not state.';
@@ -169,14 +170,14 @@ function judge<Passage>(item: GamingAdvice, context: GamingAdviceContext<Passage
  * answer yet.
  */
 export function printGamingRecommendation<Passage>({ stance, choice, over, player, aim, reason, deciding, premises, against, dated, contested }: GamingRecommendation<Passage>,
-  show: (passages: readonly Passage[]) => { printed: string[]; before: boolean }): string[] {
+  show: (passages: readonly Passage[]) => { printed: string[]; repeated: readonly Passage[] }): string[] {
   const rests = show(premises);
   const drawbacks = against.length ? show(against) : undefined;
   return [STANCES[stance] + choice + (over ? ' over ' + over : ''),
     [player && aim !== 'none' ? 'You said “' + player + '”, so ' + AIMS[aim] + ' counts most here.' : player ? 'It is meant for what you said: “' + player + '”.' : aim !== 'none' ? 'ARCANOS puts ' + AIMS[aim] + ' first here.' : '',
       reason && (/[.!?]$/u.test(reason) ? reason : reason + '.'), deciding.length ? 'What decides it: ' + deciding.map(({ option, text }) => '“' + text + '”' + (gamingNamesThing(text, option) ? '' : ' (' + option + ')')).join(' and ') + '.' : '', "This is ARCANOS's own judgement, not a statement of a source.",
       contested ? 'Accepted passages disagree about a part of what it rests on.' : '', dated ? 'A part of what it rests on is old, and ARCANOS could not establish that it still applies.' : '',
-      !rests.printed.length ? 'It rests on the passages above.' : rests.before ? 'It rests on the passages above and on this:' : 'It rests on this:'].filter(Boolean).join(' '),
+      !rests.printed.length ? 'It rests on the passages above.' : rests.repeated.length ? 'It rests on the passages above and on this:' : 'It rests on this:'].filter(Boolean).join(' '),
     ...rests.printed,
     ...(!drawbacks ? [] : drawbacks.printed.length ? [['What speaks against this advice:', ...drawbacks.printed].join('\n')] : ['What speaks against this advice also stands in the passages above.'])];
 }
@@ -190,6 +191,12 @@ const ASKS_CHOICE = new RegExp(String.raw`\b(?:should|shall|better|best|worth|re
   + String.raw`|\b(?:good|easy|solid|strong|simple)\s+(?:[\p{L}'’-]+\s+){0,4}(?:build|setup|team|deck|loadout|class|character|weapon|start|option|choice)s?\b`, 'iu');
 /** Whether a question asks for a judgement, so that a recommendation leads its answer. An error changes only the order. */
 export const asksForGamingChoice = (part: string, named: readonly string[]): boolean => named.length > 1 || ASKS_CHOICE.test(part);
+
+const PLAYER_FIELDS = ['class', 'role', 'difficulty', 'currentArea', 'progressPoint', 'lastCompletedObjective'] as const;
+/** What the explicit context fields say about the player. What the frontend only reads into the request is not among them. */
+export function explicitGamingContext(input: GamingPlayerContext): string[] {
+  return [...PLAYER_FIELDS.flatMap(field => input.contextOrigins?.[field] === 'explicit' ? input[field] ?? [] : []), ...(input.contextOrigins?.constraints === 'explicit' ? input.constraints ?? [] : [])];
+}
 
 /**
  * Whether a quote stands in the player's own words, in a clause that neither
