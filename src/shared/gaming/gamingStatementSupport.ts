@@ -135,12 +135,13 @@ export function findGamingQuotation(page: GamingPageText, quotation: string, thi
 
 /** With one of these on one side only, two statements can mean two cases. */
 const CASE = /\b(?:if|when|whenever|while|unless|until|till|once|only|except|during|after|before|against|always|sometimes|usually|can|may|might|first|then|last)\b/giu;
+const WHERE = 'in|at|on|with|without|for|from|under|inside|outside|as|by|since|together|alone|despite|against|versus|vs';
 /** "In co-op, it heals allies", "Together with a second one, it lasts 8 seconds" and "(at rank 5)" speak of one case. */
-const OPENS_CASE = /^(?:in|at|on|with|without|for|from|under|inside|outside|as|by|since|together|alone|despite)\b/iu;
+const OPENS_CASE = new RegExp(`^(?:${WHERE})\\b`, 'iu');
 /** "These beliefs are wrong:" above a list. */
 const DOUBTED = /\b(?:wrong|false|myths?|mistakes?|rumou?rs?|untrue|incorrect|misconceptions?|outdated|no longer|former|removed)\b/iu;
 /** "In the Arena", "Rank 1" and "Before patch 2.0" as a heading or a lead say when something holds. */
-const SETTING = /\d|\b(?:in|at|on|with|without|for|from|under|inside|outside|as|by|since|against|versus|vs)\b/iu;
+const SETTING = new RegExp(`\\d|\\b(?:${WHERE})\\b`, 'iu');
 /** What stands under "June 2026 update" holds since then. */
 const UPDATE = /\b(?:patch|update|hotfix)\b/iu;
 /** Whether a heading or a lead only names the things and a kind, such as "Tower Ward effects", or an update. Anything more can be a case or a doubt. */
