@@ -17,10 +17,12 @@ const LISTED = new RegExp(String.raw`^(?:(?!when)${QUESTION_WORD}\b\s+\S+\s+\S|w
 const FULL_QUESTION = new RegExp(String.raw`\b(?:${QUESTION_WORD}|whether|if)\b(?:['’]\p{L}+)?(?!\s+(?:about|now|next|else|then)\b)\s+\S+\s+\S|^${AUXILIARY}\s+\S+\s+\S`, 'iu');
 /** "I have the lamp, tell me where the key is": the request comes after a comma. */
 const ASKED_AFTER = String.raw`(?:(?:and|but|so)\s+)?(?:please\s+\p{L}+|(?:tell|show|give|help|walk)\s+(?:me|us)|explain)\b`;
-/** "I have the lamp, how do i light it" asks without a mark. ", which is great" and "how strong he is" do not: no verb stands before its subject. */
-const PRONOUN = '(?:i|we|you|he|she|it|they|there)';
-const ASKS_LATER = new RegExp(String.raw`[,;]\s+(?:${ASKED_AFTER}|(?:(?:and|but|so)\s+)?${AUXILIARY}\s+(?:i|we|it|there)\b)|\b(?:(?:how|what|which|where|when|why)\s+(?:[\p{L}\p{N}'’-]+\s+){0,2}?${AUXILIARY}\s+${PRONOUN}`
-  + String.raw`|(?:how|where|when|why)\s+${AUXILIARY}\s+${SUBJECT}|what\s+(?:do|does|did|can|could|should|would|will)\s+${SUBJECT})\b`, 'iu');
+/**
+ * "I have the lamp, how do i light it", "what weapon should i use" and "can i light it" ask without a mark, because a verb stands
+ * before its subject. "How i did it", "when i was there" and "which is great" do not, and "did it with fire" only leaves out the "I".
+ */
+const ASKS_LATER = new RegExp(String.raw`[,;]\s+(?:${ASKED_AFTER}|(?:(?:and|but|so)\s+)?(?:(?:how|what|which)\s+(?:(?!${SUBJECT}\b)[\p{L}\p{N}'’-]+\s+){1,2}?${AUXILIARY}\s+(?:i|we|you|he|she|it|they|there)`
+  + String.raw`|(?:do|does|can|could|should|would|will|am|is|are)\s+(?:i|we|it|there)\s+\p{L}+)\b)|\b(?:(?:how|where|when|why)\s+${AUXILIARY}|what\s+(?:do|does|did|can|could|should|would|will))\s+${SUBJECT}\b`, 'iu');
 const DIRECT_START = new RegExp('^' + DIRECT, 'iu');
 /** Whether words ask by their own form, whatever stands around them. */
 export const gamingAsksByForm = (text: string): boolean => DIRECT_START.test(text) || REQUEST.test(text) || INDIRECT.test(text) || LISTED.test(text) || ASKS_LATER.test(text);
