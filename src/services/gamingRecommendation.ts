@@ -1,3 +1,4 @@
+import { gamingChangeOverrides, gamingQuestionSubject, gamingStatementsDisagree, type GamingReadingStatement } from '@shared/gaming/gamingReadingQuestion.js';
 import { checkGamingReason, gamingDecidingWords, gamingNamesThing, gamingPremisesBearOn, type GamingOptions, type GamingPremiseSentence } from '@shared/gaming/gamingStatementSupport.js';
 import type { GamingPlayerContext } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingLexicalTokens } from '@shared/gaming/gamingRetrievalPolicy.js';
@@ -76,7 +77,7 @@ export interface GamingAdviceContext<Passage> {
   /** Every accepted passage, because one that was not named can show an error. */
   accepted: readonly GamingPremise<Passage>[];
   /** How a passage stands on the thing that the judgement is about. */
-  standing: (passage: Passage, about: string) => GamingStanding;
+  standing: (passage: Passage, choice: string, over: string) => GamingStanding;
   /** Whether the player says exactly this, and neither denies nor supposes it. */
   playerSaid: (quote: string) => boolean;
   /** Whether text can stand in an answer: no link, citation, instruction or claim of this service. */
@@ -88,6 +89,25 @@ export interface GamingAdviceContext<Passage> {
   /** The player's request and the game. A name in them is not invented. */
   request: string;
 }
+/**
+ * How a passage stands beside everything else that was accepted: a later change
+ * overrides it, another page or the reply contradicts it, or nothing speaks
+ * against it. `disputes` are the statements of other pages that say the opposite
+ * about the things that a judgement is about.
+ */
+export function gamingStandings<Passage, Statement extends GamingReadingStatement>({ statements, of, reported }: { statements: readonly Statement[]; of: (passage: Passage) => readonly Statement[]; reported: (passage: Passage) => boolean }) {
+  const disputes = (passage: Passage, choice: string, over: string): Statement[] => {
+    const own = of(passage);
+    const subject = gamingQuestionSubject(': ' + [choice, over].filter(Boolean).join(', '));
+    return statements.filter(right => right.source !== own[0]?.source && own.some(left => gamingStatementsDisagree(left, right, subject) === 'opposite'));
+  };
+  const standing = (passage: Passage, choice: string, over: string): GamingStanding => {
+    const own = of(passage);
+    return statements.some(right => !own.includes(right) && own.some(left => gamingChangeOverrides(right, left))) ? 'superseded' : reported(passage) || disputes(passage, choice, over).length ? 'contested' : 'usable';
+  };
+  return { disputes, standing };
+}
+
 export interface GamingRecommendation<Passage> extends Pick<GamingAdvice, 'part' | 'player' | 'aim' | 'stance' | 'choice' | 'over'> {
   /** The model's own wording, only where every clause of it is stated by a premise. */
   reason?: string;
@@ -142,7 +162,7 @@ function judge<Passage>(item: GamingAdvice, context: GamingAdviceContext<Passage
     || !ids.length || ids.length > MAX_PREMISES || [choice, over, reason].some(text => text && !context.quotable(text))) return 'unsupported';
   if (context.unstated.has(part)) return 'unstated';
   const premises = ids.map(context.premise);
-  const standings = premises.map(({ passage }) => context.standing(passage, [choice, over].filter(Boolean).join(', ')));
+  const standings = premises.map(({ passage }) => context.standing(passage, choice, over));
   if (standings.includes('superseded')) return 'superseded';
   const texts = premises.flatMap(({ sentences, above }) => [...sentences.map(({ text }) => text), ...above]);
   const names = (name: string) => texts.some(text => gamingNamesThing(text, name));
@@ -183,8 +203,8 @@ export function printGamingRecommendation<Passage>({ stance, choice, over, playe
 }
 
 /** The server's sentence where it gives no recommendation. It never repeats what was proposed. */
-export function refusedGamingAdvice(why: GamingAdviceRefusal, part?: string): string {
-  return 'ARCANOS gives no recommendation ' + (part ? 'for this part of your question' : 'here') + ', because ' + REFUSALS[why] + (part ? ': ' + part : '') + '.';
+export function refusedGamingAdvice(why: GamingAdviceRefusal, on: 'your question' | 'the plan' | 'the draft', part?: string): string {
+  return 'ARCANOS gives no recommendation ' + (part ? 'for this part of ' : 'on ') + on + ', because ' + REFUSALS[why] + (part ? ': ' + part : '') + '.';
 }
 
 const ASKS_CHOICE = new RegExp(String.raw`\b(?:should|shall|better|best|worth|recommend\p{L}*|suggest\p{L}*|advice|advise|prefer\p{L}*|versus|vs|choose|pick)\b`

@@ -97,9 +97,9 @@ describe('what the server says about a statement of a draft', () => {
   });
 
   it('shows no passage that shares no word with the statement', () => {
-    const { id, render } = review(CHECK, 'Wear Celestial armor and trinkets. I enter Death Shroud and keep summoning minions from there.');
+    const { id, render } = review(CHECK, 'Wear Celestial armor and trinkets. I sell my old rings in the first town.');
     const answer = render([[id('Celestial')], [id('Celestial')]]);
-    expect(answer).toMatch(/They were not checked against a source:\n- “I enter Death Shroud and keep summoning minions from there\.”/u);
+    expect(answer).toMatch(/They were not checked against a source:\n- “I sell my old rings in the first town\.”/u);
     expect(answer).not.toMatch(/disagrees/u);
   });
 

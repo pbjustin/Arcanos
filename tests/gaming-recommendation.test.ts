@@ -127,7 +127,7 @@ describe('a judgement that is refused', () => {
   ])('%s', (_name, fields) => {
     const answer = render([advise(fields)]);
     expect(answer).not.toMatch(GIVEN);
-    expect(answer).toMatch(/ARCANOS gives no recommendation here, because [a-z ]+\.$/u);
+    expect(answer).toMatch(/ARCANOS gives no recommendation on your question, because [a-z ]+\.$/u);
     // The facts stay, and nothing of the proposal is repeated.
     expect(answer).toContain('The Tower Ward blocks two hits and slows you by 20%.');
     if (fields.reason) expect(answer).not.toContain(fields.reason);
@@ -150,7 +150,7 @@ describe('a judgement that is refused', () => {
     const old = '<h1>Tower Ward</h1><p>The Tower Ward blocks 4 hits.</p>';
     const notes = '<h1>Patch notes</h1><p>In the July update the Tower Ward was changed from 4 to 2 hits.</p>';
     const now = select(question, [old, notes]);
-    expect(now.render([advise({ premises: [now.id('blocks 4 hits')], reason: 'It blocks 4 hits.' })])).toContain('ARCANOS gives no recommendation here, because a later change overrides what it would rest on.');
+    expect(now.render([advise({ premises: [now.id('blocks 4 hits')], reason: 'It blocks 4 hits.' })])).toContain('ARCANOS gives no recommendation on your question, because a later change overrides what it would rest on.');
     const alone = select(question, [old]);
     expect(alone.render([advise({ premises: [alone.id('blocks 4 hits')], reason: 'It blocks 4 hits.' })])).toMatch(GIVEN);
   });

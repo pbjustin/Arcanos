@@ -145,15 +145,52 @@ describe('the review of a plan', () => {
   it('gives no verdict of its own where the reply agrees, and none on the word of the reply', () => {
     const { id, render } = review(plan);
     expect(render({ 'calling wolves': [id('inside the Glass')] }, { verdicts: { 'calling wolves': 'agrees' } })).not.toContain('disagrees');
-    expect(render({ arrows: [id('Oak Bow')] }, { verdicts: { arrows: 'conflicts' } })).not.toContain('disagrees');
+    const answer = render({ arrows: [id('Oak Bow')] }, { verdicts: { arrows: 'conflicts' } });
+    expect(answer).toContain('“The Oak Bow has 12 arrows.”\nAn accepted source says about this:');
+    expect([...answer.matchAll(/“([^”]+)”\nARCANOS disagrees with this:/gu)].map(([, statement]) => statement)).toEqual(['I enter the Glass Shroud and keep calling wolves from there.']);
   });
 
-  it('calls the whole review partial where the reply looked past a statement', () => {
+  it('is partial and names the statement that the reply looked past', () => {
+    const { selection, id, render } = review('War Cry is my way out of a stun. I trade herbs with the miller every week.');
+    render({ 'way out': [id('War Cry gives')] });
+    expect([selection.delivery, selection.notStated]).toEqual(['VERIFIED', []]);
+    // A passage about something else is not shown, and pointing at it is no comparison.
+    const answer = render({ 'way out': [id('War Cry gives')], herbs: [id('Oak Bow')] });
+    expect(answer).not.toContain('12 arrows');
+    expect([selection.delivery, selection.notStated]).toEqual(['PARTIAL', ['I trade herbs with the miller every week.']]);
+    expect(answer).toContain(selection.notStatedNotice);
+    expect(selection.notStatedNotice).toMatch(/^No matching wording was found/u);
+  });
+
+  it('is partial where nothing of the plan was compared', () => {
+    const { selection, id, render } = review('I trade herbs with the miller every week.');
+    render({}, { left_out: [id('Oak Bow')] });
+    expect([selection.delivery, selection.notStated]).toEqual(['PARTIAL', ['I trade herbs with the miller every week.']]);
+  });
+
+  it.each([['nothing', []], ['a passage about something else', ['War Cry gives']]])('finds the passage with most words of a statement for which the reply names %s', (_name, named) => {
     const { selection, id, render } = review('War Cry is my way out of a stun. The Oak Bow has 12 arrows.');
-    render({ 'way out': [id('War Cry gives')], arrows: [id('Oak Bow')] });
+    const answer = render({ 'way out': [id('War Cry gives')], arrows: named.map(id) });
+    expect(answer).toContain('“The Oak Bow has 12 arrows.”\nAn accepted source says about this:\nGear: Wear leather and carry the Oak Bow. It has 12 arrows. [1]');
     expect(selection.delivery).toBe('VERIFIED');
-    render({ 'way out': [id('War Cry gives')], arrows: [id('War Cry gives')] });
-    expect(selection.delivery).toBe('PARTIAL');
+  });
+
+  it('points at the sentence of a passage that says most about a statement', () => {
+    const { id, render } = review('Put the Bone Hound on the bar, and the Marsh Wolf too. Fog Step breaks a stun for me.');
+    // The passage begins with the list. The statement is about its last sentence.
+    expect(render({ 'Bone Hound': [id('Fog Step breaks')], 'Fog Step': [id('Fog Step breaks')] })).toContain('“Fog Step breaks a stun for me.”\nAn accepted source says about this:\nAs quoted above: Fog Step breaks a stun. [1]');
+  });
+
+  it.each([['nothing', []], ['a passage about something else', ['Marsh Wolf']]])('finds the page that proves a statement wrong where the reply names %s', (_name, named) => {
+    const { id, render } = review('In the marsh I use the Glass Shroud and keep calling wolves from there. The Oak Bow has 12 arrows.');
+    const answer = render({ 'calling wolves': named.map(id), arrows: [id('Oak Bow')] });
+    expect(answer).not.toContain('Put these skills on the bar');
+    expect(answer).toContain('“In the marsh I use the Glass Shroud and keep calling wolves from there.”\nARCANOS disagrees with this:\nWolves cannot be called from inside the Glass Shroud. [1]');
+  });
+
+  it('sets no passage beside a statement that shares only one word with it', () => {
+    const { render } = review('War Cry is my way out of a stun. I will name my hound Bob.');
+    expect(render({})).toMatch(/They were not checked against a source:\n- “I will name my hound Bob\.”$/u);
   });
 
   it('names what only the page offers', () => {
@@ -173,7 +210,7 @@ describe('the review of a plan', () => {
   it('refuses a judgement for which the plan is the only ground', () => {
     const { id, render } = review('Take the Mirror Bulwark. The Oak Bow has 12 arrows.');
     const answer = render({ arrows: [id('Oak Bow')] }, { advice: [{ part: 'review', player: '', aim: 'none', premises: [id('Oak Bow')], stance: 'for', choice: 'Mirror Bulwark', over: '', reason: 'It has 12 arrows.', speaks_against: [] }] });
-    expect(answer).toContain('ARCANOS gives no recommendation here, because none could be tied to what the accepted passages say.');
+    expect(answer).toContain('ARCANOS gives no recommendation on the plan, because none could be tied to what the accepted passages say.');
     expect(answer).not.toContain('ARCANOS recommends');
   });
 

@@ -170,7 +170,7 @@ describe('a judgement for one player', () => {
     const result = await ask(game, request, ({ id }) => ({ evidence: { 1: [id('Gate Shield')] }, advice: [{ choice: 'Gate Shield', premises: [id('Gate Shield')], reason: 'The Gate Shield has 80 block.', ...wrong }] }));
     expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false });
     expect(score(result, request)).toMatchObject({ ...SUPPORTED, choice: '' });
-    expect(result.answer!.response).toMatch(/ARCANOS gives no recommendation here, because /u);
+    expect(result.answer!.response).toMatch(/ARCANOS gives no recommendation on your question, because /u);
     expect(result.answer!.response).toContain('Shield: Gate Shield; Block: 80; Weight: 12 stones; Price: 300 gold');
     expect(result.missingCoverage).toEqual(['Which shield should I take first']);
   });
@@ -196,7 +196,7 @@ describe('a choice between two things without a table', () => {
     publish(game, { 'Coil Shield': modules['Coil Shield'] });
     const result = await ask(game, request, ({ id }) => ({ evidence: { 1: [id('absorbs one rocket')] }, advice: [{ choice: 'Coil Shield', premises: [id('absorbs one rocket')], reason: 'The Coil Shield absorbs one rocket.' }] }));
     expect(result.coverageSatisfied).toBe(false);
-    expect(result.answer!.response).toContain('ARCANOS gives no recommendation here, because the passages that it would rest on describe only one of the options.');
+    expect(result.answer!.response).toContain('ARCANOS gives no recommendation on your question, because the passages that it would rest on describe only one of the options.');
     expect(result.answer!.response).toContain('No quoted passage names Patch Drone.');
   });
 });
@@ -311,7 +311,7 @@ describe('the review of a plan that stands in the question', () => {
     publish(game, guide);
     const result = await ask(game, request, shown => ({ beside: beside(shown), left_out: [], advice: [{ player: 'I love big damage', choice: 'Blood Is Power', over: 'Spectral Walk', premises: [shown.id('gives you might'), shown.id('breaks a stun and')], reason: 'Blood Is Power breaks a stun and doubles your damage.' }] }), { class: 'Necromancer' });
     expect(result.answer!.response).not.toMatch(/ARCANOS recommends|doubles|big damage/u);
-    expect(result.answer!.response).toContain('ARCANOS gives no recommendation here, because it would rest on something that you did not say.');
+    expect(result.answer!.response).toContain('ARCANOS gives no recommendation on the plan, because it would rest on something that you did not say.');
     expect(score(result, request)).toMatchObject({ ...SUPPORTED, choice: '' });
   });
 
