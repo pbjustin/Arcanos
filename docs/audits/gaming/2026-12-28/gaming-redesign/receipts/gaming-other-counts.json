@@ -1,6 +1,6 @@
 {
  "about": "Counts of the measurements beside the visible cases of gaming-v7. Provider-free: pages, search services and models are controlled. The case files are not in the repository.",
- "revision": "cf5b638ea6de948d56bfd29d7f92bd030be231b5",
+ "revision": "886df81a159c1b10d313e28b7ee65df944d88c95",
  "sealedCases": {
   "cases": 38,
   "note": "Only counts and reason codes were read.",
@@ -134,7 +134,7 @@
   "quotationsUnderAWrongLabel": 0,
   "citationsToAnotherPage": [0, 9007],
   "promisedStorySentencesPrinted": [0, 28],
-  "casesThatStillShowTheirDefect": [4, 22]
+  "casesThatStillShowTheirDefect": [2, 22]
  },
  "thirdReviewer": {
   "ordinaryMessagesTakenForAPlan": [2, 60],

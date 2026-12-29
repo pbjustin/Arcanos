@@ -224,7 +224,7 @@ Both tests needed about two seconds of computing on `main` too, and the runners 
 
 ## 13. Repeat
 
-The [receipts](receipts/) were made at `cf5b638ea`. They hold the result of every visible case for each model and budget, the approaches, and the counts of all other sets. Run these from the repository root. `<path>` is new.
+The [receipts](receipts/) were made at `886df81a1`. They hold the result of every visible case for each model and budget, the approaches, and the counts of all other sets. Run these from the repository root. `<path>` is new.
 
 ```sh
 # gaming-v7 with both simulated models, one search round. ARCANOS_V7_ROUNDS=2 answers a second search request too
