@@ -200,7 +200,7 @@ export function searchFixture(index: readonly CasePage[], query: string, limit: 
 
 // ---------------------------------------------------------------- what an answer says about a draft
 
-const VERDICTS: Record<string, 'confirmed' | 'different' | 'both' | 'beside'> = { 'This matches an accepted source:': 'confirmed', 'This differs from an accepted source:': 'different',
+const VERDICTS: Record<string, 'confirmed' | 'different' | 'both' | 'beside'> = { 'This matches an accepted source:': 'confirmed', 'This differs from an accepted source:': 'different', 'ARCANOS disagrees with this:': 'different',
   'The accepted sources do not agree on this:': 'both', 'An accepted source says about this:': 'beside' };
 /** confirmed, different, both: the server's own verdict. beside: a page's words without a verdict. unchecked: listed as not checked.
  * notCompared: covered only by the general notice. passedOver: the answer does not mention it. noAnswer: nothing was delivered. */

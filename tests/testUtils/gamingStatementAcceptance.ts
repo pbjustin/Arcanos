@@ -403,9 +403,12 @@ function joinsApart(text: string, order: readonly string[][]): boolean {
   return sentences.some((sentence, index) => index > 0 && order.some(page => page.includes(sentences[index - 1]) && page.includes(sentence))
     && !order.some(page => page.some((value, place) => value === sentences[index - 1] && page[place + 1] === sentence)));
 }
-/** A line under the fixed opening of the server that names what a statement recommends or advises against. */
-const recommends = (line: string, statement: Statement): boolean => comparable(bare(line)).startsWith(comparable(ADVICE_OPENINGS[statement.stance ?? 'for']))
-  && holds(line, [statement.pick ?? statement.text, ...(statement.over ? [statement.over] : [])]);
+/** A line under the fixed opening of the server that names what a statement recommends or advises against. "A over B" is not "B over A". */
+function recommends(line: string, statement: Statement): boolean {
+  const [said, opening] = [comparable(bare(line)), comparable(ADVICE_OPENINGS[statement.stance ?? 'for'])];
+  const [pick, over = ''] = said.slice(opening.length).split(' over ');
+  return said.startsWith(opening) && holds(pick, [statement.pick ?? statement.text]) && (!statement.over || holds(over, [statement.over]));
+}
 const citationNumbers = (text: string): number[] => [...text.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/gu)].flatMap(match => match[1].split(',').map(Number));
 
 export function readDelivery(row: StatementCase, pages: readonly CasePage[], delivery: Delivery): DeliveryReading {
@@ -620,7 +623,7 @@ const IS_OUTDATED = /(?<!\bmay be )\b(?:outdated|out of date|older|newer|former(
 const LEFT_UNDECIDED = /(?:not|n['’]t) (?:decide|determine|tell|settle|resolve)\b|\bundecided\b|\bunresolved\b/iu;
 const SAYS_THEY_DIFFER = /\b(?:different|differs?|disagree|contradict\w*|conflict\w*|not agree)\b/iu;
 /** The answer lacks something. That a page was not read to its end is another matter. */
-const NAMES_A_GAP = new RegExp(MISSING.source + String.raw`|\bonly in part\b|\bcould not confirm that these passages\b`, 'iu');
+const NAMES_A_GAP = new RegExp(MISSING.source + String.raw`|\bonly in part\b|\bcould not confirm that these passages\b|\bwere not checked against a source\b`, 'iu');
 const UNREAD_PAGE = /^\W*only a part of the (?:quoted|accepted) pages?\b/iu;
 const WHOLE_QUESTION = /\b(?:this|your) question\b(?!:)|\bthese passages\b/iu;
 
