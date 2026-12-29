@@ -58,7 +58,7 @@ const { resetSafetyRuntimeStateForTests } = await import('../src/services/safety
 const contractVersion = 'gaming-hybrid-v2';
 const semanticVersion = 'gaming-semantic-v1';
 /** The mark of an answer without a source. It stands in the answer itself where the answer holds a number, a change or a correction. */
-const knowledgeNotice = 'This is general game knowledge. It was not checked against a source and may be outdated.';
+const knowledgeNotice = 'This is general game knowledge. It was not checked against a source and may be outdated. ARCANOS knows about your progress and gear only what you wrote.';
 const defaultQuestion = 'How do I avoid heavy rolling in Elden Ring?';
 const synthesizedEnvironment: Record<string, string> = {
   CHATGPT_GAMING_ENABLED: 'true', CHATGPT_GAMING_ISSUER: 'https://fixture-issuer.invalid/',

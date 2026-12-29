@@ -7,7 +7,7 @@ import { resolveGamingDocument } from './services/gamingDocumentResolution.js';
 import type { GamingPipelineInput, GamingPipelineRuntime, GamingPreparedEvidence } from './services/gamingPipeline.js';
 import type { GamingSuccessEnvelope } from './services/gamingModes.js';
 import { gamingHybridQuerySchema, type GamingHybridQuery } from './shared/gaming/gamingHybridContract.js';
-import { validateGamingPlayerContextInput } from './shared/gaming/gamingPlayerContext.js';
+import { resolveGamingPlayerContext, validateGamingPlayerContextInput } from './shared/gaming/gamingPlayerContext.js';
 import { GAMING_PRESENTED_ANSWER, hasBoundGamingPresentedAnswer, type GamingPresentedAnswer, type GamingPresentedAnswerCarrier } from './shared/gaming/gamingPresentedAnswerBinding.js';
 import { gamingClearHash, type GamingClearAssessment } from './shared/gaming/gamingClearPolicy.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from './shared/gaming/gamingPromptCore.js';
@@ -303,7 +303,7 @@ export function createLiveValidationGamingAdapter(execute: LiveValidationGamingE
             && !result.data.sources.length && !answer.sources.length && noGroundingClaims
             && !body.sourceKnown && !body.evidenceSelected && !body.coverageSatisfied
             && !body.selectedCandidateIds?.length && !body.selectedEvidenceIds?.length && !body.candidates?.length
-            && !checkGamingConversationalAnswerIntegrity(result.data.response)) {
+            && !checkGamingConversationalAnswerIntegrity(result.data.response, { ...resolveGamingPlayerContext(input.query, input.query.question), prompt: input.query.question, game: input.query.game })) {
             binding = { policyVersion: GAMING_CLEAR_PRESENTATION_POLICY_VERSION,
               subjectHash: gamingClearHash(result.data.response), contextFingerprint: gamingClearHash(input.query) };
           }

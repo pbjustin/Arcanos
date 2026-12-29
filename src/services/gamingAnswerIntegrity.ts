@@ -366,10 +366,13 @@ export function checkGamingConversationalAnswerIntegrity(answer: string, player?
 
 const CHECKABLE_STATEMENT = new RegExp(String.raw`\d|%|\b(?:two|three|four|five|six|seven|eight|nine|ten|dozen|hundred|thousand|half|twice|double|triple|percent`
   + String.raw`|patch|update|updated|version|hotfix|season|nerf\p{L}*|buff\p{L}*|rework\p{L}*|currently|nowadays|no longer|used to|always|never)\b`
-  + String.raw`|^\W*(?:no|not quite|actually|that(?:['’]s| is) (?:wrong|not|incorrect))\b`, 'iu');
+  + String.raw`|^\W*(?:no|not quite|actually|that(?:['’]s| is) (?:wrong|not|incorrect))\b|(?<!\b(?:do|did|if|when|whenever|once|unless|until|after|before|while) )\byou(?:['’]ve|\s+(?:have|had|already|just|recently|now))\b`, 'iu');
 
-/** Model knowledge is marked as such. A player who reads a number, a change or a correction sees the mark in the answer itself. */
-export const GAMING_MODEL_KNOWLEDGE_NOTICE = 'This is general game knowledge. It was not checked against a source and may be outdated.';
+/**
+ * Model knowledge is marked as such. A player who reads a number, a change, a correction or something about their own
+ * progress sees the mark in the answer itself. No rule about words finds every invented statement about the player.
+ */
+export const GAMING_MODEL_KNOWLEDGE_NOTICE = 'This is general game knowledge. It was not checked against a source and may be outdated. ARCANOS knows about your progress and gear only what you wrote.';
 export function markGamingModelKnowledge(answer: string): string {
   // The numbers of a list state nothing.
   return CHECKABLE_STATEMENT.test(answer.replace(/^\s*\d{1,2}[.)]\s+/gmu, '')) ? answer.trimEnd() + '\n\n' + GAMING_MODEL_KNOWLEDGE_NOTICE : answer;
