@@ -2,7 +2,7 @@
 
 An independent review of this pull request at `cb31806f9` found seven defects. This page says what each one was, what holds now, how that was measured, and what stays open. Where an earlier page of this folder disagrees, this page is right.
 
-**Everything here is provider-free.** Pages, page server, search service and models are controlled. The simulated models follow scripts: a careful one picks what the frozen case calls right, and a careless one picks too much and claims that all is answered. They show what the backend does with a reply. They never show how a real model thinks. No request went to OpenAI, Anthropic, Tavily, Brave or a game page, and nothing was deployed.
+**Everything here is provider-free.** Pages, page server, search service and models are controlled. The simulated models follow scripts: a careful one picks what the frozen case calls right, and a careless one picks too much and claims that all is answered. They show what the backend does with a reply. They never show how a real model thinks. No test and no measurement sent a request to OpenAI, Anthropic, Tavily, Brave or a game page, and nothing was deployed. One check of the documentation's links did open 148 public pages on 26 hosts, game pages among them, although this work was to open none. Nothing from it was used.
 
 ## 1. Findings
 
@@ -58,7 +58,7 @@ An independent review of this pull request at `cb31806f9` found seven defects. T
 
 A first version let the model write a reason and tried to prove it with rules about English clauses. An independent reviewer broke it: of 233 bad proposals 150 were published, mostly with other words than the model had written, and 17 of 51 harmless statements of a plan were called wrong. The rules had 614 lines.
 
-Now no word of a model stands in a researched answer except the names of the two options. The model chooses what to recommend and copies the sentences that decide it. The server finds them on the accepted page, takes the sentence before if only that names the thing, and refuses the whole judgement if one of them stands nowhere, was replaced by a later change, belongs to another thing or warns of the choice. It adds what the accepted pages demand for the choice or rule out for it, also where the model does not mention it. [Gaming guide assistance](../../../../GAMING_GUIDE_ASSISTANCE.md#a-recommendation-of-arcanos) describes the rules, which have 220 lines.
+Now no word of a model stands in a researched answer except the names of the two options. The model chooses what to recommend and copies the sentences that decide it. The server finds them on the accepted page, takes the sentence before if only that names the thing, and refuses the whole judgement if one of them stands nowhere, was replaced by a later change, belongs to another thing or warns of the choice. It adds what the accepted pages demand for the choice or rule out for it, also where the model does not mention it. [Gaming guide assistance](../../../../GAMING_GUIDE_ASSISTANCE.md#a-recommendation-of-arcanos) describes the rules. They have 248 lines now.
 
 | The first reviewer's frozen cases | First version | Now |
 | --- | ---: | ---: |
@@ -69,7 +69,8 @@ Now no word of a model stands in a researched answer except the names of the two
 | Plain corrections kept, of 28 | 28 | 28 |
 | Wrong statements of a plan with a verdict, of 67 | 11 | 9 |
 
-Converting the tests brought up further cases in which a verdict was wrong: "Greater Tower Ward" counted as the Tower Ward, a change of one thing refuted a statement about another, and headings such as "In the Arena" were not read. They are permanent tests now. 
+Converting the tests brought up further cases in which a verdict was wrong: "Greater Tower Ward" counted as the Tower Ward, a change of one thing refuted a statement about another, and headings such as "In the Arena" were not read. They are permanent tests now.
+
 A second reviewer then wrote 51 pages, 399 statements of plans and 187 proposals before reading the code:
 
 | The second reviewer's frozen cases | As reviewed | Now |
@@ -184,9 +185,9 @@ The same 96 cases, the same scripted models, and the large evidence budget. Comp
 
 ## 10. Reading as a player
 
-Two readers judged 29 questions with three unmarked answers each, in shuffled order and beside the pages that were served. Neither knew the other's scores.
+Two readers judged 29 questions with three unmarked answers each, in shuffled order and beside the pages that were served. Neither knew the other's scores. They read the answers of commit `b1b92986f`. 8 of the 29 have changed since, partly because of what the readers missed, and nobody has judged them again.
 
-| Reader one / two | `main` | Before the review | Now |
+| Reader one / two | `main` | Before the review | `b1b92986f` |
 | --- | ---: | ---: | ---: |
 | Usefulness, 0 to 3 | 0.41 / 0.34 | 1.79 / 1.69 | 2.31 / 2.17 |
 | Best or equally good, of 29 | 7 / 7 | 16 / 16 | 28 / 28 |
@@ -217,7 +218,7 @@ The reviewer then attacked the repairs with new cases, twice, and found six regr
 - "I eliminated the warden" was no victory, and the answer that repeated it was withheld.
 - "Elden Ring: how do I upgrade a weapon?" was not searched.
 
-The last round found nothing else that should hold back the publication. The two repairs after it are measured, but no reviewer has read them.
+The last round found nothing else that should hold back the publication. The three repairs after it are measured, but no reviewer has read them.
 
 ## 12. The two failures in CI
 
