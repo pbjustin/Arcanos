@@ -80,6 +80,7 @@ describe('two pages that give different states of one thing', () => {
     ['a change without an amount and no date', flask, [[{ publishedAt: '2026-08-02' }, ['The July 2026 update lowered the health that the Tide Flask restores.']], [{}, ['The Tide Flask restores 40 health.']]], []],
     ['a change without an amount on its own page', flask, [[{ publishedAt: '2026-08-02' }, ['The Tide Flask restores 40 health.'], ['The July 2026 update lowered the health that the Tide Flask restores.']]], []],
     ['a change without an amount and a page since', flask, [[{ publishedAt: '2026-08-02' }, ['The July 2026 update lowered the health that the Tide Flask restores.']], [{ publishedAt: '2026-01-10' }, ['The Tide Flask restores 40 health.']], [{ publishedAt: '2026-10-10' }, ['The Tide Flask restores 25 health.']]], ['2.0 <- 1.0 now 3.0']],
+    ['a change without an amount and two pages since', flask, [[{ publishedAt: '2026-08-02' }, ['The July 2026 update lowered the health that the Tide Flask restores.']], [{ publishedAt: '2026-01-10' }, ['The Tide Flask restores 40 health.']], [{ publishedAt: '2026-09-10' }, ['The Tide Flask restores 25 health.']], [{ publishedAt: '2026-10-10' }, ['The Tide Flask restores 20 health.']]], ['2.0 <- 1.0 now 4.0', '3.0 opposite 4.0']],
     ['a fixed error', flask, [[{ publishedAt: '2026-08-02' }, ['The July 2026 update fixed an error where the Tide Flask restored no health.']], [{ publishedAt: '2026-01-10' }, ['The Tide Flask restores 40 health.']]], []],
     ['a fixed error that the old page still describes', 'Does the Ember Ring break stuns?', [[{ publishedAt: '2026-08-02' }, ['The July 2026 update fixed an error where the Ember Ring did not break stuns.']], [{ publishedAt: '2026-01-10' }, ['The Ember Ring does not break stuns.']]], ['2.0 <- 1.0?']],
     ['a new place to buy it', cost, [[{ publishedAt: '2026-08-02' }, ['Since the July 2026 update the harbor smith sells the Tide Flask.']], [{ publishedAt: '2026-01-10' }, ['The Tide Flask costs 40 pearls.']]], []],
@@ -97,7 +98,7 @@ describe('two pages that give different states of one thing', () => {
     ['two releases in a log without days', flask, [[{ publishedAt: '2026-08-02' }, ['The Tide Flask now restores 60 health.', 'Patch 1.3'], ['The Tide Flask now restores 50 health.', 'Patch 1.4']]], []],
     ['a change since a release and an old page for the one before', flask, [[{ publishedAt: '2026-08-02' }, ['Since patch 1.4 the Tide Flask restores 20 health.']], [{ publishedAt: '2025-11-02', patchVersion: '1.2' }, ['The Tide Flask restores 40 health.']]], ['2.0 <- 1.0']],
     ['two updates of two measures', flask, [[{ publishedAt: '2025-08-02' }, ['July 2025: the health that the Tide Flask restores was raised from 40 to 60.']], [{ publishedAt: '2026-08-02' }, ['July 2026: the price of the Tide Flask was raised from 10 to 20.']]], []],
-    ['two updates of two measures in other words', flask, [[{ publishedAt: '2025-08-02' }, ['Since the January 2025 update the Tide Flask restores 60 health.']], [{ publishedAt: '2026-08-02' }, ['Since the July 2026 update the Tide Flask costs 14 pearls.']]], []],
+    ['two updates of two measures without units', flask, [[{ publishedAt: '2025-08-02' }, ['Since the January 2025 update the health of the Tide Flask is 60.']], [{ publishedAt: '2026-08-02' }, ['Since the July 2026 update the price of the Tide Flask is 14.']]], []],
     ['a lower price without an amount', cost, [[{ publishedAt: '2026-08-02' }, ['The July 2026 update lowered the price of the Tide Flask.']], [{ publishedAt: '2026-01-10' }, ['The Tide Flask costs 40 pearls.']]], ['2.0 <- 1.0?']],
     ['another seller in the report', cost, [[{ publishedAt: '2026-08-02' }, ['The price that Tom asks for the Tide Flask was raised from 9 to 14 pearls.']], [{ publishedAt: '2024-03-02' }, ['Mira sells the Tide Flask for 9 pearls.']]], []],
     ['a question that names neither page', 'Which healing items are any good?', [[{ publishedAt: '2026-08-02' }, ['Since the July 2026 update the Tide Flask restores 20 health.']], [{ publishedAt: '2024-03-02' }, ['The Tide Flask restores 40 health.']]], ['2.0 <- 1.0']],
@@ -299,6 +300,10 @@ describe('an amount that only an old page gives', () => {
     const said: Said = ['The Tide Flask restores 40 health.'];
     expect(outdated(flask, [[old, said, ['Since the July 2026 update the Ember Ring burns for 20 seconds.']]])).toBe(false);
     expect(outdated(flask, [[old, said, ['Since the July 2023 update the Ember Ring burns for 20 seconds.']]])).toBe(true);
+    // Without a date of the page, its reports are all that shows its age.
+    const since: Said = ['Since the January 2019 update the Tide Flask restores 40 health.'];
+    expect(outdated(flask, [[{}, since]])).toBe(true);
+    expect(outdated(flask, [[{}, since, ['Since the July 2026 update the Ember Ring burns for 20 seconds.']]])).toBe(false);
   });
 
   it('does not count what the page itself calls the past', () => {
@@ -330,6 +335,26 @@ describe('a sentence after a statement', () => {
   it.each(['The hound barks when it is hungry.', 'It has a cooldown of 20 seconds.', 'It only works at night.', 'Mira sells the leash.', 'Open the northern gate.', 'You find the smith in the harbor.', 'Hold the button to use Wailing Grasp.', 'Turn the wheel 3 times.'
   ])('stands for itself or belongs to it as a limit: %s', text => {
     expect(gamingFollowsFrom(said, text)).toBe(false);
+  });
+});
+
+describe('a statement about the past', () => {
+  const fresh = { publishedAt: '2026-10-05' };
+  const since = (question: string, pages: readonly Page[]) => { const { standing, at } = judge(question, pages); return standing.since(at('1.0'))?.text; };
+
+  it('is followed by the latest page that gives another amount for the same case', () => {
+    const was: Said = ['Before the July 2026 update the Tide Flask restored 40 health.'];
+    expect(since(flask, [[fresh, was], [{ publishedAt: '2026-08-02' }, ['The Tide Flask restores 50 health.']], [fresh, ['The Tide Flask restores 60 health.']]])).toBe('The Tide Flask restores 60 health.');
+    expect(since(flask, [[fresh, was], [fresh, ['The Tide Flask restores 40 health.']]])).toBeUndefined();
+    expect(since(flask, [[fresh, was, ['Before the March 2025 update the Tide Flask restored 30 health.']]])).toBeUndefined();
+    expect(since(flask, [[fresh, was], [fresh, ['The Tide Flask restores 90 health.', 'Hard mode']]])).toBeUndefined();
+  });
+
+  it('is only followed by a reported change where it names no amount', () => {
+    const effect = 'Does the Ember Ring break stuns?';
+    const was: Said = ['Before the July 2026 update the Ember Ring broke stuns.'];
+    expect(since(effect, [[fresh, was, ['The Ember Ring lies in the harbor vault.']]])).toBeUndefined();
+    expect(since(effect, [[fresh, was], [fresh, ['Since the July 2026 update the Ember Ring only slows.']]])).toBe('Since the July 2026 update the Ember Ring only slows.');
   });
 });
 

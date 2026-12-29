@@ -87,7 +87,7 @@ const namesIn = (text: string) => (text.match(NAMES) ?? []).map(name => name.toL
 const PRICE = /\b(?:costs?|prices?|pays?|paid|sells?|sold|worth|fees?)\b/iu;
 /** A report that something is more or less than before. A fixed error or a new item says nothing about an amount. */
 const ALTERS = /\b(?:chang|lower|rais|reduc|increas|rework|nerf|buff|halv|doubl|cut)\p{L}*\b/iu;
-const CAUSE = new RegExp(`^${GAMING_CHANGE_CAUSE}$`, 'iu');
+const CAUSE = new RegExp(`^(?:since|${GAMING_CHANGE_CAUSE})$`, 'iu');
 const EXISTS = /\bthere (?:is|are)\b|\b(?:has|have|contains?|consists? of|stands?|lies?|hides?)\b/iu;
 // "Does the ring heal?", "What does the flask do?" and "whether it kills him" ask how something is. "Where is", "Who" and "How do I" do not.
 const ASKS_STATE = /^(?:does|do|is|are|can|will|has|have)\s+(?!(?:i|we|you|one|there)\b)|\b(?:what|how) (?:does|do|will|can) (?!(?:i|we|you|one)\b)|\b(?:whether|if) (?!(?:i|we|you|one|there)\b)|\bwhat happens (?:to|when|if)\b/iu;

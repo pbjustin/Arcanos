@@ -910,7 +910,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         ? 'Some sources were only partially extracted. Use only the intact cited passages and state material coverage limits.' : '',
       // Only an official page can confirm what applies. For any other source, the time says when it was read.
       !suppliedStableGuide && freshness.verifiedAsOf ? freshness.reasons.some(reason => ['OFFICIAL_CURRENT_APPLICABILITY_VERIFIED', 'LIVE_STATUS_VERIFIED'].includes(reason))
-        ? `Last backend verification: ${freshness.verifiedAsOf}.` : `The sources were read at ${freshness.verifiedAsOf}. That does not confirm that what they say still applies.` : '',
+        ? `Last backend verification: ${freshness.verifiedAsOf}.` : `The sources were read at ${freshness.verifiedAsOf}.` : '',
       freshness.effectivePatch ? `${advisory ? 'Official index reports update' : 'Applicable update'}: ${freshness.effectivePatch}.` : '',
       freshness.effectiveBuild ? `${advisory ? 'Official index reports hotfix/build' : 'Applicable hotfix/build'}: ${freshness.effectiveBuild}.` : '',
       freshness.season ? `${advisory ? 'Official index reports season' : 'Applicable season'}: ${freshness.season}.` : '',

@@ -260,6 +260,9 @@ describe('what a page said on its day', () => {
     const fresh = await ask('What does the Tide Flask do? No spoilers please.', { 'Tide Flask': { ...page['Tide Flask'], published: day(100) } }, () => false, strict);
     expect(fresh).toMatchObject({ reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true });
     expect(fresh.qualification).not.toContain('could not establish');
+    // Reading a page verifies nothing about the game.
+    expect(fresh.qualification).toMatch(/The sources were read at \d{4}-/u);
+    expect(fresh.qualification).not.toContain('Last backend verification');
   });
 });
 
