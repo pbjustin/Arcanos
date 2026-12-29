@@ -333,8 +333,37 @@ report can only reduce or qualify what is delivered.
   the page again is not offered, because its headings are not known.
 - `(…)` stands wherever text of a section is left out, also at its start and its
   end. Nothing is printed between two passages that was not chosen.
-- Within a page the page's own order holds. Between pages the order of the reply
-  holds.
+- Within a page the page's own order holds. Pages of one series, such as part 1
+  and part 2 of a walkthrough, stand in the order that their titles give. For all
+  others the order of the reply holds, and where two of them bring lists of steps
+  the answer says that no page states how they belong together.
+
+#### Whether a passage answers the question
+
+A right citation and the right game do not make a passage an answer. A page can
+speak about the asked thing and say nothing about what was asked of it. Two
+stages therefore read the evidence. The reasoning stage first writes for each
+part of the question what the passages state for it, or that they do not state
+it. The final stage then chooses passages. A part counts as answered only if one
+of its chosen passages
+
+- is about the asked thing. It names it, or it names nothing else and stands on a
+  page about it. A passage that begins with another name, such as the Classic
+  Trial for a question about the Expert Trial, never counts;
+- has the form of an answer: a number for "how much", an instruction for "how do
+  I", a place for "where";
+- is restated by the analysis of that part, or holds the words that were asked
+  for. The goals of the frontend help to recognise a wording. They support nothing.
+
+A sentence that the analysis repeats for several parts counts only for the one it
+fits best. The opening time of a door says nothing about its price.
+
+Otherwise the passages are not shown for that part. It is named as not covered,
+like a part that the reply itself reports as not stated, and the workflow can ask
+for more pages. Nothing unrelated is delivered with a warning. The check compares
+words and forms. If both stages misread a passage in the same way, it cannot
+notice that.
+
 
 Every passage that can be chosen has exactly one row in the catalog. A reply can
 only add acquired text to the answer. Nothing in it removes a sentence.
@@ -355,7 +384,7 @@ are dropped. Struck text is not extracted.
 | This answer does not cover this part of your question: ... | A part has no passage | yes |
 | No quoted passage names ... | One of several things that the question names side by side is missing | yes |
 | The accepted sources answer only a part of this: ... | The reply reports a part as partly answered | yes |
-| ARCANOS could not confirm that these passages answer this part of your question: ... | The chosen passages hold no word that only this part asks for while an unchosen one holds all of them, or they stand under a sibling heading ("Vigilante missions") while the asked one ("Taxi missions") was left out | yes |
+| The steps come from different pages. None of them states in which order the pages belong together. | Two chosen pages that are no series bring lists of steps for one part | no |
 | The accepted passages say different things about this. ARCANOS did not decide which of them applies. | See below. Both sides are printed, with the dates of their pages where both have one | yes |
 | The accepted passages may contradict each other on this. ARCANOS could not confirm it and did not decide which of them applies. | One page rules out what the other names, or only the reply reports a disagreement | yes |
 | Further accepted passages that can contradict this: ... | There are more than six. Six are printed | yes |

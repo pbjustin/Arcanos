@@ -192,6 +192,12 @@ const DETERMINERS = new Set('this that these those my your his her its their our
 const LINKS = new Set(('on in at of to for by with from into onto over under beside near behind before after until through during as off and or but because so if when while '
   + 'first last now again later early soon too instead once twice here there').split(' '));
 
+const QUANTIFIERS = new Set(('there any some each every much many more most less few all both one ones other another same such no not yes only just still really actually exactly very too '
+  + 'thing things everything anything something nothing without inside outside out up down between across along around through than am has having being').split(' '));
+
+/** A word that only holds a sentence together. It cannot show what a question or a passage is about. */
+export const gamingFunctionWord = (word: string): boolean => SILENT.has(word) || DETERMINERS.has(word) || LINKS.has(word) || QUANTIFIERS.has(word);
+
 /** The words that say something. "This chest" is the chest, but in "upgrade this first" and "do not kill her" the pronoun is the thing. */
 function sayingWords(text: string): string[] {
   const tokens = gamingLexicalTokens(text).filter(word => !SILENT.has(word));
