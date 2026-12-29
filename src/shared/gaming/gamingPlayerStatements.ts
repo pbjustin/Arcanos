@@ -63,7 +63,7 @@ const CLAUSE = pattern(String.raw`[,;:]\s+|\s+[-–—]{1,2}\s+|\s*[()]\s*`
   + String.raw`|\s+(?=(?:and|but|so|or|yet|then|plus) (?:(?:${ADVERB}) )*(?:${PRONOUN}|my|our|your|there|${QUESTION}|do|does|did|is|are|can|could|should|would|will)\b)`
   + String.raw`|\s+(?=(?:even |only |just |right |shortly |immediately )?(?:${CONDITION}|${GRANTED})\b)`);
 /** "When I beat the warden he dropped a key." */
-const SECOND_SUBJECT = pattern(`(?<=^${CONNECT}(?:${SITUATION}|if|because|since|now that) (?:(?:${PRONOUN}) )?[^]{4,200}?) (?=(?:${PRONOUN}) )`);
+const SECOND_SUBJECT = pattern(`(?<=^${CONNECT}(?:${SITUATION}|if|because|since|now that) (?:(?:${PRONOUN}) )?[^]{4,200}?)(?<!\\b(?:said|me|mentioned|wrote|that|think)) (?=(?:${PRONOUN}) )`);
 /** "The hound, the lamp and Oren": an entry of a list, which belongs to the clause before it. */
 const ENTRY = /^(?:and |or )?(?:(?:the|an?|my|your|our|some|\d+) [\p{L}\p{N}' -]{1,40}|\p{Lu}[\p{L}\p{N}'-]+(?: (?:of |the )*\p{Lu}[\p{L}\p{N}'-]+)*|[\p{L}'-]+)(?: (?:and|or) (?:(?:the|an?|my|your|our) )?[\p{L}\p{N}'-]+(?: [\p{L}'-]+){0,2})?[.!?]*$/u;
 const NO_ENTRY = holdsAny(`${QUESTION}|${PRONOUN}|${AUXILIARY}|now|next`);
@@ -130,8 +130,8 @@ const flipped = (standing: GamingPlayerStanding): GamingPlayerStanding => standi
 
 // ---------------------------------------------------------------- things
 
-/** A name, but no short form such as PvP or DLC. */
-const NAME = /(?<![\p{L}\p{N}'])(?!\p{Lu}+\p{Ll}?\p{Lu}+\b|I\b)\p{Lu}[\p{L}\p{N}'-]+(?: (?:(?:of|the|in|to) ){0,2}\p{Lu}[\p{L}\p{N}'-]+)*/u;
+/** A name, but no short form such as PvP or DLC, and no "The" at the beginning of a sentence. */
+const NAME = /(?<![\p{L}\p{N}'])(?!\p{Lu}+\p{Ll}?\p{Lu}+\b|I\b|(?:The|An?|Your|My|Our|That|This|Those|These|Its|His|Her|Their)\b)\p{Lu}[\p{L}\p{N}'-]+(?: (?:(?:of|the|in|to) ){0,2}\p{Lu}[\p{L}\p{N}'-]+)*/u;
 const NUMBER = /(?<![\p{L}\p{N}])\+?\d[\d.,]*/u;
 const PERSON = /^\s*(?:him|her|them|it|he|she|they)\b/iu;
 const every = (what: RegExp, text: string): string[] => [...text.matchAll(new RegExp(what, 'gu'))].map(([match]) => match);
@@ -140,11 +140,11 @@ const BEGINS_TO_ASK = pattern(`^(?:${AUXILIARY}|${QUESTION})\\b`);
 const namesOf = (text: string): string[] => [...text.replace(BEGINS_TO_ASK, '').matchAll(new RegExp(NAME, 'gu'))]
   .filter(({ 0: name, index }) => index > 0 || name.includes(' ')).map(([name]) => name);
 /** Things of every game and every player. Speaking of them states nothing in particular. */
-const GENERIC = /^(?:gear|loot|gold|money|weapon|armou?r|item|equipment|experience|xp|progress|build|setup|class|character|skill|fight|enemy|boss|run|way|path|route|road|side|one|half|rest|most|hang|idea|basic|job|work|right|time|turn|game|level|area|world|quest|mission|story|map|point|step|start|beginning|end|part|thing|choice|option|decision|mistake|question|answer|problem|place|spot|rhythm|pattern|trick|ability|advantage|chance|stat|resource|material|currency|save)$/u;
+const GENERIC = /^(?:gear|loot|gold|money|weapon|armou?r|item|equipment|experience|xp|progress|build|setup|class|character|skill|fight|enemy|boss|run|way|path|route|road|side|one|half|rest|most|hang|idea|basic|job|work|right|time|turn|game|level|area|world|quest|mission|story|map|point|step|start|beginning|end|part|thing|choice|option|decision|mistake|question|answer|problem|place|spot|rhythm|pattern|trick|ability|advantage|chance|stat|resource|material|currency|save|hand|ground|room|space|lead|edge|luxury|evening|day|night|morning|week|hour|minute|moment)$/u;
 
 /** The noun of "the old charm in the vault", where the words can only mean one thing. */
 function definiteNoun(object: string, plurals = false): string | undefined {
-  const phrase = /^\s*(?:the|your|my|that|this|those|these) ((?:[\p{L}'-]+ ?){1,4})/iu.exec(object)?.[1].split(/ (?:in|at|on|of|from|with|for|to|and|or|by|near|behind|under|so|as|is|are|was|you|I|we)(?: |$)/iu)[0].trim();
+  const phrase = /^\s*(?:the|your|my|that|this|those|these) ((?:[\p{L}'-]+ ?){1,4})/iu.exec(object)?.[1].split(/ (?:in|at|on|of|from|with|for|to|and|or|by|near|behind|under|so|as|is|are|was|you|I|we|here|there|now|then|too|already|anyway|yet|again|today|instead|alone|well)(?: |$)/iu)[0].trim();
   const noun = phrase?.split(' ').at(-1)?.toLowerCase();
   if (!noun || !plurals && /(?<!s)s$/u.test(noun) || /\b(?:wrong|right|same|other|next|last|best|first)\b/iu.test(phrase!)) return;
   const [word] = wordsOf(noun);
@@ -312,11 +312,11 @@ const MOVES = /^(?:came|went|entered|rested|walked|passed|arrived|left|stood|cli
 const FROM_THE_START = /\b(?:from|at|in) the (?:start|beginning)\b|\bby default\b/iu;
 const WITH_STATE = perRelation(({ state }) => `(?:\\bwith|^${CONNECT}you have) ((?:(?!\\b(?:you|that)\\b)[^,]){1,60}?) (?:(?:${ADVERB}) )*(${state})\\b(?! (?:to|at|in|there|on|by|for|from|the|an?|your|its)\\b)`);
 const HAVING = perRelation(({ verb }) => `^${CONNECT}having (?:(?:${ADVERB}) )*(?:${verb})\\b(.*)$`);
-const PRAISE = perRelation(({ verb }) => `\\b(?:congrat\\p{L}*|well done|\\p{L}+ (?:job|work)) (?:on |for |with )?(?:(?:${ADVERB}) )*(?:${verb})\\b(.*)$`);
+const PRAISE = perRelation(({ verb }) => `\\b(?:congrat\\p{L}*|well done|\\p{L}+ (?:job|work)) (?:on |for |with )?(?:(?:${ADVERB}) )*(?=\\p{L}+ing\\b)(?:${verb})\\b(.*)$`);
 
 /** "The charm that" and "Grave Hound" before "you found" or "you are running". */
 const thingBefore = (lead: string) => /\b(?:the|your|that|those|this|these) (?:(?:\d[\d.,]*|[\p{L}\p{N}'+-]+) ){1,4}?(?=(?:that |which )?$)/iu.exec(lead)?.[0]
-  ?? every(NAME, lead).filter(name => lead.replace(/(?:that |which )?$/iu, '').endsWith(name + ' ')).at(-1);
+  ?? namesOf(lead).filter(name => lead.replace(/(?:that |which )?$/iu, '').endsWith(name + ' ')).at(-1);
 
 /** Claims with the player as the subject: "you beat the warden", "since you have the key", "the charm you found". */
 function claimsOfSubject(clause: Clause, facts: readonly Fact[]): Claim[] {

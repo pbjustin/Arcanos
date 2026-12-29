@@ -103,6 +103,10 @@ const ANSWERS: Array<[string | GamingProgressionInput, { invented: string[]; fin
     invented: ['Since you already have the Tide Key, open the chest.', 'Now that you have the Tide Key, open the chest.'],
     fine: ['The Tide Key lies under the pier. Grab it. Now that you have the Tide Key, open the chest.', "You don't have the Tide Key yet, so look under the pier."]
   }],
+  ['Who stole the violin? I only have the first clue. I never joined the Lanterns, I just did the one job for them.', {
+    invented: ['The torn receipt you found in the attic proves that he was in the house.', 'Since you told me you like sarcastic people, ask the smuggler.'],
+    fine: ['One finished job opens the back room of their shop.', "If you've met the restorer, ask about the receipt.", "You've got the upper hand now, so ask the smuggler again."]
+  }],
   ['Is Captain Rusk optional?', {
     invented: ['Yes, but because you skipped him, he comes back in the last act.'],
     fine: ['Yes. If you skip him, he comes back in the last act.', 'Yes, and because he is optional, the reward is small.']

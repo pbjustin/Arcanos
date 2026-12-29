@@ -62,10 +62,18 @@ carries `answer.grounding: model_knowledge`, an empty `answer.sources` and a
 fixed `qualification`: "This is general game knowledge. It was not checked
 against a source and may be outdated." The backend repeats that sentence in the
 answer itself when the answer holds a number, reports a change, states a rule
-without exception or opens with a correction. An answer that states progress,
-property or words of the player which the request does not contain is withheld where
-it uses a common wording, such as "you already have ...". Other wordings, such as "now
-that you have the grapnel", are not recognised.
+without exception or opens with a correction.
+
+What the player has done, owns or is can only come from the player: from the
+sentences of the message and from explicit context fields. A denial, a wish, a
+question, a condition and the progress of another person establish nothing, and
+neither does the interpretation of the frontend. An answer that states such a
+thing anyway, such as "since the Marsh Hound is behind you", is withheld. Advice
+under a condition, true repetitions and the results of the answer's own steps are
+delivered. The check reads common wordings, mostly about named things. In free
+prose most invented statements about the player still pass. Of 60 in unseen test
+texts it noticed 3, and of 60 correct answers it withheld none.
+
 A direct request to ask for a preference first can open a clarification before
 generation. A player who is undecided between two named options can choose
 between those options in their own terminology. A stand-alone Trinity question
@@ -313,6 +321,22 @@ The model returns, for each part of the question, `evidenceIds` and `answered`
 contradict each other. Any other key, a repeated key, a missing part, an
 identifier that was not offered or text of its own invalidates the reply. A
 report can only reduce or qualify what is delivered.
+
+#### The parts of a question
+
+Every request of a message is a part of its own, in the words of the player.
+
+- Short follow-ups count, such as "Prerequisites?", "Include its cost." and "And on
+  hard mode?". Words that make sense only with something said before name it:
+  `Rewards: Frost Gate`.
+- A condition before a comma stays with its question. The name of the game alone
+  does not.
+- A statement about the player is context, and so is a list below "Inventory:".
+  Courtesy and wishes about the answer are no parts either.
+- There are at most eight parts. Neighbours share one where a message holds more
+  requests, so that none is dropped.
+- Where no request is recognised, the whole message is one part. A sentence is
+  divided at English question words only.
 
 #### What the backend keeps together
 
