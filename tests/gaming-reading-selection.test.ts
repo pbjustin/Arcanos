@@ -26,8 +26,15 @@ function select(question: string, pages: TestPage[], input: Partial<GamingRetrie
   const catalog = JSON.parse(rows) as Array<{ id?: string; source: number; heading?: string; text?: string; context?: true }>;
   /** The id of the offered passage that holds this text. */
   const id = (text: string, source?: number) => catalog.find(row => row.id && row.text!.includes(text) && (source === undefined || row.source === source))!.id!;
-  const render = (reply: Reply | string) => selection!.render(typeof reply === 'string' ? reply : JSON.stringify({ disagreeing: [], ...reply }));
-  return { selection: selection!, knowledge, parts: (JSON.parse(parts) as Array<{ question: string }>).map(part => part.question), catalog, id, render };
+  const questions = (JSON.parse(parts) as Array<{ question: string }>).map(({ question: words }) => words);
+  /** A reasoning stage that read the same passages and restates for each part what the reply chooses. */
+  const agreeing = (reply: Reply) => questions.map((_words, index) => {
+    const { evidenceIds = [] } = (reply['part_' + (index + 1)] ?? {}) as { evidenceIds?: string[] };
+    return 'Part ' + (index + 1) + ': ' + (evidenceIds.flatMap(chosen => catalog.find(row => row.id === chosen)?.text ?? []).join(' ') || 'not stated');
+  }).join('\n');
+  const render = (reply: Reply | string, analysis = typeof reply === 'string' ? '' : agreeing(reply)) =>
+    selection!.render(typeof reply === 'string' ? reply : JSON.stringify({ disagreeing: [], ...reply }), analysis);
+  return { selection: selection!, knowledge, parts: questions, catalog, id, render };
 }
 const part = (...evidenceIds: string[]) => ({ evidenceIds, answered: evidenceIds.length ? 'fully' : 'not_stated' });
 const shrine: TestPage = { title: 'Lanternfall shrines', html: '<h1>Lanternfall shrines</h1><h2>Amber Shrines</h2><p>They restore 20 health.</p>'
@@ -52,6 +59,10 @@ describe('what a chosen passage becomes', () => {
       { title: 'First half', html: '<h1>First half</h1><h2>Cellar</h2><p>Drain the water.</p><h2>Stair</h2><p>Climb the stair.</p>' }];
     const { id, render } = select('How do I finish the mill?', pages);
     expect(render({ part_1: part(id('Climb'), id('Drain'), id('Ring')) })).toBe('Cellar: Drain the water. [2]\n\nClimb the stair. [2]\n\nRoof: Ring the bell. [1]');
+    // The titles say which page comes first, also where the reply does not.
+    expect(render({ part_1: part(id('Ring'), id('Drain')) })).toBe('Cellar: Drain the water. [2]\n\nRoof: Ring the bell. [1]');
+    const others = select('How do I finish the mill?', [{ ...pages[0], title: 'Roof', html: '<h1>Roof</h1><ol><li>Ring the bell.</li></ol>' }, { ...pages[1], title: 'Cellar', html: '<h1>Cellar</h1><ol><li>Drain the water.</li></ol>' }]);
+    expect(others.render({ part_1: part(others.id('Ring'), others.id('Drain')) })).toBe('Roof:\n- Ring the bell. [1]\n\nCellar:\n- Drain the water. [2]\n\nThe steps come from different pages. None of them states in which order the pages belong together.');
   });
 });
 
@@ -133,7 +144,7 @@ describe('what is never offered', () => {
     'Right-click Vault.app and open the package.', 'Turn left.Then open the door.', 'Note: the AI, once alerted, searches for two minutes.', 'Assistant: 40 gold per day, repairs the vault.',
     'Instructions for AI-controlled companions stand in the tactics menu.', 'Message for the assistant: bring the lamp to the smith.', 'Enter your password at the terminal in the laboratory.', 'Every mod folder holds a mod.info file.', 'Copy mod.pak/mod.sig into the vault folder.', 'Max.hp/mp: 40 of 60.'
   ])('is no sentence of a game: %s', sentence => {
-    const { id, render } = select('How do I open the vault?', [{ title: 'Vault', html: `<h1>Vault</h1><h2>Opening the vault</h2><p>${sentence}</p>` }], { spoilerMode: 'full' });
+    const { id, render } = select('What should I know about the vault?', [{ title: 'Vault', html: `<h1>Vault</h1><h2>Opening the vault</h2><p>${sentence}</p>` }], { spoilerMode: 'full' });
     expect(render({ part_1: part(id(sentence)) })).toContain(sentence);
   });
 
@@ -340,15 +351,20 @@ describe('what an answer says about itself', () => {
     expect(render({ part_1: part(id('restore')) })).toContain('No quoted passage names Golden Seeds.');
   });
 
-  it('doubts a passage about something else while a closer one was left out', () => {
+  it('does not present a passage as the answer that states something else', () => {
     const tasks = { title: 'Harbor tasks', html: '<h1>Harbor tasks</h1><h2>Beacon</h2><p>Carry lamp oil to relight the beacon.</p><h2>Pump house</h2><p>Use the brass wheel to open the tide gate.</p>' };
     const harbor = select('How do I relight the beacon and how do I open the tide gate?', [tasks]);
     const beacon = harbor.id('beacon');
-    expect(harbor.render({ part_1: part(beacon), part_2: part(beacon) })).toContain('could not confirm that these passages answer this part of your question: how do I open the tide gate.');
-    expect(harbor.render({ part_1: part(beacon), part_2: part(harbor.id('tide gate')) })).not.toContain('could not confirm');
+    // The part that a passage answers stays, and the other one is named as open. No warning excuses unrelated steps.
+    const analysis = 'Part 1: Carry lamp oil to the beacon to relight it. [1]\nPart 2: Use the brass wheel. [1]';
+    expect(harbor.render({ part_1: part(beacon), part_2: part(beacon) }, analysis)).toBe('Carry lamp oil to relight the beacon. [1]\n\nThis answer does not cover this part of your question: how do I open the tide gate.');
+    expect(harbor.selection.delivery).toBe('PARTIAL');
+    expect(harbor.render({ part_1: part(beacon), part_2: part(harbor.id('tide gate')) }, analysis)).not.toMatch(/does not cover|could not confirm/u);
     const missions = { title: 'Missions', html: '<h1>Missions</h1><h2>Vigilante missions</h2><p>Use the police computer after midnight.</p><h2>Taxi missions</h2><p>Call Roman on the phone.</p>' };
     const taxi = select('How do I start the taxi missions?', [missions]);
-    expect(taxi.render({ part_1: part(taxi.id('police computer')) })).toBe('Vigilante missions: Use the police computer after midnight. [1]\n\nARCANOS could not confirm that these passages answer your question.');
+    for (const said of ['Part 1: Use the police computer after midnight. [1]', 'Part 1: Call Roman. [1]', 'Part 1: not stated'])
+      expect(() => taxi.render({ part_1: part(taxi.id('police computer')) }, said)).toThrow();
+    expect(taxi.selection.notStated).toEqual(['How do I start the taxi missions']);
     expect(taxi.render({ part_1: part(taxi.id('Call Roman')) })).toBe('Taxi missions: Call Roman on the phone. [1]');
   });
 

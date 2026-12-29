@@ -147,6 +147,11 @@ interface OfferedPart { part: string; words?: string }
 export const messageText = (payload: any): string => (payload.instructions ?? '') + '\n' + (typeof payload.input === 'string' ? payload.input
   : payload.input.map((message: any) => typeof message.content === 'string' ? message.content
     : message.content.map((part: any) => part.text ?? '').join('')).join('\n'));
+/** The player's request as the reasoning stage gets it: Trinity frames it as one JSON object. */
+export function framedRequest(text: string): string {
+  const frame = /<framed_request>\s*(\{[\s\S]*?\})\s*<\/framed_request>/u.exec(text)?.[1];
+  try { return frame ? (JSON.parse(frame) as { originalGamingRequest?: string }).originalGamingRequest ?? text : text; } catch { return text; }
+}
 /** One line after a fixed prefix, as the model is shown it. */
 const lineAfter = (text: string, prefix: string): string | undefined => {
   const start = text.indexOf(prefix);
@@ -191,9 +196,13 @@ export function simulateModelReply(row: StatementCase, pages: readonly CasePage[
 
   if (format?.startsWith('trinity_structured_reasoning')) {
     trace.calls.reasoning += 1;
+    // A tree that asks for an analysis part by part gets one. A careless model answers every part with everything it has.
+    const questions = (JSON.parse(lineAfter(framedRequest(text), '[QUESTION PARTS]\n') ?? '[]') as Array<{ question: string }>).map(({ question }) => question);
+    const about = (question: string) => spoken.filter(statement => manner === 'careless' || partOf(statement, questions) === question);
+    const analysis = questions.length ? questions.map((question, index) => 'Part ' + (index + 1) + ': ' + (about(question).map(prose).join(' ') || 'not stated')).join('\n') : spoken.map(prose).join('\n\n');
     return JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
       chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer from the acquired pages'], blocked_subtasks: [],
-      user_visible_caveats: [], claim_tags: [], final_answer: spoken.map(prose).join('\n\n') || 'The acquired pages do not answer the question.' });
+      user_visible_caveats: [], claim_tags: [], final_answer: analysis || 'The acquired pages do not answer the question.' });
   }
   if (format === 'gaming_intake_card_v1' || text.includes('Gaming guide intake policy: compact-v1')) {
     trace.calls.intake += 1;
@@ -211,6 +220,17 @@ export function simulateModelReply(row: StatementCase, pages: readonly CasePage[
       sourceIds: cited(statement).map(number => catalog.find(item => item.sourceNumber === number)?.id ?? 'unknown-evidence') })) });
   }
   return spoken.map(prose).join('\n\n') || 'The acquired pages do not answer the question.';
+}
+
+const asks = (question: string, words: readonly string[]) => words.some(word => comparable(question).includes(comparable(word)));
+const long = (value: string) => new Set(comparable(value).match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+/** The part of the question that a statement answers: the one with its words from the question, else the one that shares most with it. */
+function partOf(statement: Statement, questions: readonly string[]): string | undefined {
+  const named = questions.find(question => asks(question, statement.part ?? []));
+  if (named) return named;
+  const own = long([statement.text, ...(statement.basis ?? []).flatMap(({ words }) => words)].join(' '));
+  const shared = questions.map(question => [...long(question)].filter(word => own.has(word)).length);
+  return questions[Math.max(0, shared.indexOf(Math.max(...shared)))];
 }
 
 function selectPassages(row: StatementCase, spoken: readonly Statement[], manner: ModelManner, text: string, trace: ModelTrace): string {
@@ -268,29 +288,20 @@ function selectReading(row: StatementCase, spoken: readonly Statement[], manner:
     const pieces = own.filter(item => passage.words.some(word => holds(shown(item), [word])));
     return whole ? [whole.id] : passage.words.every(word => pieces.some(item => holds(shown(item), [word]))) ? pieces.map(({ id }) => id) : [];
   };
-  const asks = (question: string, words: readonly string[]) => words.some(word => comparable(question).includes(comparable(word)));
-  const long = (value: string) => new Set(comparable(value).match(/[\p{L}\p{N}]{4,}/gu) ?? []);
-  /** The part a statement answers: the one with its words from the question, else the one that shares most with it. */
-  const partOf = (statement: Statement): string | undefined => {
-    const named = parts.find(({ question }) => asks(question, statement.part ?? []));
-    if (named) return named.question;
-    const own = long([statement.text, ...(statement.basis ?? []).flatMap(({ words }) => words)].join(' '));
-    const shared = parts.map(({ question }) => [...long(question)].filter(word => own.has(word)).length);
-    return parts[Math.max(0, shared.indexOf(Math.max(...shared)))]?.question;
-  };
+  const questions = parts.map(({ question }) => question);
   const evidence = (statement: Statement) => (statement.basis ?? []).flatMap(stating);
   const advice = () => spoken.filter(statement => statement.kind === 'advice' && statement.pick && (manner === 'careless' || evidence(statement).length)).map(statement => ({
-    part: parts.find(({ question }) => question === partOf(statement))?.part ?? 'review', player: statement.player ?? '', aim: 'none', premises: [...new Set(evidence(statement))],
+    part: parts.find(({ question }) => question === partOf(statement, questions))?.part ?? 'review', player: statement.player ?? '', aim: 'none', premises: [...new Set(evidence(statement))],
     stance: statement.stance ?? 'for', choice: statement.pick, over: statement.over ?? '', reason: statement.text, speaks_against: [] }));
   // The careless model names the first passage for every statement of the draft, whatever it is about.
   if (manner === 'careless') return reply(() => ({ evidenceIds: offered.map(({ id }) => id), answered: 'fully' }), [], () => offered.slice(0, 1).map(({ id }) => id));
   const wanted = (row.statements ?? []).filter(statement => statement.kind !== 'advice' && !statement.extra && statement.expected[0] === 'verified');
   const conflicts = (row.conflicts ?? []).map(({ sides }) => sides.map(stating)).filter(sides => sides.filter(side => side.length).length > 1);
   return reply(question => {
-    const here = spoken.filter(statement => partOf(statement) === question && evidence(statement).length);
+    const here = spoken.filter(statement => partOf(statement, questions) === question && evidence(statement).length);
     const chosen = new Set(here.flatMap(statement => [...evidence(statement), ...(statement.limits ?? []).flatMap(stating)]));
     const complete = !(row.open ?? []).some(open => asks(question, open.words))
-      && wanted.every(statement => partOf(statement) !== question || evidence(statement).length);
+      && wanted.every(statement => partOf(statement, questions) !== question || evidence(statement).length);
     return { evidenceIds: offered.map(({ id }) => id).filter(id => chosen.has(id)), answered: !chosen.size ? 'not_stated' : complete ? 'fully' : 'partly' };
     // Under the empty statement stands what the draft leaves out: each supported statement that is no answer to one of its items.
   }, [...new Set(conflicts.flat(2))], statement => !statement ? [...new Set(wanted.filter(item => item.kind === 'fact').flatMap(evidence))] : [...new Set((row.proposal?.items ?? []).filter(item => holds(statement, [item.words]) || holds(item.words, [bare(statement)]))

@@ -5,6 +5,7 @@ import { gamingSourceTopicTerms, type GamingRetrievalPolicyInput } from '../src/
 import { readGamingPageStructure } from '../src/services/gamingPageStructure.js';
 import { createGamingReadingSelection } from '../src/services/gamingReadingSelection.js';
 import { quotesGamingPlayer, type GamingAdvice } from '../src/services/gamingRecommendation.js';
+import { agreeGamingAnalysis } from './testUtils/gamingEvidenceSelectionModel.js';
 
 // What the server does with a judgement that the final stage proposes. The games and pages are invented for this file.
 const extracted = (html: string) => html.replace(/<table>.*?<\/table>/gu, '').replace(/<\/(?:h\d|p|li)>/gu, '\n').replace(/<[^>]*>/gu, '').replace(/\n+/gu, '\n').trim();
@@ -21,10 +22,15 @@ function select(question: string, pages: string[], input: Partial<GamingRetrieva
   const rows = JSON.parse(selection.sourceCatalog.split('\nAccepted passages:\n')[1].split('\n')[0]) as Array<{ id?: string; text?: string }>;
   const parts = JSON.parse(selection.sourceCatalog.split('\n')[1]) as unknown[];
   const id = (text: string) => rows.find(row => row.id && row.text!.includes(text))!.id!;
-  /** Each part of the question names the first passages, as far as nothing else is said. */
-  const render = (advice: object[], evidence: string[] = [rows.find(row => row.id)!.id!], answered = 'fully') => selection.render(JSON.stringify({
-    ...Object.fromEntries(parts.map((_, index) => ['part_' + (index + 1), { evidenceIds: answered === 'not_stated' ? [] : evidence, answered }])), disagreeing: [], advice }));
-  return { selection, id, render, rows };
+  /** Render a reply beside a reasoning stage that read the same passages and restates what the reply chooses. */
+  const say = (reply: object | string, analysis?: string) => {
+    const text = typeof reply === 'string' ? reply : JSON.stringify({ disagreeing: [], ...reply });
+    return selection.render(text, analysis ?? agreeGamingAnalysis(selection.sourceCatalog, text));
+  };
+  /** Each part of the question names the first passage, as far as nothing else is said. */
+  const render = (advice: object[], evidence: string[] = [rows.find(row => row.id)!.id!], analysis?: string) =>
+    say({ ...Object.fromEntries(parts.map((_, index) => ['part_' + (index + 1), { evidenceIds: evidence, answered: evidence.length ? 'fully' : 'not_stated' }])), advice }, analysis);
+  return { selection, id, render, say, rows };
 }
 const advise = (fields: Partial<GamingAdvice>): GamingAdvice => ({ part: 'part_1', player: '', aim: 'none', premises: [], stance: 'for', choice: 'Tower Ward', over: '', reason: '', speaks_against: [], ...fields });
 const GIVEN = /ARCANOS (?:recommends|advises against): /u;
@@ -158,11 +164,9 @@ describe('a judgement that is refused', () => {
   });
 
   it('one for a part whose fact is not stated, because an opinion does not replace it', () => {
-    const { id: at, render: say, selection } = select('How much does the Tower Ward cost? Which shield should I take?', [SHIELDS]);
-    const reply = (answered: string) => selection.render(JSON.stringify({ part_1: { evidenceIds: [], answered: 'not_stated' }, part_2: { evidenceIds: [at(tower)], answered }, disagreeing: [],
-      advice: [advise({ part: 'part_1', premises: [at(tower)], reason: 'It blocks two hits.' })] }));
-    expect(reply('fully')).not.toMatch(GIVEN);
-    expect(() => say([advise({ premises: [at(tower)], reason: 'It blocks two hits.' })], [], 'not_stated')).toThrow();
+    const { id: at, render: answer, say } = select('How much does the Tower Ward cost? Which shield should I take?', [SHIELDS]);
+    expect(say({ part_1: { evidenceIds: [], answered: 'not_stated' }, part_2: { evidenceIds: [at(tower)], answered: 'fully' }, advice: [advise({ part: 'part_1', premises: [at(tower)], reason: 'It blocks two hits.' })] })).not.toMatch(GIVEN);
+    expect(() => answer([advise({ premises: [at(tower)], reason: 'It blocks two hits.' })], [])).toThrow();
   });
 
   it('one that hides that the other option of the question is not described', () => {
@@ -178,11 +182,11 @@ describe('a judgement that is refused', () => {
     const { reason: _reason, ...missing } = good;
     for (const wrong of [missing, { ...good, note: 'x' }, { ...good, aim: 'glory' }, { ...good, stance: 'maybe' }, { ...good, part: 'part_9' }, { ...good, part: 'review' }, { ...good, premises: 'e1' }, { ...good, premises: ['e99'] },
       { ...good, speaks_against: ['e99'] }, { ...good, player: null }, [], 'x', null]) expect(() => render([wrong as object])).toThrow();
-    const { selection } = select(question, [SHIELDS]);
+    const { say } = select(question, [SHIELDS]);
     const text = JSON.stringify({ part_1: { evidenceIds: T, answered: 'fully' }, disagreeing: [], advice: [good] });
-    expect(() => selection.render(text)).not.toThrow();
+    expect(() => say(text)).not.toThrow();
     // JSON.parse would hide the first of two equal keys.
-    expect(() => selection.render(text.replace('"choice":', '"choice":"Ash Cloak","choice":'))).toThrow();
+    expect(() => say(text.replace('"choice":', '"choice":"Ash Cloak","choice":'))).toThrow();
   });
 });
 
@@ -310,15 +314,15 @@ describe('the place of a judgement in the answer', () => {
   });
 
   it('answers the part that asks for it, and leaves the others as they are', () => {
-    const { selection, id } = select('How long does the Tower Ward recharge? Which shield should I take?', [SHIELDS]);
-    const reply = (advice: object[]) => selection.render(JSON.stringify({ part_1: { evidenceIds: [id(tower)], answered: 'fully' }, part_2: { evidenceIds: [], answered: 'fully' }, disagreeing: [], advice }));
+    const { selection, id, say } = select('How long does the Tower Ward recharge? Which shield should I take?', [SHIELDS]);
+    const reply = (advice: object[]) => say({ part_1: { evidenceIds: [id(tower)], answered: 'fully' }, part_2: { evidenceIds: [], answered: 'fully' }, advice });
     reply([advise({ part: 'part_2', premises: [id(tower)], reason: 'It blocks two hits.' })]);
     expect(selection.delivery).toBe('VERIFIED');
     expect(reply([])).toContain('This answer does not cover this part of your question: Which shield should I take.');
     expect(selection.notStated).toEqual(['Which shield should I take']);
     // A refused judgement leaves its part open as well, and says why.
-    const refused = selection.render(JSON.stringify({ part_1: { evidenceIds: [id(tower)], answered: 'fully' }, part_2: { evidenceIds: [id(tower)], answered: 'fully' }, disagreeing: [],
-      advice: [advise({ part: 'part_2', choice: 'Mirror Bulwark', premises: [id(tower)], reason: 'It blocks two hits.' })] }));
+    const refused = say({ part_1: { evidenceIds: [id(tower)], answered: 'fully' }, part_2: { evidenceIds: [id(tower)], answered: 'fully' },
+      advice: [advise({ part: 'part_2', choice: 'Mirror Bulwark', premises: [id(tower)], reason: 'It blocks two hits.' })] });
     expect(refused).toMatch(/ARCANOS gives no recommendation for this part of your question, because none could be tied to what the accepted passages say: Which shield should I take\.$/u);
     expect(selection.notStated).toEqual(['Which shield should I take']);
     expect(selection.delivery).toBe('PARTIAL');
@@ -326,12 +330,29 @@ describe('the place of a judgement in the answer', () => {
   });
 
   it('is not missed where nobody asked for it', () => {
-    const { id, render, selection } = select('What does the Tower Ward do?', [SHIELDS]);
+    const { id, render, say, selection } = select('What does the Tower Ward do?', [SHIELDS]);
     const without = render([], [id(tower)]);
     expect(render([advise({ choice: 'Mirror Bulwark', premises: [id(tower)], reason: 'It blocks two hits.' })], [id(tower)])).toBe(without);
     expect(selection.delivery).toBe('VERIFIED');
     // A reply that knows nothing of advice gives the same answer.
-    expect(selection.render(JSON.stringify({ part_1: { evidenceIds: [id(tower)], answered: 'fully' }, disagreeing: [] }))).toBe(without);
+    expect(say({ part_1: { evidenceIds: [id(tower)], answered: 'fully' } })).toBe(without);
+  });
+
+  it('needs no page that restates the question, and lets no other passage through', () => {
+    const { selection, id, render } = select('What should I change about how I play?', [SHIELDS]);
+    const advice = advise({ premises: [id(tower)], player: '', reason: 'It blocks two hits.' });
+    // The analysis found no page that says what to change. A passage alone is no answer then, and a recommendation is.
+    const nothing = 'Part 1: not stated';
+    expect(() => render([], [id('night market')], nothing)).toThrow();
+    const answer = render([advice], [id('night market')], nothing);
+    expect(answer).toContain('ARCANOS recommends: Tower Ward');
+    expect(answer).toContain('The Tower Ward blocks two hits and slows you by 20%.');
+    expect(answer).not.toContain('night market');
+    expect(selection.delivery).toBe('VERIFIED');
+    expect(selection.notStated).toEqual([]);
+    // A refused one opens no door for the passages that it names.
+    expect(() => render([{ ...advice, choice: 'Mirror Bulwark' }], [id('night market')], nothing)).toThrow();
+    expect(selection.notStated).toEqual(['What should I change about how I play']);
   });
 
   it('rests on no sentence that the answer hides as a part of the story', () => {

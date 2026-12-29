@@ -46,7 +46,8 @@ export interface GamingEvidenceSelection {
   instructions: string;
   sourceCatalog: string;
   format: { type: 'json_schema'; json_schema: TrinityStructuredOutputContract & { strict: true } };
-  render(candidate: string): string;
+  /** The analysis is what the reasoning stage wrote before the selection. It can narrow a selection and never supports a statement. */
+  render(candidate: string, analysis?: string): string;
 }
 
 /** Retain the existing publisher-side TypeScript name. */

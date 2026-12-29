@@ -2367,7 +2367,8 @@ export async function runThroughBrain(
     const presentationIntent = preserveFinalPresentation ? 'code' : userIntent === 'code' ? 'default' : userIntent;
     observeCoreFixtureStage?.(coreAuthorityOutputPolicy ? 'raw-core-authority-contract' : 'raw-authority', finalOutput.output);
     const authorityPolicy = gamingSelection ?? coreAuthorityOutputPolicy;
-    const translatedFinalText = authorityPolicy ? authorityPolicy.render(finalOutput.output)
+    const translatedFinalText = gamingSelection ? gamingSelection.render(finalOutput.output, reasoningOutput.output)
+      : authorityPolicy ? authorityPolicy.render(finalOutput.output)
       : validateStructuredOutput ? finalOutput.output : gamingGuideIntakePolicy || gamingPresentationPolicy
         ? finalOutput.output.trim()
         : MidLayerTranslator.translate({ raw: finalOutput.output }, presentationIntent, {

@@ -419,6 +419,9 @@ const INSTRUCTION = new RegExp(String.raw`(?:^|[.!?]\s+|\n)(?:(?:Then|Next|First
   + String.raw`|while|when|if|as|for|to|of|inside|outside|behind|beside|under|over|near|once|until|since|because|but|and|or|so|not|no|all|both|each|every|some|many|most|any|its|his|her|their|your|our|my)\b)\p{L}+ `
   + String.raw`(?:the|an?|your|it|them|this|that|these|those|both|all|each|every|two|three|\d+|to|into|through|under|over|across|behind|past|on|off|up|down|at|around|along|until|for|with|back|out|left|right|north|south|east|west)\b`, 'iu');
 
+/** Whether a text tells somebody to do something. */
+export const gamingInstructs = (text: string): boolean => INSTRUCTION.test(text);
+
 const governs = (text: string) => RESTRICTION.test(text) || CHANGE.test(text) || STATES_AMOUNT.test(text) || INSTRUCTION.test(text);
 
 /**
