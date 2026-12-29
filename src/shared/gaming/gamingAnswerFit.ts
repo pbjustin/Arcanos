@@ -122,7 +122,8 @@ export function readGamingAskedParts(parts: readonly string[], game: string, goa
     read.push(readGamingAskedPart(part, read.at(-1), game, related));
   });
   const question = [...new Set(read.flatMap(({ names }) => names))];
-  return read.map(part => ({ ...part, question }));
+  // "Rewards of the Expert Trial": a passage that only names the trial says nothing about a reward.
+  return read.map(part => ({ ...part, question, goals: part.goals.map(goal => goal.filter(word => !holds([...question.flatMap(words), ...part.things.flat()], word))).filter(goal => goal.length > 0) }));
 }
 
 const sentencesOf = (text: string) => text.split(/(?<=[.!?\]])\s+|\n+/u).map(sentence => sentence.trim()).filter(sentence => /[\p{L}\p{N}]/u.test(sentence));
@@ -230,9 +231,14 @@ export function gamingPassagesAnswer(part: GamingAskedPart, passages: readonly G
     .filter(({ added }) => added.length > 0);
   const found = (text: readonly string[], added: readonly string[]) => added.filter(word => text.some(other => sameStem(word, other))).length;
   return read.some(({ text, own, around, named, titled, others }) => {
-    // The analysis restates this passage, alone or together with the others: two words of it, and most of what it says stands in them.
-    // A short sentence such as "You need a subscription." adds one word that counts, and only for a passage that names the thing.
-    const restating = said.filter(({ added }) => { const here = found(own, added); return here > 2 || (here > 1 || here === 1 && added.length < 3 && named) && found(read.flatMap(item => item.own), added) * 2 >= added.length; });
+    // The analysis restates this passage where at least half of what a sentence adds to the question stands in it, or in it and in other
+    // passages that each hold two words of it: "40 shells, and double in a storm." A short sentence such as "You need a subscription."
+    // adds one word that counts, and only for a passage that names the thing.
+    const restating = said.filter(({ added }) => {
+      const here = found(own, added);
+      return (here > 1 || here === 1 && added.length < 3 && named)
+        && (here * 2 >= added.length || found(read.flatMap(item => found(item.own, added) > 1 ? item.own : []), added) * 2 >= added.length);
+    });
     // A page can state the way in other words: "The shield is sold at the harbor." The analysis then has to turn it into one, and not only repeat it.
     if (part.form === 'method' ? !instructs(text, restating.length > 0) && !restating.some(({ sentence }) => instructs(sentence, true)) : part.form && !SHOWS[part.form].test(text)) return false;
     if (restating.length) return true;
@@ -240,7 +246,7 @@ export function gamingPassagesAnswer(part: GamingAskedPart, passages: readonly G
     // "Vigilante missions" are no taxi missions.
     if (part.things.some(thing => thing.length > 1 && holds(own, thing.at(-1)!) && !thing.slice(0, -1).some(word => holds(around, word)))) return false;
     if (part.noun.length && !holdsAll(around, part.noun)) return false;
-    if (part.asked.length) return shares(own, part.asked) > 0 || part.goals.some(goal => shares(own, goal) * 2 >= goal.length);
+    if (part.asked.length) return shares(own, part.asked) > 0 || part.goals.some(goal => shares(words(text), goal) * 2 >= goal.length);
     // Where only a name is asked about, such as "What does the Ember Charm do?", the passage or the title of its page has to hold it.
     return part.things.length ? part.things.some(thing => holdsAll(around, thing)) : part.noun.length > 0 || named || titled;
   });

@@ -95,6 +95,19 @@ describe('a passage that answers', () => {
     expect(answers('How often can I count on the Frost Ward?', passage, undefined, ['Time until the Frost Ward returns'])).toBe(true);
   });
 
+  it('takes the words of the frontend for what is asked, and not for the thing itself', () => {
+    const stair = { title: 'Lighthouse', heading: 'The flooded stair', text: 'The stair is under water when you arrive. Wait on the crate, because the eels stay until the end.' };
+    expect(answers('How do I drain the stair?', stair, undefined, ['How to drain the flooded stair'])).toBe(false);
+    expect(answers('How do I drain the stair?', { ...stair, text: 'Open the red valve to drain the flooded stair.' }, undefined, ['How to drain the flooded stair'])).toBe(true);
+    const asked = readGamingAskedParts(['How do I enter an Expert Trial', 'what do I win at the end'], GAME, ['Entry to the Expert Trial', 'Rewards of the Expert Trial']);
+    expect(asked[1].goals).toEqual([['rewards']]);
+  });
+
+  it('does not take three common words of a long list for a restatement', () => {
+    const traits = { title: 'Beginner build', text: 'Blood Magic: Quickening Thirst. Death Magic: Flesh of the Master. Soul Reaping: Speed of Shadows.' };
+    expect(answers('Which five skills should a beginner slot?', traits, 'Part 1: Slot Blood Fiend, Bone Minions, Shadow Fiend, Spectral Walk and Flesh Golem. [1]')).toBe(false);
+  });
+
   it('does not take one shared word for a restatement where the passage names something else', () => {
     expect(answers('What does a crossing to Gull Island cost?', { title: 'Boats', heading: 'Paying', text: 'A pearl counts as 20 shells.', rest: 'Gull Island' }, 'Part 1: It costs 65 shells. [1]')).toBe(false);
   });
