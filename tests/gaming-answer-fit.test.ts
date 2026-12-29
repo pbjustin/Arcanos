@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { gamingPassagesThatAnswer, readGamingAskedParts, type GamingPartReading, type GamingPassageView } from '../src/shared/gaming/gamingAnswerFit.js';
 import { isGamingSeries, orderGamingSeries } from '../src/shared/gaming/gamingPageSeries.js';
+import { gamingQuestionParts } from '../src/shared/gaming/gamingReadingQuestion.js';
 
 // Every name and number here is invented. A passage is what the final stage chose for the question. A reading is what the
 // reasoning stage quoted from the same pages before: by default the whole passage, as the answer to everything asked.
@@ -101,6 +102,18 @@ describe('several parts of one question', () => {
 
   it('can be answered by one sentence', () => {
     expect(accepted(['Who sells the Stone Boat', 'how much does it cost'], [boat], [fully(boat.text), fully(boat.text)])).toEqual([[boat.text], [boat.text]]);
+  });
+
+  // Both stages take the one sentence for each part. Which of the parts does it answer?
+  it.each<[string, string, string, boolean[]]>([
+    ['Where do I find the Tide Flask and how much is it?', 'Tide Flask', 'The Tide Flask is sold at the pier for 40 shells.', [true, true]], ['Where do I find the Tide Flask and how much is it?', 'Tide Flask', 'The Tide Flask is sold at the pier.', [true, false]],
+    ['Where is the third seal, and why is the door red?', 'Seals', 'The third seal lies under the altar, and the door is red because a fire spirit guards it.', [true, true]], ['Where is the third seal, and why is the door red?', 'Seals', 'The third seal opens the door.', [false, false]],
+    ['When does the night market open and what can I trade there?', 'Night market', 'The night market opens after midnight, and you can trade shells there.', [true, true]], ['When does the night market open and what can I trade there?', 'Night market', 'The night market opens after midnight.', [true, false]],
+    ['If I pick the Oak Bow, how much damage does it do and how fast is it?', 'Oak Bow', 'The Oak Bow deals 25 damage and reloads in 2 seconds.', [true, true]], ['Before I make another trip, what goes into the pressure gauge, and what is the number of every part?', 'Recipes', 'A pressure gauge requires one glass dial and three copper coils.', [true, true]],
+    ['How do I tame a marsh elk and why does it run away?', 'Marsh elk', 'Offer a marsh elk blue moss, because it runs from red moss.', [true, true]], ['How do I drain the stair and where is the lamp?', 'Tower', 'Take these things to the tower.', [false, false]]
+  ])('can be answered by one sentence or not: %s “%s: %s”', (question, title, text, expected) => {
+    const parts = gamingQuestionParts(question, GAME);
+    expect(accepted(parts, [{ title, text }], parts.map(() => fully(text))).map(list => list.length > 0)).toEqual(expected);
   });
 
   it('are not all answered by a sentence that a careless reader quotes for each', () => {

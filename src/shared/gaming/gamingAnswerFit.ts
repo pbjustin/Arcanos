@@ -1,5 +1,5 @@
 import { gamingRegistryLiteralPattern, resolveGamingRegistryGame } from './gamingGameRegistry.js';
-import { gamingSameWord } from './gamingReadingPassages.js';
+import { gamingInstructs, gamingSameWord } from './gamingReadingPassages.js';
 import { gamingFunctionWord, gamingNamesSideBySide, gamingQuestionSubject } from './gamingReadingQuestion.js';
 import { gamingLexicalTokens, gamingSourceTopicTerms } from './gamingRetrievalPolicy.js';
 
@@ -28,6 +28,8 @@ export interface GamingAskedPart {
   form?: 'amount' | 'span';
   /** What the player wants to know how to do: "perform" in "How do I perform a guard counter?" */
   action?: string;
+  /** What a sentence shows that answers "where", "when", "why" or "how fast". */
+  answer?: RegExp;
 }
 
 /** A passage with everything that says what it is about. */
@@ -35,8 +37,10 @@ export interface GamingPassageView { text: string; heading: string; title: strin
 
 // "Can't" leaves a "t" behind. A single digit is a number.
 const words = (text: string) => gamingSourceTopicTerms(text).filter(word => !gamingFunctionWord(word) && (word.length > 1 || /\d/u.test(word)));
+/** "Carries" is a form of "carry". */
+const singular = (word: string) => word.replace(/ies$/u, 'y');
 // "Mk.1" and "mk1" are the same. The second press has nothing to do with eight seconds.
-const holds = (text: readonly string[], word: string) => text.some((other, at) => (word === 'second' || other === 'second' ? word === other : gamingSameWord(word, other)) || /\d/u.test(word) && other + (text[at + 1] ?? '') === word);
+const holds = (text: readonly string[], word: string) => text.some((other, at) => (word === 'second' || other === 'second' ? word === other : gamingSameWord(word, other) || singular(word) === singular(other)) || /\d/u.test(word) && other + (text[at + 1] ?? '') === word);
 const holdsAll = (text: readonly string[], all: readonly string[]) => all.length > 0 && all.every(word => holds(text, word));
 
 /** The request without the name of its game, and with "I" as an ordinary word. Both would read as names. */
@@ -51,7 +55,7 @@ const DETERMINER = /^(?:the|an?|my|your|our|this|that|these|those)$/u;
 // "How many endings are there?" refers to nothing.
 const REFERS_BACK = /\b(?:its?|they|them|theirs?)\b|\bthere\b(?!\s+(?:is|are|was|were)\b)(?<!\b(?:is|are|was|were)\s+there)/iu;
 const FORMS = {
-  amount: /\bhow\s+(?:much|many|far)\b|\bwhat\s+(?:percentage|amount|number|price)\b|\bwhat\b[^,;?]*\bcosts?\b/iu,
+  amount: /\bhow\s+(?:much|many|far)\b|\bwhat(?:['’]s|\s+(?:is|are|was|were))?\s+(?:the\s+)?(?:percentage|amount|number|price)s?\b|\bwhat\b[^,;?]*\bcosts?\b/iu,
   span: /\bhow\s+(?:long|often)\b/iu
 } as const;
 const NUMBER = String.raw`\d|\b(?:zero|half|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|dozens?|hundreds?|thousands?|millions?|once|twice|double|triple|quarter|third|both|all|every|each|single|none|no|nothing|never|always|free|unlimited|infinite)\b`;
@@ -60,13 +64,24 @@ const SHOWS = {
   span: new RegExp(String.raw`\d:\d\d|\b\p{L}+days?\b|(?:${NUMBER})[^.!?;]{0,24}?(?:\b|(?<=\d))(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|nights?|weeks?|months?|seasons?|years?|turns?|rounds?|times)\b|\b(?:once|twice|every|each|always|never|until|while|whenever|per|daily|weekly|permanent(?:ly)?|forever|instant(?:ly)?)\b`, 'iu')
 } as const;
 
+/** What a sentence shows that answers a question word. "The third seal opens the door." is about the seal and does not say where it is. */
+const QUESTION_WORDS: ReadonlyArray<readonly [asks: RegExp, shows: RegExp]> = [
+  [/\bwhere\b/iu, /\b(?:in|inside|into|at|on|under|below|beneath|above|over|near|by|beside|behind|between|from|through|around|across|along|outside|north|south|east|west|left|right)\b/iu],
+  [/\bwhen\b|\bhours\b|\bwhat\s+(?:time|day)\b/iu, /\d|\b(?:when|after|before|until|during|once|while|if|every|daily|always|never|at|morning|noon|evening|night|midnight|dawn|dusk|tide|spring|summer|autumn|winter)\b/iu],
+  [/\bwhy\b/iu, /\b(?:because|since|so|due|as|cause\p{L}*|reason|thanks)\b/iu],
+  [/\bhow\s+(?!(?:to|do|does|did|can|could|should|would|must|much|many|long|often|far|is|are|about|come)\b)\p{L}+\s+(?:is|are|was|were|do|does|can|will)\b/iu, new RegExp(NUMBER, 'iu')]];
+/** Verbs that say nothing of what is asked: "What goes into the stew?", "What do I need for the raft?" */
+const LIGHT = /^(?:go|goes|going|take|takes|need|needs|use|uses|happen|happens|make|makes|come|comes|work|works|good)$/u;
+/** "Before I make another trip, what goes into the gauge?" does not ask about the trip. */
+const LEADING_CLAUSE = /^\s*(?:before|after|when|while|if|once|since|because|as soon as)\b[^,?]*,\s*/iu;
+
 /** "How do I perform a guard counter?" asks what to do. "How do I get the shield?" can also be answered by "The shield is sold at the harbor." */
 const ASKS_WAY = /\bhow\s+(?:to|(?:do|does|did|can|could|should|would|must)\s+(?:i|you|we|one))\s+(?!(?:get|obtain|find|acquire|earn|unlock|buy|reach)\b)(\p{L}+)/iu;
 
 /** Whether a text speaks to the player, begins a sentence or a clause as an instruction can, or holds the asked action. "A monk talks about the guard counter." does none of it. */
 function tellsHow(text: string, action: string, names: readonly string[]): boolean {
   return holds(words(text), action) || /\byou\b/iu.test(text) || text.split(/\n+|(?<=[.!?,:;])\s+/u).some(clause => {
-    const [first = ''] = gamingLexicalTokens(clause);
+    const [first = ''] = gamingLexicalTokens(clause.replace(/^(?:so|and|but|then)\s+/iu, ''));
     return first !== '' && !gamingFunctionWord(first) && !/^(?:i|we|he|she|it|they)$/u.test(first) && !holds(names, first);
   });
 }
@@ -96,7 +111,7 @@ function isShortForGame(name: string, game: string): boolean {
 
 /** "Recommend a layout" asks for the layout. */
 const REQUEST = /^(?:recommend|suggest|explain|describe|list|compare|include|tell|show|give|name)$/u;
-/** Small words that can be all that is asked: "what is behind it", "what is the last thing to do". */
+/** Small words that can be all that is asked: "what is behind it", "what is the last thing to do". "Before I go, what do I need?" asks for something else. */
 const POSITION = /^(?:behind|beneath|beyond|under|below|above|inside|outside|beside|between|near|last|next|before|after)$/u;
 
 /** What each part of a question asks for, read from the player's words. */
@@ -113,7 +128,9 @@ export function readGamingAskedParts(parts: readonly string[], game: string): Ga
     const things = describedThings(text).map(rest).filter(phrase => phrase.length > 0);
     const form = (Object.keys(FORMS) as Array<keyof typeof FORMS>).find(key => FORMS[key].test(text));
     const action = form ? undefined : ASKS_WAY.exec(text)?.[1].toLowerCase();
-    read.push({ names, things, asked: rest([...words(text).filter(word => !REQUEST.test(word)), ...gamingLexicalTokens(text).filter(word => POSITION.test(word))]), ...(form ? { form } : {}), ...(action ? { action } : {}) });
+    const question = text.replace(LEADING_CLAUSE, '');
+    const answer = form ? undefined : QUESTION_WORDS.find(([asks]) => asks.test(question))?.[1];
+    read.push({ names, things, asked: rest([...words(question).filter(word => !REQUEST.test(word) && !LIGHT.test(word)), ...gamingLexicalTokens(question).filter(word => POSITION.test(word))]), ...(form ? { form } : {}), ...(action ? { action } : {}), ...(answer ? { answer } : {}) });
   }
   return read;
 }
@@ -183,6 +200,13 @@ function isAboutAnother(part: GamingAskedPart, { text, heading, title, page }: G
  */
 export function gamingPassagesThatAnswer<Passage>(parts: readonly GamingAskedPart[], readings: ReadonlyArray<GamingPartReading | undefined>, chosen: ReadonlyArray<readonly Passage[]>,
   view: (passage: Passage) => GamingPassageView, game: string): Passage[][] {
+  /** Whether a sentence speaks of the asked thing, by itself or with "it". "How much is it?" names none. */
+  const speaksOf = ({ names, things, answer }: GamingAskedPart, quote: string, { heading, text }: GamingPassageView) => {
+    const all = (names.length ? names.map(words) : things).filter(name => name.length > 0);
+    const refers = REFERS_BACK.test(quote);
+    // "The door opens at low tide." below its heading says when. An instruction below a heading can be for anything.
+    return !all.length || all.some(name => holdsAll(words([refers || answer ? heading : '', refers ? text : quote].join(' ')), name));
+  };
   /** Whether another part got the same quotation. */
   const repeated = (quotation: string, index: number) => readings.some((other, at) => at !== index && other?.quotes.some(quote => plain(quote) === plain(quotation)));
   return parts.map((part, index) => {
@@ -195,7 +219,8 @@ export function gamingPassagesThatAnswer<Passage>(parts: readonly GamingAskedPar
     const alone = place.length ? [] : part.names.filter(name => !parts.some((other, at) => at !== index && other.names.includes(name))).map(words);
     const isMeant = (text: readonly string[]) => !asked.length || alone.some(name => holdsAll(text, name)) || asked.some(word => holds(text, word));
     const fits = (seen: GamingPassageView, quote: string) => gamingHoldsQuotation(seen, quote)
-      && (!repeated(quote, index) || (part.form ? shows(quote) : isMeant(gamingLexicalTokens(seen.heading + ' ' + seen.text))));
+      && (!repeated(quote, index) || (part.form ? shows(quote) : part.answer ? part.answer.test(quote) && speaksOf(part, quote, seen)
+        : part.action !== undefined && gamingInstructs(quote) && speaksOf(part, quote, seen) || isMeant(gamingLexicalTokens(seen.heading + ' ' + seen.text))));
     return own.some(({ seen }) => shows(seen.text) && reading.quotes.some(quote => fits(seen, quote))) ? own.map(({ passage }) => passage) : [];
   });
 }
