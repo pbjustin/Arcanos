@@ -832,8 +832,8 @@ export function selectGamingHybridAcceptedEvidence(input: GamingStoredKnowledgeI
     throw Object.assign(new Error('Accepted evidence does not belong to this valid workflow.'), { code: 'EVIDENCE_MEMBERSHIP_INVALID' });
   }
   const reading = isGamingReadingRequest(input);
-  const recordsFor = (whole: boolean) => accepted.flatMap(candidate => {
-    const textBinding = gamingHybridRecordTextBinding(candidate);
+  const bound = accepted.map(candidate => ({ candidate, textBinding: gamingHybridRecordTextBinding(candidate) }));
+  const recordsFor = (whole: boolean) => bound.flatMap(({ candidate, textBinding }) => {
     return (candidate.evidenceRecords ?? []).filter(record => record.sourceId === candidate.candidateId
       && (record.relevance >= RECORD_RELEVANCE_FLOOR || whole) && record.normalized.use !== (whole ? 'strict' : 'reading')
       && record.revisionId === candidate.contentHash && record.publicUrl === candidate.publicUrl

@@ -110,11 +110,14 @@ export function gamingFactNeedsItsPage(input: GamingRetrievalPolicyInput, facts:
   return reasons.find(reason => reason === 'disputed') ?? reasons[0];
 }
 
-/** Say of which day the quoted pages are, and that nothing shows whether their amounts still apply. */
-function gamingUnprovenAmountsNotice(days: readonly string[]): string {
-  return days.length > 1 ? 'The quoted pages are dated ' + days.join(' and ') + '. ARCANOS could not establish whether their amounts still apply.'
-    : 'The quoted page is dated ' + days[0] + '. ARCANOS could not establish whether its amounts still apply.';
+type WrittenOn = NonNullable<ReturnType<ReturnType<typeof createGamingEvidenceStanding>['dated']>>;
+/** Say of which day the quoted pages are, or the entries of a page that have days of their own, and what follows from that. */
+function gamingDatesNotice(dates: readonly WrittenOn[], one: string, several: string): string {
+  const days = [...new Set(dates.map(({ day }) => day))];
+  const entries = dates.every(({ entry }) => entry);
+  return days.length > 1 ? 'The quoted ' + (entries ? 'entries' : 'pages') + ' are dated ' + days.join(' and ') + '. ' + several : 'The quoted ' + (entries ? 'entry' : 'page') + ' is dated ' + days[0] + '. ' + one;
 }
+const gamingUnprovenAmountsNotice = (dates: readonly WrittenOn[]) => gamingDatesNotice(dates, 'ARCANOS could not establish whether its amounts still apply.', 'ARCANOS could not establish whether their amounts still apply.');
 
 /** The same for an answer that prints single facts with their citations, and the parts of the question that it leaves open. */
 export function findUnprovenGamingAmounts(input: GamingRetrievalPolicyInput, response: string, sources: ReadonlyArray<Parameters<typeof gamingPageRecord>[0]>,
@@ -126,8 +129,7 @@ export function findUnprovenGamingAmounts(input: GamingRetrievalPolicyInput, res
   });
   const standing = createGamingEvidenceStanding({ statements, records: sources.map(gamingPageRecord), subject: gamingQuestionSubject(input.prompt, input.game), now });
   const open = gamingQuestionParts(input.prompt).map(part => ({ part, old: statements.filter(at => standing.outdated(at, part)) })).filter(({ old }) => old.length > 0);
-  const days = [...new Set(open.flatMap(({ old }) => old.flatMap(at => standing.day(at.source) ?? [])))];
-  return open.length ? { notice: gamingUnprovenAmountsNotice(days), parts: open.map(({ part }) => part) } : undefined;
+  return open.length ? { notice: gamingUnprovenAmountsNotice(open.flatMap(({ old }) => old.flatMap(at => standing.dated(at) ?? []))), parts: open.map(({ part }) => part) } : undefined;
 }
 
 /** Accept only the exact shape that was asked for. Repeated keys are refused, because JSON.parse would hide the first one. */
@@ -357,7 +359,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
    * A statement that an accepted page reports as replaced is set back. The report leads the part that the statement answered. Of the
    * other pairs that cannot both hold, or that give two amounts, nothing is decided.
    */
-  const compare = (parts: ReadonlyArray<readonly Passage[]>, answersWith: (item: Passage, index: number, text: string) => boolean) => {
+  const compare = (selected: ReadonlyArray<readonly Passage[]>, answersWith: (item: Passage, index: number, text: string) => boolean) => {
     const earlier = new Map<Sentence, GamingReplacement<Sentence>>();
     const pairs: Array<{ left: Sentence; right: Sentence; relation: 'opposite' | 'rules_out' | 'other_case' | 'limits' | 'other_amount' }> = [];
     const setBack = (at: Sentence, change: GamingReplacement<Sentence>): Passage[] => {
@@ -384,13 +386,21 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       }
       return reports;
     };
-    const found = parts.map(items => {
+    const answersPart = (item: Passage, index: number, statements: readonly Sentence[]) => statements.length > 0 && answersWith(item, index, statements.map(({ text }) => text).join(' '));
+    const past = new Set<number>();
+    const found = selected.map((items, index) => {
       const reports = [...new Set(items.flatMap(within).flatMap(examine))];
+      // "Before the update it restored 40" does not tell how much it restores.
+      const before = gamingAsksForPresentState(parts[index]) && !items.some(item => answersPart(item, index, within(item).filter(at => !standing.past(at)))) ? items.flatMap(within).filter(standing.past) : [];
+      if (before.length && reports.every(report => items.includes(report))) {
+        const since = before.flatMap(at => { const present = standing.since(at); return present && pieceAt(present) || []; });
+        if (since.length) reports.push(...new Set(since));
+        else past.add(index);
+      }
       reports.flatMap(within).forEach(examine);
       return { items, reports };
     });
     const cut = withHanging(earlier.keys());
-    const answersPart = (item: Passage, index: number, statements: readonly Sentence[]) => statements.length > 0 && answersWith(item, index, statements.map(({ text }) => text).join(' '));
     // A passage that answered with nothing but what was set back is not printed twice.
     const kept = new Set<Passage>();
     const answers = found.map(({ items, reports }, index) => {
@@ -399,7 +409,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       const leads = !left.length || items.some(item => answersPart(item, index, within(item).filter(at => earlier.has(at))));
       return [...new Set(leads ? [...reports, ...items] : [...items, ...reports])];
     });
-    return { answers, earlier, pairs, cut, chosen: [...new Set(answers.flat())].filter(item => kept.has(item)) };
+    return { answers, earlier, pairs, cut, past, chosen: [...new Set(answers.flat())].filter(item => kept.has(item)) };
   };
 
   /** Print chosen passages of one page in page order. What lies between two of them was not chosen, and leaves a mark. */
@@ -423,7 +433,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
     });
   };
 
-  const dayOf = (item: { page: Page }) => standing.day(item.page.source);
+  const dayOf = (at: Sentence) => standing.dated(at)?.day;
   /** The statements that were set back, each only with what refers to it. */
   const printEarlier = (earlier: ReadonlyMap<Sentence, GamingReplacement<Sentence>>): string[] => {
     const items = new Map<Passage, Sentence[]>();
@@ -433,7 +443,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       const others = within(item).filter(at => !kept.some(other => other.index === at.index && (isListed(at) || other.position === at.position)) && !['lead', 'label'].includes(at.page.blocks[at.index].kind));
       shortened = [...others.map(at => placeOf(at)), ...statements.flatMap(restingOn)];
       const { by, official } = earlier.get(statements[0])!;
-      const day = dayOf(item);
+      const day = dayOf(statements[0]);
       return (by.source === item.page.source ? 'The page reports that this changed. Elsewhere it still describes the earlier state: '
         : official ? 'The statement above comes from an official page of the game. Another accepted page' + (day ? ', dated ' + day + ',' : '') + ' says something different: '
           : 'An accepted page reports that this changed. Another one' + (day ? ', dated ' + day + ',' : '') + ' still describes the earlier state: ')
@@ -523,7 +533,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       const missing = fitting.flatMap((items, index) => items.length ? [] : [index]);
       // A quotation can hold more than one sentence or row. Each of them can still answer the part without the others.
       const single = readings.map(reading => reading && { ...reading, quotes: reading.quotes.flatMap(quote => quote.split(/\n+/u)).flatMap(gamingReadingSentences) });
-      const { answers, earlier, pairs, cut, chosen } = compare(fitting, (item, index, text) =>
+      const { answers, earlier, pairs, cut, past, chosen } = compare(fitting, (item, index, text) =>
         gamingPassagesThatAnswer([asked[index]], [single[index]], [[item]], () => view(item, text), input.game ?? '')[0].length > 0);
       // Each of several things named side by side needs a passage of its own.
       const unnamed = answers.flatMap((items, index) => {
@@ -607,7 +617,11 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       const shown = new Set([...contested, ...earlier.keys()].map(({ text }) => text));
       hidden = hidden.filter(({ item, places }) => !reported.includes(item) && !places.some(({ text }) => shown.has(text)));
       printed = printTurns();
-      const answer = printed.flatMap(({ page, ranges }) => ranges.map(range => ([...outdated].some(at => at.page === page && at.index >= range.start && at.index < range.end) ? 'As of ' + dayOf({ page }) + ', the date of the quoted page: ' : '') + range.text));
+      const answer = printed.flatMap(({ page, ranges }) => ranges.map(range => {
+        const old = [...outdated].find(at => at.page === page && at.index >= range.start && at.index < range.end);
+        const date = old && standing.dated(old);
+        return (date ? 'As of ' + date.day + ', the date of the quoted ' + (date.entry ? 'entry' : 'page') + ': ' : '') + range.text;
+      }));
       answer.push(...printEarlier(earlier));
       for (const [passage, lead] of [...others].filter(([item]) => !against.has(item)).slice(0, 3)) answer.push(lead + ': ' + print(passage.page, [passage]).map(range => range.text).join(' '));
       if (divided) {
@@ -622,13 +636,12 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
         counts.contradicted = Math.max(1, against.size);
         reasons.add('CONTRADICTED');
       }
-      const unknown = answers.flatMap((items, index) => items.flatMap(within).some(at => earlier.get(at)?.present === false) ? [index] : []);
+      const unknown = answers.flatMap((items, index) => items.flatMap(within).some(at => earlier.get(at)?.present === false) || past.has(index) ? [index] : []);
       const partly = reply.parts.flatMap((part, index) => [part.answered, readings[index]?.answered].includes('partly') && !missing.includes(index) ? [index] : []);
-      const daysOf = (statements: readonly Sentence[]) => [...new Set(statements.flatMap(at => dayOf(at) ?? []))];
-      const oldDays = daysOf(unproven.flatMap(index => undated[index]));
+      const oldDates = unproven.flatMap(index => undated[index]).flatMap(at => standing.dated(at) ?? []);
       const open = [...disputed,
         ...(unknown.length ? ['The accepted pages report a change and do not say how it is now.' + stillOpen(unknown)] : []),
-        ...(unproven.length ? [gamingUnprovenAmountsNotice(oldDays) + stillOpen(unproven)] : []),
+        ...(unproven.length ? [gamingUnprovenAmountsNotice(oldDates) + stillOpen(unproven)] : []),
         ...(missing.length ? ['This answer does not cover ' + (missing.length > 1 ? 'these parts' : 'this part') + ' of your question: ' + list(missing).join('; ') + '.'] : []),
         ...(unnamed.length ? ['No quoted passage names ' + unnamed.join(' or ') + '.'] : []),
         ...(partly.length ? [parts.length === 1 ? 'The accepted sources answer this question only in part.'
@@ -646,8 +659,8 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       // What else an old page says about the present is given with its date, without calling the answer incomplete.
       const quotedAged = [...new Set([...chosen, ...beside.flat()])].flatMap(within).filter(at => !cut.has(at) && !outdated.has(at) && !isNamed(at) && standing.aged(at));
       const changeable = quotedAged.filter(at => standing.changeable(at) || answers.some((items, index) => gamingAsksForPresentState(parts[index]) && items.every(item => within(item).every(standing.aged)) && items.some(item => within(item).includes(at))));
-      const days = daysOf(changeable).filter(day => !oldDays.includes(day));
-      if (days.length) answer.push(days.length > 1 ? 'The quoted pages are dated ' + days.join(' and ') + '. What they say can have changed since.' : 'The quoted page is dated ' + days[0] + '. What it says can have changed since.');
+      const dates = changeable.flatMap(at => standing.dated(at) ?? []).filter(({ day }) => !oldDates.some(other => other.day === day));
+      if (dates.length) answer.push(gamingDatesNotice(dates, 'What it says can have changed since.', 'What they say can have changed since.'));
       else if (!unproven.length && (ASKS_NOW.test(input.prompt) || printed.some(entry => entry.ranges.some(range => RELATIVE_TIME.test(range.text)))))
         answer.push('Quoted passages describe the game as it was when their pages were written.');
       const crowded = readable.length > passages.length;

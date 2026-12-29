@@ -52,7 +52,7 @@ describe('two pages that give different states of one thing', () => {
     ['another edition', flask, [[{ publishedAt: '2026-08-02', edition: 'Java' }, ['Since patch 1.4 the Tide Flask restores 20 health.']], [{ publishedAt: '2024-03-02', edition: 'Bedrock' }, ['The Tide Flask restores 40 health.']]], ['1.0 other_case 2.0']],
     ['two releases', 'How much health do Amber Shrines restore?', [[{}, ['In patch 1.2 Amber Shrines restore 20 health.']], [{}, ['Since update 1.4, Amber Shrines restore 40 health.']]], ['1.0 other_case 2.0']],
     ['two releases by their metadata', flask, [[{ freshnessMetadata: { patch: '1.2' } }, ['The Tide Flask restores 40 health.']], [{ freshnessMetadata: { patch: '1.4' } }, ['The Tide Flask restores 20 health.']]], ['1.0 other_case 2.0']],
-    ['a change that was taken back', flask, [[{ publishedAt: '2026-08-02' }, ['July 2025: the health that the Tide Flask restores was raised from 40 to 60.', 'Version history'], ['July 2026: the health that the Tide Flask restores was lowered from 60 to 40.', 'Version history']], [{ publishedAt: '2024-03-02' }, ['The Tide Flask restores 40 health.']]], []],
+    ['a change that was taken back', flask, [[{ publishedAt: '2026-08-02' }, ['July 2025: the health that the Tide Flask restores was raised from 40 to 60.', 'Version history'], ['July 2026: the health that the Tide Flask restores was lowered from 60 to 40.', 'Version history']], [{ publishedAt: '2024-03-02' }, ['The Tide Flask restores 40 health.']]], ['1.0 <- 1.1']],
     ['another ring in the log', 'How long is the cooldown of the Ember Ring?', [[{ publishedAt: '2026-08-02' }, ['The cooldown of the Frost Ring was changed from 2 to 3 seconds.']], [{ publishedAt: '2024-03-02' }, ['The Ember Ring has a cooldown of 2 seconds.']]], []],
     ['the ring as the heading of the log', 'How long is the cooldown of the Ember Ring?', [[{ publishedAt: '2026-08-02' }, ['Cooldown changed from 2 to 3 seconds.', 'Ember Ring']], [{ publishedAt: '2024-03-02' }, ['The Ember Ring has a cooldown of 2 seconds.']]], ['2.0 <- 1.0']],
     ['another ring as the heading of the log', 'How long is the cooldown of the Ember Ring?', [[{ publishedAt: '2026-08-02' }, ['Cooldown changed from 2 to 3 seconds.', 'Frost Ring']], [{ publishedAt: '2024-03-02' }, ['The Ember Ring has a cooldown of 2 seconds.']]], []],
@@ -83,6 +83,23 @@ describe('two pages that give different states of one thing', () => {
     ['a fixed error', flask, [[{ publishedAt: '2026-08-02' }, ['The July 2026 update fixed an error where the Tide Flask restored no health.']], [{ publishedAt: '2026-01-10' }, ['The Tide Flask restores 40 health.']]], []],
     ['a fixed error that the old page still describes', 'Does the Ember Ring break stuns?', [[{ publishedAt: '2026-08-02' }, ['The July 2026 update fixed an error where the Ember Ring did not break stuns.']], [{ publishedAt: '2026-01-10' }, ['The Ember Ring does not break stuns.']]], ['2.0 <- 1.0?']],
     ['a new place to buy it', cost, [[{ publishedAt: '2026-08-02' }, ['Since the July 2026 update the harbor smith sells the Tide Flask.']], [{ publishedAt: '2026-01-10' }, ['The Tide Flask costs 40 pearls.']]], []],
+    ['a fight between players and one against monsters', 'How much damage does the Ember Ring give?', [[{}, ['The Ember Ring gives 10% damage.', 'PvP']], [{}, ['The Ember Ring gives 15% damage.', 'PvE']]], ['1.0 other_case 2.0']],
+    ['two levels on two pages', 'How much damage does the Ember Tower deal?', [[{}, ['The Ember Tower deals 10 damage.', 'Level 1']], [{}, ['The Ember Tower deals 90 damage.', 'Level 5']]], ['1.0 other_case 2.0']],
+    ['another level in the report', 'How much damage does the Ember Tower deal?', [[{ publishedAt: '2026-08-02' }, ['Since the July 2026 update the Ember Tower deals 20 damage at level 1.']], [{ publishedAt: '2024-03-02' }, ['The Ember Tower deals 90 damage at level 5.']]], ['1.0 other_case 2.0']],
+    ['a change in the section of one edition', flask, [[{ publishedAt: '2026-08-02' }, ['Since the July 2026 update the Tide Flask restores 20 health.', 'Java Edition']], [{ publishedAt: '2024-03-02' }, ['The Tide Flask restores 40 health.']]], ['1.0 other_case 2.0']],
+    ['two editions as headings of two pages', flask, [[{}, ['The Tide Flask restores 40 health.', 'Java Edition']], [{}, ['The Tide Flask restores 30 health.', 'Bedrock Edition']]], ['1.0 other_case 2.0']],
+    ['a report under a dated heading', flask, [[{}, ['The Tide Flask now restores 20 health.', 'July 2026']], [{ publishedAt: '2024-03-02' }, ['The Tide Flask restores 40 health.']]], ['2.0 <- 1.0']],
+    ['a name in another case', 'Which healing items are any good?', [[{ publishedAt: '2026-08-02' }, ['Since the July 2026 update Wailing Grasp takes half of the health of the Bone Hound.']], [{ publishedAt: '2024-03-02' }, ["Wailing Grasp takes 100% of the Bone Hound's health."]]], ['2.0 <- 1.0']],
+    ['two reports of two updates', flask, [[{ publishedAt: '2025-08-02' }, ['July 2025: the health that the Tide Flask restores was raised from 40 to 60.']], [{ publishedAt: '2024-03-02' }, ['The Tide Flask restores 40 health.']], [{ publishedAt: '2026-08-02' }, ['Since the July 2026 update the Tide Flask restores 50 health.']]], ['1.0 <- 3.0', '2.0 <- 3.0']],
+    ['two updates in the log of one page', flask, [[{ publishedAt: '2026-08-02' }, ['July 2025: the health that the Tide Flask restores was raised from 40 to 60.', 'Version history'], ['July 2026: the health that the Tide Flask restores was lowered from 60 to 50.', 'Version history']]], ['1.0 <- 1.1']],
+    ['two sections of a log', flask, [[{ publishedAt: '2026-08-02' }, ['The health that the Tide Flask restores was raised from 40 to 60.', 'January 2026'], ['The health that the Tide Flask restores was lowered from 60 to 50.', 'July 2026']]], ['1.0 <- 1.1']],
+    ['two releases in a log with days', flask, [[{ publishedAt: '2026-08-02' }, ['The Tide Flask now restores 60 health.', 'Patch 1.3 (January 12, 2026)'], ['The Tide Flask now restores 50 health.', 'Patch 1.4 (July 15, 2026)']]], ['1.0 <- 1.1']],
+    ['two releases in a log without days', flask, [[{ publishedAt: '2026-08-02' }, ['The Tide Flask now restores 60 health.', 'Patch 1.3'], ['The Tide Flask now restores 50 health.', 'Patch 1.4']]], []],
+    ['a change since a release and an old page for the one before', flask, [[{ publishedAt: '2026-08-02' }, ['Since patch 1.4 the Tide Flask restores 20 health.']], [{ publishedAt: '2025-11-02', patchVersion: '1.2' }, ['The Tide Flask restores 40 health.']]], ['2.0 <- 1.0']],
+    ['two updates of two measures', flask, [[{ publishedAt: '2025-08-02' }, ['July 2025: the health that the Tide Flask restores was raised from 40 to 60.']], [{ publishedAt: '2026-08-02' }, ['July 2026: the price of the Tide Flask was raised from 10 to 20.']]], []],
+    ['two updates of two measures in other words', flask, [[{ publishedAt: '2025-08-02' }, ['Since the January 2025 update the Tide Flask restores 60 health.']], [{ publishedAt: '2026-08-02' }, ['Since the July 2026 update the Tide Flask costs 14 pearls.']]], []],
+    ['a lower price without an amount', cost, [[{ publishedAt: '2026-08-02' }, ['The July 2026 update lowered the price of the Tide Flask.']], [{ publishedAt: '2026-01-10' }, ['The Tide Flask costs 40 pearls.']]], ['2.0 <- 1.0?']],
+    ['another seller in the report', cost, [[{ publishedAt: '2026-08-02' }, ['The price that Tom asks for the Tide Flask was raised from 9 to 14 pearls.']], [{ publishedAt: '2024-03-02' }, ['Mira sells the Tide Flask for 9 pearls.']]], []],
     ['a question that names neither page', 'Which healing items are any good?', [[{ publishedAt: '2026-08-02' }, ['Since the July 2026 update the Tide Flask restores 20 health.']], [{ publishedAt: '2024-03-02' }, ['The Tide Flask restores 40 health.']]], ['2.0 <- 1.0']],
     ['a question whose words stand in one of the titles', 'Which healing hound is any good?', [[{ title: 'Skills', publishedAt: '2026-08-02' }, ["Since the July 2026 update Wailing Grasp takes 50% of the Bone Hound's health."]], [{ title: 'Healing with a hound', publishedAt: '2024-03-02' }, ["Wailing Grasp takes 100% of the Bone Hound's health."]]], ['2.0 <- 1.0']],
     ['a question that names neither of two things', 'Which healing items are any good?', [[{ publishedAt: '2026-08-02' }, ['Since the July 2026 update the Coral Flask restores 20 health.']], [{ publishedAt: '2024-03-02' }, ['The Tide Flask restores 40 health.']]], []],
@@ -142,6 +159,7 @@ describe('two statements of one page', () => {
     ['two sections on two topics', 'How many pearls does a finished round pay?', ['Each finished round pays 40 pearls.', 'Tide Trials'], ['Each finished round pays 65 pearls.', 'Ember Trials']],
     ['two units of the same time', 'How long is the cooldown of the Ember Ring?', ['The Ember Ring has a cooldown of 2 minutes.'], ['The Ember Ring has a cooldown of 120 seconds.']],
     ['half and its percentage', 'How much health does the Wailing Grasp take?', ['The Wailing Grasp takes half of the health.'], ['The Wailing Grasp takes 50% of the health.']],
+    ['a row and another effect', flask, ['Item: Tide Flask; Health: 40'], ['The Tide Flask restores 15 health to every friend.']],
     ['two numbered notes', 'How do I use the Ember Ring?', ['Ember Ring practice note 4: keep the Ember Ring on.'], ['Ember Ring practice note 5: keep the Ember Ring on.']]
   ])('do not contradict each other: %s', (_name, question, left, right) => {
     expect(both(question, left, right)).toEqual([undefined, undefined, undefined, undefined]);
@@ -224,6 +242,7 @@ describe('an amount that only an old page gives', () => {
     ['Does Wailing Grasp kill my Bone Hound?', ["Wailing Grasp sacrifices 100% of the Bone Hound's health."]],
     ['How long is the cooldown of the Ember Ring?', ['The Ember Ring has a cooldown of 20 seconds.']],
     ['What does the Ember Ring do?', ['The Ember Ring gives you 15% more damage.']],
+    ['What does the Ember Ring do?', ['Item: Ember Ring; Damage: 15', 'Stats']],
     [cost, ['The Tide Flask costs 9 pearls.']],
     [cost, ['Item: Tide Flask; Pearls: 9', 'Prices']],
     ['How many lamp cores does the Spore Lift need?', ['The Spore Lift needs 4 lamp cores.']]
@@ -239,9 +258,18 @@ describe('an amount that only an old page gives', () => {
     ['How many chapters does the story have?', ['The story has 12 chapters.']],
     ['What happened to Captain Orla?', ['Captain Orla came to the island in 1998 with 40 men.']],
     ['Does the Ember Ring break stuns?', ['The Ember Ring breaks stuns.']],
+    ['What does the old map show?', ['The old map shows all of the island.']],
     ['How much did the Tide Flask cost in 2023?', ['The Tide Flask costs 9 pearls.']]
   ])('is not what a place, a name, a story, a way or a question about the past needs: %s %j', (question, said) => {
     expect(outdated(question, [[old, said]])).toBe(false);
+  });
+
+  it.each(['Last updated: 3 May 2019.', 'Last updated: 2019-05-03', 'Last updated: May 3, 2019', 'This guide was written on May 3rd, 2019.', 'These notes were checked in May 2019.', 'This list was written in 2019.'])('is as old as its page says: %s', words => {
+    expect(outdated(flask, [[{}, ['The Tide Flask restores 40 health.'], [words]]])).toBe(true);
+  });
+
+  it.each(['The recipe was changed in May 2019.', 'Captain Orla wrote her list in 1998.', 'The harbor was built in 2019.'])('is not as old as something else on its page: %s', words => {
+    expect(outdated(flask, [[{}, ['The Tide Flask restores 40 health.'], [words]]])).toBe(false);
   });
 
   it('counts as old by the words of its page, by its date, and never without either', () => {
@@ -267,13 +295,19 @@ describe('an amount that only an old page gives', () => {
     expect(outdated(flask, [[{ ...old, freshnessMetadata: { currentVerification: { verifiedAt: '2026-12-28' } } }, said]])).toBe(false);
   });
 
+  it('is no older than the last change that its page reports', () => {
+    const said: Said = ['The Tide Flask restores 40 health.'];
+    expect(outdated(flask, [[old, said, ['Since the July 2026 update the Ember Ring burns for 20 seconds.']]])).toBe(false);
+    expect(outdated(flask, [[old, said, ['Since the July 2023 update the Ember Ring burns for 20 seconds.']]])).toBe(true);
+  });
+
   it('does not count what the page itself calls the past', () => {
     expect(outdated(flask, [[old, ['Before patch 1.2 the Tide Flask restored 40 health.']]])).toBe(false);
   });
 });
 
 describe('a part of a question', () => {
-  it.each([flask, cost, 'Does Wailing Grasp kill my Bone Hound?', 'does the ring still heal me', 'What does the Ember Ring do?', 'whether the ring heals me', 'How long is the cooldown?', 'And how much is it now?', 'Can the hound survive it?',
+  it.each([flask, cost, 'Does Wailing Grasp kill my Bone Hound?', 'does the ring still heal me', 'What does the Ember Ring do?', 'whether the ring heals me', 'How long is the cooldown?', 'how much is it now', 'Can the hound survive it?',
     'How much did it cost before the update, and how much is it now?', 'What happens when the hound dies?'
   ])('asks how it is now: %s', part => {
     expect(gamingAsksForPresentState(part)).toBe(true);
@@ -288,7 +322,7 @@ describe('a part of a question', () => {
 
 describe('a sentence after a statement', () => {
   const said = 'Wailing Grasp takes all of the health of the Bone Hound.';
-  it.each(['So you have to summon a new one.', 'That means you need a second hound.', 'This is why most players avoid it.', 'You have to summon a new hound afterwards.', 'Always keep a second hound ready.', 'Bring a second hound.', 'You should not use it in a fight.'
+  it.each(['So you have to summon a new one.', 'Therefore most players avoid it.', 'As a result, you stand alone.', 'Thus the fight gets harder.', 'That means you need a second hound.', 'This is why most players avoid it.', 'You have to summon a new hound afterwards.', 'Always keep a second hound ready.', 'Bring a second hound.', 'You should not use it in a fight.'
   ])('rests on it: %s', text => {
     expect(gamingFollowsFrom(said, text)).toBe(true);
   });
@@ -300,6 +334,21 @@ describe('a sentence after a statement', () => {
 });
 
 describe('a page', () => {
+  it('has the day of its last change before that of its publication, wherever the backend keeps them', () => {
+    const dates = { publishedAt: '2020-01-01', sourceUpdatedAt: '2021-01-01' };
+    const day = (...source: Parameters<typeof gamingPageRecord>) => gamingPageRecord(...source).day;
+    expect(day({ publishedAt: '2019-01-01', freshnessMetadata: { ...dates, sourceDates: { publishedAt: '2022-01-01', sourceUpdatedAt: '2023-01-01T08:00:00Z' } } })).toBe('2023-01-01');
+    expect(day({ publishedAt: '2019-01-01', freshnessMetadata: dates })).toBe('2021-01-01');
+    expect(day({ publishedAt: '2019-01-01', freshnessMetadata: { publishedAt: '2020-01-01' } })).toBe('2020-01-01');
+    expect(day({ publishedAt: '2019-01-01' })).toBe('2019-01-01');
+    expect(day({ publishedAt: 'spring' })).toBeUndefined();
+  });
+
+  it('is about every platform where its metadata says so, and has the edition and release of its metadata', () => {
+    expect(gamingPageRecord({ freshnessMetadata: { platforms: ['all'], edition: 'Java', patch: '1.4' }, patchVersion: '1.2' })).toMatchObject({ platforms: [], edition: 'Java', release: '1.4' });
+    expect(gamingPageRecord({ edition: 'Bedrock', patchVersion: '1.2', freshnessMetadata: { platforms: ['PC'], edition: 'Java' } })).toMatchObject({ platforms: ['PC'], edition: 'Bedrock', release: '1.2' });
+  });
+
   it('outranks another one only as an official page that is not older', () => {
     const outranks = (left: Page[0], right: Page[0]) => { const { standing, at } = judge(flask, [[left, ['The Tide Flask restores 40 health.']], [right, ['The Tide Flask restores 20 health.']]]); return standing.outranks(at('1.0'), at('2.0')); };
     const official = (publishedAt?: string) => ({ ...(publishedAt ? { publishedAt } : {}), freshnessMetadata: { authority: 'official' } });

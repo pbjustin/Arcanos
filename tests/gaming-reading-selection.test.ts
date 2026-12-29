@@ -517,6 +517,63 @@ describe('a statement that no longer holds, or that nobody confirms', () => {
       + 'By their own dates, source 1 is dated 2024-01-20 and source 2 is dated 2026-10-05. The accepted passages say different things about this. ARCANOS did not decide which of them applies.');
     expect(selection.notStated).toEqual([question.slice(0, -1)]);
     expect(selection.notStatedNotice).toBe('The accepted passages say different things about this. ARCANOS did not decide which of them applies.');
+    // One notice is enough where the old amount is contradicted.
+    expect(render({ part_1: part(id('25 health'), id('40 health')) })).not.toContain('could not establish');
+  });
+
+  it('leaves the part open that it was asked for, whether that asks for an amount, an effect or a way', () => {
+    const open = (asked: string, one: string, other: string) => { const { selection, parts, id, render } = select(asked, [flask('<p>' + one + '</p>', { title: 'Brine Vault', publishedAt: '2026-08-02' }), news(other, { title: 'Brine Vault' })], {}, [], { now });
+      render({ part_1: part(id(one)) });
+      return [selection.notStated, parts]; };
+    for (const [asked, one, other] of [['Does the Tide Flask kill the hound?', 'The Tide Flask takes 80% of its health.', 'The Tide Flask takes 30% of its health.'],
+      ['How do I open the Brine Vault?', 'Turn the wheel of the Brine Vault 3 times to open it.', 'Turn the wheel of the Brine Vault 4 times to open it.']]) {
+      const [notStated, parts] = open(asked, one, other);
+      expect(notStated).toEqual(parts);
+    }
+  });
+
+  it('is an entry of a change log that a later entry of the same page replaced, although only the older one was chosen', () => {
+    const story = '<p>' + 'The harbor is a quiet place, and its people like to tell long stories about the sea and the weather. '.repeat(6) + '</p>';
+    const log = (first: string, second: string, title = ['January 2026', 'July 2026']) => ({ title: 'Tide Flask', publishedAt: '2026-10-05',
+      html: '<h1>Tide Flask</h1><h2>' + title[0] + '</h2><p>' + first + '</p>' + story + '<h2>' + title[1] + '</h2><p>' + second + '</p>' + story });
+    const older = 'The health that the Tide Flask restores was raised from 40 to 60.';
+    const later = 'The health that the Tide Flask restores was lowered from 60 to 50.';
+    const { selection, id, render } = select(question, [log(older, later)], {}, [], { now });
+    expect(render({ part_1: part(id('from 40 to 60')) })).toBe('July 2026: ' + later + ' (…) [1]\n\nThe page reports that this changed. Elsewhere it still describes the earlier state: January 2026: ' + older + ' (…) [1]');
+    expect(selection.delivery).toBe('VERIFIED');
+    // Two amounts for two things are no change of one of them, and without days nobody knows which release came later.
+    const price = select(question, [log(older, 'The price of the Tide Flask was raised from 10 to 20.')], {}, [], { now });
+    expect(price.render({ part_1: part(price.id('from 40 to 60')) })).toBe('January 2026: ' + older + ' (…) [1]');
+    const releases = select(question, [log('The Tide Flask now restores 60 health.', 'The Tide Flask now restores 50 health.', ['Patch 1.3', 'Patch 1.4'])], {}, [], { now });
+    expect(releases.render({ part_1: part(releases.id('60 health')) })).toContain('Another accepted passage gives a different number. It is dated 2026-10-05: Patch 1.4: The Tide Flask now restores 50 health.');
+  });
+
+  it('does not answer how something is now where it only tells how it was', () => {
+    const was = 'Before the July 2026 update the Tide Flask restored 40 health.';
+    const { selection, parts, id, render } = select(question, [news(was)], {}, [], { now });
+    const notice = 'The accepted pages report a change and do not say how it is now.';
+    expect(render({ part_1: part(id('restored 40')) })).toBe('June update: ' + was + ' [1]\n\n' + notice);
+    expect(selection.delivery).toBe('PARTIAL');
+    expect(selection.notStated).toEqual(parts);
+    // A page that still gives the old amount does not say it either. One with another amount does.
+    const still = select(question, [news(was), flask('<p>The Tide Flask restores 40 health.</p>', { publishedAt: '2025-10-05' })], {}, [], { now });
+    expect(still.render({ part_1: part(still.id('restored 40')) })).toContain(notice);
+    const present = select(question, [news(was), flask('<p>The Tide Flask restores 50 health.</p>', { publishedAt: '2026-10-05' })], {}, [], { now });
+    expect(present.render({ part_1: part(present.id('restored 40')) })).toBe('June update: ' + was + ' [1]\n\nEffect: The Tide Flask restores 50 health. [2]');
+    expect(present.selection.delivery).toBe('VERIFIED');
+    // The past was asked for.
+    const past = select('How much health did the Tide Flask restore before the update?', [news(was)], {}, [], { now });
+    expect(past.render({ part_1: part(past.id('restored 40')) })).toBe('June update: ' + was + ' [1]');
+  });
+
+  it('is given as of the day of its entry where that is older than its page', () => {
+    const prices = { title: 'Tide Flask', html: '<h1>Tide Flask</h1><h2>Prices in March 2024</h2><p>The Tide Flask costs 9 pearls.</p>', publishedAt: '2026-10-05' };
+    const { selection, id, render } = select('How much does the Tide Flask cost?', [prices], {}, [], { now });
+    expect(render({ part_1: part(id('9 pearls')) })).toBe('As of March 2024, the date of the quoted entry: Prices in March 2024: The Tide Flask costs 9 pearls. [1]\n\nThe quoted entry is dated March 2024. ARCANOS could not establish whether its amounts still apply.');
+    expect(selection.delivery).toBe('PARTIAL');
+    // A change of 2019 still holds for a page of today that reports it.
+    const since = select('How much does the Tide Flask cost?', [{ ...prices, html: '<h1>Tide Flask</h1><h2>January 2019</h2><p>The price of the Tide Flask was raised from 7 to 9 pearls.</p>' }], {}, [], { now });
+    expect(since.render({ part_1: part(since.id('9 pearls')) })).toBe('January 2019: The price of the Tide Flask was raised from 7 to 9 pearls. [1]');
   });
 
   it('is given as of the day of its page where only old pages state it, and the part stays open', () => {
@@ -527,6 +584,9 @@ describe('a statement that no longer holds, or that nobody confirms', () => {
     expect(selection.delivery).toBe('PARTIAL');
     expect(selection.notStated).toEqual([question.slice(0, -1)]);
     expect(selection.notStatedNotice).toBe(notice);
+    // A question about a release that the player names asks for nothing newer.
+    const named = select(question, [page], { requestedVersion: '1.2' }, [], { now });
+    expect(named.render({ part_1: part(named.id('40 health')) })).not.toContain('could not establish');
     // The same page a year after it was written, a page that names no date, and a request without a clock.
     const whole = 'Effect: The Tide Flask restores 40 health, so you should carry three of them. [1]';
     for (const [other, at] of [[page, '2025-01-20'], [{ ...page, publishedAt: undefined }, now], [page, undefined]] as const) {
@@ -541,6 +601,8 @@ describe('a statement that no longer holds, or that nobody confirms', () => {
     const where = select('Where can I buy the Tide Flask?', [shop], {}, [], { now });
     expect(where.render({ part_1: part(where.id('smith')) })).toBe('Effect: The smith at the harbor sells the Tide Flask for 9 pearls. [1]\n\nThe quoted page is dated 2024-01-20. What it says can have changed since.');
     expect(where.selection.delivery).toBe('VERIFIED');
+    const effect = select('Does the Tide Flask break stuns?', [flask('<p>The Tide Flask breaks stuns.</p>')], {}, [], { now });
+    expect(effect.render({ part_1: part(effect.id('breaks stuns')) })).toBe('Effect: The Tide Flask breaks stuns. [1]\n\nThe quoted page is dated 2024-01-20. What it says can have changed since.');
     const way = select('How do I open the Brine Vault?', [{ title: 'Brine Vault', publishedAt: '2019-05-01', html: '<h1>Brine Vault</h1><ol><li>Take the lamp.</li><li>Turn the wheel 3 times and wait 20 seconds.</li></ol>' }], {}, [], { now });
     expect(way.render({ part_1: part(way.id('Turn the wheel')) })).toBe('Brine Vault:\n- Take the lamp.\n- Turn the wheel 3 times and wait 20 seconds. [1]');
     expect(way.selection.delivery).toBe('VERIFIED');

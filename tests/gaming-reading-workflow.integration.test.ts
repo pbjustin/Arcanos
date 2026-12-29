@@ -76,6 +76,7 @@ beforeEach(() => {
         [part, open && question.includes(open) || !evidenceIds.length ? { evidenceIds: [], answered: 'not_stated' } : { evidenceIds, answered: 'fully' }])),
         disagreeing: [], ...(rows.some(row => row.shown_if_kept) ? { keep: [] } : {}) });
     }
+    else if (format === 'gaming_gameplay_selection_v1') output = JSON.stringify({ claims: payload.text.format.schema.properties.claims.items.enum });
     return { id: 'reading-workflow', model: payload.model, status: 'completed', output: [], output_text: output, usage: { input_tokens: 90, output_tokens: 45, total_tokens: 135 } };
   });
 });
@@ -247,9 +248,18 @@ describe('what a page said on its day', () => {
   it('is not printed as a fact of today by the strict route either', async () => {
     const page = { 'Tide Flask': { published: old, html: '<h2>Effect</h2><p>The Tide Flask restores 40 health.</p>' } };
     const notice = 'The quoted page is dated 2019-05-04. ARCANOS could not establish whether its amounts still apply.';
-    const read = await ask('What does the Tide Flask do?', page, text => text.includes('40 health'));
+    const strict = { semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' } };
+    const read = await ask('What does the Tide Flask do?', page, text => text.includes('40 health'), strict);
     expect(read).toMatchObject({ reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false });
     expect(read.answer!.response).toBe('As of 2019-05-04, the date of the quoted page: Effect: The Tide Flask restores 40 health. [1]\n\n' + notice);
+    // A player who limits spoilers gets single facts, and the notice beside them.
+    const limited = await ask('What does the Tide Flask do? No spoilers please.', page, () => false, strict);
+    expect(limited).toMatchObject({ reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false, missingCoverage: ['What does the Tide Flask do'], qualification: expect.stringContaining(notice) });
+    expect(limited.answer!.response).toBe('The Tide Flask restores 40 health. [1]');
+    pages.clear();
+    const fresh = await ask('What does the Tide Flask do? No spoilers please.', { 'Tide Flask': { ...page['Tide Flask'], published: day(100) } }, () => false, strict);
+    expect(fresh).toMatchObject({ reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true });
+    expect(fresh.qualification).not.toContain('could not establish');
   });
 });
 
