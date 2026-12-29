@@ -688,6 +688,14 @@ describe('the sources of a printed reading', () => {
   });
 });
 
+it('sets no passage beside a draft because of a sentence that the answer hides', () => {
+  const page = [{ title: 'Quiet Ferry', html: '<h1>Quiet Ferry</h1><p>The brass key opens the harbour gate. Dorin sleeps in the rope store under the inn.</p>' }];
+  const review = (input: Partial<GamingRetrievalPolicyInput>) => { const { id, render } = select('What does the brass key open?', page, input, [], { draft: 'Dorin waits in the rope store under the inn.' });
+    return render({ part_1: part(id('brass key')), draft: { draft_1: [id('brass key')], left_out: [] } as never }).split('About the draft:')[1]; };
+  expect(review({})).toMatch(/^\s*No matching wording was found/u);
+  expect(review({ spoilerMode: 'full' })).toContain('An accepted source says about this:');
+});
+
 describe('a sentence that the reply calls a reveal', () => {
   const tell = (question: string, text: string, sentence: string, { quote = '', ...input }: Partial<GamingRetrievalPolicyInput> & { quote?: string } = {}) => {
     const { catalog, id, render } = select(question, [{ title: 'Lanternfall guide', html: '<h1>Lanternfall guide</h1><h2>The Quiet Ferry</h2>' + text }], input);

@@ -183,7 +183,8 @@ export interface GamingProposalReview<Passage> {
 export function reviewGamingProposal<Passage, Statement extends GamingReadingStatement>(proposal: GamingProposal, items: GamingProposal['items'],
   reply: { named: ReadonlyArray<readonly Passage[]>; views: ReadonlyArray<GamingDraftView | undefined> },
   { passages, text, about, premise, statements, isHidden, known, game }: GamingReviewEvidence<Passage, Statement>): GamingProposalReview<Passage> {
-  const vocabulary = new Map(passages.map(passage => [passage, gamingSourceTopicTerms(about(passage))]));
+  // What the answer hides connects no passage with a statement.
+  const vocabulary = new Map(passages.map(passage => { const { above, sentences } = premise(passage); return [passage, gamingSourceTopicTerms([...above, ...sentences.filter((_text, at) => !isHidden(passage, at))].join(' '))]; }));
   const holds = (words: readonly string[], word: string) => words.some(other => gamingSameWord(word, other));
   const readable = passages.flatMap(passage => statements(passage).map(entry => ({ ...entry, passage })));
   /** A report of a change counts for a statement about the same thing. Where that has no name, the report has to say all that the statement says. */
