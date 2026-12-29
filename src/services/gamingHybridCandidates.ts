@@ -605,12 +605,14 @@ export async function evaluateGamingHybridCandidates(
       if (rows.length) pageBlocks = placeGamingRows(pageBlocks!, rows, prose);
       const read = rows.length ? await chunkGamingDocument(insertGamingRows(prose, pageBlocks!), { signal }) : chunks;
       const readChunks = rows.length ? read.chunks.filter(useful) : pageChunks;
+      // The line of a row takes a search through the whole prose. It is the same for every part of the page.
+      const rowLines = rows.map(row => gamingRowText(row, prose));
       const structures = pageBlocks ? gamingRecordStructures(read.text, readChunks, pageBlocks) : [];
       const of = readChunks.length + (structures.some(({ marks, tail }) => tail || marks.some(({ after }) => after)) ? 1 : 0);
       const acquiredRecords = [
         ...(rows.length ? pageChunks.map(chunk => ({ ...chunk, use: 'strict' as const })) : []),
         ...readChunks.map((chunk, index) => ({ ...chunk, structure: structures[index], ...(rows.length ? { use: 'reading' as const,
-          rows: rows.filter(row => chunk.text.includes(gamingRowText(row, prose))) } : {}) }))
+          rows: rows.filter((_row, at) => chunk.text.includes(rowLines[at])) } : {}) }))
       ].map(chunk => ({
         recordId: `${candidateId}:${'use' in chunk && chunk.use === 'reading' ? 'r' : ''}${chunk.ordinal}`, recordType: input.mode === 'guide' ? 'guide' as const : input.mode === 'build' ? 'build' as const : 'meta' as const,
         title: document.metadata.title ?? null, searchText: chunk.text,
@@ -948,12 +950,11 @@ export function selectGamingHybridEvidence(input: GamingStoredKnowledgeInput,
 }
 
 /** Match the established source-bound projection, which may select disjoint intact sentences. */
-function isGamingHybridChunkBound(chunk: GamingStoredEvidenceChunk, candidate: GamingHybridAcceptedCandidate, reading?: GamingCoverageIntent): boolean {
+function isGamingHybridChunkBound(chunk: GamingStoredEvidenceChunk, candidate: GamingHybridAcceptedCandidate,
+  binding: ReturnType<typeof gamingHybridRecordTextBinding>, reading?: GamingCoverageIntent): boolean {
   const record = candidate.evidenceRecords?.find(item => item.recordId === chunk.recordId
     && item.sourceId === candidate.candidateId && item.revisionId === candidate.contentHash && item.publicUrl === candidate.publicUrl);
-  if (!record) return false;
-  const binding = gamingHybridRecordTextBinding(candidate);
-  if (!isGamingHybridRecordTextBound(record, binding)) return false;
+  if (!record || !isGamingHybridRecordTextBound(record, binding)) return false;
   // The workflow states whether it reads pages whole. Both projections are the
   // server's own, made from the same accepted record.
   const context = { ...candidate.sourceContext, requireRequestCoverage: true };
@@ -969,13 +970,19 @@ export function assertGamingHybridEvidenceMembership(knowledge: GamingStoredKnow
   accepted: readonly GamingHybridAcceptedCandidate[],
   context: { actorKey: string; workflowId: string; now?: number; reading?: GamingCoverageIntent }): void {
   const invalid = accepted.some(candidate => !validGamingHybridArtifact(candidate, context));
+  // A page can hold many of the passages. Its text boundary is rebuilt once for this check.
+  const bindings = new Map<GamingHybridAcceptedCandidate, ReturnType<typeof gamingHybridRecordTextBinding>>();
+  const bindingOf = (candidate: GamingHybridAcceptedCandidate) => {
+    if (!bindings.has(candidate)) bindings.set(candidate, gamingHybridRecordTextBinding(candidate));
+    return bindings.get(candidate)!;
+  };
   const live = knowledge.sources.filter(source => source.origin === 'live');
   const missing = live.some(source => !accepted.some(candidate => candidate.candidateId === source.sourceId && candidate.publicUrl === source.url))
     || (knowledge.evidence ?? []).some(chunk => !knowledge.sources.some(source => source.sourceId === chunk.sourceId && source.url === chunk.publicUrl)
       || live.some(source => source.sourceId === chunk.sourceId) && !accepted.some(candidate => candidate.candidateId === chunk.sourceId
         && candidate.publicUrl === chunk.publicUrl && candidate.contentHash === chunk.revisionId
         && (chunk.recordId === `${candidate.candidateId}:verification` && candidate.freshness.currentness === 'current_index'
-          || isGamingHybridChunkBound(chunk, candidate, context.reading))));
+          || isGamingHybridChunkBound(chunk, candidate, bindingOf(candidate), context.reading))));
   if (invalid || missing) throw Object.assign(new Error('Selected evidence does not belong to this valid workflow.'), { code: 'EVIDENCE_MEMBERSHIP_INVALID' });
 }
 

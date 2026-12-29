@@ -108,7 +108,9 @@ describe('a page that the final stage reads whole', () => {
   });
 
   it('is no answer where it only names the asked thing, although both stages take it for one', async () => {
-    const result = await ask('How do I do a mirror parry?', { 'Quiet Cloister': '<p>A monk in the second hall of the Quiet Cloister talks about the mirror parry. The hall is guarded by two acolytes.</p>' }, text => text.includes('mirror parry'));
+    const lesson = 'A monk in the second hall of the Quiet Cloister talks about the mirror parry. The hall is guarded by two acolytes.';
+    said = 'Part 1: ' + lesson + ' [1]';
+    const result = await ask('How do I do a mirror parry?', { 'Quiet Cloister': '<p>' + lesson + '</p>' }, text => text.includes('mirror parry'));
     expect(result.answer).toBeUndefined();
     expect(result).toMatchObject({ reason: 'QUESTION_COVERAGE_INSUFFICIENT', coverageSatisfied: false, missingCoverage: ['How do I do a mirror parry'] });
   });

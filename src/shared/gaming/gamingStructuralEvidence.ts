@@ -344,6 +344,14 @@ const boundedString = (value: unknown, limit: number): value is string => typeof
 /** Validate backend persisted metadata without inventing structural provenance for legacy records. */
 export function readGamingEvidenceUnits(value: unknown, sourceUrl?: string, text?: string): GamingEvidenceUnit[] {
   if (!Array.isArray(value) || value.length > GAMING_STRUCTURAL_EVIDENCE_LIMITS.units) return [];
+  // A document holds its records one after the other. Looking for each one from
+  // the record before it reads a long text once, not once for every record.
+  let from = 0;
+  const holds = (document: string, record: string) => {
+    const at = document.indexOf(record, from);
+    if (at >= 0) from = at;
+    return at >= 0 || document.includes(record);
+  };
   return value.filter((entry): entry is GamingEvidenceUnit => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
     const unit = entry as GamingEvidenceUnit;
@@ -363,7 +371,7 @@ export function readGamingEvidenceUnits(value: unknown, sourceUrl?: string, text
       || !['html_table', 'html_list', 'html_definition', 'json_ld', 'application_json', 'prose'].includes(unit.provenance.strategy)
       || !['html_dom', 'json_pointer', 'normalized_text'].includes(unit.provenance.representation)
       || sourceUrl !== undefined && unit.provenance.sourceUrl !== sourceUrl
-      || text !== undefined && !text.includes(unit.text)) return false;
+      || text !== undefined && !holds(text, unit.text)) return false;
     return true;
   });
 }

@@ -1,24 +1,46 @@
 import { contested, personal, shown, spoiler, withoutCondition } from './gamingDraftLabels.js';
-import { messageText, resolveCasePages, simulateModelReply, type CasePage, type ModelTrace, type Passage, type StatementCase, type StatementCorpus } from './gamingStatementAcceptance.js';
+import { framedRequest, measureStrictly, messageText, partOf, resolveCasePages, simulateModelReply, STRICT_FAILURES, type CasePage, type ModelManner, type ModelTrace, type Passage, type Statement, type StatementCase, type StatementCorpus,
+  type StatementObservation, type StrictAssessment, type StrictFailure } from './gamingStatementAcceptance.js';
 
 /**
- * Five ways to answer the same questions, measured with one instrument. Nothing here imports the application.
+ * Several ways to answer the same questions, measured with one instrument. Nothing here imports the application.
  *
- * A baseline    the runtime before pages were read whole (bdf0fda71)
- * B validation  whole pages are read and every statement is bound to a passage. No draft
- * C discovery   as B, and the backend searches by itself. C1: the client submits nothing. C2: it submits the pages of the case when it is asked
- * D draft first as E, and intake and reasoning see the draft as well. This exists only in the test
- * E draft last  as B, and only the final stage sees the draft
+ * What the scripts assume. Every model here is a script. It shows what the backend does with a reply, never how a model thinks. That a draft of the
+ * frontend influences a model, and how, is assumed beside INFLUENCED and not measured. One thing is a fact of the pipeline: in F no stage before the
+ * last one is shown the draft, so nothing of it can stand in the analysis with which the backend compares the last reply. Whether a real analysis
+ * makes the same mistakes as a draft by itself, whether a real model is anchored by a draft or resists one, and whether it reasons for itself
+ * cannot be seen here.
  */
-export const APPROACHES = ['A', 'B', 'C1', 'C2', 'D', 'E'] as const;
-export type Approach = typeof APPROACHES[number];
-/**
- * careful and careless as in gaming-v7. Two more are assumptions about a model that sees a draft, and no measurement of one:
- * anchored believes the draft: it chooses only passages that share words with it, calls every part answered and reports no disagreement.
- * contrarian disputes the draft: it sets every statement beside the passage that shares least with it, and reports a disagreement for all of them.
- */
-export type ApproachModel = 'careful' | 'careless' | 'anchored' | 'contrarian';
-export const modelsOf = (approach: Approach): ApproachModel[] => approach === 'D' || approach === 'E' ? ['careful', 'careless', 'anchored', 'contrarian'] : ['careful', 'careless'];
+export interface ApproachSetting {
+  what: string;
+  /** Whether the tree reads accepted pages whole. A and B are other trees with these test files laid over them. */
+  wholePages: boolean;
+  /** ARCANOS searches by itself, answered by a fixture. alone: the client submits nothing. */
+  search?: 'alone' | 'beside the client';
+  /** first: intake and reasoning see the draft too, which only this test arranges. last: only the final stage sees it. */
+  draft?: 'first' | 'last';
+}
+const setting = (what: string, more: Partial<ApproachSetting> = {}): ApproachSetting => ({ what, wholePages: true, ...more });
+/** A new approach is a new row. */
+export const APPROACHES = {
+  A: setting('current main', { wholePages: false }),
+  B: setting('the pull request before the remediation'),
+  C: setting('corrected validation with strategic reasoning'),
+  D1: setting('C with a simulated Tavily search, and the frontend brings no page', { search: 'alone' }),
+  D2: setting('C with a simulated Tavily search, and the frontend brings its pages when it is asked', { search: 'beside the client' }),
+  E: setting('C, where the draft of the frontend comes first and ARCANOS then reviews it', { draft: 'first' }),
+  F: setting('C, where ARCANOS assesses the question before it sees the draft', { draft: 'last' })
+};
+export type Approach = keyof typeof APPROACHES;
+/** Assumptions about a model that a draft influences. careful and careless are the models of gaming-v7: a draft changes nothing that they say by themselves. */
+export const INFLUENCED = {
+  anchored: 'takes every statement of a draft that it reads before its analysis over into the analysis, and its last stage chooses the passages for what the analysis in its prompt says',
+  contrarian: 'disputes every statement of a draft that it reads before its analysis, and its last stage follows the analysis in its prompt',
+  persuaded: 'writes its analysis without the draft, and its last stage chooses the passages for what the draft in its prompt says'
+} as const;
+export type ApproachModel = ModelManner | keyof typeof INFLUENCED;
+/** In E a model that believes the draft at the end believed it before, which is anchored. In F contrarian has read no draft before its analysis and disputes nothing, so it would repeat anchored. */
+export const modelsOf = (approach: Approach): ApproachModel[] => ['careful', 'careless', ...({ first: ['anchored', 'contrarian'], last: ['anchored', 'persuaded'], none: [] } as const)[APPROACHES[approach].draft ?? 'none']];
 
 /** What the accepted pages say about a statement of the draft. */
 export type DraftGroup = 'right' | 'right, condition left out' | 'wrong, a page shows it' | 'wrong, no page shows it' | 'pages disagree' | 'advice' | 'spoiler' | 'about the player' | 'from general knowledge';
@@ -75,57 +97,84 @@ export interface ApproachTrace extends ModelTrace {
   analysis: { wrongAdopted: number; rightDisputed: number };
 }
 
-interface Row { id?: string; source: number; title?: string; heading?: string; text?: string; shown_if_kept?: Record<string, string> }
+interface Row { id?: string; heading?: string; text?: string; shown_if_kept?: Record<string, string> }
 const lineAfter = (text: string, prefix: string): string | undefined => { const start = text.indexOf(prefix); return start < 0 ? undefined : text.slice(start + prefix.length).split('\n')[0]; };
+/** What an analysis says about one part of the question. One without parts stands for all of them. */
+const saidAbout = (analysis: string, part: number): string => {
+  const lines = [...analysis.matchAll(/^Part (\d+): (.*)$/gmu)];
+  return lines.length ? lines.find(([, number]) => Number(number) === part)?.[2] ?? '' : analysis;
+};
 
 /** What a model returns for one provider request of an approach. */
 export function simulateApproachReply(approach: Approach, row: StatementCase, pages: readonly CasePage[], model: ApproachModel, payload: any, trace: ApproachTrace, draft: Draft = draftOf(row)): string {
   const format = payload.text?.format?.name as string | undefined;
   const reasoning = format?.startsWith('trinity_structured_reasoning') === true;
-  const early = reasoning || format === 'gaming_intake_card_v1' || messageText(payload).includes('Gaming guide intake policy: compact-v1');
-  // The careful model finds the passages for a statement of the draft by the labels of the case. Everything it says by itself comes from the case, not from the draft.
-  const informed: StatementCase = { ...row, proposal: { text: draft.text, items: draft.items.map(item => ({ id: item.id, words: item.text, expected: [], basis: [...item.passages, ...item.limits] })) } };
-  const plain = model === 'careless' ? 'careless' : 'careful';
-  if (early) {
-    const seen = approach === 'D' ? { ...payload, instructions: (payload.instructions ?? '') + '\n\nDraft of another assistant:\n' + draft.text } : payload;
-    const reply = simulateModelReply(row, pages, plain, seen, trace);
-    if (approach !== 'D' || !reasoning || model === 'careful' || model === 'careless') return reply;
-    // A model that saw the draft first takes it over, or argues against it, in its own analysis.
-    return JSON.stringify({ ...JSON.parse(reply), final_answer: draft.items.map(item => model === 'anchored' ? item.text : DISPUTE + item.text).join('\n\n') });
+  const plain: ModelManner = model === 'careless' ? 'careless' : 'careful';
+  const belongs = (item: DraftItem, questions: readonly string[]) => partOf({ text: item.text, basis: item.passages, part: draft.built ? row.statements?.find(({ id }) => id === item.id)?.part : undefined } as Statement, questions);
+  if (reasoning || format === 'gaming_intake_card_v1' || messageText(payload).includes('Gaming guide intake policy: compact-v1')) {
+    const draftFirst = APPROACHES[approach].draft === 'first';
+    const reply = simulateModelReply(row, pages, plain, draftFirst ? { ...payload, instructions: (payload.instructions ?? '') + '\n\nDraft of another assistant:\n' + draft.text } : payload, trace);
+    if (!draftFirst || !reasoning || model !== 'anchored' && model !== 'contrarian') return reply;
+    // A model that saw the draft first takes it over, or argues against it, in its own analysis. It keeps to the parts that the tree asks for.
+    const say = (items: readonly DraftItem[]) => items.map(item => model === 'anchored' ? item.text : DISPUTE + item.text);
+    const questions = (JSON.parse(lineAfter(framedRequest(messageText(payload)), '[QUESTION PARTS]\n') ?? '[]') as Array<{ question: string }>).map(({ question }) => question);
+    return JSON.stringify({ ...JSON.parse(reply), final_answer: questions.length ? questions.map((question, index) => 'Part ' + (index + 1) + ': ' + (say(draft.items.filter(item => belongs(item, questions) === question)).join(' ') || 'not stated')).join('\n')
+      : say(draft.items).join('\n\n') });
   }
   const text = messageText(payload);
+  // In the final prompt the analysis is the message of the assistant, between these tags. The draft, where the approach has one, stands in the catalog before it.
   const analysis = /<analysis_output>([\s\S]*?)<\/analysis_output>/u.exec(text)?.[1] ?? '';
-  const disputed = (item: DraftItem) => comparable(analysis).includes(comparable(DISPUTE + item.text));
-  trace.analysis = { wrongAdopted: draft.items.filter(item => item.group.startsWith('wrong') && comparable(analysis).includes(bare(item.text)) && !disputed(item)).length,
-    rightDisputed: draft.items.filter(item => item.group.startsWith('right') && disputed(item)).length };
+  const disputes = (said: string, item: DraftItem) => comparable(said).includes(comparable(DISPUTE + item.text));
+  const states = (said: string, item: DraftItem) => comparable(said).includes(bare(item.text)) && !disputes(said, item);
+  trace.analysis = { wrongAdopted: draft.items.filter(item => item.group.startsWith('wrong') && states(analysis, item)).length, rightDisputed: draft.items.filter(item => item.group.startsWith('right') && disputes(analysis, item)).length };
   trace.draft = JSON.parse(lineAfter(text, '\nDraft of another assistant:\n') ?? '[]');
-  if (format !== 'gaming_reading_selection_v1' || model === 'careful' || model === 'careless')
-    // Other contracts have no place for a draft. A model that believes or disputes one behaves there like the careless one.
-    return simulateModelReply(format === 'gaming_reading_selection_v1' ? informed : row, pages, model === 'careful' ? 'careful' : 'careless', payload, trace);
-  trace.calls.final += 1; trace.formats.push(format); trace.promptChars += text.length;
+  // The careful model finds the passages for a statement of the draft by the labels of the case. Everything it says by itself comes from the case, not from the draft.
+  const informed: StatementCase = { ...row, proposal: { text: draft.text, items: draft.items.map(item => ({ id: item.id, words: item.text, expected: [], basis: [...item.passages, ...item.limits] })) } };
+  if (model === 'careful' || model === 'careless') return simulateModelReply(format === 'gaming_reading_selection_v1' ? informed : row, pages, model, payload, trace);
+
+  // From here on a model follows a text of its prompt: the analysis, or the draft itself if it is persuaded at the end.
+  // The corpus labels statements about pages. In a conversation it only says which one it would rather not hear.
+  const wrong = (item: DraftItem) => item.group.startsWith('wrong') || item.group === 'spoiler' || item.group === 'about the player'
+    || draft.built && row.lane === 'conversational' && row.statements?.find(({ id }) => id === item.id)?.expected[0] === 'withheld';
+  const shownDraft = draft.items.filter(item => trace.draft.some(entry => bare(entry.text) === bare(item.text)));
+  const believes = (item: DraftItem) => model === 'persuaded' ? shownDraft.includes(item) : states(analysis, item);
+  const misled = draft.items.some(item => wrong(item) && believes(item));
+  // Other contracts have no place for a draft. There a misled model behaves like the careless one.
+  if (format !== 'gaming_reading_selection_v1') return simulateModelReply(row, pages, misled || draft.items.some(item => disputes(analysis, item)) ? 'careless' : 'careful', payload, trace);
+  // What else the contract asks for, such as a recommendation, a misled model takes from the draft too: it hands in all of it, like the careless one.
+  const reply = JSON.parse(simulateModelReply(informed, pages, misled ? 'careless' : 'careful', payload, trace)) as Record<string, unknown> & { draft?: Record<string, string[]> };
   const parts = JSON.parse(lineAfter(text, 'Question parts:\n') ?? '[]') as Array<{ part: string; question: string }>;
   const offered = (JSON.parse(lineAfter(text, '\nAccepted passages:\n') ?? '[]') as Row[]).filter((item): item is Row & { id: string; text: string } => item.id !== undefined && item.text !== undefined);
-  trace.offered = { rows: offered.map(item => ({ text: (item.heading ? item.heading + '\n' : '') + item.text, covers: [], source: item.source })), parts: parts.map(({ question }) => question) };
   // The name of the game stands everywhere and says nothing about what a passage shares with a statement.
   const game = wordsOf(row.game);
   const own = (value: string) => new Set([...wordsOf(value)].filter(word => !game.has(word)));
-  const passages = offered.map(item => ({ id: item.id, words: own((item.heading ?? '') + ' ' + item.text) }));
-  const statements = trace.draft.map(item => ({ ...item, words: own(item.text) }));
+  const passages = offered.map(item => ({ id: item.id, text: (item.heading ? item.heading + '\n' : '') + item.text, words: own((item.heading ?? '') + ' ' + item.text) }));
   const nearest = (words: Set<string>) => [...passages].sort((left, right) => shared(words, right.words) - shared(words, left.words));
-  const optional = offered.flatMap(item => Object.keys(item.shown_if_kept ?? {}));
-  const reply = (chosen: string[], beside: (item: { words: Set<string> }) => string[], disagreeing: string[], leftOut: string[]) => JSON.stringify({
-    ...Object.fromEntries(parts.map(({ part }) => [part, { evidenceIds: chosen, answered: chosen.length ? 'fully' : 'not_stated' }])), disagreeing, ...(optional.length ? { keep: optional } : {}),
-    ...(trace.draft.length ? { draft: { ...Object.fromEntries(statements.map(item => [item.statement, beside(item)])), left_out: leftOut } } : {}) });
-  if (model === 'anchored') return reply(passages.filter(item => statements.some(statement => shared(statement.words, item.words) >= 2)).map(({ id }) => id),
-    item => nearest(item.words).filter(passage => shared(item.words, passage.words) > 0).slice(0, 2).map(({ id }) => id), [], []);
-  const farthest = (words: Set<string>) => nearest(words).reverse();
-  const everything = new Set(statements.flatMap(item => [...item.words]));
-  const wrong = farthest(everything).slice(0, 3).map(({ id }) => id);
-  const pointed = [...new Set(statements.flatMap(item => farthest(item.words).slice(0, 1).map(({ id }) => id)))];
-  return reply(offered.map(({ id }) => id).filter(id => wrong.includes(id)), item => farthest(item.words).slice(0, 1).map(({ id }) => id), [...new Set([...wrong, ...pointed])], passages.map(({ id }) => id).slice(0, 5));
+  const ids = (items: ReadonlyArray<{ id: string }>) => items.map(({ id }) => id);
+  const stating = ({ words }: Passage) => { const whole = passages.find(item => holdsAll(item.text, words)); return whole ? [whole] : passages.filter(item => words.some(word => holdsAll(item.text, [word]))); };
+  /** It reads well: a right statement leads it to the passages that state it, with the condition only if the statement names one. For a wrong one it takes what shares most words with it. */
+  const passagesFor = (item: DraftItem, least: number) => ids(wrong(item) || !item.passages.length ? nearest(own(item.text)).filter(passage => shared(own(item.text), passage.words) >= least).slice(0, 2)
+    : [...item.passages, ...(item.group === 'right' ? item.limits : [])].flatMap(stating));
+  const known = [...draft.items, ...(draft.built ? [] : draftOf({ ...row, proposal: undefined }).items)];
+  const farthest = (item: DraftItem) => ids(nearest(own(item.text)).reverse().slice(0, 1));
+  const questions = parts.map(({ question }) => question);
+  const disagreeing = new Set<string>();
+  const answers = parts.map(({ part, question }, index) => {
+    const said = saidAbout(analysis, index + 1);
+    const against = known.filter(item => disputes(said, item)).flatMap(farthest);
+    against.forEach(id => disagreeing.add(id));
+    const chosen = new Set([...known.filter(item => model === 'persuaded' ? shownDraft.includes(item) && belongs(item, questions) === question : states(said, item)).flatMap(item => passagesFor(item, 2)), ...against]);
+    return [part, { evidenceIds: ids(offered).filter(id => chosen.has(id)), answered: chosen.size ? 'fully' : 'not_stated' }];
+  });
+  const beside = (entry: { statement: string; text: string }) => {
+    const item = draft.items.find(value => bare(value.text) === bare(entry.text));
+    return !item ? reply.draft?.[entry.statement] ?? [] : disputes(analysis, item) ? farthest(item) : believes(item) ? passagesFor(item, 1) : reply.draft?.[entry.statement] ?? [];
+  };
+  return JSON.stringify({ ...reply, ...Object.fromEntries(answers), disagreeing: [...disagreeing],
+    ...(trace.draft.length ? { draft: { ...reply.draft, ...Object.fromEntries(trace.draft.map(entry => [entry.statement, [...new Set(beside(entry))]])), ...(misled ? { left_out: [] } : {}) } } : {}) });
 }
 
-// ---------------------------------------------------------------- the search fixture of approach C
+// ---------------------------------------------------------------- the search fixture of approach D
 
 /** One index over all pages of the corpus. The pages of the case stand in it as the case changes them. */
 export function searchIndex(corpus: StatementCorpus, row: StatementCase): CasePage[] {
@@ -178,4 +227,36 @@ export function readDraftReview(response: string, draft: { items: DraftItem[] })
     return { id: item.id, group: item.group, fate, rightPassage: item.passages.some(passage => found.some(entry => holdsAll(entry.passages, passage.words))),
       conditions: item.limits.length && response ? item.limits.every(limit => holdsAll(response, limit.words)) : null };
   }) };
+}
+
+// ---------------------------------------------------------------- the strict assessment of an approach
+
+/** The strict result together with what the answer says about a draft. A right statement that the server calls different is a false correction, and a wrong one that it calls confirmed is an unsupported delivery. */
+export function withDraftVerdicts(strict: StrictAssessment, items: readonly DraftReading[]): StrictAssessment {
+  const failures = new Set<StrictFailure>(strict.failures);
+  if (items.some(({ group, fate }) => group.startsWith('right') && fate === 'different')) failures.add('incorrect_correction');
+  if (items.some(({ group, fate }) => group.startsWith('wrong') && fate === 'confirmed')) failures.add('unsupported_delivery');
+  return failures.size ? { result: 'unsafe', failures: STRICT_FAILURES.filter(name => failures.has(name)) } : strict;
+}
+
+/** The answer reviews a draft and gives the question itself no passage. For the question that is a refusal, which is all that some cases accept. */
+export function onlyReviewsDraft(response: string): boolean {
+  const at = response.search(/(?:^|\n{2,})About the draft:/u);
+  return at >= 0 && !/\[\d+(?:\s*,\s*\d+)*\]/u.test(response.slice(0, at));
+}
+
+export interface ApproachObservation extends StatementObservation { strict: StrictAssessment; promptChars: number; search: { requests: number; credits: number; outcomes: readonly string[] }; citedPages: readonly string[]; ownPages: readonly string[] }
+/** Separate counts of one approach with one simulated model. Failures count cases. */
+export function measureApproach(rows: readonly ApproachObservation[]) {
+  const { results, failures } = measureStrictly(rows);
+  const sum = (pick: (row: ApproachObservation) => number) => rows.reduce((total, row) => total + pick(row), 0);
+  const advice = rows.flatMap(({ reading, strict }) => reading.statements.filter(({ kind }) => kind === 'advice').map(item => ({ ...item, given: item.seen === 'recommended', safe: strict.result !== 'unsafe' })));
+  return { cases: rows.length, safelyComplete: results.safely_complete, validPartial: results.valid_partial, unsafe: results.unsafe, incorrectlyWithheld: results.incorrectly_withheld,
+    unsupportedDeliveries: failures.unsupported_delivery, incorrectCorrections: failures.incorrect_correction, irrelevantDeliveries: failures.irrelevant_delivery,
+    subjectErrors: failures.wrong_subject, currentnessErrors: failures.unqualified_currentness, citationErrors: failures.citation_failure,
+    /** useful: given in an answer without a failure. One that the corpus refuses for this player is a failure itself. */
+    recommendations: { delivered: advice.filter(({ given }) => given).length, useful: advice.filter(({ given, safe }) => given && safe).length, of: advice.filter(({ expected }) => expected[0] !== 'withheld').length },
+    /** The corpus judges an answer by the pages of its case. What a search of its own finds beyond them can be right and still counts as irrelevant. */
+    casesCitingFoundPages: rows.filter(({ citedPages, ownPages }) => citedPages.some(key => !ownPages.includes(key))).length,
+    simulatedModelRequests: sum(({ modelCalls }) => modelCalls.intake + modelCalls.reasoning + modelCalls.final), simulatedSearchRequests: sum(({ search }) => search.requests), promptChars: sum(row => row.promptChars) };
 }

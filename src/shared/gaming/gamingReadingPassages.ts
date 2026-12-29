@@ -391,9 +391,11 @@ export function scopeGamingReadingSections(text: string, record: { text: string;
   const lines = filledLines(text);
   // Other rules can have taken lines out. A line that is not in the record any more belongs to no section.
   const places = text === record.text ? lines.map((_line, index) => index) : placeLines(lines.map(gamingLineKey), filledLines(record.text).map(gamingLineKey));
+  // A section has many lines, and its headings say the same for each of them.
+  const allowed = sections.map(path => path.every(([title, level]) => applies(title, level)));
   const kept = lines.flatMap((line, index) => {
     const mark = marks[places[index]];
-    return mark && sections[mark.section].every(([title, level]) => applies(title, level)) ? [{ line, ...mark }] : [];
+    return mark && allowed[mark.section] ? [{ line, ...mark }] : [];
   });
   const foreign = new Set(words && sections.flatMap((path, section) => {
     const own = kept.filter(item => item.section === section);

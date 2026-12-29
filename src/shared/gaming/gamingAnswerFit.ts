@@ -75,7 +75,7 @@ const SHOWS = {
     + String.raw`|\b(?:once|twice|every|each|always|never|until|while|whenever|per|unlimited)\b`, 'iu'),
   place: /\b(?:in|at|on|near|behind|under|below|above|beside|inside|outside|between|through|from|to|into|past|across|north|south|east|west|left|right|top|bottom)\b/iu,
   moment: /\d|\b(?:when|after|before|while|until|at|during|once|if|as|every|daily|then|now|first|last|immediately|always|never)\b/iu,
-  method: /\byou\s+(?!are\b|were\b)\p{L}+|\b(?:if|when|once|after|until|unless)\s+you\b|\bby\s+\p{L}+ing\b|(?:[,;]|\b(?:and|then))\s+\p{Ll}+\s+(?:the|an?|your|it|them|this|that|to|on|off|into|through)\b/iu
+  method: /\byou\s+(?!are\b|were\b)\p{L}+|\b(?:if|when|once|after|until|unless)\s+you\b|\bby\s+\p{L}+ing\b|(?:[,;]|\b(?:and|then))\s+\p{Ll}+\s+(?:the|an?|your|it|them|this|that|both|all|each|every|some|\d+|two|three|four|five|to|on|off|into|through)\b/iu
 } as const;
 
 /** The described things of a text: what follows "the", "a" or "my" up to the next small word. */
@@ -98,8 +98,8 @@ export function readGamingAskedPart(part: string, before: GamingAskedPart | unde
   const text = withoutGameName(part, game);
   // The first word of a question is only a name where another one stands beside it: "Bulwark or Drifter?", "Spectral Walk: what does it do?"
   const [, leading] = LEADING_NAME.exec(text) ?? [];
-  const own = [...new Set([...leading ? [leading, ...gamingQuestionSubject(text.slice(leading.length)).names] : gamingQuestionSubject(text).names,
-    ...gamingNamesSideBySide(text)].map(name => name.toLowerCase()))];
+  const own = [...new Set([...leading ? [leading, ...gamingQuestionSubject(text.slice(leading.length), game).names] : gamingQuestionSubject(text, game).names,
+    ...gamingNamesSideBySide(text, game)].map(name => name.toLowerCase()))];
   const names = own.length || !REFERS_BACK.test(text) ? own : before?.names ?? [];
   const named = names.flatMap(words);
   const own_ = (list: readonly string[]) => list.filter(word => !holds(named, word));
@@ -122,7 +122,8 @@ export function readGamingAskedParts(parts: readonly string[], game: string, goa
     read.push(readGamingAskedPart(part, read.at(-1), game, related));
   });
   const question = [...new Set(read.flatMap(({ names }) => names))];
-  return read.map(part => ({ ...part, question }));
+  // "Rewards of the Expert Trial": a passage that only names the trial says nothing about a reward.
+  return read.map(part => ({ ...part, question, goals: part.goals.map(goal => goal.filter(word => !holds([...question.flatMap(words), ...part.things.flat()], word))).filter(goal => goal.length > 0) }));
 }
 
 const sentencesOf = (text: string) => text.split(/(?<=[.!?\]])\s+|\n+/u).map(sentence => sentence.trim()).filter(sentence => /[\p{L}\p{N}]/u.test(sentence));
@@ -197,16 +198,13 @@ const BEGINS_WITH_NAME = new RegExp(String.raw`^\W*(?:(?:(?:The|An?|Each|Every|T
 /** "Otter Door" as a heading names a thing. "Fight routine" does not. */
 const NAMED_HEADING = /\p{Lu}[\p{L}\p{N}'’-]+ (?:(?:of|the|and|in|to) )*\p{Lu}[\p{L}\p{N}'’-]+/u;
 
-/** Whether a text has the form that a part asks for. "Carry lamp oil to the beacon." can be an instruction by its first word,
- * which "The hall is guarded." cannot. That is enough where the analysis restates it. */
-function hasForm(text: string, form: GamingAskedPart['form'], restated: boolean): boolean {
-  if (!form) return true;
+/** Whether a text tells the player what to do. "Carry lamp oil to the beacon." can do so by its first word, which "The hall is guarded." cannot. */
+function instructs(text: string, byFirstWord: boolean): boolean {
   const lines = text.replace(/^- /gmu, '');
-  return SHOWS[form].test(lines) || form === 'method' && (gamingInstructs(lines) || ordersNamedThing(lines)
-    || restated && lines.split(/\n+/u).flatMap(gamingReadingSentences).some(sentence => {
-      const [first = ''] = gamingLexicalTokens(sentence);
-      return !gamingFunctionWord(first) && !/^(?:i|we|you|he|she|it|they)$/u.test(first) && !BEGINS_WITH_NAME.test(sentence);
-    }));
+  return SHOWS.method.test(lines) || gamingInstructs(lines) || ordersNamedThing(lines) || byFirstWord && lines.split(/\n+/u).flatMap(gamingReadingSentences).some(sentence => {
+    const [first = ''] = gamingLexicalTokens(sentence);
+    return !gamingFunctionWord(first) && !/^(?:i|we|you|he|she|it|they)$/u.test(first) && !BEGINS_WITH_NAME.test(sentence);
+  });
 }
 
 /** Whether the chosen passages of a part state what it asks. One of them has to, and the others can add to it. */
@@ -221,7 +219,7 @@ export function gamingPassagesAnswer(part: GamingAskedPart, passages: readonly G
     // names nothing itself belongs to the thing that its page is about.
     const ownText = withoutGameName(text, game);
     if (!named && (BEGINS_WITH_NAME.test(ownText) && !ordersNamedThing(ownText) || !names.some(name => holdsAll([...around, ...words(page)], name)))) return [];
-    const others = gamingQuestionSubject(ownText + (NAMED_HEADING.test(heading) ? ': ' + heading : '')).names;
+    const others = gamingQuestionSubject(ownText + (NAMED_HEADING.test(heading) ? ': ' + heading : ''), game).names;
     // The Classic Trial is a sibling of the Expert Trial. A part without a name of its own still belongs to the question.
     const asks = part.question.map(words);
     if (!asks.some(name => holdsAll(around, name)) && asks.some(name => name.length > 1 && others.map(words).some(other => other.length > 1 && gamingSameWord(name.at(-1)!, other.at(-1)!)))) return [];
@@ -229,20 +227,26 @@ export function gamingPassagesAnswer(part: GamingAskedPart, passages: readonly G
   });
   const given = [...names.flat(), ...part.things.flat(), ...part.asked, ...part.noun];
   // What each sentence of the analysis adds to the question.
-  const said = sentencesOf(analysis?.text ?? '').map(sentence => words(sentence.replace(/\[[\d,\s]+\]/gu, ' ')).filter(word => !holds(given, word)))
-    .filter(added => added.length > 0);
+  const said = sentencesOf(analysis?.text ?? '').map(sentence => ({ sentence, added: words(sentence.replace(/\[[\d,\s]+\]/gu, ' ')).filter(word => !holds(given, word)) }))
+    .filter(({ added }) => added.length > 0);
   const found = (text: readonly string[], added: readonly string[]) => added.filter(word => text.some(other => sameStem(word, other))).length;
   return read.some(({ text, own, around, named, titled, others }) => {
-    // The analysis restates this passage, alone or together with the others: two words of it, and most of what it says stands in them.
-    // A short sentence such as "You need a subscription." adds one word that counts, and only for a passage that names the thing.
-    const restated = said.some(added => { const here = found(own, added); return here > 2 || (here > 1 || here === 1 && added.length < 3 && named) && found(read.flatMap(item => item.own), added) * 2 >= added.length; });
-    if (!hasForm(text, part.form, restated)) return false;
-    if (restated) return true;
+    // The analysis restates this passage where at least half of what a sentence adds to the question stands in it, or in it and in other
+    // passages that each hold two words of it: "40 shells, and double in a storm." A short sentence such as "You need a subscription."
+    // adds one word that counts, and only for a passage that names the thing.
+    const restating = said.filter(({ added }) => {
+      const here = found(own, added);
+      return (here > 1 || here === 1 && added.length < 3 && named)
+        && (here * 2 >= added.length || found(read.flatMap(item => found(item.own, added) > 1 ? item.own : []), added) * 2 >= added.length);
+    });
+    // A page can state the way in other words: "The shield is sold at the harbor." The analysis then has to turn it into one, and not only repeat it.
+    if (part.form === 'method' ? !instructs(text, restating.length > 0) && !restating.some(({ sentence }) => instructs(sentence, true)) : part.form && !SHOWS[part.form].test(text)) return false;
+    if (restating.length) return true;
     if (!named && others) return false;
     // "Vigilante missions" are no taxi missions.
     if (part.things.some(thing => thing.length > 1 && holds(own, thing.at(-1)!) && !thing.slice(0, -1).some(word => holds(around, word)))) return false;
     if (part.noun.length && !holdsAll(around, part.noun)) return false;
-    if (part.asked.length) return shares(own, part.asked) > 0 || part.goals.some(goal => shares(own, goal) * 2 >= goal.length);
+    if (part.asked.length) return shares(own, part.asked) > 0 || part.goals.some(goal => shares(words(text), goal) * 2 >= goal.length);
     // Where only a name is asked about, such as "What does the Ember Charm do?", the passage or the title of its page has to hold it.
     return part.things.length ? part.things.some(thing => holdsAll(around, thing)) : part.noun.length > 0 || named || titled;
   });

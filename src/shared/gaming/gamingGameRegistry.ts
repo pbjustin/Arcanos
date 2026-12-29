@@ -121,24 +121,39 @@ export function validateGamingGameRegistry(value: unknown): GamingGameRegistry {
 }
 export const GAMING_GAME_REGISTRY = validateGamingGameRegistry(GAMING_GAME_REGISTRY_DATA);
 
+/** What follows from a registry alone. A validated registry is frozen, and one answer
+ * looks names up many thousand times, so this is worked out once for each registry. */
+function fromRegistry<T extends object>(read: (registry: GamingGameRegistry) => T): (registry: GamingGameRegistry) => T {
+  const known = new WeakMap<GamingGameRegistry, T>();
+  return registry => {
+    if (!known.has(registry)) known.set(registry, read(registry));
+    return known.get(registry)!;
+  };
+}
+/** Of several games with one name the first one counts. */
+const gamesByName = fromRegistry(registry => new Map([...registry.games].reverse().flatMap(entry =>
+  [entry.id, ...[entry.name, ...entry.aliases].map(normalizeGamingRegistryIdentity)].map(name => [name, entry] as const))));
 export function resolveGamingRegistryGame(value: string, registry = GAMING_GAME_REGISTRY): GamingRegistryGame | undefined {
-  const normalized = normalizeGamingRegistryIdentity(value);
-  return registry.games.find(entry => entry.id === normalized
-    || [entry.name, ...entry.aliases].some(alias => normalizeGamingRegistryIdentity(alias) === normalized));
+  return gamesByName(registry).get(normalizeGamingRegistryIdentity(value));
 }
 export function gamingRegistryLiteralPattern(value: string): string {
   return value.normalize('NFKC').split(/\s+/u).map(part => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('[\\s-]+');
 }
+/** Every name as a pattern, by the place in a text where it has to stand. */
+const aliasPatterns = fromRegistry(() => new Map<string, ReadonlyArray<{ entry: GamingRegistryGame; pattern: RegExp }>>());
 /** Longest titles win, including configured relatives; matching is recognition only. */
 export function detectGamingRegistryAlias(value: string, leading = false, wholeNameOnly = false,
   registry = GAMING_GAME_REGISTRY): GamingRegistryGame | undefined {
   const subject = value.normalize('NFKC').trim();
-  const matches = registry.games.flatMap(entry => [entry.name, ...entry.aliases].flatMap(alias => {
-    const sensitive = entry.caseSensitiveAliases?.includes(alias);
-    const pattern = new RegExp(`${leading ? '^' : '(?:^|[^\\p{L}\\p{N}])'}(${gamingRegistryLiteralPattern(alias)})${wholeNameOnly ? '$' : '(?=$|[^\\p{L}\\p{N}])'}`, sensitive ? 'u' : 'iu');
+  const known = aliasPatterns(registry);
+  const place = `${leading}:${wholeNameOnly}`;
+  if (!known.has(place)) known.set(place, registry.games.flatMap(entry => [entry.name, ...entry.aliases].map(alias => ({ entry,
+    pattern: new RegExp(`${leading ? '^' : '(?:^|[^\\p{L}\\p{N}])'}(${gamingRegistryLiteralPattern(alias)})${wholeNameOnly ? '$' : '(?=$|[^\\p{L}\\p{N}])'}`,
+      entry.caseSensitiveAliases?.includes(alias) ? 'u' : 'iu') }))));
+  const matches = known.get(place)!.flatMap(({ entry, pattern }) => {
     const match = pattern.exec(subject);
     return match ? [{ entry, length: match[1].length, index: match.index }] : [];
-  }));
+  });
   return matches.sort((left, right) => right.length - left.length || left.index - right.index)[0]?.entry;
 }
 export function normalizeGamingRegistryEdition(game: string, value?: string, registry = GAMING_GAME_REGISTRY): string | undefined {
