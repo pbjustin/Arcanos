@@ -1,39 +1,155 @@
-import { gamingLexicalTokens, gamingSourceTopicTerms } from './gamingRetrievalPolicy.js';
+import { detectGamingRegistryAlias, gamingRegistryLiteralPattern, resolveGamingRegistryGame } from './gamingGameRegistry.js';
+import { gamingLexicalTokens, gamingRequestFraming, gamingSourceTopicTerms } from './gamingRetrievalPolicy.js';
 import { gamingReportsChange, gamingSameWord } from './gamingReadingPassages.js';
+import { isGamingPlayerStatement } from './gamingPlayerStatements.js';
+import { GAMING_REQUEST_GRAMMAR, gamingAsksByForm, gamingNamingWords, holdGamingQuotes, readGamingRequest, releaseGamingQuotes, withoutGamingManner } from './gamingRequestSentences.js';
 
-const QUESTION_WORD = '(?:how|what|which|who|whom|whose|where|when|why)';
-const AUXILIARY = '(?:do|does|did|am|is|are|was|were|can|could|will|would|should|must|may|has|have)';
-const SUBJECT = '(?:i|we|you|he|she|it|they|the|an?|this|that|these|those|there|my|our|any|one)';
-const MEASURE = '(?:many|much|long|often|far|deep|high|big|large|fast|hard|soon|late|early|strong|well)';
-const DIRECT = `(?:(?:how|when|where|why)\\s+(?:${MEASURE}\\b[^,;?]{0,60}?\\s+)?${AUXILIARY}\\b|(?:what|who|whose)\\b`
-  + `|which\\s+(?:[\\p{L}'’-]+\\s+){0,4}?${AUXILIARY}\\b|${AUXILIARY}\\s+${SUBJECT}\\b)`;
-const REQUEST = /^(?:please\s+)?(?:(?:can|could|would|will) you\s+)?(?:please\s+)?(?:tell|explain|show|describe|list|give|walk|help|teach|advise|recommend|suggest|compare|identify|name|pick|choose|outline|summari[sz]e)\b/iu;
+const { QUESTION_WORD, AUXILIARY, SUBJECT, MEASURE, DIRECT, DIRECT_START, REQUEST, INDIRECT, ASKED_AFTER, FULL_QUESTION } = GAMING_REQUEST_GRAMMAR;
+/** "There are three endings" and "is it true that you can swim" refer to nothing. */
+const EXPLETIVE = /\b(?:is|are|was|were|be)\s+there\b|\bthere(?:['’]\p{L}+|\s+(?:is|are|was|were)\b)|\b(?:is|was)\s+it\s+(?:\p{L}+\s+){1,2}?(?:to|that|if|when)\b/giu;
+/** Words that stand for something said before. "That" and "this" do so after an auxiliary or at the end, and "one" does not in "chapter one". */
+const REFERENCE = new RegExp(String.raw`\b(?:it|its|they|them|their|these|those|he|she|him|her|his|there|which one|same|both)\b|\b(?:this|that)$|\b${AUXILIARY}\s+(?:this|that)\b`
+  + String.raw`|(?<!\b(?:level|tier|phase|stage|act|chapter|part|step|rank|floor|wave|patch|season|room|area|world|round|than|only|or|and)\s+)\bone$`, 'iu');
+const ABOUT = /^(?:what|how) about\s+/iu;
+const refersToEarlier = (part: string) => REFERENCE.test(part.replace(EXPLETIVE, ' '));
+/** "On hard mode", "the same for hard mode", "why": the question before it stands. "Is that possible" is about all of it. */
+const SAME_QUESTION = /^(?:(?:on|in|at|for|with|without|as|from|against|during|the same|same)\b|(?:why|how|how come|(?:what|where) (?:now|next|else)|now what|and then|then what)$)/iu;
+const ABOUT_ALL = new RegExp(`^${AUXILIARY} (?:that|this)\\b`, 'iu');
+const repeatsQuestion = (part: string) => FULL_QUESTION.test(part) ? ABOUT_ALL.test(part) : SAME_QUESTION.test(part) || ABOUT.test(part);
+/** "How do I" of "how do I unlock this" and "compare": what follows says what was asked about, without being a question of its own. */
+const ASKING = new RegExp(String.raw`^(?:(?:${QUESTION_WORD}\s+(?:${MEASURE}\s+)?)?${AUXILIARY}\s+(?:(?:i|we|you)\s+)?|(?:please\s+)?(?:explain|describe|compare|list|name|identify|outline|recommend|suggest|show|give|tell)\s+(?:(?:me|us)\s+)?(?:about\s+)?)`, 'iu');
+/** The first word of a sentence, as it is written inside one. */
+const inside = (text: string) => text.replace(new RegExp(`^(?=(?:${QUESTION_WORD}|${AUXILIARY}|the|an?|my|our|your|since|if|when)\\b)\\p{L}`, 'iu'), letter => letter.toLowerCase());
+/** The thing after these words is the subject, and what is said of it follows: "does the ring cost", "is the ring good". */
+const BEFORE_SUBJECT = /\b(?:do|does|did|can|could|will|would|should|has|have|had)\s+$|^(?:is|are|was|were)\s+$/iu;
+/** An opening that limits the question after it: "If I have the key, ...", "On hard mode, ...". */
+const LIMIT = /^(?:if|when|once|after|before|unless|until|with|without|for|on|in|at|as|while|during|instead)\b/iu;
+/** "Tell me about flasks" stays whole. */
+const TELL_ME = /^(?:please\s+)?(?:(?:can|could|would|will) you\s+)?(?:please\s+)?(?:tell|show|give|explain to)\s+(?:me|us)\s+(?:about\s+|(?!about\b))(?=\S+\s+\S)/iu;
+const MAX_PARTS = 8;
+/** The selection shows this many characters of a part. */
+const PART_CHARS = 160;
+
+/** What a sentence is about: its names, else what follows "the" or "my". */
+function thingsOf(text: string, game: string): string[] {
+  const asked = game ? text.replaceAll(game, '.') : text;
+  const names = [...asked.matchAll(SPOKEN_NAME)].filter(({ 0: name, index }) => index > 0 || name.includes(' ')).map(([name]) => name);
+  return [...new Set(names.length ? names : [...asked.matchAll(/\b(the|an?|my|our|your)\s+(?=((?:[\p{L}\p{N}\s'’-]|\.(?=\d))+))/giu)].flatMap(({ 1: determiner, 2: rest, index }) => {
+    const words = rest.trim().split(/\s+/u);
+    // A small word ends the thing, but not in "the watering can".
+    const end = words.findIndex((word, at) => (gamingFunctionWord(word.toLowerCase()) || /^(?:about|like)$/iu.test(word)) && !(at > 0 && at === words.length - 1 && /^(?:can|will|might)$/iu.test(word)));
+    const thing = words.slice(0, end < 0 ? 4 : Math.min(end, 4));
+    if (end < 0 && thing.length > 1 && words.length === thing.length && BEFORE_SUBJECT.test(asked.slice(0, index))) thing.pop();
+    return thing.length ? [determiner + ' ' + thing.join(' ')] : [];
+  }))];
+}
+
+/** Whether words make sense only together with something said before: "Rewards", "Include its cost", "Where is it", "And on hard mode". */
+function refersBack(part: string, things: readonly string[]): boolean {
+  if (FULL_QUESTION.test(part)) return refersToEarlier(part) && !things.length;
+  // "Rewards of the Frost Gate" and "explain the Ember Ring" stand alone. "The Ember Ring" alone does not.
+  return !things.length || refersToEarlier(part) || !REQUEST.test(part) && (repeatsQuestion(part) || isBare(part, things));
+}
+const isBare = (part: string, things: readonly string[]) => things.length === 1 && part.replace(ABOUT, '').replace(/^the\s+/iu, '').toLowerCase() === things[0].replace(/^the\s+/iu, '').toLowerCase();
 
 /**
- * The separate questions in a request, each in the player's own words.
- *
- * Only a new question word divides a sentence. A statement about the player is
- * context, not a question. Where no question is recognised the request is one part.
+ * A follow-up in words that can stand alone, all of them the player's. It names what
+ * was asked about, "Rewards: Frost Gate" or "Prerequisites: unlock this", or repeats the
+ * question, "on hard mode: how do I beat the Marsh Hound". "And the Frost Ring?" asks the
+ * same of another thing.
  */
-export function gamingQuestionParts(prompt: string): string[] {
-  const text = prompt.replace(/https?:\/\/\S+/giu, ' ').replace(/[ \t]+/gu, ' ').trim();
-  const sentences = text.split(/(?<=[.!?])\s+|\s*\n+\s*/u).map(line => line.trim()).filter(Boolean);
-  const asks = sentences.filter(line => /\?["'”’)]*$/u.test(line) || REQUEST.test(line)
-    || new RegExp('^' + DIRECT, 'iu').test(line));
-  const parts = (asks.length ? asks : [text]).flatMap(sentence => {
-    // An indirect request lists its questions without inversion: "Tell me what it costs and where it is."
-    // After "and", a question word cannot open a relative clause.
-    const indirect = REQUEST.test(sentence);
-    const pieces = sentence.split(new RegExp(`\\s*[,;]\\s*(?=${indirect ? QUESTION_WORD : DIRECT}\\b)`
-      + `|\\s*[,;]\\s*(?:and|or|but|plus|also|then)\\s+(?:then\\s+)?(?=(?:${QUESTION_WORD}|${AUXILIARY})\\b)`
-      + `|\\s+(?:and|but|plus|also)\\s+(?:then\\s+)?(?=(?:${QUESTION_WORD}|${AUXILIARY}\\s+${SUBJECT})\\b)`, 'iu'));
-    // "In this game, how ...": the opening phrase asks nothing.
-    return pieces.length > 1 && !indirect && !new RegExp(`\\b(?:${QUESTION_WORD}|${AUXILIARY})\\b`, 'iu').test(pieces[0]) ? pieces.slice(1) : pieces;
-  }).map(part => part.replace(/^(?:please\s+)?(?:(?:can|could|would|will) you\s+)?(?:please\s+)?(?:tell|show|give|explain to)\s+(?:me|us)\s+(?:about\s+)?/iu, '')
-    .replace(/[\s.?!,;:]+$/u, '').trim())
-    .filter(part => gamingLexicalTokens(part).length > 1);
+function standAlone(part: string, things: readonly string[], before: string, game: string): string {
+  const [thing, ...others] = thingsOf(before, game);
+  // Of "bleed or pure Dexterity" the one with a capital is not what "pick one" is about.
+  const single = thing !== undefined && !others.length && !/\b(?:or|versus|vs|between)\b/iu.test(before);
+  // "Rewards of the Frost Gate" is no other gate.
+  const alike = thing !== undefined && !others.length && isBare(part, things) && !things[0].includes(thing) && (/\p{Lu}/u.test(thing) && /\p{Lu}/u.test(things[0])
+    || gamingLexicalTokens(thing).some(word => !gamingFunctionWord(word) && gamingLexicalTokens(things[0]).includes(word)));
+  if (alike) return before.replace(thing, () => things[0]);
+  const context = inside(repeatsQuestion(part) ? before : single ? thing : before.replace(ASKING, ''));
+  return part.toLowerCase().includes(context.toLowerCase()) ? part : (isBare(part, things) ? part.replace(/^(?:the|an?)\s+/iu, '') : part) + ': ' + context;
+}
+
+/** Whether an opening says nothing beyond the game itself, which is known: "In this game", "While playing ...". */
+function namesOnlyTheGame(opening: string, game: string): boolean {
+  const known = game ? resolveGamingRegistryGame(game) : detectGamingRegistryAlias(opening);
+  const rest = [game, known?.name ?? '', ...known?.aliases ?? []].filter(Boolean).sort((left, right) => right.length - left.length)
+    .reduce((text, name) => text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${gamingRegistryLiteralPattern(name)}(?![\\p{L}\\p{N}])`, 'giu'), ' '), opening);
+  return gamingLexicalTokens(rest).every(word => /^(?:in|on|for|the|this|a|game|about|with|while|when|playing|play|i|am|m)$/u.test(word));
+}
+
+/** A sentence, divided where another question begins. `joined`: a word such as "and" stands before the next piece. */
+function dividedQuestions(sentence: string): Array<{ text: string; joined: boolean }> {
+  // An indirect request lists its questions without inversion: "Tell me what it costs and where it is."
+  const listed = REQUEST.test(sentence) || INDIRECT.test(sentence) ? QUESTION_WORD : DIRECT;
+  // "Does that help, or is it a myth?" is one question.
+  const joins = new RegExp(`^${AUXILIARY}\\b`, 'iu').test(sentence) ? 'and|but|plus|also|then|so' : 'and|or|but|plus|also|then|so';
+  // After "and", a question word cannot open a relative clause. With an auxiliary before its subject it never does, also where a comma is missing.
+  const pieces = holdGamingQuotes(sentence).split(new RegExp(String.raw`(\s*[,;]\s*(?=(?:${listed}|where (?:now|next)|now what)\b|${ASKED_AFTER})`
+    + String.raw`|\s*[,;]\s*(?:${joins})\s+(?:then\s+)?(?=(?:${QUESTION_WORD}(?:['’]?s)?|${AUXILIARY})\b)`
+    + String.raw`|\s+(?:and|but|plus|also|so)\s+(?:then\s+)?(?=(?:${QUESTION_WORD}(?:['’]?s)?|${AUXILIARY}\s+${SUBJECT})\b)`
+    + String.raw`|(?<=[\p{L}\p{N}])\s+(?=${QUESTION_WORD}\s+(?:${MEASURE}\s+)?${AUXILIARY}\s+${SUBJECT}\b))`, 'iu'));
+  return pieces.flatMap((text, at) => at % 2 ? [] : [{ text: releaseGamingQuotes(text), joined: /\p{L}/u.test(pieces[at + 1] ?? '') }]);
+}
+
+/**
+ * The separate requests of a player, each in the player's own words.
+ *
+ * A new question word divides a sentence, and so does every sentence that asks for
+ * something, also "Rewards?" and "Include its cost." Words that make sense only with
+ * something said before say what they are about. What tells of the player, courtesy and
+ * wishes about the answer are no part. Where no request is recognised the whole text is
+ * one part. More than eight requests share parts, so that none is lost.
+ */
+export function gamingQuestionParts(prompt: string, game = ''): string[] {
+  const trim = (part: string) => part.replace(/^(?:(?:and|also|but|so|plus|or|please|then(?=\s+\p{L}+\s+\p{L}))\b[ ,]*)+(?=\S)/iu, '').replace(/[\s.?!,;:]+$/u, '').trim();
+  // What a follow-up refers to: the last request or statement with something in it that can be named.
+  const latest = (old: string, text: string) => old && thingsOf(old, game).length && !thingsOf(text, game).length ? old : text;
+  const read = readGamingRequest(prompt);
+  // "Any tips?" is the request where the message holds no other one.
+  const sentences = read.some(({ kind }) => kind === 'asks') ? read : read.map(item => item.kind === 'manner' && /\?\W*$/u.test(item.text) ? { ...item, kind: 'asks' as const } : item);
+  const parts: string[] = [];
+  let asked = '';
+  let told = '';
+  for (const { text, kind } of sentences) {
+    // A heading such as "I need:" names nothing.
+    if (kind === 'tells' && (!text.endsWith(':') || thingsOf(text, game).length)) told = latest(told, trim(text));
+    // "Cite the guide." is a wish about the answer.
+    if (kind === 'tells' || kind === 'manner' || !gamingRequestFraming(text).gameplay) continue;
+    const pieces = dividedQuestions(withoutGamingManner(trim(text)));
+    // "I have the lamp, where do I go?": what tells of the player is no part. "On hard mode, how ..." keeps its limit.
+    let limit = '';
+    const opens = ({ text: piece, joined }: { text: string; joined: boolean }) => !joined && LIMIT.test(piece) ? !DIRECT_START.test(piece)
+      : !gamingAsksByForm(piece) && (!joined || isGamingPlayerStatement(piece));
+    while (pieces.length > 1 && opens(pieces[0])) {
+      const opening = trim(pieces.shift()!.text);
+      if (!LIMIT.test(opening) && isGamingPlayerStatement(opening)) told = latest(told, opening);
+      else if (LIMIT.test(opening) ? !namesOnlyTheGame(opening, game) : gamingNamingWords(opening).some(word => !gamingFunctionWord(word))) limit += opening + ', ';
+    }
+    const own = pieces.map((piece, index) => {
+      const text = (index ? '' : limit) + trim(trim(piece.text).replace(TELL_ME, '').replace(INDIRECT, ''));
+      const things = thingsOf(text, game);
+      // "On hard mode, how much health does it have?" and "show me a build" stand alone as far as they name their thing.
+      return { text, things, open: limit && !index || REQUEST.test(trim(piece.text)) ? refersToEarlier(text) && !things.length : refersBack(text, things) };
+    }).filter(({ text }) => gamingLexicalTokens(text).length && (pieces.length === 1 || gamingNamingWords(text).length || DIRECT_START.test(text) && !/^\p{L}+ you\b/iu.test(text)));
+    if (!own.length) continue;
+    // The first piece names the thing for the others, which stand beside it: "What does the ring do, and where is it?"
+    const before = own[0].open ? thingsOf(asked, game).length || !told ? asked : told : '';
+    const full = own.map(({ text, things, open }) => before && open ? standAlone(text, things, before, game) : text);
+    parts.push(...full);
+    // The next follow-up refers to what was named last. "Location" alone names nothing.
+    const about = before ? full[0].startsWith(own[0].text) ? before : full[0] : own.find(({ things }) => things.length)?.text ?? full[0];
+    if (thingsOf(about, game).length || FULL_QUESTION.test(about) || REQUEST.test(pieces[0].text)) asked = latest(asked, about);
+  }
   const distinct = parts.filter((part, index) => parts.findIndex(other => other.toLowerCase() === part.toLowerCase()) === index);
-  return distinct.length && distinct.length <= 8 ? distinct : [text.replace(/[\s.?!,;:]+$/u, '')];
+  if (!distinct.length) return [trim(sentences.filter(({ kind }) => kind !== 'manner').map(({ text }) => text).join(' ')) || prompt.trim()];
+  if (distinct.length <= MAX_PARTS) return distinct;
+  // No request is dropped. Neighbours share a part, each short enough to stay readable in it.
+  return Array.from({ length: MAX_PARTS }, (_, index) => {
+    const group = distinct.slice(Math.floor(index * distinct.length / MAX_PARTS), Math.floor((index + 1) * distinct.length / MAX_PARTS));
+    const room = Math.floor(PART_CHARS / group.length) - 2;
+    return group.map(part => part.length > room ? part.slice(0, room - 3).replace(/\s\S*$/u, '') + '...' : part).join(', ');
+  });
 }
 
 const NUMBER_WORDS: Readonly<Record<string, string>> = { zero: '0', half: '0.5', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7',
@@ -95,8 +211,11 @@ export function gamingQuestionSubject(question: string, game = ''): { names: str
 }
 
 const PLAIN_NAME = String.raw`\p{Lu}[\p{L}\p{N}'’-]+(?: (?:(?:of|in|to|the) ){0,2}\p{Lu}[\p{L}\p{N}'’-]+)*`;
+const NO_NAME = String.raw`(?!(?:How|What|Which|Who|Whose|Where|When|Why|Do|Does|Did|Is|Are|Was|Were|Can|Could|Should|Would|Will|Has|Have|Tell|Show|Compare|Explain|In|On|For|With|Between)\b)`;
+/** A name inside a sentence, or at its beginning. There a single word can be any word. */
+const SPOKEN_NAME = new RegExp(String.raw`(?<=^|[\p{L}\p{N},:;'’"“] )(?!I['’])${NO_NAME}${PLAIN_NAME}`, 'gu');
 // The first word of a question is no name, unless another name stands beside it: "Bulwark or Drifter?"
-const NAMES_SIDE_BY_SIDE = new RegExp(String.raw`(?<=^|[\p{L}\p{N},:;'’"“] )(?!(?:How|What|Which|Who|Whose|Where|When|Why|Do|Does|Did|Is|Are|Was|Were|Can|Could|Should|Would|Will|Has|Have|Tell|Show|Compare|Explain|In|On|For|With|Between)\b)${PLAIN_NAME}(?:(?:, (?:and |or )?| (?:and|or|versus|vs\.?) )(?:the )?${PLAIN_NAME})+`, 'gu');
+const NAMES_SIDE_BY_SIDE = new RegExp(String.raw`(?<=^|[\p{L}\p{N},:;'’"“] )${NO_NAME}${PLAIN_NAME}(?:(?:, (?:and |or )?| (?:and|or|versus|vs\.?) )(?:the )?${PLAIN_NAME})+`, 'gu');
 
 /** The things that one question names side by side, such as "Sites of Grace and Golden Seeds". */
 export function gamingNamesSideBySide(question: string, game = ''): string[] {

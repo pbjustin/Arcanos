@@ -4,6 +4,7 @@ import { normalizeGamingVersionContext, type GamingPlayerContext } from './gamin
 import { assessGamingProgressionRequest, filterGamingNonAffirmativeStateClauses, hasUsefulGamingProgressValue, isGamingReportedProgressStatement } from './gamingProgressionPolicy.js';
 import { gamingPatchChangeRequest, isGamingPatchChangeQuestion } from './gamingQuestionFreshnessPolicy.js';
 import { GAMING_CURRENTNESS_SOURCE_DATA } from './gamingCurrentnessSourceData.js';
+import { splitGamingFollowUps } from './gamingRequestSentences.js';
 import { detectGamingRegistryAlias, gamingApplicabilityAssertionText, gamingRegistryLiteralPattern, resolveGamingRegistryGame } from './gamingGameRegistry.js';
 
 export const GAMING_RETRIEVAL_POLICY_VERSION = 'gaming-player-retrieval/v2';
@@ -2821,7 +2822,8 @@ export function gamingRequirementSupported(text: string, requirement: GamingRequ
  * universal build checklist. This bounded lexical adapter makes no semantic claim.
  */
 function gamingRequestClauses(input: GamingRetrievalPolicyInput): { clauses: string[]; hasCoordinatedTarget: boolean } {
-  const request = withoutGamingExperiencePreamble(gamingTopicalRequest(withoutGamingQuestionLabel(resolveGamingUserDecisionGap(input).prompt.slice(0, 8_000), input.game), true), input);
+  const { lead: request, followUps } = splitGamingFollowUps(
+    withoutGamingExperiencePreamble(gamingTopicalRequest(withoutGamingQuestionLabel(resolveGamingUserDecisionGap(input).prompt.slice(0, 8_000), input.game), true), input), input.prompt.slice(0, 8_000));
   // A release preamble or citation instruction qualifies the same fact.
   // Preserve independent questions and lists for the normal clause splitter.
   const scoped = isGamingPatchChangeQuestion(request) ? request
@@ -2892,7 +2894,8 @@ function gamingRequestClauses(input: GamingRetrievalPolicyInput): { clauses: str
   // to the acquired actions. An explicit additional topic stays independent.
   const carryRestrictions = namedGoal && /^any (?:restrictions|conditions|limitations) (?:the |your )?(?:sources?|guides?) (?:gives?|lists?|mentions?|specif(?:y|ies))(?: for (?:completing|finishing) (?:the |this )?(?:job|mission|quest|task))?[.?!]?$/iu.test(details.trim());
   const requested = namedGoal ? subject + (carryRestrictions ? '' : '; ' + details) : details;
-  const clauses = requested.split(/\s+(?:and|plus|as well as)\s+|[;,]|[.!?]\s+(?=(?:(?:also|then)\s+)?(?:what|where|how|which|why|can|could|should|please|explain|describe|recommend|show|list|tell)\b)/iu)
+  // "Rewards?" and "Include its cost." are clauses of their own, whatever stands before them.
+  const clauses = [requested, ...followUps].flatMap(text => text.split(/\s+(?:and|plus|as well as)\s+|[;,]|[.!?]\s+(?=(?:(?:also|then)\s+)?(?:what|where|how|which|why|can|could|should|please|explain|describe|recommend|show|list|tell)\b)/iu))
     .map(clause => restore(clause).replace(/^\s*(?:also|then)\s+(?=(?:what|where|how|which|why|can|could|should|please|explain|describe|recommend|show|list|tell)\b)/iu, ''))
     .filter(clause => gamingProcedureRequest(clause) || buildGamingRetrievalTerms({ game: input.game, prompt: clause }).requestTerms.length > 0);
   return { clauses, hasCoordinatedTarget };
@@ -3100,7 +3103,10 @@ export function buildGamingRequestRequirements(input: GamingRetrievalPolicyInput
   const { clauses, hasCoordinatedTarget } = gamingRequestClauses(input);
   const disembarkation = requestedDisembarkation(input);
   if (clauses.length + Number(Boolean(disembarkation)) > 8) return [];
-  const subject = gamingScopedRequest(input.prompt).split(/\b(?:including|covering|include|covers?)\s+/iu, 1)[0];
+  const { lead, followUps } = splitGamingFollowUps(input.prompt);
+  const scoped = gamingScopedRequest(lead).split(/\b(?:including|covering|include|covers?)\s+/iu, 1)[0];
+  // "How do I unlock the gate? Prerequisites?" asks for those of the gate, in whatever words a page states them.
+  const subject = followUps.length ? scoped.replace(/\bhow\s+(?:do|can|should)\s+(?:i|we)\s+\p{L}+(?=\s)/giu, '') : scoped;
   const genericTerms = new Set('identify list required materials prerequisites requirements actions needed its them concrete ordered'.split(' '));
   const coverageTerms = (prompt: string) => buildGamingClaimCoverageTerms({
     game: input.game, requestedVersion: input.requestedVersion, prompt

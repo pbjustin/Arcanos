@@ -1342,11 +1342,14 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     searchSpend.set(key, entry);
     return entry;
   }
-  /** The player's words for the parts that no accepted page covers. A label such as "requested topic 2" holds none. */
+  /** The player's words for the parts that no accepted page covers, beside others that are covered. A label such as "requested topic 2" holds none. */
   function openSearchTerms(workflow: Workflow, body: GamingHybridResponse): string[] {
+    const gaps = body.missingCoverage ?? [];
     if (body.gapAssessmentStatus !== 'assessed') return [];
     const parts = [workflow.pipeline, { ...workflow.pipeline, coverageIntent: undefined }].flatMap(buildGamingRequestRequirements);
-    return (body.missingCoverage ?? []).flatMap(gap => parts.find(part => part.requirement === gap)?.terms ?? gamingLexicalTokens(gap));
+    // Where everything is open, the whole question is the search, and a further one can ask it again.
+    if (parts.length && parts.every(part => gaps.includes(part.requirement))) return [];
+    return gaps.flatMap(gap => parts.find(part => part.requirement === gap)?.terms ?? gamingLexicalTokens(gap));
   }
   /** One record per granted search. It holds codes, counts and a hash, never a question, a query or a URL. */
   function recordSearch(context: GamingHybridCallContext, workflow: Workflow, grant: GamingHybridResponse,
