@@ -125,12 +125,12 @@ function selectionsOf(passage: string): string[] {
 }
 
 /** Things that a passage offers and a plan does not name, such as the trait it leaves open. */
-export function gamingNamesLeftOut(passage: string, plan: string, known: string): string[] {
+function gamingNamesLeftOut(passage: string, plan: string, known: string): string[] {
   return selectionsOf(passage).filter((name, at, all) => !holdsName(plan, name) && !holdsName(known, name) && !all.some((other, index) => index !== at && other !== name && gamingNamesThing(other, name))).slice(0, 12);
 }
 
 /** The things that a statement of a plan lists side by side: those that a passage holds, and those that it lacks. */
-export function compareGamingSelection(statement: string, passage: string): { shared: string[]; lacking: string[] } {
+function compareGamingSelection(statement: string, passage: string): { shared: string[]; lacking: string[] } {
   const names = gamingNamesSideBySide(statement);
   return { shared: names.filter(name => holdsName(passage, name)), lacking: names.filter(name => !holdsName(passage, name)) };
 }
@@ -192,13 +192,14 @@ export function reviewGamingProposal<Passage, Statement extends GamingReadingSta
     const change = gamingReportedChange(report, statement);
     return change !== undefined && (gamingNamesIn(statement.text).length ? gamingSpeaksOfStatement(statement.text, premise(passage), at) : change === 'covered');
   };
+  const isReplaced = (statement: GamingReadingStatement) => readable.some(other => overrides(other, statement));
   const compare = (item: { text: string }) => {
     const found = readable.flatMap(entry => {
       const compared = overrides(entry, { text: item.text, source: 0, headings: [] }) ? 'opposite' : compareGamingStatement(item.text, premise(entry.passage), entry.at);
-      return compared && !(compared === 'same' && readable.some(other => overrides(other, entry.statement))) ? [{ ...entry, compared }] : [];
+      return compared && !(compared === 'same' && isReplaced(entry.statement)) ? [{ ...entry, compared }] : [];
     });
     // Where a page also gives the number of the statement, both can hold, such as for two levels.
-    const isGiven = readable.some(entry => !found.some(other => other.statement === entry.statement) && gamingGivesAmount(item.text, premise(entry.passage), entry.at));
+    const isGiven = readable.some(entry => !found.some(other => other.statement === entry.statement) && gamingGivesAmount(item.text, premise(entry.passage), entry.at) && !isReplaced(entry.statement));
     return isGiven ? found.filter(({ compared }) => compared === 'same') : found;
   };
   const all = items.map(item => item.text).join('\n');

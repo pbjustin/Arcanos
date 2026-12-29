@@ -9,7 +9,6 @@ const AIMS = { survival: 'staying alive', simplicity: 'simple play', damage: 'da
 const STANCES = { for: 'ARCANOS recommends: ', against: 'ARCANOS advises against: ' } as const;
 /** Why the server gives no recommendation, as the answer says it. */
 const REFUSALS = {
-  unstated: 'the fact that it depends on was not found in the accepted passages',
   one_sided: 'the passages that it would rest on do not describe every option',
   unsupported: 'none could be tied to what the accepted passages say',
   player: 'it would rest on something that you did not say',
@@ -161,7 +160,7 @@ function judge<Passage>(item: GamingAdvice, context: GamingAdviceContext<Passage
   const { part, stance, aim } = item;
   const [choice, over] = [plain(item.choice), plain(item.over)];
   if (!isName(choice) || over && (!isName(over) || sameThing(choice, over)) || !context.quotable(choice) || over && !context.quotable(over) || !item.deciding.length || item.deciding.length > MAX_DECIDING) return 'unsupported';
-  if (context.unstated.has(part)) return 'unstated';
+  if (context.unstated.has(part)) return 'unsupported';
   const options = [choice, over].filter(Boolean);
   const found = item.deciding.map(({ evidenceId, sentence }) => {
     const premise = context.premise(evidenceId);
