@@ -745,19 +745,31 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       const undecidedReview = advice.accepted.some(({ part }) => part === GAMING_REVIEW_PART) ? undefined : advice.refused.find(({ part }) => part === GAMING_REVIEW_PART);
       const cite = (passage: Passage) => '[' + passage.page.source + ']';
       const quotations = advice.accepted.flatMap(({ deciding }) => deciding);
+      const isQuotedAt = (passage: Passage, place: number) => quotations.some(ground => ground.passage === passage && ground.from <= place && ground.to >= place);
       /** Whether the judgements quote every sentence of a passage. */
-      const isQuoted = (passage: Passage) => within(passage).every((_at, place) => quotations.some(ground => ground.passage === passage && ground.from <= place && ground.to >= place));
+      const isQuoted = (passage: Passage) => within(passage).every((_at, place) => isQuotedAt(passage, place));
+      /** The sentences that a judgement has just quoted leave a mark in the passages behind it, except one that the next sentence needs. */
+      const showRest = (items: readonly Passage[]) => {
+        const before = shortened;
+        shortened = [...before, ...items.flatMap(item => { const own = within(item); return own.filter((at, place) => isQuotedAt(item, place) && (isQuotedAt(item, place + 1) || !own[place + 1] || !gamingBlockDependsOn(at.text, own[place + 1].text))).map(at => placeOf(at)); })];
+        const { printed } = show(items);
+        shortened = before;
+        return printed;
+      };
       /** Keep a passage out that would only repeat the quotations of a judgement. One that the reply chose as a fact stays, as long as it says more. */
       const settle = (passages: readonly Passage[]) => passages.forEach(passage => { if (!stated.chosen.includes(passage) || isQuoted(passage)) shown.add(passage); });
-      const recommend = () => [...advice.accepted.flatMap(item => printGamingRecommendation(item, { show, settle, cite, isShown: passage => shown.has(passage) })), ...(undecidedReview ? [refusedGamingAdvice(undecidedReview.why, proposal!.noun === 'plan' ? 'the plan' : 'the draft')] : [])];
+      const recommend = () => [...advice.accepted.flatMap(item => printGamingRecommendation(item, { show: showRest, settle, cite, isShown: passage => shown.has(passage) })), ...(undecidedReview ? [refusedGamingAdvice(undecidedReview.why, proposal!.noun === 'plan' ? 'the plan' : 'the draft')] : [])];
       // Who asks for advice reads it first. Who asks for a fact reads the fact first.
       const leads = !draft.length && parts.some((part, index) => advised(index).length > 0 && asksForGamingChoice(part, gamingNamesSideBySide(part, input.game)));
-      const answer = [...(leads ? recommend() : []), ...show(told).printed];
+      const answer = leads ? [...recommend(), ...showRest(told)] : show(told).printed;
       const follows = !leads && !draft.length ? recommend() : [];
       const reviewed = review && printGamingProposalReview(review, { show, recommend, cite, excerpt: printExcerpt, isQuoted });
       answer.push(...printEarlier(earlier), ...follows);
       // A request for a review alone begins with the review.
       if (reviewed && !parts.length) answer.push(...reviewed.lines);
+      // What an accepted page says about a side without an answer is better than its silence.
+      const beside = new Map(unnamed.flatMap(name => { const passage = passages.filter(item => !told.includes(item) && !stray(item) && names(about(item), name)).sort((left, right) => Number(headings(right).some(heading => names(heading, name))) - Number(headings(left).some(heading => names(heading, name))))[0]; return passage ? [[name, passage] as const] : []; }));
+      for (const [name, passage] of beside) if (!others.has(passage)) others.set(passage, 'An accepted page says about ' + name);
       for (const [passage, lead] of [...others].filter(([item]) => !against.has(item)).slice(0, 3)) answer.push(lead + ': ' + print(passage.page, [passage]).map(range => range.text).join(' '));
       if (divided) {
         const { lines, notice } = printDivision(division, !answer.length, unsettled.length ? stillOpen(unsettled) : '');
@@ -776,7 +788,8 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
         ...(unproven.length ? [gamingUnprovenAmountsNotice(oldDates) + stillOpen(unproven)] : []),
         ...(uncovered.length ? ['This answer does not cover ' + (uncovered.length > 1 ? 'these parts' : 'this part') + ' of your question: ' + list(uncovered).join('; ') + '.'
           + undecided.map(({ index, why }) => ' ' + refusedGamingAdvice(why, parts.length > 1 ? '“' + parts[index] + '”' : 'it')).join('')] : []),
-        ...(unnamed.length ? ['No quoted passage names ' + unnamed.join(' or ') + '.'] : []),
+        ...(unnamed.length > beside.size ? ['No quoted passage names ' + unnamed.filter(name => !beside.has(name)).join(' or ') + '.'] : []),
+        ...(beside.size ? ['This answer does not say how ' + [...beside.keys()].join(' or ') + ' compares.'] : []),
         ...(partly.length ? [parts.length === 1 ? 'The accepted sources answer this question only in part.'
           : 'The accepted sources answer only a part of this: ' + list(partly).join('; ') + '.'] : [])];
       // The gaps of a review stand in the review.

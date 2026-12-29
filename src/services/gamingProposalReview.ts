@@ -217,7 +217,9 @@ export function reviewGamingProposal<Passage, Statement extends GamingReadingSta
     const things = gamingNamesIn(item.text).filter(name => name.includes(' ') && passages.some(passage => gamingNamesThing(about(passage), name)));
     const namesThing = (passage: Passage) => things.some(name => gamingNamesThing(about(passage), name));
     const named = reply.named[index].filter(passage => shared(passage) > (things.length && !namesThing(passage) ? 1 : 0));
-    const nearest = named.some(passage => !things.length || namesThing(passage)) ? [] : closest(shared, Math.max(2, words.length / 2)).filter(passage => !named.length || namesThing(passage));
+    // The passage that shares most words belongs beside the statement, also where the reply names another one that shares fewer.
+    const most = Math.max(0, ...named.filter(passage => !things.length || namesThing(passage)).map(shared));
+    const nearest = closest(shared, Math.max(2, words.length / 2, most + 1)).filter(passage => !named.length || namesThing(passage));
     // "Skills: Marsh Wolf, Bone Hound and Fog Step" belongs beside the passage that lists them, also where the reply names another one.
     const list = named.some(passage => listed(passage) > 1) ? [] : closest(listed, 2);
     const related = list.length ? list : [...nearest, ...named];

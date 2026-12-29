@@ -174,6 +174,14 @@ describe('the review of a plan', () => {
     expect(answer).toContain('Not named in the plan: Fog Step. [1]\nNot named in the plan: Ash Veil.\nAsh Veil hides you. You can use it only at night. [1]');
   });
 
+  it('sets the passage beside a statement that shares most words with it, also where the reply names another one', () => {
+    const page = '<h1>Lanternfall notes</h1><h2>Glass Shroud</h2><p>Wolves cannot be called from inside the Glass Shroud.</p><h2>In a fight</h2><p>Call your wolves before the fight. Enter the Glass Shroud when your health gets low.</p>';
+    const { id, render } = review('In a fight I enter the Glass Shroud early and call wolves from there.', undefined, page);
+    const answer = render({ 'In a fight': [id('from inside')] });
+    expect(answer).toContain('Wolves cannot be called from inside the Glass Shroud. [1]');
+    expect(answer).toContain('Enter the Glass Shroud when your health gets low. [1]');
+  });
+
   it('sets no passage beside a statement that shares only one word with it', () => {
     const { render } = review('War Cry is my way out of a stun. I will name my hound Bob.');
     expect(render({})).toMatch(/They were not checked against a source:\n- “I will name my hound Bob\.”$/u);

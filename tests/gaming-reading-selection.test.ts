@@ -252,6 +252,14 @@ describe('a sentence that can tell the story', () => {
     expect(render({ part_1: part(id('brass key')) })).toContain('Turn the brass key in the vault door. (…) Light the storm lamp, because it is dark.');
   });
 
+  it('stays with a step that uses what it names, and a danger stays with the reaction to it', () => {
+    const page = (text: string) => { const { id, render } = select(question, [{ title: 'Brine Vault', html: `<h1>Brine Vault</h1><h2>Opening the brine vault</h2><p>Turn the brass key in the vault door. ${text}</p>` }]); return render({ part_1: part(id('brass key')) }); };
+    expect(page('Two valves hang on the wall. Open the red valve first.')).toContain('Two valves hang on the wall. Open the red valve first.');
+    expect(page('The eel climbs the wall. Watch its shadow and roll to the ladder.')).toContain('Watch its shadow and roll to the ladder.');
+    expect(page('He lights the braziers. A friend can keep them out for 10 seconds.')).toContain('He lights the braziers. A friend can keep them out for 10 seconds.');
+    expect(page('Mira hates her brother. Open the red valve first.')).toContain('(…) Open the red valve first.');
+  });
+
   it('is left out at its own place, not where the same words end another sentence', () => {
     const { id, render } = select('How do I open the vault gate?', [{ title: 'Vault', html: '<h1>Vault</h1><h2>Opening the vault gate</h2><p>Do not open the vault gate before Mira sleeps. '
       + 'Turn the brass wheel of the vault gate twice. Mira sleeps. Rain falls.</p>' }]);
@@ -363,6 +371,15 @@ describe('what an answer says about itself', () => {
     const pilot = { title: 'Pilot builds', html: '<h1>Pilot builds</h1><p>The Ricochet build deals little damage to one armored target.</p>' };
     const builds = select('Is the Lance or the Ricochet Pilot better against one armored target?', [pilot]);
     expect(builds.render({ part_1: part(builds.id('Ricochet')) })).toContain('No quoted passage names Lance.');
+  });
+
+  it('shows what an accepted page says about the side that the answer leaves open, and still names the gap', () => {
+    const pilot = { title: 'Pilot builds', html: '<h1>Pilot builds</h1><h2>Ricochet</h2><p>The Ricochet build deals little damage to one armored target.</p><h2>Lance</h2><p>The Lance build needs seven cores. You stand still for a second before every shot.</p><h2>Paint</h2><p>Every build can be painted.</p>' };
+    const { id, render } = select('Is the Lance or the Ricochet Pilot better against one armored target?', [pilot]);
+    const answer = render({ part_1: part(id('Ricochet build')) });
+    expect(answer).toContain('An accepted page says about Lance: The Lance build needs seven cores. You stand still for a second before every shot. [1]');
+    expect(answer).toContain('This answer does not say how Lance compares.');
+    expect(answer).not.toMatch(/No quoted passage names|painted/u);
   });
 
   it('does not present a passage as the answer that states something else', () => {

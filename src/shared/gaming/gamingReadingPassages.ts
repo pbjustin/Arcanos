@@ -419,7 +419,7 @@ const STATES_AMOUNT = /\d|\b(?:half|halves|halved|doubles?|doubled|twice|triples
 // "Drain the water." The first word is no small word, and what follows it is its object or direction.
 const INSTRUCTION = new RegExp(String.raw`(?:^|[.!?]\s+|\n)(?:(?:Then|Next|First|Now|Finally),? )?(?!(?:the|an?|it|he|she|they|you|we|i|this|that|these|those|there|here|in|on|at|by|from|with|without|after|before|during`
   + String.raw`|while|when|if|as|for|to|of|inside|outside|behind|beside|under|over|near|once|until|since|because|but|and|or|so|not|no|all|both|each|every|some|many|most|any|its|his|her|their|your|our|my)\b)\p{L}+ `
-  + String.raw`(?:the|an?|your|it|them|this|that|these|those|both|all|each|every|two|three|\d+|to|into|through|under|over|across|behind|past|on|off|up|down|at|around|along|until|for|with|back|out|left|right|north|south|east|west)\b`, 'iu');
+  + String.raw`(?:the|an?|your|his|her|its|their|it|them|this|that|these|those|both|all|each|every|two|three|\d+|to|into|through|under|over|across|behind|past|on|off|up|down|at|around|along|until|for|with|back|out|left|right|north|south|east|west)\b`, 'iu');
 
 /** Whether a text tells somebody to do something. */
 export const gamingInstructs = (text: string): boolean => INSTRUCTION.test(text);
@@ -457,7 +457,8 @@ export function gamingStorySentences(blocks: readonly GamingReadingBlock[], { st
   const sentences = blocks.slice(start, end).flatMap(({ kind, text }, at) => (kind === 'prose' || kind === 'label' ? gamingReadingSentences(text) : [text])
     .map((sentence, position) => ({ text: sentence, block: start + at, sentence: position, story: kinds.includes(kind) && SENTENCE_END.test(sentence) && /\p{L}/u.test(sentence) && !gamingGoverns(sentence)
       && !gamingSourceTopicTerms(sentence).some(word => words.some(wanted => gamingSameWord(word, wanted))) })));
-  for (let at = sentences.length - 2; at >= 0; at--) if (!sentences[at + 1].story && needsSentenceBefore(sentences[at + 1].text)) sentences[at].story = false;
+  // "Two valves on the wall control the pumps. Open the red valve first." The step needs what stands before it.
+  for (let at = sentences.length - 2; at >= 0; at--) if (!sentences[at + 1].story && (gamingNeedsSentenceBefore(sentences[at + 1].text) || gamingInstructs(sentences[at + 1].text) && gamingSourceTopicTerms(sentences[at + 1].text).some(word => gamingSourceTopicTerms(sentences[at].text).some(other => gamingSameWord(word, other))))) sentences[at].story = false;
   const entries: GamingSentencePlace[][] = [];
   sentences.forEach(({ story, ...place }, at) => {
     if (!story) return;
@@ -523,10 +524,11 @@ const OPENS_WITH_PRONOUN = new RegExp(`^(?:${PRONOUN})\\b`, 'iu');
 const BACK_REFERENCE = new RegExp(`^(?:${PRONOUN}|doing (?:so|this|that)|if (?:so|not)|once (?:done|there|inside)`
   + '|however|but|yet|though|although|still|instead|otherwise|unless|until|except|only|also|additionally|then|afterwards?|after (?:that|this)'
   + '|before (?:that|this|you do)|in (?:that|this|which) case|note|warning|caution|important|remember|keep in mind|be careful|careful)\\b', 'iu');
-/** "Feed it once" needs the sentence that names the gull. In "Light the lamp, because it is dark" the sentence names the thing itself. */
-function needsSentenceBefore(text: string): boolean {
-  const pronoun = /\b(?:it|its|they|them|their|he|him|his|she|her)\b/iu.exec(text);
-  return BACK_REFERENCE.test(text) || pronoun !== null && gamingSourceTopicTerms(text.slice(0, pronoun.index)).length < 2;
+/** "Feed it once" and "A friend can keep them out" need the sentence that names the gull and the fires. In "Light the lamp, because it is dark" the sentence names the thing itself. */
+export function gamingNeedsSentenceBefore(text: string): boolean {
+  const pronoun = /\b(?:(it|its|he|him|his|she|her)|they|them|their)\b/iu.exec(text);
+  const before = gamingSourceTopicTerms(text.slice(0, pronoun?.index ?? 0));
+  return BACK_REFERENCE.test(text) || pronoun !== null && (pronoun[1] ? before.length < 2 : !before.some(word => /[^s]s$/u.test(word)));
 }
 const REFERS_BACK = new RegExp(BACK_REFERENCE.source + String.raw`|^[^.!?]{0,120}\b(?:lowered|raised|reduced|increased|changed|replaced|removed)\s+(?:this|that|it|them)\b`, 'iu');
 const RESTRICTION = /\b(?:not|no|none|nobody|nothing|neither|nor|never|cannot|unless|except|must|only|if|until|without|before|requires?|required|needs?|needed|have to|has to|prerequisites?)\b|n['’]t\b/iu;

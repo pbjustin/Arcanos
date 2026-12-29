@@ -212,6 +212,8 @@ describe('a judgement that arrives', () => {
     const page = `<h1>Shields</h1><h2>Tower Ward</h2><p>${WARD}</p><h2>Ash Cloak</h2><p>${CLOAK}</p>`, needs = '<h2>Shops</h2><p>You need the Iron Key to buy the Tower Ward.</p>';
     const weighed = (more: string, fields: Fields = {}, asked = question, ...others: string[]) => { const { quote: on, render: say } = select(asked, [page + more, ...others]); return /Consider this too:\n([^]*?)(?:\n\n|$)/u.exec(say([advise({ deciding: [on(WARD)], ...fields })]))?.[1].split('\n'); };
     expect(weighed(needs)).toEqual(['- “You need the Iron Key to buy the Tower Ward.” [1]']);
+    // The way out stands with the limit.
+    expect(weighed('<h2>Stance</h2><p>The Tower Ward locks your skills, so you cannot heal with it. Lower the ward to use them again. Bells ring at noon.</p>')).toEqual(['- “The Tower Ward locks your skills, so you cannot heal with it. Lower the ward to use them again.” [1]']);
     // What is demanded for another thing, or speaks for an advice against it, is not among it.
     expect(weighed(needs.replace('Tower Ward', 'Ash Cloak'))).toBeUndefined();
     expect(weighed(needs, { stance: 'against' })).toBeUndefined();
@@ -251,6 +253,15 @@ describe('the place of a judgement in the answer', () => {
     const answer = render([advise({ over: 'Ash Cloak', deciding: [quote(WARD), quote(CLOAK)] })], [id(WARD)]);
     expect(answer.indexOf('ARCANOS recommends: ') < answer.indexOf(ABOUT_WARD)).toBe(leads);
     expect(answer.split(ABOUT_WARD)).toHaveLength(2);
+  });
+
+  it('leaves a mark for a quoted sentence in the passage behind the judgement, except where the next one needs it', () => {
+    const page = '<h1>Shields</h1><h2>Reed Shield</h2><p>The Reed Shield weighs 4 stones. The Reed Shield costs 40 gold at the mill.</p>';
+    const { id, quote, render } = select('Which shield should I take, and what does the Reed Shield cost?', [page]);
+    const light = 'The Reed Shield weighs 4 stones.';
+    expect(render([advise({ choice: 'Reed Shield', deciding: [quote(light)] })], [id(light)])).toMatch(/“The Reed Shield weighs 4 stones\.” \[1\]\n\n\(…\) The Reed Shield costs 40 gold at the mill\. \[1\]$/u);
+    const { id: at, quote: on, render: say } = select('Which shield should I take?', [page.replace('The Reed Shield costs 40 gold', 'It costs 40 gold')]);
+    expect(say([advise({ choice: 'Reed Shield', deciding: [on(light)] })], [at(light)])).toContain(`\n\n${light} It costs 40 gold at the mill. [1]`);
   });
 
   it('repeats no passage of which the judgement quotes everything that matters', () => {

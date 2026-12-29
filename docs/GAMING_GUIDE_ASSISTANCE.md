@@ -475,11 +475,11 @@ What decides it:
 Each stands there whole, as the page has it. "It does not break stuns" is printed from
 the sentence on that names the thing, or with the heading that does. Under "Consider this
 too" follow the drawbacks that the reply names, and up to two sentences of the accepted
-pages that demand something for the choice or rule something out for it, such as "Kindle
+pages that demand something for the choice or rule something out for it, each with the way out that follows it, such as "Kindle
 cannot be used in the Arena". The backend finds these without the reply. Where the player
 allows no spoilers, a guide adds only those that speak to the player or of the choice. A
-passage is not printed again where the quotations already hold all that governs it. Who
-asks for advice reads it first. Who asks for a fact reads the fact first.
+passage behind the judgement shows `(…)` for what was just quoted, and is left out where
+nothing remains that governs it. Who asks for advice reads it first. Who asks for a fact reads the fact first.
 
 A recommendation answers its part of the question, also where the reasoning stage
 found no page that states the choice or only a part of it. The part stays open where
@@ -498,6 +498,7 @@ a question for a live evaluation.
 | --- | --- | --- |
 | This answer does not cover this part of your question: ... | A part has no passage | yes |
 | No quoted passage names ... | One of several things that the question names side by side is missing | yes |
+| This answer does not say how ... compares | The same, but an accepted passage is about it. The answer shows that passage | yes |
 | The accepted sources answer only a part of this: ... | The reply reports a part as partly answered | yes |
 | The steps come from different pages. None of them states in which order the pages belong together. | Two chosen pages that are no series bring lists of steps for one part | no |
 | An accepted page reports that this changed. Another one, dated ..., still describes the earlier state: ... | See the next section. The reported change stands above it. For one page: "The page reports that this changed. Elsewhere it still describes the earlier state: ..." | no |
@@ -581,7 +582,7 @@ names it in `keep`: it shares no word with the question and states no limit,
 change, amount or instruction. No rule about wording can tell which of these
 give the story away, so the model decides, and a reply that names none leaves
 gaps instead of spoilers. The sentence before "Feed it once" stays, because it says what
-"it" is. A sentence that shares a word with the question is printed
+"it" is, and so does one that names what the next step uses. A sentence that shares a word with the question is printed
 unless the reply copies it, or a part of it between commas, into `reveals`. The backend
 then leaves out exactly that, unless it holds a step, a limit, an amount or the answer
 that the reasoning stage quoted. What the model does not notice is still printed.
@@ -675,7 +676,8 @@ A wrong correction does more harm than a missing one, so there is no verdict
   a lead that can say when it holds, such as "In the Arena", "Rank 1" or "Removed effects";
 - for a row of a table, because another field can name a level or a mode.
 
-The statement then stands beside the passage. So does an error in other words: "my way out of
+The statement then stands beside the passage that the reply names, and beside the one that
+shares most words with it. So does an error in other words: "my way out of
 a stun" stands beside "does not break stuns", and the player sees both. A passage of more than
 four sentences is quoted only where it decides the statement or holds most of its words.
 
