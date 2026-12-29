@@ -66,6 +66,18 @@ without exception or opens with a correction. An answer that states progress,
 property or words of the player which the request does not contain is withheld where
 it uses a common wording, such as "you already have ...". Other wordings, such as "now
 that you have the grapnel", are not recognised.
+
+General knowledge corrects nothing that the player said about the game. A patch can
+have changed what a model learned, and a notice does not tell the player who is
+right. The backend compares the answer with the question, including a plan in it.
+It is a correction when it gives another amount for the same thing, denies what the
+player stated, or reports a change of it. Confirmations, tips, opinions, conditions
+and new facts are none. A correction is not delivered. The same workflow goes on as
+research: `discovery_required` with `nextAction: search`, the usual queries and a
+`qualification` that says why. Its ID, revision, expiry and allowances stay, and no
+second conversational answer is generated. The comparison reads clauses, amounts and
+negations. It does not see a correction in quite different words.
+
 A direct request to ask for a preference first can open a clarification before
 generation. A player who is undecided between two named options can choose
 between those options in their own terminology. A stand-alone Trinity question
@@ -292,7 +304,10 @@ build and meta questions are read:
   is asked to search only if the pages state nothing;
 - at once, when the player named the guide and it was accepted;
 - when a single verified effect stands beside a sentence that corrects or
-  limits it, or against another accepted page.
+  limits it, or against another accepted page, or gives an amount that only an old
+  page states;
+- when accepted pages give two amounts for one thing in their prose. Rows of
+  tables that contradict each other still end the workflow.
 
 Some questions keep their strict contract alone, because a true sentence can
 answer them the wrong way round or with the numbers of another variant:
@@ -337,6 +352,10 @@ report can only reduce or qualify what is delivered.
   and part 2 of a walkthrough, stand in the order that their titles give. For all
   others the order of the reply holds, and where two of them bring lists of steps
   the answer says that no page states how they belong together.
+- A sentence that says it is about another registered game, or about another edition
+  than the requested one, is left out with what refers to it: "In Bedrock Edition, ...".
+  "Unlike in ..." stays, and so does a sentence that names both. A name of one word
+  is not enough, because it can be a place or a thing of the asked game.
 
 #### Whether a passage answers the question
 
@@ -390,18 +409,25 @@ are dropped. Struck text is not extracted.
 | No quoted passage names ... | One of several things that the question names side by side is missing | yes |
 | The accepted sources answer only a part of this: ... | The reply reports a part as partly answered | yes |
 | The steps come from different pages. None of them states in which order the pages belong together. | Two chosen pages that are no series bring lists of steps for one part | no |
-| The accepted passages say different things about this. ARCANOS did not decide which of them applies. | See below. Both sides are printed, with the dates of their pages where both have one | yes |
+| An accepted page reports that this changed. Another one, dated ..., still describes the earlier state: ... | See the next section. The reported change stands above it. For one page: "The page reports that this changed. Elsewhere it still describes the earlier state: ..." | no |
+| The accepted pages report a change and do not say how it is now. | The report names no new amount, and no later page gives one. Or the quoted passages only tell how it was before a change | yes |
+| As of ..., the date of the quoted page: ... The quoted page is dated ... ARCANOS could not establish whether its amounts still apply. | Only old pages give an amount that patches change. An entry with a day of its own is called the quoted entry | yes |
+| The quoted page is dated ... What it says can have changed since. | An old page is quoted for something else that can change, such as an effect without a number | no |
+| The statement above comes from an official page of the game. Another accepted page ... says something different: ... | The official page is reviewed and not older | no |
+| The accepted passages say different things about this. ARCANOS did not decide which of them applies. | See below. Both sides are printed, with the dates of their pages where both have one. The part stays open | yes |
 | The accepted passages may contradict each other on this. ARCANOS could not confirm it and did not decide which of them applies. | One page rules out what the other names, or only the reply reports a disagreement | yes |
 | Further accepted passages that can contradict this: ... | There are more than six. Six are printed | yes |
-| Another accepted passage gives a different number: ... | Another page gives a different amount of what the question asks for, in other words. It can belong to another seller, level or case. At most three are shown | no |
+| Another accepted passage gives a different number: ... | Another page gives a different amount of what the question asks for, in other words. It can belong to another seller, level or case. Where the pages are about two platforms, editions or releases, the notice names the other one. At most three are shown | no |
+| The same page also says: ... | Another section of the page denies in other words what the quoted one says | no |
 | ARCANOS could not confirm that these passages hold every step. | A walkthrough or the completion of an objective was asked for | yes |
 | Quoted passages describe the game as it was when their pages were written. | A quoted passage speaks of the latest patch, the live servers or "right now", or the question asks how it is today | no |
 | Another submitted page was not used, because ARCANOS could not confirm that it is about this game and edition. It can say something different. | A submitted page was read, but its game or its edition could not be confirmed. The strict contracts say it in `qualification` | no |
 | Only a part of the quoted page was considered. The rest can hold further conditions. | The evidence budget did not hold every record of a quoted page, or a table or section of it cannot be printed. It names the accepted pages where they hold more passages than the final prompt | no |
 
 The backend sees that pages say different things when two sentences about the same
-thing differ only in a number or a negation, or when one of them reports a change. On
-one page it compares only with a sentence that reports a change. Where a sentence only
+thing differ only in a number or a negation. On one page it notices two amounts for
+one thing, such as 40 in a table and 45 in the text. Two levels, difficulties, shops,
+sections or items on one page are two cases. Where a sentence only
 rules out what the other names, the pages may contradict each other, or it states a
 condition: "do not enter the vault without a torch". Other disagreements, such as two
 places for one item, are seen only when the reply reports them.
@@ -409,8 +435,49 @@ places for one item, are seen only when the reply reports them.
 A passage that does not fit into the final prompt is still compared, and printed
 where it contradicts the answer.
 
-These word comparisons only add a warning. They never admit a passage, choose
-between two statements or decide that one is right.
+These word comparisons never admit a passage, and they do not decide that a statement
+is right. They put one below another only where a page itself reports the change, or
+where the other one is official.
+
+#### Old and replaced statements
+
+A page speaks about the day on which it was written. The backend reads that day from
+the page's own words or its metadata, and compares it with the time of the workflow. An
+entry such as "Prices in March 2024" has its own day. A change that a page reports is
+only as old as the page.
+
+**Replaced.** An accepted page reports a change that names the old value ("from 100% to
+50%", "used to break stuns"), or that says everything the other sentence says with
+another value and has a later date. The report leads the answer. The old statement
+stands below it as the earlier state, with its date, and the part is answered. The
+subject has to be the same, and platform, edition, level and difficulty must not differ.
+A newer page that reports no change replaces nothing. A page that still gives the old
+value after the change contradicts the report. Without a date, only a report that names
+the old value counts. Of two reports, the one with the later day counts, also in the
+change log of one page.
+
+**Old.** Only pages older than 540 days give the amount. That is the limit that
+discovery uses as well. The amount is then printed as of the day of its page, and the
+part stays open, so that the workflow can ask for more pages. What ages:
+
+| Ages | Does not age |
+| --- | --- |
+| Percentages, durations, factors, prices, sums such as "40 health", and numbers in the fields of a table | Places, names, stories, dates and the way through a puzzle |
+| A count that the question asks for, such as "needs 4 lamp cores" | How many levers or chapters there are |
+
+It applies only to a part that asks how much something is or what it does, as it is now.
+"Where can I buy it?" is answered from an old page, with its date where the page also
+names a price. A question about the past, a requested release, a guide that the player
+named and a page that an official index confirmed are never called unproven.
+
+What rests on a replaced or old value is left out as `(…)`: the end of its sentence
+after "so ..." or "which means ...", and the instructions after it. The words that
+remain are the page's own.
+
+An answer that prints single facts, for example for a player who limits spoilers, says
+the same about an old amount in `qualification`. The time of the last reading of the
+sources stands there too. It is a verification only where an official index or status
+page confirmed the release.
 
 #### Spoilers
 
@@ -459,6 +526,11 @@ the answer then says so.
   passage names. Own advice belongs to conversational answers.
 - Two-column property tables are read only where the first cell of each row is
   marked as its header. Info boxes in an `aside` element are not extracted.
+- A reported change in quite different words is not connected with the old value. Two
+  pages are then shown side by side. A condition in another section arrives if the
+  model chooses it, or if it is a denial.
+- Entries of a change log that name releases and no days are not put in an order.
+- A section titled "Hard mode" is skipped unless the question names the mode.
 - Whether a chosen passage answers the question is the model's judgement. The
   backend guarantees that the text is acquired, whole, attributed and cited. A
   model that chooses carelessly produces a long or unfocused answer, not an
@@ -493,6 +565,9 @@ passages and names, for each statement, the passages that are about it.
 | This differs from an accepted source | An accepted sentence says the same with another number or the contrary, or reports a change of it |
 | An accepted source says about this | An accepted sentence rules out what the statement names, or only the reply connects the two and they share a word. The backend gives no verdict |
 | No matching wording was found | Neither finds a passage. The statement is repeated as not checked |
+
+A replaced statement neither confirms nor corrects a draft. The report of the change
+does: it matches a draft with the new value and differs from one with the old value.
 
 A page that quotes a sentence as a rumour or a wrong claim still counts as a match, and
 a difference in other words, such as "8 minutes" beside "8 seconds", is not seen.
