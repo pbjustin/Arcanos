@@ -458,6 +458,7 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
     expect(mockAuditCompletion).not.toHaveBeenCalled();
   });
 
+  // The full guide has more than 2,000,000 bytes. With coverage this takes 5.6 s on half a CPU.
   it('selects the late topics of the full primary guide through authenticated HTTP orchestration and prints each with its citation', async () => {
     const { bleed, stats, upgrades, html, prompt } = fullPrimaryGuide;
     expect(Buffer.byteLength(html)).toBeGreaterThan(2_000_000);
@@ -488,7 +489,7 @@ describe('October 4 early-game Samurai request through the served Gaming workflo
     expect(mockHttp).toHaveBeenCalledTimes(1);
     expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockAuditCompletion).not.toHaveBeenCalled();
-  });
+  }, 30_000);
 
   it.each([
     ['misleading SEO title and primary Nightreign heading', guideHtml.replace('<h1>Elden Ring early-game Samurai build guide</h1>',

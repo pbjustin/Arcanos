@@ -4180,6 +4180,7 @@ describe('native PR contained application', () => {
     expectNoStore(failed);
   });
 
+  // Each case runs the real proofs up to the live source report. With coverage that takes up to 6.4 s on half a CPU.
   it.each(['omitted assertion', 'missing case', 'duplicate case', 'failed check', 'missing values', 'false value', 'wrong scope', 'wrong version'])
   ('withholds Gaming success when a returned report has %s', async mutation => {
     const { app } = buildApplication();
@@ -4203,7 +4204,7 @@ describe('native PR contained application', () => {
     expect(failed.headers[NATIVE_PR_PREVIEW_GAMING_CONTRACT.liveSourceValidationReportHeader]).toBeUndefined();
     expect(failed.headers[NATIVE_PR_PREVIEW_GAMING_CONTRACT.largeSourceReportHeader]).toBeUndefined();
     expect(failed.headers[NATIVE_PR_PREVIEW_GAMING_CONTRACT.proofHeader]).toBeUndefined();
-  });
+  }, 30_000);
 
   // Failure and recovery both run the real guide proof chain, including large-source work.
   // Use the existing full-guide allowance for coverage-instrumented execution.
