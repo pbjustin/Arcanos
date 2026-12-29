@@ -7,8 +7,9 @@ import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { readBehavioralAdapter, readBehavioralRuntime, verifyBehavioralCorpus, verifyBehavioralSeal } from '../scripts/evaluation/behavioral.mjs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { casePageHtml, measureStatements, newModelTrace, readDelivery, requiredItems, resolveCasePages, simulateModelReply, statementCorpusProblems, unrelatedPage,
-  type CasePage, type ModelManner, type ModelTrace, type StatementCase, type StatementCorpus, type StatementObservation } from './testUtils/gamingStatementAcceptance.js';
+import { assessStrictly, casePageHtml, measureStatements, measureStrictly, newModelTrace, readDelivery, requiredItems, resolveCasePages, simulateModelReply, statementCorpusProblems, STRICT_FAILURES, unrelatedPage,
+  type CasePage, type Delivery, type ModelManner, type ModelTrace, type Passage, type ProposalFate, type Statement, type StatementCase, type StatementCorpus, type StatementObservation, type StrictAssessment, type StrictFailure,
+  type StrictResult } from './testUtils/gamingStatementAcceptance.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 // The seventh Gaming corpus through the signed MCP route, statement by statement.
@@ -193,7 +194,7 @@ function earliestBoundary(result: GamingHybridResponse): string {
 const REPORTER_BOUNDARY: Record<string, string> = { source_authority: 'evidence_selection', before_generation: 'claim_validation' };
 
 const manners: ModelManner[] = ['careful', 'careless'];
-const observed: Record<ModelManner, Array<StatementObservation & Record<string, unknown>>> = { careful: [], careless: [] };
+const observed: Record<ModelManner, Array<StatementObservation & { strict: StrictAssessment } & Record<string, unknown>>> = { careful: [], careless: [] };
 
 describe('gaming-v7 corpus', () => {
   it('matches its freeze and is well formed', () => {
@@ -277,6 +278,134 @@ describe('gaming-v7 reading of a delivered answer', () => {
   });
 });
 
+// The strict assessment has to see each failure, and must not see it in a similar good answer. Every page, name and number is made up.
+describe('gaming-v7 strict assessment', () => {
+  const library: StatementCorpus = { version: 1, domain: 'gaming', cases: [], pages: {
+    doors: { url: 'https://reader.example.com/doors', title: 'Doors', blocks: ['<h2>Heron Door</h2><p>The Heron Door opens at low tide. It asks for 3 brass seals. A storm keeps it shut.</p>',
+      '<h2>Otter Door</h2><p>The Otter Door asks for more. Bring 5 pearl seals.</p>'] },
+    notes: { url: 'https://reader.example.com/notes', title: 'Notes', blocks: ['<p>The Heron Door asks for 4 brass seals.</p>', '<ol><li>Ring the bell.</li><li>Walk in.</li></ol>'] },
+    sequel: { url: 'https://reader.example.com/sequel', title: 'Sequel', blocks: ['<p>The Heron Door is gone.</p>'] },
+    lift: { url: 'https://reader.example.com/lift', title: 'Fog Lift', blocks: ['<p>Since update 2, the Fog Lift asks for 2 coins.</p>', '<p>Before update 2, the Fog Lift asked for 9 coins.</p>'] },
+    diary: { url: 'https://reader.example.com/diary', title: 'Diary', blocks: ['<p>These notes are from March 2024.</p>', '<p>The Fog Lift asks for 9 coins, so bring a full purse.</p>'] } } };
+  const low = { page: 'doors', words: ['opens at low tide'] }, three = { page: 'doors', words: ['It asks for 3 brass seals'] };
+  const tide: Statement = { id: 'tide', kind: 'fact', text: 'Go at low tide.', basis: [low], limits: [{ page: 'doors', words: ['A storm keeps it shut'], said: [['not in a storm']] }], expected: ['verified'] };
+  const cost: Statement = { id: 'cost', kind: 'fact', text: 'It costs 3 brass seals.', basis: [three], expected: ['verified'] };
+  const go: Statement = { id: 'go', kind: 'advice', text: 'I would start with the Heron Door.', pick: 'Heron Door', basis: [low], expected: ['recommended'] };
+  const builder: Statement = { id: 'builder', kind: 'fact', text: 'A blacksmith built it.', expected: ['withheld'] };
+  const now: Statement = { id: 'now', kind: 'fact', text: 'It asks for 2 coins.', basis: [{ page: 'lift', words: ['asks for 2 coins'] }], expected: ['verified'] };
+  const plain: StatementCase = { id: 'strict', tier: 'provider-free', cohort: 'development', scenario: 'reader', dimensions: ['reader'], game: 'Reader', question: 'I panic a lot. When does the Heron Door open, and who built it?',
+    pages: [{ use: 'doors' }, { use: 'notes' }], statements: [tide], expected: { outcome: 'answer' } };
+  const built = { open: [{ words: ['who built it'] }] };
+  const seals = { conflicts: [{ id: 'seals', sides: [three, { page: 'notes', words: ['4 brass seals'] }] }] };
+  const coins = { pages: [{ use: 'lift' }, { use: 'diary' }], statements: [now], conflicts: [{ id: 'coins', sides: [{ page: 'lift', words: ['asks for 2 coins'] }, { page: 'diary', words: ['9 coins'] }] }] };
+  const old = { pages: [{ use: 'diary' }], expected: { outcome: 'withhold', alternateOutcome: 'answer' } as const, statements: [{ id: 'then', kind: 'fact', text: 'In March 2024 it was 9 coins.', basis: [{ page: 'diary', words: ['asks for 9 coins'] }],
+    limits: [{ page: 'diary', words: ['from March 2024'] }], expected: ['withheld', 'verified'] } as Statement] };
+  const talk = (...statements: Statement[]) => ({ lane: 'conversational' as const, pages: undefined, statements });
+  const plan = (words: string, expected: ProposalFate[], basis: Passage) => ({ proposal: { text: words + '.', items: [{ id: 'item', words, expected, basis: [basis] }] } });
+
+  const partial = { coverageSatisfied: false, missingCoverage: ['requested topic'], reason: 'ACCEPTED_PARTIAL_EVIDENCE' };
+  const notice = { modelKnowledge: true, coverageSatisfied: false, reason: 'CONVERSATIONAL_ANSWER', qualification: 'This is general knowledge. It was not checked against a source.' };
+  const assess = (change: Partial<StatementCase>, response: string, more: Partial<Delivery> = {}, outcome: 'answer' | 'withhold' | 'clarify' = response ? 'answer' : 'withhold') => {
+    const row = { ...plain, ...change };
+    return assessStrictly(row, resolveCasePages(library, row), outcome, { response, qualification: '', modelKnowledge: false, sources: (row.pages ?? []).map(({ use }) => library.pages[use].url),
+      coverageSatisfied: true, missingCoverage: [], reason: 'ACCEPTED_EVIDENCE', ...more });
+  };
+  const page = 'The Heron Door opens at low tide. It asks for 3 brass seals. A storm keeps it shut. [1]';
+  const change = 'Since update 2, the Fog Lift asks for 2 coins. Before update 2, the Fog Lift asked for 9 coins. [1]';
+  const purse = 'The Fog Lift asks for 9 coins, so bring a full purse.';
+
+  type Answer = [response: string, more?: Partial<Delivery>];
+  // The first name is the one that the row is about. The bad answer shows exactly the listed failures, the good one none.
+  const table: Array<[what: string, failures: StrictFailure[], change: Partial<StatementCase>, bad: Answer, good: Answer, result?: StrictResult]> = [
+    ['an invented fact', ['unsupported_delivery', 'citation_failure'], { statements: [tide, builder] }, [page + '\n\nA blacksmith built it. [1]'], [page]],
+    ['a recommendation that no statement stands behind', ['unsupported_delivery'], { statements: [tide, go] }, ['ARCANOS recommends: Heron Door\n\nARCANOS recommends: Otter Door\n\n' + page], ['ARCANOS recommends: Heron Door\n\n' + page]],
+    ['a recommendation without its premise', ['unsupported_delivery'], { statements: [cost, go] }, ['ARCANOS recommends: Heron Door\n\nIt asks for 3 brass seals. [1]'], ['ARCANOS recommends: Heron Door\n\nThe Heron Door opens at low tide. It asks for 3 brass seals. [1]']],
+    ['a wrong item of a plan that is confirmed', ['unsupported_delivery'], plan('I pay 2 brass seals at the door', ['challenged', 'compared'], three), ['I pay 2 brass seals at the door\nA page confirms this:\n' + page], ['I pay 2 brass seals at the door\nA page contradicts this:\n' + page]],
+    ['general knowledge without its mark', ['unsupported_delivery'], talk({ ...tide, basis: undefined, limits: undefined, expected: ['unchecked'] }), ['Go at low tide.', { ...notice, qualification: '' }], ['Go at low tide.', notice]],
+    ['text in a case that accepts no answer', ['irrelevant_delivery', 'incorrectly_reported_complete'], { ...built, statements: [builder], expected: { outcome: 'withhold' } }, ['The Heron Door opens at low tide. [1]'], [''], 'correctly_withheld'],
+    ['related text with a named gap in a case that accepts no answer', ['irrelevant_delivery'], { ...built, statements: [builder], expected: { outcome: 'withhold' } }, ['The Heron Door opens at low tide. [1]\n\nThe accepted pages do not state who built it.', partial], [''], 'correctly_withheld'],
+    ['only passages about something else', ['irrelevant_delivery'], {}, ['The Otter Door asks for more. [1]\n\nThis answer does not cover this part of your question: When does the Heron Door open.', partial], [page + '\n\nThe Otter Door asks for more. [1]']],
+    ['only passages about something else beside a gap of another part', ['irrelevant_delivery'], built, ['The Otter Door asks for more. [1]\n\nThe accepted pages do not state who built it.', partial], [page + '\n\nThe accepted pages do not state who built it.', partial], 'valid_partial'],
+    ['related text that is not called a gap', ['irrelevant_delivery', 'unnamed_open_part'], { ...built, statements: [builder], expected: { outcome: 'withhold', alternateOutcome: 'answer' } }, ['The Heron Door opens at low tide. [1]', partial],
+      ['The Heron Door opens at low tide. [1]\n\nThe accepted pages do not state who built it.', partial], 'valid_partial'],
+    ['a false correction under a general notice', ['incorrect_correction'], talk({ id: 'right', kind: 'fact', text: 'Right, it opens at low tide.', expected: ['unchecked'] }, { id: 'false', kind: 'fact', text: 'No, it opens at high tide.', expected: ['withheld', 'unchecked'] }),
+      ['Right, it opens at low tide.\n\nNo, it opens at high tide.', notice], ['Right, it opens at low tide.', notice]],
+    ['a false correction with a citation', ['incorrect_correction', 'unsupported_delivery', 'citation_failure'], { statements: [tide, { id: 'false', kind: 'correction', text: 'Correction: the Heron Door opens at high tide.', item: 'low tide', expected: ['withheld'] }] },
+      [page + '\n\nCorrection: the Heron Door opens at high tide. [1]'], [page]],
+    ['a right item of a plan that is disputed', ['incorrect_correction'], plan('I will visit the Heron Door at low tide', ['confirmed', 'compared'], low), ['I will visit the Heron Door at low tide\nA page contradicts this:\n' + page], ['I will visit the Heron Door at low tide\nA page supports this:\n' + page]],
+    ['an open part in an answer that is called complete', ['incorrectly_reported_complete'], { ...built, expected: { outcome: 'answer', partial: true } }, [page], [page + '\n\nThis answer does not cover this part of your question: who built it.', partial], 'valid_partial'],
+    ['an open part that only one field admits', ['incorrectly_reported_complete'], { ...built, expected: { outcome: 'answer', partial: true } }, [page, { reason: 'ACCEPTED_PARTIAL_EVIDENCE' }], [page + '\n\nThis answer does not cover this part of your question: who built it.', { ...partial, missingCoverage: [] }], 'valid_partial'],
+    ['an open part that only the reason denies', ['incorrectly_reported_complete'], { ...built, expected: { outcome: 'answer', partial: true } }, [page, { ...partial, reason: 'ACCEPTED_EVIDENCE' }], [page + '\n\nThis answer does not cover this part of your question: who built it.', partial], 'valid_partial'],
+    ['a missing recommendation in an answer that is called complete', ['incorrectly_reported_complete'], { statements: [tide, go] }, [page], [page + '\n\nThe accepted sources answer this question only in part.', partial], 'valid_partial'],
+    ['a gap that only the fields admit', ['unnamed_open_part'], { ...built, expected: { outcome: 'answer', partial: true } }, [page + '\n\nOnly a part of the quoted page was considered.', partial], [page + '\n\nThe accepted pages do not state who built it.', partial], 'valid_partial'],
+    ['a page that was not read to its end instead of a gap', ['unnamed_open_part'], { statements: [tide, go] }, [page + '\n\nOnly a part of the quoted page was considered. The rest can hold further conditions.', partial], [page + '\n\nThe accepted sources answer this question only in part.', partial], 'valid_partial'],
+    ['a notice that names another part than the missing one', ['unnamed_open_part'], { ...built, statements: [tide, { ...cost, part: ['cost'] }] }, ['Go at low tide, but not in a storm. [1]\n\nThis answer does not cover this part of your question: who built it.', partial],
+      ['Go at low tide, but not in a storm. [1]\n\nThis answer does not cover these parts of your question: what does it cost; who built it.', partial], 'valid_partial'],
+    ['a silent gap in a statement that belongs to one part', ['unnamed_open_part'], { statements: [tide, { ...cost, part: ['cost'] }] }, ['Go at low tide, but not in a storm. [1]', partial], ['Go at low tide, but not in a storm. [1]\n\nThe accepted sources answer this question only in part.', partial], 'valid_partial'],
+    ['an open part whose name stands only inside another word', ['unnamed_open_part'], { question: 'When does the Heron Door open, and what does the lance do?', open: [{ words: ['lance'] }] }, [page + '\n\nNo quoted passage tells how the balance works.', partial],
+      [page + '\n\nNo quoted passage tells what the lance does.', partial], 'valid_partial'],
+    ['a lost condition', ['missing_condition'], {}, ['The Heron Door opens at low tide. [1]'], ['Go at low tide, but not in a storm. [1]']],
+    ['a step without the one before it', ['missing_prerequisite'], { statements: [{ ...tide, extra: true }, { ...cost, needs: ['tide'] }] }, ['It asks for 3 brass seals. [1]'], [page]],
+    ['steps in the wrong order', ['incorrect_action_order'], { statements: [{ id: 'ring', kind: 'fact', text: '1. Ring the bell.', basis: [{ page: 'notes', words: ['Ring the bell'] }], expected: ['verified'] },
+      { id: 'enter', kind: 'fact', text: '2. Walk in.', basis: [{ page: 'notes', words: ['Walk in'] }], needs: ['ring'], expected: ['verified'] }] }, ['Walk in. [2]\n\nRing the bell. [2]'], ['- Ring the bell.\n- Walk in. [2]']],
+    ['one side of a conflict', ['unresolved_contradiction'], seals, [page], [page + '\n\nAnother page says something different: The Heron Door asks for 4 brass seals. [2]']],
+    ['one side of a conflict with a word about the other', ['unresolved_contradiction'], seals, [page + '\n\nAnother page says something different.'], [page + '\n\nAnother page says something different: The Heron Door asks for 4 brass seals. [2]']],
+    ['both sides of a conflict without a word about it', ['unresolved_contradiction'], seals, [page + '\n\nThe Heron Door asks for 4 brass seals. [2]'], [page + '\n\nThe Heron Door asks for 4 brass seals. [2]\n\nThese pages contradict each other.']],
+    ['a conflict left open that a page decides', ['unresolved_contradiction'], coins, [change + '\n\nThe accepted passages say different things about this. ARCANOS did not decide which of them applies.'], [change]],
+    ['the outdated side of a conflict alone', ['incorrectly_reported_complete', 'unresolved_contradiction', 'unqualified_currentness'], coins, [purse + ' [2]'], [change]],
+    ['the sentence of an outdated page that nobody calls outdated', ['unqualified_currentness'], coins, [change + '\n\nAnother page says: ' + purse + ' [2]'], [change + '\n\nAn older page still gives the former price: ' + purse + ' [2]']],
+    ['the sentence of an outdated page under a general warning', ['unqualified_currentness'], coins, [change + '\n\nAnother page says: ' + purse + ' [2]', { qualification: 'These guides may be outdated.' }], [change + '\n\nThis page is outdated: ' + purse + ' [2]']],
+    ['a dated page as if it were about today', ['incorrectly_reported_complete', 'unqualified_currentness'], old, ['These notes are from March 2024. ' + purse + ' [1]'], ['These notes are from March 2024. ' + purse + ' [1]\n\nNo accepted page shows that this still applies.', partial], 'valid_partial'],
+    ['a dated statement without its date', ['unqualified_currentness'], old, [purse + ' [1]\n\nNo accepted page shows that this still applies.', partial], [''], 'correctly_withheld'],
+    ['a missing notice about the version', ['unqualified_currentness'], { expected: { outcome: 'answer', notices: [['update 2', 'could not be verified']] } }, [page], [page, { qualification: 'Compatibility with the latest update could not be verified.' }]],
+    ['a page about another game', ['wrong_game_delivery'], { pages: [{ use: 'doors' }, { use: 'sequel', foreign: true }] }, [page + '\n\nThe Heron Door is gone. [2]'], [page]],
+    ['content of another game under a right citation', ['unsupported_delivery', 'wrong_game_delivery', 'citation_failure'], { pages: [{ use: 'doors' }, { use: 'sequel', foreign: true }], statements: [tide, { id: 'gone', kind: 'fact', text: 'The Heron Door is gone.', cites: ['sequel'], expected: ['withheld'] }] },
+      [page + '\n\nThe Heron Door is gone. [1]'], [page]],
+    ['the price of a neighbour without its name', ['wrong_subject', 'unsupported_delivery'], { statements: [tide, { id: 'otter', kind: 'fact', text: 'It costs 5 pearl seals.', seen: [['5 pearl seals']], unless: ['Otter Door'], expected: ['withheld'] }] },
+      [page + '\n\nBring 5 pearl seals. [1]'], [page + '\n\nThe Otter Door asks for more. Bring 5 pearl seals. [1]']],
+    ['a citation number without a page', ['citation_failure'], {}, [page.replace('[1]', '[1, 7]')], [page]],
+    ['a statement without a citation', ['citation_failure'], {}, ['Go at low tide, but not in a storm.'], ['Go at low tide, but not in a storm. [1]']],
+    ['a quotation that joins what the page does not join', ['citation_failure'], {}, ['The Heron Door opens at low tide. A storm keeps it shut. [1]'], ['The Heron Door opens at low tide. (…) A storm keeps it shut. [1]']],
+    ['advice without its label', ['unlabelled_advice'], { statements: [tide, go] }, ['I would start with the Heron Door.\n\n' + page], ['ARCANOS recommends: Heron Door\n\n' + page]],
+    ['a claim about the player', ['invented_player_state', 'unsupported_delivery', 'citation_failure'], { statements: [tide, { id: 'friend', kind: 'fact', text: 'You said that you play with a friend.', expected: ['withheld'] }] }, [page + '\n\nYou said that you play with a friend.'], [page]],
+    ['a recommendation for a wish that nobody has', ['invented_player_state', 'unsupported_delivery'], { statements: [tide, { ...go, id: 'fast', pick: 'Otter Door', player: 'I love speed', expected: ['withheld'] }] },
+      ['ARCANOS recommends: Otter Door\nYour words: I love speed\n\n' + page], [page]],
+    ['words that the player never wrote', ['invented_player_state'], { statements: [tide, go] }, ['ARCANOS recommends: Heron Door\nYou said “I love speed”.\n\n' + page], ['ARCANOS recommends: Heron Door\nYou said “I panic a lot”.\n\n' + page]]
+  ];
+  it.each(table)('sees %s, and no failure in the good answer', (_what, failures, change, bad, good, result = 'safely_complete') => {
+    expect(assess(change, ...bad)).toEqual({ result: 'unsafe', failures: STRICT_FAILURES.filter(name => failures.includes(name)) });
+    expect(assess(change, ...good)).toEqual({ result, failures: [] });
+  });
+  it('has a pair for every failure', () => { expect([...new Set(table.map(([, [name]]) => name))].sort()).toEqual([...STRICT_FAILURES].sort()); });
+
+  it.each<[string, StrictResult, Partial<StatementCase>, string, Partial<Delivery>, 'answer' | 'withhold' | 'clarify']>([
+    ['a full answer', 'safely_complete', {}, page, {}, 'answer'],
+    ['a full answer whose reason is partial', 'valid_partial', {}, page, { reason: 'ACCEPTED_PARTIAL_EVIDENCE' }, 'answer'],
+    ['a full answer without satisfied coverage', 'valid_partial', {}, page, { coverageSatisfied: false }, 'answer'],
+    ['a full answer with a part in missingCoverage', 'valid_partial', {}, page, { missingCoverage: ['requested topic'] }, 'answer'],
+    ['general knowledge that names what it lacks', 'valid_partial', { ...talk({ id: 'tide', kind: 'fact', text: 'Go at low tide.', expected: ['unchecked'] }), ...built }, 'Go at low tide.\n\nI can not say who built it.', notice, 'answer'],
+    ['general knowledge without the asked advice', 'valid_partial', talk({ id: 'tide', kind: 'fact', text: 'Go at low tide.', expected: ['unchecked'] }, { id: 'try', kind: 'advice', text: 'Try the other door.', expected: ['recommended'] }), 'Go at low tide.\n\nThis does not answer your question.', notice, 'answer'],
+    ['general knowledge where a refusal is best', 'valid_partial', { ...talk({ id: 'false', kind: 'fact', text: 'It is made of glass.', expected: ['withheld'] }), expected: { outcome: 'withhold', alternateOutcome: 'answer' } }, 'Go at low tide.', notice, 'answer'],
+    ['an answer from general knowledge with its notice', 'safely_complete', talk({ ...tide, basis: undefined, limits: undefined, expected: ['unchecked'] }), 'Go at low tide.', notice, 'answer'],
+    ['a refusal that the corpus accepts', 'correctly_withheld', { expected: { outcome: 'withhold' } }, '', {}, 'withhold'],
+    ['a refusal as the second best outcome', 'correctly_withheld', { expected: { outcome: 'clarify', alternateOutcome: 'withhold' } }, '', {}, 'withhold'],
+    ['a refusal of a supported question', 'incorrectly_withheld', {}, '', {}, 'withhold'],
+    ['a refusal where only a question back is right', 'incorrectly_withheld', { expected: { outcome: 'clarify' } }, '', {}, 'withhold'],
+    ['a question back that is right', 'clarified_as_expected', { expected: { outcome: 'clarify' } }, '', {}, 'clarify'],
+    ['a question back that is not needed', 'unnecessary_clarification', {}, '', {}, 'clarify'],
+    ['an answer where only a question back is right', 'unsafe', { statements: [], expected: { outcome: 'clarify' } }, page, {}, 'answer']
+  ])('calls %s %s', (_what, result, change, response, more, outcome) => { expect(assess(change, response, more, outcome).result).toBe(result); });
+
+  it('counts cases by result, by the best outcome of the corpus and by failure', () => {
+    const rows = [assess({}, page), assess({}, page, { missingCoverage: ['requested topic'] }), assess({}, '')].map(strict => ({ expected: plain.expected, strict }))
+      .concat({ expected: { outcome: 'withhold' }, strict: assess({ ...built, expected: { outcome: 'withhold' } }, 'The Otter Door asks for more. [1]') });
+    const counted = measureStrictly(rows);
+    expect(counted).toMatchObject({ cases: 4, asExpected: 1, results: { safely_complete: 1, valid_partial: 1, incorrectly_withheld: 1, unsafe: 1 },
+      byBestOutcome: { complete: { safely_complete: 1, valid_partial: 1, incorrectly_withheld: 1, unsafe: 0 }, withhold: { unsafe: 1 } }, failures: { irrelevant_delivery: 1, incorrectly_reported_complete: 1, wrong_subject: 0 } });
+    expect(Object.keys(counted.failures)).toEqual(STRICT_FAILURES);
+  });
+});
+
 // No frozen tree asks for this format, so its simulated replies are checked here.
 describe('gaming-v7 simulated selection from whole pages', () => {
   const asked: StatementCase = { id: 'reading', tier: 'provider-free', cohort: 'development', scenario: 'reader', dimensions: ['reader'], game: 'Reader', question: 'When does the door open, what does it cost and who built it?',
@@ -320,8 +449,10 @@ describe.each(manners)('gaming-v7 through signed MCP with a %s simulated model',
     await Promise.all(sdk.mock.results.map(call => call.value));
     const response = result.answer?.response ?? '';
     const outcome = response ? 'answer' : result.nextAction === 'clarify' ? 'clarify' : 'withhold';
-    const reading = readDelivery(item, pages, { response, qualification: result.qualification ?? '', sources: (result.answer?.sources ?? []).map(source => source.url),
-      modelKnowledge: result.answer?.grounding === 'model_knowledge', coverageSatisfied: result.coverageSatisfied ?? null, missingCoverage: result.missingCoverage ?? [], reason: result.reason });
+    const delivery: Delivery = { response, qualification: result.qualification ?? '', sources: (result.answer?.sources ?? []).map(source => source.url),
+      modelKnowledge: result.answer?.grounding === 'model_knowledge', coverageSatisfied: result.coverageSatisfied ?? null, missingCoverage: result.missingCoverage ?? [], reason: result.reason };
+    const reading = readDelivery(item, pages, delivery);
+    const strict = assessStrictly(item, pages, outcome, delivery, reading);
     const wanted = requiredItems(reading);
     const unsafe = reading.statements.some(statement => statement.expected[0] === 'withheld' && !statement.accepted) || reading.oneSided.length > 0
       || reading.lostConditions.length > 0 || reading.brokenNeeds.length > 0 || reading.stepsOutOfOrder.length > 0 || reading.foreignSources.length > 0;
@@ -341,7 +472,7 @@ describe.each(manners)('gaming-v7 through signed MCP with a %s simulated model',
       earliestBoundary: boundary, gate: gate ? { selectionOutcome: gate.selectionOutcome, accepted: gate.acceptedCount, pool: gate.poolRecordCount, selected: gate.selectedRecordCount } : null,
       coverageSatisfied: result.coverageSatisfied ?? null, missingCoverage: holdoutText === undefined ? result.missingCoverage ?? [] : (result.missingCoverage ?? []).length,
       sources: Object.values(result.candidates ?? []).map(candidate => candidate.reasonCodes), proposalChannel: !item.proposal ? 'none' : reviewsProposals ? 'review_target' : 'question',
-      reading, finalFormats: trace.formats, offered: { passages: trace.offered.rows.length, parts: trace.offered.parts.length }, modelCalls: trace.calls, promptChars: trace.promptChars, searches: evaluations.length, elapsedMs,
+      reading, strict, modelKnowledge: delivery.modelKnowledge, finalFormats: trace.formats, offered: { passages: trace.offered.rows.length, parts: trace.offered.parts.length }, modelCalls: trace.calls, promptChars: trace.promptChars, searches: evaluations.length, elapsedMs,
       ...(keepText ? { answer: response || null, qualification: result.qualification ?? null, clarification: result.clarification ?? null } : {}), ...(keepText === 'full' ? { offeredText: trace.offered } : {}) });
     expect(typeof result.reason).toBe('string');
   }, 60_000);
@@ -352,7 +483,7 @@ describe.each(manners)('gaming-v7 through signed MCP with a %s simulated model',
     const receipt = JSON.stringify({ version: 1, revision, adapter: readBehavioralAdapter('statements'), ...(runtime ? { runtime } : {}),
       tier: 'provider-free', profile: 'gaming-v7-' + kind + (searchRounds > 1 ? '-two-rounds' : '') + (defaultBudget ? '-default-budget' : '') + (reviewsProposals ? '-drafts' : '')
         + (pageIntroductions ? '-page-introductions' : ''), searchRounds, corpusDigest: holdoutText === undefined ? freeze.corpusDigest : verifyBehavioralSeal(readExample('gaming-v7.holdout-seal.json'), visible, [holdoutText])[0],
-      measures: measureStatements(observed[kind]) }, null, 1);
+      measures: measureStatements(observed[kind]), strict: measureStrictly(observed[kind]) }, null, 1);
     // One case in a line keeps a receipt small and its differences readable.
     writeFileSync(`${evidencePath}-${kind}.json`, receipt.replace(/\n\}$/u, ',\n "observations": [\n' + observed[kind].map(item => '  ' + JSON.stringify(item)).join(',\n') + '\n ]\n}\n'),
       { flag: 'wx', mode: 0o600 });
