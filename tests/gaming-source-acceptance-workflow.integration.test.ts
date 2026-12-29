@@ -102,7 +102,7 @@ beforeEach(() => {
         alternatives_considered: [], chosen_path_justification: '', response_mode: 'answer',
         achievable_subtasks: ['answer using the acquired guide'], blocked_subtasks: [], user_visible_caveats: [],
         claim_tags: [], final_answer: answer, ...quoteGamingEvidence(payload) });
-    } else if (stages.length === 0) {
+    } else if (stages.length % 3 === 0) {
       stages.push('intake');
       expect(input).toContain(expectedQuestion);
       text = 'Task: give beginner guidance from Source 1 while retaining player progression constraints and source qualifications.';
@@ -226,9 +226,8 @@ describe('source acceptance through the actual hybrid-v2 and Trinity pipeline', 
     expect(first.body).toMatchObject({ contractVersion, revision: 1, nextAction: 'search', coverageSatisfied: false,
       evidenceSelected: true, discovery: { recoveryRemaining: 1, replacementAllowed: true } });
     expect(first.body.candidates![0].decision).toBe('accepted_transient');
-    expect(first.body.missingCoverage!.length).toBeGreaterThan(0);
-    expect(first.body.answer).toBeUndefined();
-    expect(mockProvider).not.toHaveBeenCalled();
+    expect(first.body).toMatchObject({ reason: 'ACCEPTED_PARTIAL_EVIDENCE', missingCoverage: [openPart], answer: { provenance: 'arcanos-trinity' } });
+    expect(mockProvider).toHaveBeenCalledTimes(3);
     const final = await run.submit(first.body, 'acceptance-recovery-002', `${url}-replacement`);
     expect(final.body).toMatchObject({ contractVersion, revision: 2, state: 'answer_ready', nextAction: 'answer',
       reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false, missingCoverage: [openPart] });
@@ -241,10 +240,11 @@ describe('source acceptance through the actual hybrid-v2 and Trinity pipeline', 
       [notice, final.body.qualification!.replace(notice, '').trim()])).toEqual({ missing: [], extra: '' });
     expect(response.replace(notice, '')).not.toMatch(/cook|recipe/iu);
     expect(final.body.candidates!.every(candidate => candidate.decision === 'accepted_transient')).toBe(true);
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
+    // One generation for each round that brought a page.
+    expect(stages).toEqual(['intake', 'reasoning', 'final', 'intake', 'reasoning', 'final']);
     expect(mockHttp).toHaveBeenCalledTimes(2);
     expect((await run.submit(final.body, 'acceptance-forbidden-third', `${url}-third`)).body.reason).toBe('WORKFLOW_CLOSED');
-    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).toHaveBeenCalledTimes(3);
+    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).toHaveBeenCalledTimes(6);
   });
 
   it.each(fixtures)('stops $name when both acquired guides actually declare another game', async fixture => {

@@ -30,7 +30,11 @@ it does not ask ARCANOS to act as a search engine.
    temporarily_unavailable. For answer_ready with nextAction answer, present only
    the backend-approved answer. For need_new_source, explain the source limitation
    and use the backend's searchHint when provided; discover a replacement only
-   when nextAction and the bounded continuation grant permit it. For
+   when nextAction and the bounded continuation grant permit it. If this response
+   also carries an answer, that answer is approved for every part that
+   missingCoverage does not name: search for the named parts only. If no other
+   relevant page is found, present the answer with its qualification and stop.
+   Never submit an unrelated page to end a workflow. For
    clarification_required, ask the backend's targeted question only when the
    missing user decision materially changes the answer, and forward the reply
    in the same workflow using a new query key, returned workflowId and latest

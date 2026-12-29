@@ -8,8 +8,10 @@ import { logger } from '../src/platform/logging/structuredLogging.js';
 import { runWithRequestAbortContext } from '@arcanos/runtime';
 
 const context = { actorKey: 'backend-search-fixture-actor', requestId: 'backend-search-fixture-request' };
-const query = { contractVersion, idempotencyKey: 'backend-search-query', game: 'Lantern Voyage',
+const plainQuery = { contractVersion, idempotencyKey: 'backend-search-query', game: 'Lantern Voyage',
   question: 'How do I open the copper gate?' };
+/** ARCANOS searches only for words that the question and the frontend's topic share. */
+const query = { ...plainQuery, semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', topic: 'Copper gate' } };
 const empty = { context: '', sources: [], evidence: [], sourceKnown: false };
 const flag = 'ARCANOS_GAMING_HYBRID_BACKEND_DISCOVERY_ENABLED';
 let previous: string | undefined;
@@ -53,7 +55,7 @@ describe('opt-in backend discovery uses the existing v2 workflow', () => {
   it.each([GAMING_HYBRID_CONTRACT_VERSION, contractVersion])('withholds broadened game hints for %s', async version => {
     process.env[flag] = 'false';
     const { workflow, discover, evaluateCandidates } = setup();
-    const result = await workflow.query({ ...query, contractVersion: version, game: 'Champion 20261109' }, context);
+    const result = await workflow.query({ ...plainQuery, contractVersion: version, game: 'Champion 20261109' }, context);
     expect(result.body).toMatchObject({ nextAction: 'stop', reason: 'INVALID_REQUEST',
       discovery: { searchQueries: [], continuationRequired: false } });
     expect(result.body.qualification).toMatch(/scope|search/iu);
@@ -63,7 +65,7 @@ describe('opt-in backend discovery uses the existing v2 workflow', () => {
 
   it.each([GAMING_HYBRID_CONTRACT_VERSION, contractVersion])('reports an unsearchable edition without a narrower host grant for %s', async version => {
     const { workflow, discover, evaluateCandidates } = setup();
-    const result = await workflow.query({ ...query, contractVersion: version, edition: '20261109' }, context);
+    const result = await workflow.query({ ...plainQuery, contractVersion: version, edition: '20261109' }, context);
     expect(result.body).toMatchObject({ nextAction: 'stop', reason: 'INVALID_REQUEST',
       discovery: { searchQueries: [], continuationRequired: false } });
     expect(result.body.searchHint).toBeUndefined();
@@ -425,19 +427,21 @@ describe('what starts a backend search, what it may spend and what it records', 
       return run.queries()[0];
     };
     const interpretation = 'The wife Tamsin is ill, and the player wants to dodge the sweep of the Tide Queen.';
-    expect(await named({ version: 'gaming-semantic-v2', topic: 'Tide Queen', interpretation })).toBe('"Lantern Voyage" tide queen dodge her sweep guide');
-    expect(await named({ version: 'gaming-semantic-v2', evidenceRequirements: ['dodge the Tide Queen'], interpretation })).toBe('"Lantern Voyage" dodge tide queen her sweep guide');
-    expect(await named({ version: 'gaming-semantic-v2', interpretation })).toBe('"Lantern Voyage" dodge her sweep guide');
-    expect(await named({ version: 'gaming-semantic-v1', interpretation })).toBe('"Lantern Voyage" dodge her sweep guide');
+    expect(await named({ version: 'gaming-semantic-v2', topic: 'Tide Queen', interpretation })).toBe('"Lantern Voyage" tide queen guide');
+    expect(await named({ version: 'gaming-semantic-v2', evidenceRequirements: ['dodge the Tide Queen'], interpretation })).toBe('"Lantern Voyage" dodge tide queen guide');
+    // Without a topic nobody says which words are public, so nothing is searched.
+    expect(await named({ version: 'gaming-semantic-v2', interpretation })).toBeUndefined();
+    expect(await named({ version: 'gaming-semantic-v1', interpretation })).toBeUndefined();
   });
 
   it('asks only for the part that stored evidence leaves open', async () => {
     const run = searching(async () => []);
     const workflow = createGamingHybridWorkflow({ discover: run.discover, evaluateCandidates: run.evaluateCandidates,
       retrieve: async () => stored('Open the copper gate using the copper key. Turn the copper key twice and wait until the copper gate opens.') as never });
-    const result = await workflow.query({ ...query, question: 'How do I open the copper gate, and where do I find the brass handle?' }, context);
+    const result = await workflow.query({ ...query, question: 'How do I open the copper gate, and where do I find the brass handle?',
+      semanticAssistance: { ...query.semanticAssistance, evidenceRequirements: ['How to open the copper gate', 'Location of the brass handle'] } }, context);
     expect(result.body.missingCoverage).toEqual(['requested location']);
-    expect(run.queries()).toEqual(['"Lantern Voyage" open copper gate brass handle guide', '"Lantern Voyage" brass handle guide']);
+    expect(run.queries()).toEqual(['"Lantern Voyage" copper gate open brass handle guide', '"Lantern Voyage" brass handle guide']);
     expect(records()).toMatchObject([{ openPartCount: 1, providerRequests: 2, outcome: 'ok', discoveryFailureReason: 'DISCOVERY_NO_RESULTS' }]);
   });
 
@@ -544,15 +548,15 @@ describe('what starts a backend search, what it may spend and what it records', 
   });
 
   it('searches after a clarification reply within the rounds and requests of the same workflow', async () => {
-    const run = searching(async ({ query: text }) => text.includes('equipment') ? [hit('sentinel-equipment')] : [hit('sentinel-build')]);
-    const request = { ...query, mode: 'build', question: 'Recommend a good build.' };
+    const run = searching(async ({ query: text }) => text.includes('mechanics') ? [hit('gate-controls')] : [hit('controls')]);
+    const request = { ...query, question: 'What are the controls of the copper gate?' };
     const asked = await run.workflow.query(request, context);
-    expect(asked.body).toMatchObject({ nextAction: 'clarify', reason: 'BUILD_GOAL_REQUIRED' });
+    expect(asked.body).toMatchObject({ nextAction: 'clarify', reason: 'PLATFORM_REQUIRED' });
     expect(run.search).not.toHaveBeenCalled();
-    const reply = { ...request, class: 'Sentinel', idempotencyKey: 'clarified-search', workflowId: asked.body.workflowId, expectedRevision: asked.body.revision };
+    const reply = { ...request, platform: 'PC', idempotencyKey: 'clarified-search', workflowId: asked.body.workflowId, expectedRevision: asked.body.revision };
     const result = await run.workflow.query(reply, context);
     expect(result.body.workflowId).toBe(asked.body.workflowId);
-    expect(run.queries()[0]).toContain('sentinel');
+    expect(run.queries()[0]).toContain('PC');
     expect(run.evaluateCandidates).toHaveBeenCalledTimes(1);
     expect(records().map((record: any) => [record.round, record.providerRequests])).toEqual([[1, 2], [2, 2]]);
     // The same reply again, or a reply without a pending question, sends nothing.
@@ -560,5 +564,23 @@ describe('what starts a backend search, what it may spend and what it records', 
     expect((await run.workflow.query({ ...reply, idempotencyKey: 'clarified-search-again', expectedRevision: result.body.revision }, context)).body.reason)
       .toBe('CLARIFICATION_NOT_PENDING');
     expect(run.search).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([
+    ['no topic', { semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required' } }],
+    ['a topic that repeats a private name', { question: 'How do I open the copper gate with my friend Orlin?',
+      semanticAssistance: { ...query.semanticAssistance, topic: 'Orlin copper gate' } }],
+    ['a platform that says more than its name', { platform: "Orlin's PC" }]
+  ])('leaves the search to the frontend for %s, with the workflow intact', async (_label, more) => {
+    const run = searching(async () => [hit('gate')]);
+    const { status, body } = await run.workflow.query({ ...query, ...more }, context);
+    expect({ status, ...body }).toMatchObject({ status: 200, revision: 0, nextAction: 'search',
+      discovery: { continuationRequired: true, remainingCandidateUrls: 6 } });
+    expect(run.search).not.toHaveBeenCalled();
+    expect(records()).toMatchObject([{ providerRequests: 0, outcome: 'ok', discoveryFailureReason: 'DISCOVERY_NO_RESULTS' }]);
+    // The pages that the frontend finds itself are taken as always.
+    await run.workflow.candidates({ contractVersion, workflowId: body.workflowId, expectedRevision: body.revision, idempotencyKey: 'declined-host-pages',
+      discoveryType: 'gameplay_evidence', candidates: [{ url: 'https://guides.example/gate' }] }, context);
+    expect(run.evaluateCandidates).toHaveBeenCalledTimes(1);
   });
 });

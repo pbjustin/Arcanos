@@ -588,7 +588,8 @@ describe('Gaming RAG discovery integration', () => {
       ? { status: 302, headers: { location: canonicalUrl }, data: '' }
       : defaultTransport(url, options));
     mockDiscoverGamingSources.mockImplementation(async (input: Parameters<typeof discovery.discoverGamingSources>[0]) =>
-      discovery.discoverGamingSources({ ...input, provider: {
+      // The direct route names no topic. This test is about the exclusion, so it names one.
+      discovery.discoverGamingSources({ ...input, semanticTerms: ['Early progression guide'], provider: {
         id: 'redirect-exclusion-fixture', version: 'v1', isConfigured: () => true,
         search: async () => [canonicalUrl, alternativeUrl].map((url, index) => ({ url,
           title: 'Caves of Qud early progression guide', snippet: 'Caves of Qud early progression route and equipment guide.',

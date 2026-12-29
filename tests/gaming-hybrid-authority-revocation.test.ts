@@ -33,7 +33,7 @@ const { createGamingHybridWorkflow } = await import('../src/services/gamingHybri
 const { evaluateGamingHybridCandidates } = await import('../src/services/gamingHybridCandidates.js');
 const { gamingClearHash } =
   await import('../src/shared/gaming/gamingClearPolicy.js');
-const { GAMING_PRESENTED_ANSWER } = await import('../src/shared/gaming/gamingPresentedAnswerBinding.js');
+const { GAMING_PRESENTED_ANSWER, GAMING_UNSTATED_PARTS } = await import('../src/shared/gaming/gamingPresentedAnswerBinding.js');
 const { assessGamingClearEvidence } = await import('../src/shared/gaming/gamingClearEvidence.js');
 const { GAMING_HYBRID_V2_LIMITS } = await import('../src/shared/gaming/gamingHybridContract.js');
 const { logger } = await import('../src/platform/logging/structuredLogging.js');
@@ -48,7 +48,7 @@ const empty: GamingStoredKnowledgeContext = { context: '', sources: [], evidence
 const versions = ['gaming-hybrid-v1', 'gaming-hybrid-v2'] as const;
 type Version = typeof versions[number];
 
-function setup(version: Version = 'gaming-hybrid-v2', question = 'Where is the copper key?', stored = empty) {
+function setup(version: Version = 'gaming-hybrid-v2', question = 'Where is the copper key?', stored = empty, more: { spoilerTolerance?: 'none' } = {}) {
   const retrieve = jest.fn<GamingHybridDependencies['retrieve']>(async () => stored);
   const evaluate = jest.fn<typeof evaluateGamingHybridCandidates>((input, callContext) =>
     evaluateGamingHybridCandidates(input, callContext));
@@ -68,7 +68,7 @@ function setup(version: Version = 'gaming-hybrid-v2', question = 'Where is the c
   });
   const workflow = createGamingHybridWorkflow({ retrieve, evaluateCandidates: evaluate, generate, ingest: forbiddenWrite as never });
   const query = { contractVersion: version, idempotencyKey: 'authority-query', game, mode: 'guide' as const,
-    question, storagePolicy: 'transient_only' as const };
+    question, storagePolicy: 'transient_only' as const, ...more };
   const submission = (workflowId: string, revision = 0, recovery = false) => ({ contractVersion: version, workflowId,
     ...(version === 'gaming-hybrid-v2' ? { expectedRevision: revision } : {}),
     idempotencyKey: recovery ? 'authority-recovery' : 'authority-first-source',
@@ -258,7 +258,8 @@ describe('hybrid accepted-artifact durable authority revocation', () => {
   });
 
   it('does not reuse an accepted source after its epoch changes during v2 recovery', async () => {
-    const fixture = setup('gaming-hybrid-v2', 'Where are the copper key and silver lever?');
+    // The strict route generates nothing before both places are covered.
+    const fixture = setup('gaming-hybrid-v2', 'Where are the copper key and silver lever?', undefined, { spoilerTolerance: 'none' });
     const first = await fixture.workflow.query(fixture.query, context);
     const initial = await fixture.workflow.candidates(fixture.submission(first.body.workflowId!, first.body.revision), context);
     expect(initial.body).toMatchObject({ nextAction: 'search', coverageSatisfied: false,
@@ -273,6 +274,29 @@ describe('hybrid accepted-artifact durable authority revocation', () => {
     for (const [, callContext] of fixture.evaluate.mock.calls)
       expect(callContext.maxElapsedMs).toBeLessThanOrEqual(GAMING_HYBRID_V2_LIMITS.candidateTimeoutMs);
     expect(http.mock.calls.length).toBeLessThanOrEqual(2); expect(fixture.generate).not.toHaveBeenCalled();
+  });
+
+  it('takes a partial answer back when its source is withdrawn before the second round', async () => {
+    const open = 'where is the silver lever'; const notice = `This answer does not cover this part of your question: ${open}.`;
+    const fixture = setup('gaming-hybrid-v2', 'Where is the copper key, and where is the silver lever?');
+    const healthyGenerate = fixture.generate.getMockImplementation()!;
+    // The final stage finds the key and reports the lever as not stated.
+    fixture.generate.mockImplementationOnce(async (...args) => {
+      const generated = await healthyGenerate(...args); const response = `${keyProse} [1]\n\n${notice}`;
+      const data = generated.data as typeof generated.data & Record<symbol, object>;
+      return { ...generated, data: { ...data, response, [GAMING_UNSTATED_PARTS]: { parts: [open], notice }, [GAMING_PRESENTED_ANSWER]: {
+        ...data[GAMING_PRESENTED_ANSWER], subjectHash: gamingClearHash(response), factualIntegrity: 'evidence_claims_v1', claimDelivery: 'PARTIAL' } } } as never;
+    });
+    const first = await fixture.workflow.query(fixture.query, context);
+    const submitted = fixture.submission(first.body.workflowId!, first.body.revision);
+    const partial = await fixture.workflow.candidates(submitted, context);
+    expect(partial.body).toMatchObject({ nextAction: 'search', reason: 'ACCEPTED_PARTIAL_EVIDENCE', missingCoverage: [open], answer: { provenance: 'arcanos-trinity' } });
+    authority.set(keyUrl, held);
+    expectWithheld(await fixture.workflow.candidates(fixture.submission(first.body.workflowId!, partial.body.revision, true), context));
+    // Neither the first submission nor the query gives it again.
+    expectWithheld(await fixture.workflow.candidates(submitted, context));
+    expectWithheld(await fixture.workflow.query(fixture.query, context));
+    expect(fixture.generate).toHaveBeenCalledTimes(1);
   });
 
   it('does not regenerate a failed v1 operation from revoked retained evidence', async () => {

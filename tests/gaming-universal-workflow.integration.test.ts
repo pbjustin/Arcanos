@@ -118,7 +118,7 @@ beforeEach(() => {
         alternatives_considered: [], chosen_path_justification: '', response_mode: 'answer',
         achievable_subtasks: ['answer using acquired synthetic passages'], blocked_subtasks: [], user_visible_caveats: [],
         claim_tags: [], final_answer: answer, ...quoteGamingEvidence(payload) });
-    } else if (stages.length === 0) {
+    } else if (stages.length % 3 === 0) {
       stages.push('intake');
       expect(input).toContain(expectedQuestion);
       text = 'Task: answer the requested mechanic using Source 1 and retain its scope and qualifications.';
@@ -256,11 +256,11 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
       evidenceSelected: true, discovery: { recoveryRemaining: 1 } });
     expect(['accepted_transient', 'eligible_for_ingestion']).toContain(first.body.candidates![0].decision);
     expect((await run.submit(initial.body, 'stale-during-recovery')).body.reason).toBe('STALE_WORKFLOW_REVISION');
-    // Insufficient evidence asks for another source and calls no model.
-    expect(first.body.answer).toBeUndefined();
-    expect(mockProvider).not.toHaveBeenCalled();
+    // The accepted page is read at once. Its answer stands beside the request for a page on the open part.
+    expect(first.body).toMatchObject({ state: 'discovery_required', reason: 'ACCEPTED_PARTIAL_EVIDENCE', missingCoverage: [openPart], answer: { provenance: 'arcanos-trinity' } });
+    expect(mockProvider).toHaveBeenCalledTimes(3);
     const final = await run.submit(first.body, 'insufficient-recovery', `${url}-replacement`);
-    // No search is left. The accepted pages are read once, and the answer names what they do not state.
+    // No search is left. The new page is read beside the first one, and the answer names what neither states.
     expect(final.body).toMatchObject({ revision: 2, state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE',
       coverageSatisfied: false, missingCoverage: [openPart], gapAssessmentStatus: 'assessed', answer: { provenance: 'arcanos-trinity' } });
     const notice = `This answer does not cover this part of your question: ${openPart}.`;
@@ -272,8 +272,8 @@ describe('universal acquired evidence through actual hybrid-v2 and Trinity stage
       ...(fixture.mode === 'guide' ? [] : [final.body.qualification!.replace(notice, '').trim()])])).toEqual({ missing: [], extra: '' });
     expect(response.replace(notice, '')).not.toMatch(/luminescent|cartograph/iu);
     expect((await run.submit(final.body, 'third-round', `${url}-third`)).body.reason).toBe('WORKFLOW_CLOSED');
-    expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).toHaveBeenCalledTimes(3);
+    expect(stages).toEqual(['intake', 'reasoning', 'final', 'intake', 'reasoning', 'final']);
+    expect(mockHttp).toHaveBeenCalledTimes(2); expect(mockProvider).toHaveBeenCalledTimes(6);
   });
 
   it.each(gamingUniversalIdentityFixtures)('does not promote an ambiguous foreign bare scope as $game', async fixture => {

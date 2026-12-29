@@ -172,6 +172,8 @@ const env = {
   ARCANOS_GAMING_DISCOVERY_DOMAIN_ALLOWLIST: '', ARCANOS_GAMING_DISCOVERY_DOMAIN_BLOCKLIST: ''
 };
 let previousEnv: Record<string, string | undefined>;
+/** Words of the part that the simulated model reports as not stated. */
+let openWords: string | undefined;
 const query = {
   contractVersion: 'gaming-hybrid-v2' as const, game: 'Elden Ring', mode: 'build' as const,
   class: 'Samurai', progressPoint: 'just left the tutorial', question,
@@ -210,7 +212,7 @@ beforeEach(() => {
   generatedAnswer = groundedAnswer; emitProviderStages = true;
   selectedGameplayAnswer = undefined;
   generateClaims = undefined;
-  answersCatalog = false;
+  answersCatalog = false; openWords = undefined;
   requiresSelection.mockReset().mockImplementation(selection.requiresGamingGameplaySelection);
   createEvidenceClaims.mockReset().mockImplementation(integrity.createGamingEvidenceClaims);
   diagnosticDraft = undefined;
@@ -257,7 +259,7 @@ beforeEach(() => {
       const evidence = JSON.parse(evidenceClaims!.sourceCatalog.slice('Verified claim evidence:\n'.length)) as ClaimEvidence[];
       evidenceAnswer = evidenceClaims!.render(JSON.stringify(generateClaims(evidence)));
     } else if (evidenceClaims && (answersCatalog || evidenceClaims.format.json_schema.name === 'gaming_reading_selection_v1')) {
-      evidenceAnswer = deliverDraftedGamingAnswer(request.context.runOptions, generatedAnswer);
+      evidenceAnswer = deliverDraftedGamingAnswer(request.context.runOptions, generatedAnswer, undefined, openWords);
     }
     const result = evidenceAnswer ?? selectedGameplayAnswer ?? (request.context.runOptions?.directAnswerSystemPolicyPrompt
       ? generatedAnswer : `${generatedAnswer} [Source 1]`);
@@ -1319,6 +1321,39 @@ describe('private Gaming live-validation adapter through the real transient v2 w
     expect(output).not.toHaveProperty('privateAnswer');
     expect(run.adapter.getLastObservation()?.outcome).not.toBe('accepted');
     expect(mockAuditCompletion).not.toHaveBeenCalled();
+  });
+
+  describe('a client that submits its pages once', () => {
+    const guide = { contractVersion: 'gaming-hybrid-v2', game: 'Lantern Voyage', mode: 'guide', question: 'What do I need for the flooded tunnel, and who opens its door?',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', topic: 'Flooded tunnel' }, idempotencyKey: 'test-single-submission', storagePolicy: 'transient_only' };
+    async function once() {
+      const run = harness(); const input = run.adapter.validateInput({ query: guide, candidateUrls: [guideUrl] });
+      if (!input.ok) throw new Error('Expected a valid query.');
+      return { run, output: await run.adapter.execute(input.input, run.observer) };
+    }
+    const packing = 'Pack two lanterns and a coil of rope before you go into the flooded tunnel.';
+    const keeper = 'Old Wick opens the door for anyone who shows him both lanterns.';
+    const publish = (...sentences: string[]) => { sourceHtml = `<html><title>Lantern Voyage flooded tunnel guide</title><body><article><h1>Flooded tunnel</h1><p>In the game Lantern Voyage, the flooded tunnel lies below the harbour. ${sentences.join(' ')}</p></article></body></html>`; };
+
+    it('gets the answer from them although their words are not those of the question', async () => {
+      publish(packing, keeper); generatedAnswer = `${packing} ${keeper}`;
+      const { run, output } = await once();
+      expect(output.accepted).toBe(true);
+      expect(output.privateAnswer?.response).toContain('two lanterns and a coil of rope');
+      expect(output.privateAnswer?.response).toContain('Old Wick opens the door');
+      expect(run.adapter.getLastObservation()).toMatchObject({ outcome: 'accepted', coverage: { satisfied: true, missingCount: 0 } });
+      expect(candidateHandoffs).toHaveLength(1); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    });
+
+    it('gets what they state, and its observation reports the open part', async () => {
+      publish(packing); generatedAnswer = packing; openWords = 'who opens its door';
+      const { run, output } = await once();
+      expect(output.accepted).toBe(true);
+      expect(output.privateAnswer?.response).toContain('two lanterns and a coil of rope');
+      expect(output.privateAnswer?.response).toContain('This answer does not cover this part of your question: who opens its door.');
+      expect(run.adapter.getLastObservation()).toMatchObject({ outcome: 'accepted', reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverage: { satisfied: false, missingCount: 1 } });
+      expect(candidateHandoffs).toHaveLength(1); expect(mockTrinity).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('delivers compact sourced guidance without a subjective quality audit', async () => {
