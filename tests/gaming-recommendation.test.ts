@@ -332,13 +332,13 @@ describe('the words of the player', () => {
   it.each([
     ['I panic a lot. Which frame should I take?', 'I panic a lot', 'I panic a lot'], ['I’m new, and I PANIC a lot!', '“i panic a lot”', 'I’m new, and I PANIC a lot!'], ['I would like to survive longer.', 'survive longer', 'I would like to survive longer'], ['I do not want to stand still.', 'do not want to stand still', 'I do not want to stand still'],
     // A part of a sentence can turn it round, and the whole sentence cannot.
-    ['I am not rich, but I like simple play.', 'I like simple play', 'I am not rich, but I like simple play'], ['Simple play is not my thing.', 'Simple play', 'Simple play is not my thing'], ['I play without a healer.', 'a healer', 'I play without a healer'], ['I would rather die than stand still.', 'stand still', 'I would rather die than stand still']
+    ['I am not rich, but I like simple play.', 'I like simple play', 'I am not rich, but I like simple play'], ['Simple play is not my thing.', 'Simple play', 'Simple play is not my thing'], ['I play without a healer.', 'I play without a healer', 'I play without a healer'], ['I would rather die than stand still.', 'stand still', 'I would rather die than stand still']
   ])('are said back as a whole sentence: %s', (request, player, sentence) => { expect(said(request, player)).toBe(sentence); });
 
   it.each([['Should I take the ward if I fight swarms?', 'if I fight swarms'], ['I mostly struggle with one big armored enemy, and which can I afford?', 'one big armored enemy'], ['Which one gets me out of trouble?', 'gets me out of trouble'], ['If I loved speed, would the Heron be better?', 'I loved speed']
   ])('count from a question, which is not said back: %s', (request, player) => { expect(said(request, player)).toBeUndefined(); });
 
-  it.each([['I panic a lot.', 'I love speed'], ['I do not want to stand still.', 'want to stand still'], ["I don't like simple play.", 'like simple play'], ['I would never play a tank.', 'play a tank'], ['I panic a lot.', 'panic'], ['I panic a lot.', 'I panic a lo'], ['I panic a lot.', '...'], ['I panic a lot. I love it.', 'a lot I love']
+  it.each([['I panic a lot.', 'I love speed'], ['I do not want to stand still.', 'want to stand still'], ['I play without a healer.', 'a healer'], ["I don't like simple play.", 'like simple play'], ['I would never play a tank.', 'play a tank'], ['I panic a lot.', 'panic'], ['I panic a lot.', 'I panic a lo'], ['I panic a lot.', '...'], ['I panic a lot. I love it.', 'a lot I love']
   ])('carry nothing that they do not say: %s', (request, player) => { expect(said(request, player)).toBe('refused'); });
 
   it('count from a context field as a whole, and not where only the frontend reads them into the request', () => {

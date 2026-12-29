@@ -65,15 +65,16 @@ what you wrote." The backend repeats the first two sentences in the answer itsel
 the answer holds a number, reports a change, states a rule without exception or opens
 with a correction, and all three when it says what the player has or did.
 
-What the player has done, owns or is can only come from the player: from the
-sentences of the message and from explicit context fields. A denial, a wish, a
-question, a condition and the progress of another person establish nothing, and
-neither does the interpretation of the frontend. An answer that states such a
-thing anyway, such as "since the Marsh Hound is behind you", is withheld. Advice
-under a condition, true repetitions and the results of the answer's own steps are
-delivered. The check reads common wordings, mostly about named things. In free
-prose most invented statements about the player still pass. Of 60 in unseen test
-texts it noticed 3, and of 60 correct answers it withheld none.
+What the player has done or owns can only come from the player: from the sentences
+of the message and from explicit context fields. A denial, a wish, a question, a
+condition and the progress of another person establish no victory and no possession,
+and neither does the interpretation of the frontend. An answer that states such a
+thing anyway, such as "since the Marsh Hound is behind you", is withheld. For a place,
+a class or a level it is enough that the player named it. Advice under a condition,
+true repetitions and the results of the answer's own steps are delivered. The check
+reads direct wordings about named things. In free prose most invented statements about
+the player still pass: of 24 in unseen texts of another author it noticed 4, and of 48
+correct answers it withheld none.
 
 General knowledge corrects nothing that the player said about the game. A patch can
 have changed what a model learned, and a notice does not tell the player who is
@@ -498,7 +499,7 @@ a question for a live evaluation.
 | --- | --- | --- |
 | This answer does not cover this part of your question: ... | A part has no passage | yes |
 | No quoted passage names ... | One of several things that the question names side by side is missing | yes |
-| This answer does not say how ... compares | The same, but an accepted passage is about it. The answer shows that passage | yes |
+| This answer does not cover ... any further | The same, but an accepted passage is about it. The answer shows that passage | yes |
 | The accepted sources answer only a part of this: ... | The reply reports a part as partly answered | yes |
 | The steps come from different pages. None of them states in which order the pages belong together. | Two chosen pages that are no series bring lists of steps for one part | no |
 | An accepted page reports that this changed. Another one, dated ..., still describes the earlier state: ... | See the next section. The reported change stands above it. For one page: "The page reports that this changed. Elsewhere it still describes the earlier state: ..." | no |

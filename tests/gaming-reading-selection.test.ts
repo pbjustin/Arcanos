@@ -378,7 +378,7 @@ describe('what an answer says about itself', () => {
     const { id, render } = select('Is the Lance or the Ricochet Pilot better against one armored target?', [pilot]);
     const answer = render({ part_1: part(id('Ricochet build')) });
     expect(answer).toContain('An accepted page says about Lance: The Lance build needs seven cores. You stand still for a second before every shot. [1]');
-    expect(answer).toContain('This answer does not say how Lance compares.');
+    expect(answer).toContain('This answer does not cover Lance any further.');
     expect(answer).not.toMatch(/No quoted passage names|painted/u);
   });
 

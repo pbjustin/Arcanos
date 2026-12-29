@@ -533,7 +533,8 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       const state = standing.passage(statementsOf(ground));
       return state !== 'superseded' && (reply.disagreeing.includes(ground.passage.id) || disputes(ground, { choice, over }).length) ? 'contested' : state;
     },
-    playerSaid: quote => {
+    playerSaid: copy => {
+      const quote = copy.replace(/^["“'‘]+|["”'’]+$/gu, '');
       const said = ['denied', 'unknown'].includes(gamingPlayerStanding(input, quote)) ? undefined : findGamingPlayerWords(quote, input.prompt, explicitGamingContext(input));
       return said && !quotable(said) ? '' : said;
     },
@@ -789,7 +790,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
         ...(uncovered.length ? ['This answer does not cover ' + (uncovered.length > 1 ? 'these parts' : 'this part') + ' of your question: ' + list(uncovered).join('; ') + '.'
           + undecided.map(({ index, why }) => ' ' + refusedGamingAdvice(why, parts.length > 1 ? '“' + parts[index] + '”' : 'it')).join('')] : []),
         ...(unnamed.length > beside.size ? ['No quoted passage names ' + unnamed.filter(name => !beside.has(name)).join(' or ') + '.'] : []),
-        ...(beside.size ? ['This answer does not say how ' + [...beside.keys()].join(' or ') + ' compares.'] : []),
+        ...(beside.size ? ['This answer does not cover ' + [...beside.keys()].join(' or ') + ' any further.'] : []),
         ...(partly.length ? [parts.length === 1 ? 'The accepted sources answer this question only in part.'
           : 'The accepted sources answer only a part of this: ' + list(partly).join('; ') + '.'] : [])];
       // The gaps of a review stand in the review.
