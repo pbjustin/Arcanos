@@ -51,6 +51,9 @@ describe('the parts of a message', () => {
     ["I'd like to know whether the sparrow can be tamed.", ['whether the sparrow can be tamed']],
     ["I can't figure out how to lower the drawbridge, please help.", ['how to lower the drawbridge']],
     ['Tell me what the charm costs and where it is.', ['what the charm costs', 'where it is']],
+    // One guide for all of it.
+    ['Find a guide explaining the Obelisk raid and how to start it. What are the prerequisites?', ['Find a guide explaining the Obelisk raid and how to start it', 'What are the prerequisites']],
+    ['Find me a guide, explain how to start the raid, give me steps, and cite your sources.', ['explain how to start the raid']],
     // Loose spelling and punctuation.
     ['whats the red lantern good for and wheres the boat', ['whats the red lantern good for', 'wheres the boat']],
     ['how do i tame a lynx what does it eat and can it swim', ['how do i tame a lynx', 'what does it eat', 'can it swim']],

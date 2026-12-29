@@ -85,7 +85,9 @@ function dividedQuestions(sentence: string): Array<{ text: string; joined: boole
   // "Does that help, or is it a myth?" is one question.
   const joins = new RegExp(`^${AUXILIARY}\\b`, 'iu').test(sentence) ? 'and|but|plus|also|then|so' : 'and|or|but|plus|also|then|so';
   // After "and", a question word cannot open a relative clause. With an auxiliary before its subject it never does, also where a comma is missing.
-  const pieces = holdGamingQuotes(sentence).split(new RegExp(String.raw`(\s*[,;]\s*(?=(?:${listed}|where (?:now|next)|now what)\b|${ASKED_AFTER})`
+  // "Find a guide on the raid and how to start it" asks for one guide.
+  const pieces = holdGamingQuotes(sentence).split(/^(?:(?:can|could|would|will) you\s+)?find\b/iu.test(sentence) ? new RegExp(String.raw`(\s*[,;]\s*(?=${ASKED_AFTER}))`, 'iu')
+    : new RegExp(String.raw`(\s*[,;]\s*(?=(?:${listed}|where (?:now|next)|now what)\b|${ASKED_AFTER})`
     + String.raw`|\s*[,;]\s*(?:${joins})\s+(?:then\s+)?(?=(?:${QUESTION_WORD}(?:['’]?s)?|${AUXILIARY})\b)`
     + String.raw`|\s+(?:and|but|plus|also|so)\s+(?:then\s+)?(?=(?:${QUESTION_WORD}(?:['’]?s)?|${AUXILIARY}\s+${SUBJECT})\b)`
     + String.raw`|(?<=[\p{L}\p{N}])\s+(?=${QUESTION_WORD}\s+(?:${MEASURE}\s+)?${AUXILIARY}\s+${SUBJECT}\b))`, 'iu'));
