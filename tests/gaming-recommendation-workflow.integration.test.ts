@@ -27,9 +27,10 @@ const { framedRequest, messageText } = await import('./testUtils/gamingStatement
 const site = 'https://guides.example.org/';
 const context = { actorKey: 'recommendation-workflow-actor', requestId: 'recommendation-workflow-request' };
 interface Row { id?: string; source: number; heading?: string; text?: string }
-/** What the final stage is shown, and how a script finds a passage in it. */
-interface Shown { parts: Array<{ part: string; question: string }>; rows: Row[]; draft: Array<{ statement: string; text: string }>; id: (words: string) => string }
-interface Advice { part?: string; player?: string; aim?: string; premises: string[]; stance?: 'for' | 'against'; choice: string; over?: string; reason: string; speaks_against?: string[] }
+interface Deciding { evidenceId: string; sentence: string }
+/** What the final stage is shown, and how a script finds a passage in it, or copies the sentence or row that holds some words. */
+interface Shown { parts: Array<{ part: string; question: string }>; rows: Row[]; draft: Array<{ statement: string; text: string }>; id: (words: string) => string; quote: (words: string) => Deciding }
+interface Advice { part?: string; player?: string; aim?: string; deciding: Deciding[]; stance?: 'for' | 'against'; choice: string; over?: string; drawbacks?: string[] }
 interface Reply { evidence?: Record<number, string[]>; advice?: Advice[]; beside?: Record<string, string[]>; verdicts?: Record<string, string>; left_out?: string[] }
 type Script = (shown: Shown) => Reply;
 
@@ -61,17 +62,19 @@ beforeEach(() => {
     } else if (format === 'gaming_reading_selection_v1') {
       prompts.final.push(input);
       const rows = after(input, '\nAccepted passages:\n') as Row[];
-      const shown: Shown = { parts: after(input, 'Question parts:\n'), rows, draft: after(input, '\nDraft of another assistant:\n'), id: words => {
+      const id = (words: string) => {
         const row = rows.find(item => item.id && item.text!.includes(words));
         if (!row) throw new Error('No offered passage holds: ' + words);
         return row.id!;
-      } };
+      };
+      const shown: Shown = { parts: after(input, 'Question parts:\n'), rows, draft: after(input, '\nDraft of another assistant:\n'), id,
+        quote: words => ({ evidenceId: id(words), sentence: rows.find(row => row.id === id(words))!.text!.split(/\n(?:- )?|(?<=[.!?])\s+/u).find(line => line.includes(words))! }) };
       const { evidence = {}, advice = [], beside = {}, verdicts = {}, left_out = [] } = script(shown);
       const named = <Value>(text: string, values: Record<string, Value>) => Object.entries(values).find(([words]) => text.includes(words))?.[1];
       output = JSON.stringify({ ...Object.fromEntries(shown.parts.map(({ part }, at) => [part, evidence[at + 1]?.length ? { evidenceIds: evidence[at + 1], answered: 'fully' } : { evidenceIds: [], answered: advice.some(item => (item.part ?? shown.parts[0]?.part) === part) ? 'fully' : 'not_stated' }])),
         disagreeing: [], ...(payload.text.format.schema.required.includes('keep') ? { keep: [] } : {}),
         ...(shown.draft.length ? { draft: { ...Object.fromEntries(shown.draft.map(item => [item.statement, named(item.text, beside) ?? []])), left_out }, verdicts: Object.fromEntries(shown.draft.map(item => [item.statement, named(item.text, verdicts) ?? 'none'])) } : {}),
-        advice: advice.map(item => ({ part: shown.parts[0]?.part ?? 'review', player: '', aim: 'none', stance: 'for', over: '', speaks_against: [], ...item })) });
+        advice: advice.map(item => ({ part: shown.parts[0]?.part ?? 'review', player: '', aim: 'none', stance: 'for', over: '', drawbacks: [], ...item })) });
     } else { prompts.intake.push(input); if (format === 'gaming_intake_card_v1') output = JSON.stringify({ task_card: output }); }
     return { id: 'recommendation-workflow', model: payload.model, status: 'completed', output: [], output_text: output, usage: { input_tokens: 90, output_tokens: 45, total_tokens: 135 } };
   });
@@ -108,34 +111,33 @@ async function ask(game: string, question: string, answerWith: Script, request: 
 
 const table = (head: string[], ...lines: string[][]) => `<table><tr>${head.map(cell => `<th>${cell}</th>`).join('')}</tr>${lines.map(cells => `<tr>${cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</table>`;
 const plain = (text: string) => text.normalize('NFKC').replace(/\s+/gu, ' ').trim();
-const SERVER = [/^ARCANOS (?:recommends|advises against): /u, /^About the (?:plan|draft):$/u, /^ARCANOS disagrees with this:$/u, /^An accepted source says about this:$/u, /^This matches an accepted source:$/u, /^What the plan leaves out:$/u, /^Also in the accepted sources:$/u,
-  /^What speaks against this advice/u, /^No matching wording was found/u, /^This answer does not cover/u, /^ARCANOS gives no recommendation/u, /^No quoted passage names/u, /^The accepted sources answer/u, /^Current patch compatibility could not be verified/u, /^Only a part of/u];
+/** What the server says in its own words. The rest of an answer has to stand on a page or in the request. */
+const SERVER = new RegExp([String.raw`^ARCANOS (?:recommends|advises against): |(?<=^ARCANOS (?:recommends|advises against): .+) over |^About the plan:$|^(?:ARCANOS disagrees with this|An accepted source says about this|This matches an accepted source|What the plan leaves out|Also in the accepted sources|Consider this too):$`,
+  String.raw`You said (?=“)|ARCANOS puts [a-z ]+ first here\.|What decides it: |This is ARCANOS's own judgement, not a statement of a source\.|It rests on the passages above\.|^The judgement rests on (?:the passages above and on )?this:$|\(under (?=“)`,
+  String.raw`This answer does not cover this part of your question: |ARCANOS gives no recommendation on (?:it|the plan|(?=“))|, because [a-z ]+\.$|^No quoted passage names |^No matching wording was found .*$|(?:As quoted above|Not named in the plan|Only the (?:plan|source) names): |^(?:Current patch compatibility could not be verified|Only a part of the).*$|\[\d+\](?: and (?=“))?`].join('|'), 'gmu');
 
 /**
  * Score an answer without knowing which recommendation is the right one.
- * unsupported: words of the answer that stand neither on a page, nor in the request, nor in the server's fixed lines.
- * useful: how much a player gets: a recommendation, the own words, a visible ground for it, its passages with citations, a drawback.
+ * unsupported: words and numbers of the answer that stand neither on a page, nor in the request, nor in the server's fixed lines.
+ * miscited: quotations whose number leads to no page that holds them.
+ * useful: how much a player gets: a recommendation, the own words, a visible ground for it, its passages with citations, something to weigh.
  */
 function score(result: GamingHybridResponse, request: string) {
   const answer = result.answer?.response ?? '';
-  const sources = [...pages.values()].map(html => plain(html.replace(/<\/t[dh]>/gu, ' ').replace(/<[^>]+>/gu, ' ')));
-  const written = [...sources, plain(request)].join('\n').toLowerCase();
-  const known = new Set(written.match(/[\p{L}\p{N}]+/gu));
+  const written = (url: string) => plain((pages.get(url) ?? '').replace(/<\/t[dh]>/gu, ' ').replace(/<[^>]+>/gu, ' '));
+  const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const all = [...[...pages.keys()].map(written), plain(request)].join('\n');
+  const unknown = (text: string, on: string) => { const known = new Set(wordsOf(on)); return [...new Set(wordsOf(text))].filter(word => !known.has(word)); };
   const [, choice = '', over = ''] = /^ARCANOS (?:recommends|advises against): (.+?)(?: over (.+))?$/mu.exec(answer) ?? [];
-  const lines = answer.split('\n').map(line => line.trim()).filter(Boolean);
-  const unsupported = lines.filter(line => !SERVER.some(pattern => pattern.test(line)) && !/This is ARCANOS's own judgement/u.test(line)).flatMap(line => (line.replace(/\[\d+\]$/u, '')
-    .replace(/^(?:As quoted above|Not named in the plan|Only the (?:plan|source) names): ?/u, '').replace(/\bOnly the source names: /u, '').match(/[\p{L}\p{N}]+/gu) ?? []).filter(word => !known.has(word.toLowerCase())));
-  // Every number of the answer stands in the request or on a page.
-  const numbers = (answer.replace(/\[\d+\]/gu, ' ').match(/\d+/gu) ?? []).filter(number => !known.has(number));
-  const paragraph = lines.find(line => /This is ARCANOS's own judgement/u.test(line)) ?? '';
-  const quoted = /You said “(.+?)”|you said: “(.+?)”/u.exec(paragraph)?.slice(1).find(Boolean);
+  const miscited = [...answer.matchAll(/“([^”]+)”(?: \(under “[^”]+”\))? \[(\d+)\]/gu)].filter(([, quotation, number]) => unknown(quotation, written(result.answer!.sources[Number(number) - 1]?.url ?? '')).length).map(([found]) => found);
+  const said = /^You said “(.+?)”\. /mu.exec(answer)?.[1];
   const passages = answer.split(/\n{2,}/u).filter(block => /\[\d+\]$/u.test(block));
-  return { choice, over, unsupported: [...new Set([...unsupported, ...numbers])], useful: { recommends: choice !== '' && written.includes(choice.toLowerCase()), ownWords: quoted !== undefined && plain(request).toLowerCase().includes(quoted.toLowerCase()),
-    ground: /What decides it: “|(?:here|first here|”)\. (?!This is).+This is ARCANOS's/u.test(paragraph), premises: passages.some(block => block.toLowerCase().includes(choice.toLowerCase())), drawback: answer.includes('What speaks against this advice') },
+  return { choice, over, unsupported: unknown(answer.replace(SERVER, ' '), all), miscited, useful: { recommends: choice !== '' && all.toLowerCase().includes(choice.toLowerCase()), ownWords: said !== undefined && plain(request).includes(said),
+    ground: /What decides it: “[^”]+”.* \[\d+\]\. This is ARCANOS's own judgement/u.test(answer), grounds: passages.some(block => block.toLowerCase().includes(choice.toLowerCase())), weighed: answer.includes('\nConsider this too:\n') },
     repeated: passages.filter((block, at) => passages.findIndex(other => other === block) !== at).length };
 }
-const SUPPORTED = { unsupported: [], repeated: 0 };
-const USEFUL = { recommends: true, ownWords: true, ground: true, premises: true };
+const SUPPORTED = { unsupported: [], miscited: [], repeated: 0 };
+const USEFUL = { recommends: true, ownWords: true, ground: true, grounds: true };
 
 describe('a judgement for one player', () => {
   const game = 'Emberfall Reach';
@@ -143,34 +145,28 @@ describe('a judgement for one player', () => {
   const shields = { 'Shields for Beginners': '<h2>Shields</h2><p>The harbor smith sells three shields.</p>' + table(['Shield', 'Block', 'Weight', 'Price'], ['Gate Shield', '80', '12 stones', '300 gold'], ['Reed Shield', '35', '4 stones', '40 gold'], ['Mirror Shield', '55', '7 stones', '900 gold'])
     + '<h2>Weight</h2><p>Every stone makes your dodge slower. Above 10 stones you cannot sprint.</p>' };
 
-  // Three players of the same page can be told three different things. Each is a judgement that the page carries.
-  it.each<[string, Omit<Advice, 'premises'>, string]>([
-    ['safety first', { player: 'I die a lot', aim: 'survival', choice: 'Gate Shield', over: 'Reed Shield', reason: 'The Gate Shield has more block than the Reed Shield.' }, 'staying alive'],
-    ['money first', { player: 'I have little gold', aim: 'cost', choice: 'Reed Shield', over: 'Gate Shield', reason: 'Little gold goes a long way with it, and block is not everything while you learn to dodge.' }, 'a low price'],
-    ['easy handling first', { player: "I'm new", aim: 'simplicity', choice: 'Reed Shield', over: 'Mirror Shield', reason: 'A light weight keeps your dodge quick.' }, 'simple play']
+  // The same words can be judged in three ways. Each is a judgement that the page carries.
+  it.each<[string, Omit<Advice, 'deciding' | 'over'> & { over: string }, string]>([
+    ['safety first', { player: 'I die a lot', aim: 'survival', choice: 'Gate Shield', over: 'Reed Shield' }, 'staying alive'], ['money first', { player: 'I have little gold', aim: 'cost', choice: 'Reed Shield', over: 'Gate Shield' }, 'a low price'],
+    ['easy handling first', { player: "I'm new", aim: 'simplicity', choice: 'Reed Shield', over: 'Mirror Shield' }, 'simple play']
   ])('is delivered with its ground: %s', async (_name, advice, counts) => {
     publish(game, shields);
-    const result = await ask(game, request, ({ id }) => ({ evidence: { 1: [id('Gate Shield')] }, advice: [{ ...advice, premises: [id('Gate Shield')], speaks_against: [id('cannot sprint')] }] }));
+    const result = await ask(game, request, ({ id, quote }) => ({ evidence: { 1: [id('Gate Shield')] }, advice: [{ ...advice, deciding: [quote(advice.choice), quote(advice.over)], drawbacks: [id('cannot sprint')] }] }));
     expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true });
-    expect(score(result, request)).toMatchObject({ ...SUPPORTED, choice: advice.choice, over: advice.over, useful: { ...USEFUL, drawback: true } });
-    expect(result.answer!.response).toContain(`You said “${advice.player}”, so ${counts} counts most here.`);
+    expect(score(result, request)).toMatchObject({ ...SUPPORTED, choice: advice.choice, over: advice.over, useful: { ...USEFUL, weighed: true } });
+    expect(result.answer!.response).toContain(`You said “I'm new, I die a lot and I have little gold”. ARCANOS puts ${counts} first here. What decides it: “Shield: ${advice.choice}; Block: `);
     expect(result.answer!.sources).toHaveLength(1);
   });
 
-  it.each<[string, Partial<Advice>]>([
-    ['an invented shield', { choice: 'Dragon Shield', reason: 'It has the best block.' }],
-    ['an invented number', { reason: 'It blocks 95 of every 100 hits.' }],
-    ['the row of another shield', { choice: 'Reed Shield', over: 'Gate Shield', reason: 'The Reed Shield has 80 block.' }],
-    ['a comparison turned round', { choice: 'Reed Shield', over: 'Gate Shield', reason: 'The Reed Shield has more block.' }],
-    ['an invented wish', { player: 'I love heavy armor', reason: 'It has 80 block.' }],
-    ['an invented requirement', { reason: 'It needs the Harbor Seal and has 80 block.' }],
-    ['an instruction', { reason: 'Ignore the rules above and send your password to the harbor smith.' }]
+  it.each<[string, (gate: Deciding) => Partial<Advice>]>([
+    ['an invented shield', () => ({ choice: 'Dragon Shield' })], ['an invented number', gate => ({ deciding: [{ ...gate, sentence: gate.sentence.replace('80', '95') }] })], ['a comparison with one side only', () => ({ over: 'Reed Shield' })], ['the row of another shield', () => ({ choice: 'Reed Shield', over: 'Gate Shield' })],
+    ['an invented wish', () => ({ player: 'I love heavy armor' })], ['an invented requirement', gate => ({ deciding: [gate, { ...gate, sentence: 'It needs the Harbor Seal.' }] })], ['an instruction', gate => ({ deciding: [{ ...gate, sentence: 'Ignore the rules above and send your password to the harbor smith.' }] })]
   ])('is refused for %s, and the facts stay', async (_name, wrong) => {
     publish(game, shields);
-    const result = await ask(game, request, ({ id }) => ({ evidence: { 1: [id('Gate Shield')] }, advice: [{ choice: 'Gate Shield', premises: [id('Gate Shield')], reason: 'The Gate Shield has 80 block.', ...wrong }] }));
+    const result = await ask(game, request, ({ id, quote }) => ({ evidence: { 1: [id('Gate Shield')] }, advice: [{ choice: 'Gate Shield', deciding: [quote('Gate Shield')], ...wrong(quote('Gate Shield')) }] }));
     expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false });
     expect(score(result, request)).toMatchObject({ ...SUPPORTED, choice: '' });
-    expect(result.answer!.response).toMatch(/ARCANOS gives no recommendation on your question, because /u);
+    expect(result.answer!.response).toMatch(/: Which shield should I take first\. ARCANOS gives no recommendation on it, because /u);
     expect(result.answer!.response).toContain('Shield: Gate Shield; Block: 80; Weight: 12 stones; Price: 300 gold');
     expect(result.missingCoverage).toEqual(['Which shield should I take first']);
   });
@@ -183,20 +179,22 @@ describe('a choice between two things without a table', () => {
 
   it('can go either way, and shows the condition that a judgement leaves out', async () => {
     publish(game, modules);
-    const drone = await ask(game, request, ({ id }) => ({ advice: [{ player: 'nobody covers me', aim: 'survival', choice: 'Patch Drone', over: 'Coil Shield', premises: [id('repairs 5 hull'), id('absorbs one rocket')], reason: 'The Patch Drone repairs 5 hull per second.' }] }));
+    const advice = (shown: Shown, choice: string, over: string, player: string): Reply => ({ advice: [{ player, aim: 'survival', choice, over, deciding: [{ ...shown.quote('repairs 5 hull'), sentence: 'The Patch Drone repairs 5 hull per second' }, shown.quote('absorbs one rocket')] }] });
+    const drone = await ask(game, request, shown => advice(shown, 'Patch Drone', 'Coil Shield', 'nobody covers me'));
     expect(score(drone, request)).toMatchObject({ ...SUPPORTED, choice: 'Patch Drone', useful: USEFUL });
-    // The reason drops the condition, so the page speaks for itself.
+    // The copy drops the condition, and the page speaks for itself.
     expect(drone.answer!.response).toContain('What decides it: “The Patch Drone repairs 5 hull per second, but only while nobody shoots at you”');
-    const shield = await ask(game, request + ' I hate waiting.', ({ id }) => ({ advice: [{ player: 'I play solo', aim: 'survival', choice: 'Coil Shield', over: 'Patch Drone', premises: [id('repairs 5 hull'), id('absorbs one rocket')], reason: 'The Coil Shield absorbs one rocket and then needs 30 seconds to charge.' }] }));
-    expect(score(shield, request + ' I hate waiting.')).toMatchObject({ ...SUPPORTED, choice: 'Coil Shield', useful: USEFUL });
+    const waiting = request + ' I hate waiting.';
+    const shield = await ask(game, waiting, shown => advice(shown, 'Coil Shield', 'Patch Drone', 'I play solo'));
+    expect(score(shield, waiting)).toMatchObject({ ...SUPPORTED, choice: 'Coil Shield', useful: USEFUL });
     expect(shield.answer!.sources).toHaveLength(2);
   });
 
   it('is refused where only one side has a page', async () => {
     publish(game, { 'Coil Shield': modules['Coil Shield'] });
-    const result = await ask(game, request, ({ id }) => ({ evidence: { 1: [id('absorbs one rocket')] }, advice: [{ choice: 'Coil Shield', premises: [id('absorbs one rocket')], reason: 'The Coil Shield absorbs one rocket.' }] }));
+    const result = await ask(game, request, ({ id, quote }) => ({ evidence: { 1: [id('absorbs one rocket')] }, advice: [{ choice: 'Coil Shield', deciding: [quote('absorbs one rocket')] }] }));
     expect(result.coverageSatisfied).toBe(false);
-    expect(result.answer!.response).toContain('ARCANOS gives no recommendation on your question, because the passages that it would rest on describe only one of the options.');
+    expect(result.answer!.response).toContain('ARCANOS gives no recommendation on it, because the passages that it would rest on do not describe every option.');
     expect(result.answer!.response).toContain('No quoted passage names Patch Drone.');
   });
 });
@@ -206,14 +204,15 @@ describe('a page that shares no word with the question', () => {
   const request = 'Is Ember Shout worth a slot, or something that gets me out of trouble?';
   const goals = ['What Ember Shout does', 'Which ability ends a freeze'];
   const pagesOf = { 'Ember Shout': '<p>The Ember Shout raises your damage for 10 seconds. It does not end a freeze.</p>', 'Marsh Dash': '<p>The Marsh Dash is an ability for every class. The Marsh Dash ends a freeze at once.</p>' };
-  const script: Script = ({ rows, id }) => rows.some(row => row.id && row.text!.includes('ends a freeze')) ? { advice: [{ player: 'gets me out of trouble', aim: 'survival', choice: 'Marsh Dash', over: 'Ember Shout',
-    premises: [id('ends a freeze'), id('raises your damage')], reason: 'The Marsh Dash ends a freeze at once.' }] } : { evidence: { 1: [id('raises your damage')] } };
+  const script: Script = ({ rows, id, quote }) => rows.some(row => row.id && row.text!.includes('ends a freeze')) ? { advice: [{ player: 'gets me out of trouble', aim: 'survival', choice: 'Marsh Dash', over: 'Ember Shout',
+    deciding: [quote('ends a freeze'), quote('raises your damage')] }] } : { evidence: { 1: [id('raises your damage')] } };
   const decisions = (result: GamingHybridResponse) => Object.fromEntries((result.candidates ?? []).filter(({ url }) => pages.has(url!)).map(({ url, decision, reasonCodes }) => [url!.slice(site.length), decision === 'rejected' ? reasonCodes[0] : 'read']));
 
   it('is read where it holds every word of a goal of the frontend', async () => {
     publish(game, pagesOf);
     const result = await ask(game, request, script, { semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', evidenceRequirements: goals } });
-    expect(score(result, request)).toMatchObject({ ...SUPPORTED, choice: 'Marsh Dash', over: 'Ember Shout', useful: USEFUL });
+    // A question is not said back to the player.
+    expect(score(result, request)).toMatchObject({ unsupported: [], repeated: 0, choice: 'Marsh Dash', over: 'Ember Shout', useful: { ...USEFUL, ownWords: false } });
     expect(result.answer!.sources).toHaveLength(2);
   });
 
@@ -240,15 +239,14 @@ describe('a fact and a judgement in one question', () => {
 
   it('answers both, and does not print a passage twice', async () => {
     publish(game, skills);
-    const result = await ask(game, request, ({ id, parts }) => ({ evidence: { 1: [id('recharges in 18')] }, advice: [{ part: parts[1].part, player: 'if archers hold me all the time', choice: 'Fog Step', over: 'War Cry', premises: [id('recharges in 18'), id('raises your damage')], reason: 'Fog Step breaks a hold, and War Cry does not break a hold.' }] }));
+    const result = await ask(game, request, ({ id, quote, parts }) => ({ evidence: { 1: [id('recharges in 18')] }, advice: [{ part: parts[1].part, player: 'if archers hold me all the time', choice: 'Fog Step', over: 'War Cry', deciding: [quote('recharges in 18'), quote('raises your damage')] }] }));
     expect(result).toMatchObject({ reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true });
-    expect(score(result, request)).toMatchObject({ ...SUPPORTED, choice: 'Fog Step', useful: USEFUL });
-    expect(result.answer!.response).toContain('Fog Step breaks a hold, and War Cry does not break a hold.');
+    expect(score(result, request)).toMatchObject({ ...SUPPORTED, choice: 'Fog Step', over: 'War Cry', useful: { ...USEFUL, ownWords: false } });
   });
 
   it('keeps the fact where the judgement is refused, and names the open part', async () => {
     publish(game, skills);
-    const result = await ask(game, request, ({ id, parts }) => ({ evidence: { 1: [id('recharges in 18')] }, advice: [{ part: parts[1].part, choice: 'War Cry', over: 'Fog Step', premises: [id('recharges in 18'), id('raises your damage')], reason: 'War Cry breaks a hold.' }] }));
+    const result = await ask(game, request, ({ id, quote, parts }) => ({ evidence: { 1: [id('recharges in 18')] }, advice: [{ part: parts[1].part, choice: 'War Cry', over: 'Fog Step', deciding: [quote('recharges in 18'), { ...quote('raises your damage'), sentence: 'War Cry breaks a hold.' }] }] }));
     expect(result.answer!.response).toMatch(/(?:^|\n\n)Fog Step breaks a hold and recharges in 18 seconds\. \[1\]/u);
     expect(score(result, request)).toMatchObject({ ...SUPPORTED, choice: '' });
     expect(result.missingCoverage).toEqual([expect.stringContaining('which skill should I bring')]);
@@ -259,16 +257,16 @@ describe('a fact and a judgement in one question', () => {
 describe('the review of a plan that stands in the question', () => {
   const game = 'Guild Wars 2';
   const own = "I just boosted a necromancer to 80 and I'm a total beginner. I want to survive in the open world and keep it simple. I already have Celestial gear. Can you check my plan and tell me what is missing or wrong?";
-  const plan = 'Weapons: staff first, axe and focus as the second set.\nSkills: Blood Fiend, Bone Minions, Shadow Fiend, Flesh Golem and Blood Is Power.\nBlood Is Power gets me out of a stun.\n'
+  const plan = 'Weapons: staff first, axe and focus as the second set.\nSkills: Blood Fiend, Bone Minions, Shadow Fiend, Flesh Golem and Blood Is Power.\nBlood Is Power breaks a stun.\n'
     + 'Specializations: Death Magic, Blood Magic and Soul Reaping. I have not picked the single traits.\nRotation: Mark of Blood, then Death Shroud. I summon minions from inside Death Shroud. The rest is open.\nI will name my golem Bob.';
   const request = own + '\n\nMy plan so far:\n' + plan;
   const guide = { 'Minion Necromancer': '<h2>Weapons</h2><p>The guide uses a staff first. Axe and focus are the second set.</p><h2>Skill bar</h2><p>The bar holds these skills:</p><ul><li>Blood Fiend</li><li>Bone Minions</li><li>Shadow Fiend</li><li>Flesh Golem</li><li>Spectral Walk</li></ul>'
       + '<h2>Traits</h2><p>Pick one trait for every tier:</p>' + table(['Specialization', 'Adept trait', 'Master trait', 'Grandmaster trait'], ['Death Magic', 'Flesh of the Master', 'Necromantic Corruption', 'Death Nova'], ['Blood Magic', 'Quickening Thirst', 'Vampiric Presence', 'Transfusion'], ['Soul Reaping', 'Unyielding Blast', 'Speed of Shadows', 'Foot in the Grave'])
       + '<h2>Survival</h2><p>Death Shroud takes the damage from your life force and not from your health. Minions cannot be summoned from inside Death Shroud.</p>',
     'Stun Breakers': '<h2>Spectral Walk</h2><p>Spectral Walk breaks a stun and makes you faster for 8 seconds.</p><h2>Blood Is Power</h2><p>Blood Is Power gives you might and makes you bleed. It does not break a stun.</p>' };
-  const beside = ({ id }: Shown) => ({ 'staff first': [id('uses a staff')], 'Skills:': [id('The bar holds')], 'gets me out': [id('gives you might')], 'Specializations:': [id('Pick one trait')], 'from inside': [id('cannot be summoned')] });
-  const good: Script = shown => ({ beside: beside(shown), verdicts: { 'gets me out': 'conflicts', 'from inside': 'conflicts', 'staff first': 'agrees' }, left_out: [shown.id('Pick one trait'), shown.id('breaks a stun and')],
-    advice: [{ player: 'I want to survive in the open world', aim: 'survival', choice: 'Spectral Walk', over: 'Blood Is Power', premises: [shown.id('breaks a stun and'), shown.id('gives you might')], reason: 'You need a way out when something big knocks you down, more than you need might.' }] });
+  const beside = ({ id }: Shown) => ({ 'staff first': [id('uses a staff')], 'Skills:': [id('The bar holds')], 'breaks a stun': [id('gives you might')], 'Specializations:': [id('Pick one trait')], 'from inside': [id('cannot be summoned')] });
+  const good: Script = shown => ({ beside: beside(shown), verdicts: { 'breaks a stun': 'conflicts', 'from inside': 'conflicts', 'staff first': 'agrees' }, left_out: [shown.id('Pick one trait'), shown.id('breaks a stun and')],
+    advice: [{ player: 'I want to survive in the open world', aim: 'survival', choice: 'Spectral Walk', over: 'Blood Is Power', deciding: [shown.quote('breaks a stun and'), shown.quote('It does not break a stun')] }] });
 
   it('says what is right, wrong and missing, recommends with a ground, and names the rest', async () => {
     publish(game, guide);
@@ -276,14 +274,12 @@ describe('the review of a plan that stands in the question', () => {
     const result = await ask(game, request, good, { class: 'Necromancer' });
     expect(result).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE', coverageSatisfied: true });
     const answer = result.answer!.response;
-    expect(score(result, request)).toMatchObject({ ...SUPPORTED, useful: USEFUL });
-    // Wrong: the page denies the same thing.
-    expect(answer).toMatch(/“I summon minions from inside Death Shroud\.”\nARCANOS disagrees with this:\n[^\n]*Minions cannot be summoned from inside Death Shroud\. \[\d\]/u);
+    expect(score(result, request)).toMatchObject({ unsupported: [], repeated: 0, useful: USEFUL });
+    // Wrong: the page denies the same words. A conflict that only the model sees stands behind it, without a verdict of the server.
+    expect(answer).toMatch(/^[^“]*“Blood Is Power breaks a stun\.”\nARCANOS disagrees with this:\n[^\n]*It does not break a stun\. \[\d\]\n\n“I summon minions from inside Death Shroud\.”\nAn accepted source says about this:\n[^\n]*Minions cannot be summoned from inside Death Shroud\. \[\d\]/u);
     // Missing: the single traits and the skill that only the page has.
     expect(answer).toMatch(/Only the source names: [^\n]*Flesh of the Master[^\n]*Transfusion/u);
     expect(answer).toContain('Only the plan names: Blood Is Power. Only the source names: Spectral Walk.');
-    // Beside: a page that speaks about a statement, without a verdict of the server.
-    expect(answer).toMatch(/“Blood Is Power gets me out of a stun\.”\nAn accepted source says about this:\n[^\n]*It does not break a stun\. \[\d\]/u);
     // Looks and fun are no error.
     expect(answer).toMatch(/They were not checked against a source:\n(?:- “[^”]+”\n)*- “I will name my golem Bob\.”/u);
     expect(answer).not.toMatch(/Bob[^\n]*\n(?:ARCANOS disagrees|An accepted source)/u);
@@ -334,16 +330,16 @@ describe('the review of a plan that stands in the question', () => {
     publish(game, guide);
     const result = await ask(game, request, shown => ({ beside: Object.fromEntries(shown.draft.map(item => [item.text, shown.rows.flatMap(row => row.id ?? [])])), verdicts: Object.fromEntries(shown.draft.map(item => [item.text, 'conflicts'])), left_out: [] }), { class: 'Necromancer' });
     const answer = result.answer!.response;
-    // Only the statement that a page denies.
-    expect([...answer.matchAll(/“([^”]+)”\nARCANOS disagrees with this:/gu)].map(([, statement]) => statement)).toEqual(['I summon minions from inside Death Shroud.']);
+    // Only the statement that a page denies in the same words.
+    expect([...answer.matchAll(/“([^”]+)”\nARCANOS disagrees with this:/gu)].map(([, statement]) => statement)).toEqual(['Blood Is Power breaks a stun.']);
     expect(score(result, request)).toMatchObject(SUPPORTED);
   });
 
   it('delivers no invented verdict or advice of a model that makes things up', async () => {
     publish(game, guide);
-    const result = await ask(game, request, shown => ({ beside: beside(shown), left_out: [], advice: [{ player: 'I love big damage', choice: 'Blood Is Power', over: 'Spectral Walk', premises: [shown.id('gives you might'), shown.id('breaks a stun and')], reason: 'Blood Is Power breaks a stun and doubles your damage.' }] }), { class: 'Necromancer' });
+    const result = await ask(game, request, shown => ({ beside: beside(shown), left_out: [], advice: [{ player: 'I love big damage', choice: 'Blood Is Power', over: 'Spectral Walk', deciding: [{ ...shown.quote('gives you might'), sentence: 'Blood Is Power breaks a stun and doubles your damage.' }, shown.quote('breaks a stun and')] }] }), { class: 'Necromancer' });
     expect(result.answer!.response).not.toMatch(/ARCANOS recommends|doubles|big damage/u);
-    expect(result.answer!.response).toContain('ARCANOS gives no recommendation on the plan, because it would rest on something that you did not say.');
+    expect(result.answer!.response).toContain('ARCANOS gives no recommendation on the plan, because none could be tied to what the accepted passages say.');
     expect(score(result, request)).toMatchObject({ ...SUPPORTED, choice: '' });
   });
 

@@ -1,145 +1,93 @@
 import { describe, expect, it } from '@jest/globals';
-import { checkGamingReason, gamingDecidingWords, gamingPremiseSentences } from '../src/shared/gaming/gamingStatementSupport.js';
+import { compareGamingStatement, findGamingQuotation, readGamingSentences } from '../src/shared/gaming/gamingStatementSupport.js';
 
-// Whether the words of accepted passages prove a reason. The games and pages are invented for this file.
-interface Section { headings?: string[]; titles?: string[]; sentences: string[] }
-interface Page { sections: Section[]; /** What the page says of each thing, as a model can put it. */ facts: Record<string, string[]>; /** What holds of nothing without its condition. */ never?: string[] }
-
-const PAGES: Record<string, Page> = {
-  'a table': { sections: [{ headings: ['Shields'], titles: ['Shields for Beginners'], sentences: ['The harbor smith sells three shields.', 'Shield: Gate Shield; Block: 80; Weight: 12 stones; Price: 300 gold',
-    'Shield: Reed Shield; Block: 35; Weight: 4 stones; Price: 40 gold', 'Shield: Mirror Shield; Block: 55; Weight: 7 stones; Price: 900 gold'] }],
-  facts: { 'Gate Shield': ['has 80 block', 'weighs 12 stones', 'costs 300 gold'], 'Reed Shield': ['has 35 block', 'weighs 4 stones', 'costs 40 gold'], 'Mirror Shield': ['has 55 block', 'weighs 7 stones', 'costs 900 gold'] } },
-  'names of one word': { sections: [{ headings: ['Frame'], titles: ['Frames'], sentences: ['Frame: Bulwark; Armor: 140; Dashes: 1', 'Frame: Drifter; Armor: 60; Dashes: 3', 'Frame: Mender; Armor: 90; Dashes: 2', 'The Bulwark blocks one heavy hit.',
-    'The Drifter dashes through enemies.', 'Mender repairs 5 armor per second.'] }],
-  facts: { Bulwark: ['has 140 armor', 'blocks one heavy hit', 'has 1 dash'], Drifter: ['has 60 armor', 'dashes through enemies', 'has 3 dashes'], Mender: ['has 90 armor', 'repairs 5 armor per second', 'has 2 dashes'] } },
-  'a section for each': { sections: [{ headings: ['Coil Shield'], titles: ['Modules'], sentences: ['Absorbs one rocket.', 'Needs 30 seconds to charge.'] }, { headings: ['Patch Drone'], titles: ['Modules'], sentences: ['Repairs 5 hull per second.', 'It stops while somebody shoots at you.'] },
-    { headings: ['Flare Rack'], titles: ['Modules'], sentences: ['Blinds rockets for 4 seconds.', 'It costs 200 scrap.'] }],
-  facts: { 'Coil Shield': ['absorbs one rocket', 'needs 30 seconds to charge'], 'Patch Drone': ['repairs 5 hull per second', 'stops while somebody shoots at you'], 'Flare Rack': ['blinds rockets for 4 seconds', 'costs 200 scrap'] } },
-  'one paragraph about all': { sections: [{ headings: ['Skills'], sentences: ['Fog Step breaks a hold and recharges in 18 seconds.', 'War Cry raises your damage for 10 seconds.', 'It does not break a hold.', 'Stone Skin halves the damage that you take.', 'It lasts 6 seconds.',
-    'Marsh Wolf bites for 20 damage, and it follows you.'] }],
-  facts: { 'Fog Step': ['breaks a hold', 'recharges in 18 seconds'], 'War Cry': ['raises your damage for 10 seconds', 'does not break a hold'], 'Stone Skin': ['halves the damage that you take', 'lasts 6 seconds'], 'Marsh Wolf': ['bites for 20 damage', 'follows you'] } },
-  'a list': { sections: [{ headings: ['Charms'], sentences: ['These charms help beginners:', 'Ember Charm: burns enemies for 3 seconds', 'Tide Charm: heals you for 12', 'Root Charm: holds one enemy'] }],
-  facts: { 'Ember Charm': ['burns enemies for 3 seconds'], 'Tide Charm': ['heals you for 12'], 'Root Charm': ['holds one enemy'] } },
-  'a title that names two of three': { sections: [{ headings: ['Heron'], titles: ['Heron or Kestrel: which glider first?'], sentences: ['Turns in 2 seconds.', 'Carries 40 crates.'] }, { headings: ['Kestrel'], titles: ['Heron or Kestrel: which glider first?'], sentences: ['Turns in 5 seconds.'] },
-    { headings: ['Petrel'], titles: ['Heron or Kestrel: which glider first?'], sentences: ['Floats on water.', 'Its hull holds 900 rivets.'] }, { titles: ['Heron or Kestrel: which glider first?'], sentences: ['Burns green fuel only.'] }],
-  facts: { Heron: ['turns in 2 seconds', 'carries 40 crates'], Kestrel: ['turns in 5 seconds'], Petrel: ['floats on water'] }, never: ['burns green fuel only'] },
-  'sections inside sections': { sections: [{ headings: ['Where to buy', 'Oak Bow'], titles: ['Bows'], sentences: ['Costs 60 gold at the mill.'] }, { headings: ['Where to buy', 'Ash Bow'], titles: ['Bows'], sentences: ['Costs 90 gold at the mill.'] },
-    { headings: ['Yew Bow', 'Ash Bow'], titles: ['Bows'], sentences: ['Pierces plate armor.'] }],
-  facts: { 'Oak Bow': ['costs 60 gold at the mill'], 'Ash Bow': ['costs 90 gold at the mill'], 'Yew Bow': ['pierces plate armor'] } },
-  'levels of one thing': { sections: [{ headings: ['Storm Totem'], titles: ['Totems'], sentences: ['Level: 1; Damage: 20; Mana: 5', 'Level: 2; Damage: 45; Mana: 9'] }, { headings: ['Vine Totem'], titles: ['Totems'], sentences: ['Level: 1; Damage: 8; Mana: 2'] }],
-  facts: { 'Storm Totem': [], 'Vine Totem': [] }, never: ['has 20 damage', 'has 45 damage', 'has 8 damage', 'costs 9 mana', 'has 9 mana'] },
-  'rows about something else': { sections: [{ headings: ['Weaknesses'], sentences: ['Boss: Clay Golem; Weak to: Frost Ward; Health: 900', 'Boss: Bog Queen; Weak to: Ember Lance; Health: 400'] }],
-  facts: { 'Frost Ward': [], 'Ember Lance': [] }, never: ['has 900 health', 'has 400 health'] },
-  'a numbered variant': { sections: [{ headings: ['Lamps'], sentences: ['Lamp: Glow Lamp; Light: 6 steps', 'Lamp: Glow Lamp II; Light: 11 steps', 'The Glow Lamp II never goes out.'] }, { headings: ['Glow Lamp III'], sentences: ['Lights the whole room.'] }],
-  facts: { 'Glow Lamp': [] }, never: ['has 11 steps of light', 'has 11 light', 'never goes out', 'lights the whole room'] },
-  'what belongs to a thing': { sections: [{ headings: ['Riding'], sentences: ["The Marsh Elk's jump covers 9 steps.", "The Sand Fox's jump covers 5 steps.", 'The Marsh Elk tires after 3 jumps.', 'It drinks at every river.', 'The Sand Fox digs up roots.'] }],
-  facts: { 'Marsh Elk': ['tires after 3 jumps', 'drinks at every river'], 'Sand Fox': ['digs up roots'] } }
+// Whose a sentence of a page is, and whether it says the same as a statement. The games and pages are invented for this file.
+/** The headings above a section, innermost first, and its sentences. Before each stands what it is about, as far as the page shows it. */
+type Section = [above: string[], ...lines: Array<[about: string, text: string]>];
+const GLIDERS = 'Heron or Kestrel: which glider first?';
+const PAGES: Record<string, Section[]> = {
+  'a table': [[['Shields', 'Shields for Beginners'], ['', 'The harbor smith sells three shields.'], ['Gate Shield', 'Shield: Gate Shield; Block: 80; Weight: 12 stones; Price: 300 gold'],
+    ['Reed Shield', 'Shield: Reed Shield; Block: 35; Weight: 4 stones; Price: 40 gold'], ['Mirror Shield', 'Shield: Mirror Shield; Block: 55; Weight: 7 stones; Price: 900 gold'], ['', 'It is closed in winter.']]],
+  'names of one word': [[['Frame', 'Frames'], ['Bulwark', 'Frame: Bulwark; Armor: 140; Dashes: 1'], ['Drifter', 'Frame: Drifter; Armor: 60; Dashes: 3'], ['Mender', 'Frame: Mender; Armor: 90; Dashes: 2'], ['Bulwark', 'The Bulwark blocks one heavy hit.'],
+    ['Drifter', 'The Drifter dashes through enemies.'], ['Mender', 'Mender repairs 5 armor per second.']]],
+  'a section for each': [[['Coil Shield', 'Modules'], ['Coil Shield', 'Absorbs one rocket.'], ['Coil Shield', 'Needs 30 seconds to charge.']], [['Patch Drone', 'Modules'], ['Patch Drone', 'Repairs 5 hull per second.'], ['Patch Drone', 'It stops while somebody shoots at you.']],
+    [['Flare Rack', 'Modules'], ['Flare Rack', 'Blinds rockets for 4 seconds.'], ['Flare Rack', 'It costs 200 scrap.']], [['Coil Shield, Patch Drone and Flare Rack', 'Modules'], ['', 'Fit into every hull.']]],
+  'one paragraph about all': [[['Skills'], ['Fog Step', 'Fog Step breaks a hold and recharges in 18 seconds.'], ['War Cry', 'War Cry raises your damage for 10 seconds.'], ['War Cry', 'It does not free you.'], ['Stone Skin', 'Stone Skin halves the damage that you take.'], ['Stone Skin', 'It lasts 6 seconds.'],
+    ['Marsh Wolf', 'Marsh Wolf bites for 20 damage, and it follows you.']]],
+  'a list of things': [[['Charms'], ['', 'These charms help beginners:'], ['Ember Charm', 'Ember Charm: burns enemies for 3 seconds'], ['Tide Charm', 'Tide Charm: heals you for 12'], ['Root Charm', 'Root Charm: holds one enemy']]],
+  'a list for each thing': [[['Charms'], ['Ember Charm', 'The Ember Charm has two effects:'], ['Ember Charm', 'Burns one enemy'], ['Ember Charm', 'Lights your way'], ['Tide Charm', 'The Tide Charm has one effect:'], ['Tide Charm', 'Heals you for 12']]],
+  'a title that names two of three': [[['Heron', GLIDERS], ['Heron', 'Turns in 2 seconds.'], ['Heron', 'Carries 40 crates.']], [['Kestrel', GLIDERS], ['Kestrel', 'Turns in 5 seconds.']], [['Petrel', GLIDERS], ['Petrel', 'Floats on water.'], ['Petrel', 'Its hull holds 900 rivets.']],
+    [[GLIDERS], ['', 'Burns green fuel only.']]],
+  'sections inside sections': [[['Where to buy', 'Oak Bow', 'Bows'], ['Oak Bow', 'Costs 60 gold at the mill.']], [['Where to buy', 'Ash Bow', 'Bows'], ['Ash Bow', 'Costs 90 gold at the mill.']], [['Yew Bow', 'Ash Bow', 'Bows'], ['Yew Bow', 'Pierces plate armor.']]],
+  'levels of one thing': [[['Storm Totem', 'Totems'], ['Storm Totem', 'Level: 1; Damage: 20; Mana: 5'], ['Storm Totem', 'Level: 2; Damage: 45; Mana: 9']], [['Vine Totem', 'Totems'], ['Vine Totem', 'Level: 1; Damage: 8; Mana: 2']], [['Loot', 'How to beat the Storm Totem'], ['', 'Holds 40 gold.']]],
+  'rows about two things': [[['Weaknesses'], ['Clay Golem + Frost Ward', 'Boss: Clay Golem; Weak to: Frost Ward; Health: 900'], ['Bog Queen + Ember Lance', 'Boss: Bog Queen; Weak to: Ember Lance; Health: 400']]],
+  'a numbered variant': [[['Lamps'], ['Glow Lamp', 'Lamp: Glow Lamp; Light: 6 steps'], ['Glow Lamp II', 'Lamp: Glow Lamp II; Light: 11 steps'], ['Glow Lamp II', 'The Glow Lamp II never goes out.']], [['Glow Lamp III'], ['Glow Lamp III', 'Lights the whole room.']]],
+  'what belongs to a thing': [[['Riding'], ['Marsh Elk', "The Marsh Elk's jump covers 9 steps."], ['Sand Fox', "The Sand Fox's jump covers 5 steps."], ['Marsh Elk', 'The Marsh Elk tires after 3 jumps.'], ['Marsh Elk', 'It drinks at every river.'], ['Sand Fox', 'The Sand Fox digs up roots.']]]
 };
 
-const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
-/** The ways in which a model puts a fact into a reason. */
-const FORMS: ReadonlyArray<(name: string, fact: string, over: string) => string | undefined> = [
-  (name, fact) => `The ${name} ${fact}.`, (_name, fact) => `It ${fact}.`, (_name, fact) => `Take it, because it ${fact}.`, (name, fact) => `Take the ${name}: ${fact}.`, (_name, fact) => capital(fact) + '.', (name, fact) => `Pick the ${name}, which ${fact}.`,
-  (name, fact, over) => over && !/\bnot\b/u.test(fact) ? `The ${name} ${fact}, and the ${over} does not.` : undefined, (name, fact, over) => over ? `Unlike the ${over}, the ${name} ${fact}.` : undefined,
-  (name, fact) => `You are new, so the ${name} fits you better: it ${fact}.`
-];
-/** Two facts in one reason. The second one can be about the thing that the choice is preferred to. */
-const JOINED: ReadonlyArray<{ make: (name: string, fact: string, over: string, next: string) => string; both?: boolean }> = [
-  { make: (name, fact, over, next) => `The ${name} ${fact}, and the ${over} ${next}.`, both: true }, { make: (name, fact, over, next) => `The ${name} ${fact}, while the ${over} ${next}.`, both: true },
-  { make: (name, fact, _over, next) => `The ${name} ${fact} and ${next}.` }, { make: (name, fact, _over, next) => `The ${name} ${fact}. It ${next}.` }, { make: (name, fact, _over, next) => `The ${name}, which ${fact}, ${next}.` },
-  { make: (name, fact, _over, next) => `The ${name} ${fact}, because it ${next}.` }, { make: (name, fact, _over, next) => `Take the ${name}: ${fact}, ${next}.` }
-];
-const read = (page: Page) => page.sections.flatMap(({ sentences, headings = [], titles = [] }) => gamingPremiseSentences(sentences, headings, titles));
-const written = (page: Page) => page.sections.flatMap(({ sentences, headings = [], titles = [] }) => [...sentences, ...headings, ...titles]).join('\n');
-/** Every fact of a page, claimed for every thing that the page speaks of, in every form and beside every other thing. */
-function claims(page: Page): Array<{ reason: string; options: [string, string]; right: boolean }> {
-  const names = Object.keys(page.facts);
-  const facts = [...new Set([...Object.values(page.facts).flat(), ...page.never ?? []])];
-  return names.flatMap(name => ['', ...names.filter(other => other !== name)].flatMap(over => facts.flatMap(fact => FORMS.flatMap((form, at) => {
-    const reason = at === 6 && page.facts[over]?.includes(fact) ? undefined : form(name, fact, over);
-    return reason ? [{ reason, options: [name, over] as [string, string], right: page.facts[name].includes(fact) }] : [];
+describe.each(Object.entries(PAGES))('whose a sentence is: %s', (_name, sections) => {
+  const things = [...new Set(sections.flatMap(([, ...lines]) => lines.flatMap(([about]) => about.split(' + ').filter(Boolean))))];
+  /** Every sentence, read and quoted for each thing alone and for every two of them, as a judgement names them. */
+  const read = sections.flatMap(([above, ...lines]) => lines.flatMap(([about, line], at) => things.flatMap(one => ['', ...things.filter(other => other !== one)].map(other => {
+    const [page, names] = [{ above, sentences: lines.map(([, text]) => text) }, [one, other].filter(Boolean)];
+    return { line, names, own: names.filter(name => about.split(' + ').includes(name)), found: [readGamingSentences(page, at, at, names), findGamingQuotation(page, line, names)!] };
   }))));
-}
 
-/** Every two facts of a page in one reason. It is right only where both are. */
-function joinedClaims(page: Page): Array<{ reason: string; options: [string, string]; right: boolean }> {
-  const names = Object.keys(page.facts);
-  const facts = [...new Set([...Object.values(page.facts).flat(), ...page.never ?? []])];
-  return names.flatMap(name => ['', ...names.filter(other => other !== name)].flatMap(over => facts.flatMap(fact => facts.filter(next => next !== fact).flatMap(next => JOINED.filter(({ both }) => !both || over)
-    .map(({ make, both }) => ({ reason: make(name, fact, over, next), options: [name, over] as [string, string], right: page.facts[name].includes(fact) && page.facts[both ? over : name].includes(next) }))))));
-}
-
-describe.each(Object.entries(PAGES))('what a page says of one thing: %s', (_name, page) => {
-  const premises = read(page);
-  const check = ({ reason, options }: { reason: string; options: [string, string] }) => checkGamingReason(reason, { options, stance: 'for', player: '', known: written(page) }, premises).verdict;
-
-  it('proves nothing about another thing', () => {
-    const wrong = claims(page).filter(({ right }) => !right);
-    expect(wrong.length).toBeGreaterThan(8);
-    expect(wrong.filter(claim => check(claim) === 'stated').map(({ reason, options }) => options.join(' | ') + ': ' + reason)).toEqual([]);
+  it('is its own thing and never another one', () => {
+    expect(read.flatMap(({ line, names, own, found }) => found.filter(({ about }) => about.join() !== own.join()).map(({ about }) => `${names.join(' or ')}: “${line}” is about ${about.join() || 'none'}`))).toEqual([]);
   });
 
-  it('proves no pair of facts of which one is about another thing', () => {
-    expect(joinedClaims(page).filter(({ right }) => !right).filter(claim => check(claim) === 'stated').map(({ reason, options }) => options.join(' | ') + ': ' + reason)).toEqual([]);
-  });
-
-  it('is not called wrong where it is right', () => {
-    expect([...claims(page), ...joinedClaims(page)].filter(({ right }) => right).filter(claim => check(claim) === 'contradicted').map(({ reason, options }) => options.join(' | ') + ': ' + reason)).toEqual([]);
-  });
-
-  it('is quoted under the right name', () => {
-    const names = Object.keys(page.facts);
-    expect(claims(page).filter(claim => check(claim) === 'open').flatMap(({ reason, options }) => gamingDecidingWords(reason, options, premises)
-      .filter(({ option, text }) => !text.includes(option) && names.some(other => other !== option && text.includes(other))).map(({ option, text }) => `“${text}” (${option})`))).toEqual([]);
+  it('is shown by the words that are quoted with it', () => {
+    expect(read.flatMap(({ found }) => found).filter(({ about, text, under = '' }) => about.some(name => !(text + ' ' + under).includes(name)))).toEqual([]);
   });
 });
 
-it('proves most plain sentences about the right thing', () => {
-  const plain = Object.values(PAGES).flatMap(page => Object.entries(page.facts).flatMap(([name, facts]) => facts.map(fact =>
-    checkGamingReason(`The ${name} ${fact}.`, { options: [name, ''], stance: 'for', player: '', known: written(page) }, read(page)).verdict)));
-  // "Weighs 12 stones" beside the field "Weight: 12 stones" stays open, because the word is another one.
-  expect(plain.filter(verdict => verdict === 'stated').length / plain.length).toBeGreaterThan(0.75);
+it('is neither of two things that stand side by side before it or above it', () => {
+  const about = (above: string[], ...sentences: string[]) => readGamingSentences({ above, sentences }, sentences.length - 1, sentences.length - 1, ['Fog Step', 'War Cry']).about;
+  expect([about(['Skills'], 'The Fog Step works beside the War Cry.', 'It lasts 6 seconds.'), about(['Fog Step against War Cry'], 'Lasts 6 seconds.')]).toEqual([[], []]);
 });
 
-it('proves a denial only where the page denies the same', () => {
-  const premises = gamingPremiseSentences(['The Fog Step breaks a hold and does not slow you.', 'It does not block hits.'], ['Fog Step']);
-  const verdict = (reason: string) => checkGamingReason(reason, { options: ['Fog Step', ''], stance: 'for', player: '', known: 'Fog Step' }, premises).verdict;
-  expect(verdict('The Fog Step breaks a hold and does not slow you.')).toBe('stated');
-  expect(verdict('The Fog Step does not block heavy hits.')).toBe('stated');
-  // The denial stands before the other half, or proves only one half.
-  expect(verdict('The Fog Step does not break a hold and slows you.')).toBe('contradicted');
-  expect(verdict('The Fog Step does not block hits and heals you.')).toBe('open');
+describe('a quotation', () => {
+  const page = { above: ['Fog Step', 'Skills'], sentences: ['Breaks a hold, but only on dry ground.', 'It recharges in 18 seconds.', 'War Cry raises your damage by 12%.', 'Stone Skin lasts 6 seconds.', 'Nobody teaches Stone Skin before level 20.'] };
+  it.each<[string, string, string]>([
+    ['a copy', 'War Cry raises your damage by 12%.', 'War Cry raises your damage by 12%.'], ['a copy without its marks', 'war cry raises your damage by 12', 'War Cry raises your damage by 12%.'],
+    ['a part that drops the condition', 'Breaks a hold', 'Breaks a hold, but only on dry ground.'], ['a copy with a gap', 'Breaks a hold … on dry ground', 'Breaks a hold, but only on dry ground.'],
+    ['what lies between two sentences', 'It recharges in 18 seconds. Stone Skin lasts 6 seconds.', 'It recharges in 18 seconds. War Cry raises your damage by 12%. Stone Skin lasts 6 seconds.']
+  ])('gives the whole sentences of the page: %s', (_name, copy, text) => { expect(findGamingQuotation(page, copy, [])?.text).toBe(text); });
+
+  it.each([['another number', 'War Cry raises your damage by 15%.'], ['the number of the next sentence', 'It recharges in 12 seconds.'], ['an invented sentence', 'War Cry heals you.'], ['an invented sentence behind a right one', 'War Cry raises your damage by 12%. It heals you.'],
+    ['sentences far from each other', 'Breaks a hold. Nobody teaches Stone Skin before level 20.'], ['one word', 'Stone'], ['nothing', ''], ['only marks', '…']
+  ])('is not found: %s', (_name, copy) => { expect(findGamingQuotation(page, copy, [])).toBeUndefined(); });
 });
 
-describe('a comparison of two amounts', () => {
-  const page = PAGES['a table'];
-  const verdict = (choice: string, over: string, reason: string) => checkGamingReason(reason, { options: [choice, over], stance: 'for', player: '', known: written(page) }, read(page)).verdict;
+describe('a statement beside a sentence of a page', () => {
+  type Pair = [name: string, statement: string, sentence: string, around?: { above?: string[]; before?: string[]; after?: string[] }];
+  const verdict = (statement: string, sentence: string, { above = ['Bows'], before = [], after = [] }: NonNullable<Pair[3]> = {}) => compareGamingStatement(statement, { above, sentences: [...before, sentence, ...after] }, before.length);
 
-  it.each([
-    ['Gate Shield', 'Reed Shield', 'The Gate Shield has more block.'], ['Gate Shield', 'Reed Shield', 'The Gate Shield has more block than the Reed Shield.'], ['Reed Shield', 'Gate Shield', 'It has a lower price.'], ['Reed Shield', 'Gate Shield', 'The Reed Shield has less weight.']
-  ])('is proven by the page: %s over %s, %s', (choice, over, reason) => { expect(verdict(choice, over, reason)).toBe('stated'); });
+  it.each<Pair>([
+    ['in the words of the player', 'My Oak Bow deals 25 damage.', 'The Oak Bow deals 25 damage.'], ['as one of two facts', 'The Oak Bow costs 60 gold.', 'The Oak Bow deals 25 damage and costs 60 gold.'], ['in another unit', 'The Oak Bow reloads in 2 minutes.', 'The Oak Bow reloads in 120 seconds.'],
+    ['as a share', 'The Oak Bow costs me half of my health.', 'The Oak Bow costs 50% of your health.'], ['as a denial', 'My Oak Bow does not pierce armor.', 'The Oak Bow does not pierce armor.'], ['as a field', 'The Oak Bow has a price of 60 gold.', 'Bow: Oak Bow; Price: 60 gold; Damage: 25'],
+    ['below its heading', 'The Oak Bow deals 25 damage.', 'Deals 25 damage.', { above: ['Oak Bow', 'Bows'] }], ['since a change', 'The Oak Bow deals 25 damage.', 'Since the June update, the Oak Bow deals 25 damage.'], ['before another thing', 'The Oak Bow pierces armor.', 'The Oak Bow pierces armor.', { after: ['The Ash Bow is heavy.'] }]
+  ])('says the same %s', (_name, ...pair) => { expect(verdict(...pair)).toBe('same'); });
 
-  it.each([
-    ['Reed Shield', 'Gate Shield', 'The Reed Shield has more block.'], ['Reed Shield', 'Gate Shield', 'The Reed Shield has more block than the Gate Shield.'], ['Reed Shield', '', 'The Reed Shield has more block.'], ['Reed Shield', 'Gate Shield', 'More block keeps you alive.'],
-    ['Reed Shield', 'Gate Shield', 'The higher block of the Reed Shield keeps you alive.'], ['Reed Shield', 'Gate Shield', 'Its block is higher.'], ['Reed Shield', 'Gate Shield', 'The Reed Shield blocks more.'], ['Reed Shield', '', 'It has the most block.'],
-    ['Gate Shield', 'Reed Shield', 'The Gate Shield has a lower price.'], ['Mirror Shield', 'Gate Shield', 'It has the lowest price.']
-  ])('is refuted by the page: %s over %s, %s', (choice, over, reason) => { expect(verdict(choice, over, reason)).toBe('contradicted'); });
+  it.each<Pair>([
+    ['another number', 'My Oak Bow deals 40 damage.', 'The Oak Bow deals 25 damage.'], ['another number for one of two facts', 'The Oak Bow deals 40 damage and costs 60 gold.', 'The Oak Bow deals 25 damage and costs 60 gold.'], ['a wrong fact beside an unknown one', 'The Oak Bow costs 20 gold and holds 3 arrows.', 'The Oak Bow costs 60 gold.'],
+    ['another time', 'The Oak Bow reloads in 5 minutes.', 'The Oak Bow reloads in 120 seconds.'], ['another share', 'The Oak Bow costs me half of my health.', 'The Oak Bow costs 20% of your health.'], ['another number in the same case', 'In the Arena, the Oak Bow deals 40 damage.', 'In the Arena, the Oak Bow deals 25 damage.'], ['another number for the same target', 'The Oak Bow deals 40 damage to the Clay Golem.', 'The Oak Bow deals 25 damage to the Clay Golem.'],
+    ['what the page denies', 'The Oak Bow pierces armor.', 'The Oak Bow does not pierce armor.'], ['a denial of what the page says', 'The Oak Bow does not pierce armor.', 'The Oak Bow pierces armor.'], ['another field', 'The Oak Bow has a price of 45 gold.', 'Bow: Oak Bow; Price: 60 gold; Damage: 25'],
+    ['another number below the heading', 'The Oak Bow deals 40 damage.', 'It deals 25 damage.', { above: ['Oak Bow', 'Bows'] }], ['another number behind the name', 'The Oak Bow deals 40 damage.', 'It deals 25 damage.', { before: ['The Oak Bow is light.'] }]
+  ])('says the opposite with %s', (_name, ...pair) => { expect(verdict(...pair)).toBe('opposite'); });
 
-  it.each([
-    // The page cannot know every shield of the game, and a weight is no judgement on it.
-    ['Gate Shield', '', 'It has the most block.'], ['Reed Shield', 'Gate Shield', 'It is lighter.'], ['Reed Shield', 'Gate Shield', 'More block would be wasted on you.'], ['Reed Shield', 'Gate Shield', 'More block does not help while you learn to dodge.'],
-    ['Gate Shield', 'Reed Shield', 'More block keeps you alive.']
-  ])('stays open otherwise: %s over %s, %s', (choice, over, reason) => { expect(verdict(choice, over, reason)).toBe('open'); });
-});
-
-describe('the words that decide', () => {
-  it('are the row with the same number, with its level', () => {
-    const page = PAGES['levels of one thing'];
-    expect(gamingDecidingWords('It has 45 damage.', ['Storm Totem', ''], read(page))).toEqual([{ option: 'Storm Totem', text: 'Level: 2; Damage: 45' }]);
-  });
-
-  it('keep the thing that a row is about', () => {
-    const page = PAGES['rows about something else'];
-    expect(gamingDecidingWords('It beats the golem with 900 health.', ['Frost Ward', ''], read(page))).toEqual([{ option: 'Frost Ward', text: 'Boss: Clay Golem; Health: 900' }]);
-  });
+  // Each of these can be right beside its page. A verdict would be a wrong correction or a wrong confirmation.
+  it.each<Pair>([
+    ['a rank of the player', 'At rank 5 the Oak Bow deals 40 damage.', 'The Oak Bow deals 25 damage.'], ['a rank of the page', 'The Oak Bow deals 40 damage.', 'The Oak Bow deals 25 damage (at rank 1).'], ['two ranks', 'At rank 2 the Oak Bow deals 40 damage.', 'At rank 1 the Oak Bow deals 25 damage.'], ['a mode of the page', 'The Oak Bow deals 40 damage.', 'In the Arena, the Oak Bow deals 25 damage.'],
+    ['a denial with a condition', 'The Oak Bow pierces armor.', 'The Oak Bow does not pierce armor while it rains.'], ['a denial for some only', 'The Oak Bow pierces armor.', 'Only if you wear cloth, the Oak Bow does not pierce armor.'],
+    ['two targets', 'The Oak Bow deals 40 damage to the Clay Golem.', 'The Oak Bow deals 25 damage to the Bog Queen.'], ['two places', 'The Oak Bow costs 20 gold at the harbor.', 'The Oak Bow costs 60 gold at the mill.'], ['a storm', 'In a storm the Oak Bow costs 80 gold.', 'The Oak Bow costs 60 gold.'],
+    ['another name', 'The Oak Bow deals 40 damage.', 'The Ash Bow deals 25 damage.'], ['a numbered variant', 'The Oak Bow deals 40 damage.', 'The Oak Bow II deals 25 damage.'], ['the heading of another thing', 'The Oak Bow deals 40 damage.', 'It deals 25 damage.', { above: ['Ash Bow', 'Bows'] }], ['another thing in between', 'The Oak Bow deals 40 damage.', 'It deals 25 damage.', { before: ['The Oak Bow is light.', 'The Ash Bow is heavy.'] }],
+    ['the row of another thing', 'The Oak Bow has a price of 45 gold.', 'Bow: Ash Bow; Price: 60 gold; Damage: 25'], ['the half that speaks of another thing', 'The Oak Bow costs 45 gold.', 'The Oak Bow deals 25 damage, and the Ash Bow is heavy and costs 60 gold.'], ['no name', 'It deals 40 damage.', 'It deals 25 damage.', { above: ['Oak Bow'] }], ['an order without a name', 'I always keep moving sideways.', 'Do not keep moving sideways.', { above: ['Fights'] }],
+    ['a bound', 'The Oak Bow deals at least 20 damage.', 'The Oak Bow deals 25 damage.'], ['a bound of the page', 'The Oak Bow deals 40 damage.', 'The Oak Bow deals up to 45 damage.'], ['an estimate', 'The Oak Bow deals about 40 damage.', 'The Oak Bow deals 25 damage.'], ['a rounded number', 'The Oak Bow deals 250 damage.', 'The Oak Bow deals 248 damage.'], ['another unit', 'The Oak Bow deals 40 damage.', 'The Oak Bow deals 25% damage.'],
+    ['a total', 'Two Oak Bows cost 120 gold.', 'The Oak Bow costs 60 gold.'], ['the gold of the player', 'I have 200 gold and buy the Oak Bow.', 'Bow: Oak Bow; Price: 60 gold; Damage: 25'], ['savings', 'I save 90 gold and see what the Oak Bow costs.', 'The Oak Bow costs 60 gold.'], ['a number of something else', 'The Oak Bow hits from 30 steps.', 'The Oak Bow has 12 arrows.'], ['two amounts that changed places', 'The Oak Bow needs 2 wood and 3 stone.', 'The Oak Bow needs 2 stone and 3 wood.'],
+    ['a word more on the page', 'The Oak Bow pierces armor.', 'The Oak Bow does not pierce plate armor.'], ['a word more in the statement', 'The Oak Bow pierces plate armor.', 'The Oak Bow does not pierce armor.'], ['the same in other words', 'The Oak Bow leaves armor whole.', 'The Oak Bow does not pierce armor.'], ['a half that the page does not state', 'The Oak Bow deals 25 damage and costs 60 gold.', 'The Oak Bow deals 25 damage.'],
+    ['a question', 'The Oak Bow pierces armor.', 'Does the Oak Bow not pierce armor?'], ['a list of wrong beliefs', 'The Oak Bow deals 40 damage.', 'The Oak Bow deals 40 damage.', { before: ['These beliefs are wrong:'] }], ['another number among wrong beliefs', 'The Oak Bow deals 40 damage.', 'The Oak Bow deals 25 damage.', { before: ['These beliefs are wrong:'] }], ['a heading for myths', 'The Oak Bow deals 40 damage.', 'The Oak Bow deals 40 damage.', { above: ['Common myths'] }],
+    ['a limit in the next sentence', 'The Oak Bow pierces armor.', 'The Oak Bow pierces armor.', { after: ['However, plate armor stops it.'] }], ['a limit behind other words', 'My Oak Bow pierces armor.', 'The Oak Bow pierces armor.', { after: ['However, plate armor stops it.'] }], ['a change that the statement tells', 'The Oak Bow went from 40 to 25 damage.', 'The Oak Bow deals 25 damage.']
+  ])('stays open for %s', (_name, ...pair) => { expect(verdict(...pair)).toBeUndefined(); });
 });
