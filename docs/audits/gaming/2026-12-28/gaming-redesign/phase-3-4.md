@@ -29,15 +29,15 @@ A round sends at most two requests, a workflow at most four. The same question a
 
 ### What leaves ARCANOS
 
-A query holds the game and those words of the topic that the player uses too. A word that the message ties to the player or to a person is not sent, and a frontend that names one such word is not believed in the others. Then ARCANOS sends nothing and the host can still search. [The rule and its price](../../../../GAMING_DISCOVERY_RECOVERY.md#search-providers) are described with the providers.
+A word of the question leaves only if the frontend names it in its topic or goals and something public shows it: the game registry, a short list of general words, or a page about the game that writes it as a name. If a word of the topic has no such proof, ARCANOS sends nothing and the host can still search. [The rule and its price](../../../../GAMING_DISCOVERY_RECOVERY.md#what-leaves-arcanos) are described with the providers.
 
-The first filter removed known private patterns from the question and sent the rest. The agent that measured it wrote 156 everyday messages. The same evaluation, repeated unchanged with the request that Brave receives:
+The first filter removed known private patterns from the question and sent the rest. The second read the form of the sentence, which cannot tell a boss from a friend. The agent that measured the first one wrote 156 everyday messages. The same evaluation, repeated unchanged with the request that Brave receives:
 
 | Messages | `main` | First filter, no topic / topic | Now, no topic / topic |
 | --- | ---: | ---: | ---: |
 | 64 with something private outside the question: sent | 63 | 3 / 2 | 0 / 0 |
 | 20 with something private inside the question: sent | 19 | 17 / 17 | 0 / 0 |
-| 72 ordinary questions: a word of the subject is lost | 1 | 26 / 5 | 72 / 44 |
+| 72 ordinary questions: a word of the subject is lost | 1 | 26 / 5 | 72 / 69 |
 
 A wider set of 720 messages goes through the workflow to Brave and to Tavily, with both rounds, the open part and the cache. Messages of which something private is sent:
 
@@ -45,16 +45,18 @@ A wider set of 720 messages goes through the workflow to Brave and to Tavily, wi
 | --- | ---: | ---: |
 | No topic | 161 of 720 | 0 |
 | The subject of the game | 143 of 720 | 0 |
-| A topic that repeats something private | 155 of 158 | 5 |
-| A topic that begins with the private words | 415 of 417 | 36 |
+| A topic that repeats something private | 155 of 158 | 0 |
+| A topic that begins with the private words | 415 of 417 | 0 |
 
-- The last two rows break the instructions for the frontend. What is left there looks like a word of the game: "Joris kick" has the form of "Malenia strategy".
-- 40 of the messages were written before the rule and first tried when it was finished. Five of their repeated topics passed, which led to the present rule. Of 26 more, one passed.
+- The title of these messages is invented, which alone stops most searches. With a title of the registry, and with a page that shows every orderly topic and holds the private words as author, commenter and in small letters, the four rows are 0 too. With that page 357 of 471 private messages are searched.
+- An independent review wrote 285 private messages. With five kinds of frontend, without and with such a page, nothing private is sent.
+- 65 more were written when the rule was finished. With a frontend that copies, the first run sent something private for 3 of them: a guild and a password that consist of words of the list, and a sister who has the name of a character on the page. The rule allows this, because the words are public.
 - Without a topic nothing is searched. The direct Gaming route never names one.
+- The price is the first round. It knows no page, so it searches for 1 of 137 ordinary questions of the review and for none of the 96 questions of `gaming-v7`. With pages of the case it can search for 48 of the 96.
 
 ### What it delivers
 
-The 96 questions of `gaming-v7`, with a fixture that ranks the pages of all cases:
+The 96 questions of `gaming-v7`, with a fixture that ranks the pages of all cases. The two rows with an own search were measured with the second filter. With the present rule no search starts there, so the second row would be empty and the third would equal the first:
 
 | Frontend | Supported questions complete, partial, undelivered, of 61 |
 | --- | ---: |
