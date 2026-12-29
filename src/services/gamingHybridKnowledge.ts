@@ -44,8 +44,9 @@ import type { runGameplayPipeline, GamingPipelineInput } from './gamingPipeline.
 import { filterGamingDocumentInstructionLine } from './gamingDocumentExtraction.js';
 import { createGamingPatchSelection } from './gamingPatchSelection.js';
 import { createGamingGameplaySelection, requiresGamingBoundExecution, requiresGamingGameplaySelection } from './gamingGameplaySelection.js';
+import { gamingQuestionParts } from '@shared/gaming/gamingReadingQuestion.js';
 import { citedGamingReadingSources, gamingFactNeedsItsPage, gamingUnconfirmedPagesNotice } from './gamingReadingSelection.js';
-import { readGamingProposal } from './gamingProposalReview.js';
+import { asksOnlyForGamingReview, readGamingProposal, splitGamingPlanRequest, type GamingProposal } from './gamingProposalReview.js';
 import { extractExplicitGamingVersions } from './gamingVersion.js';
 import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview, GAMING_MODEL_KNOWLEDGE_NOTICE, markGamingModelKnowledge,
   gamingAnswerQualifications, gamingQuestionRequestsCitations, gamingUnquotedText, hasGamingAnswerClaimCoverage, isGamingBroadOverview,
@@ -98,6 +99,8 @@ type Workflow = {
   generated?: boolean;
   /** Pages that the final stage has read without finding any part of the question. */
   unanswered?: { pages: string; parts: string[] };
+  /** A plan that is set beside the accepted passages. It is no part of the question. */
+  proposal?: GamingProposal;
   candidateDecisions?: NonNullable<GamingHybridResponse['candidates']>;
   currentnessOperationKey?: string;
   currentnessSubmission?: CandidateSubmission;
@@ -221,6 +224,8 @@ export interface GamingHybridDependencies {
   now: () => number;
   /** Isolated experiment, never set by a public route: a draft of another assistant, to be set beside accepted passages. */
   reviewTarget?: string;
+  /** For the same comparison: intake and reasoning read a plan before they judge. By default they judge first and do not see it. */
+  planFirst?: boolean;
 }
 
 export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDependencies> = {}) {
@@ -229,6 +234,18 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     generate: async (input, evidence) => (await import('./gamingPipeline.js')).runGameplayPipeline(input, evidence),
     discover: discoverGamingSources, now: Date.now, ...overrides };
   const proposal = deps.reviewTarget === undefined ? undefined : readGamingProposal(deps.reviewTarget);
+  /**
+   * A request for a review with the plan that stands in it. The plan is taken out of the question, so that its statements ask for no
+   * evidence, describe no progress and reach no search. The request itself stays what it is for identity and idempotency. Where a limit
+   * on spoilers or another part of the question needs the strict rules, the text stays one question as before.
+   */
+  function reviewRequest(data: GamingHybridQuery): { question: string; plan: GamingProposal } | undefined {
+    const divided = data.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION ? splitGamingPlanRequest(data.question) : undefined;
+    if (!divided) return;
+    const request = { ...resolveGamingPlayerContext(data, divided.question), game: data.game, mode: data.mode, prompt: divided.question };
+    const others = gamingQuestionParts(divided.question).filter(part => !asksOnlyForGamingReview(part)).join('? ');
+    return gamingReadingIntent(request, '') && (!others || gamingReadingIntent({ ...request, prompt: others })) ? { question: divided.question, plan: readGamingProposal(divided.plan, 'plan') } : undefined;
+  }
   // Transient request context only. Jobs/revisions remain in the existing durable pipeline.
   // A restart or another replica misses safely; it never grants additional artifact access.
   const workflows = new Map<string, Workflow>();
@@ -464,7 +481,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     // Validate the original scope before redaction can remove identity qualifiers.
     // Public gap labels cannot replace the requested location or mechanic.
     const gapFocus = gapAssessmentStatus === 'assessed' ? gaps.filter(gap => !/^requested topic\b/iu.test(gap)).join(' ') : '';
-    const gameplayQueries = buildGamingDiscoveryQueries({ game: input.game, prompt: `${redactString(input.question)} ${gapFocus}`,
+    const gameplayQueries = buildGamingDiscoveryQueries({ game: input.game, prompt: `${redactString(workflow.pipeline.prompt)} ${gapFocus}`,
       semanticTerms: workflow.pipeline.semanticTerms,
       mode: workflow.pipeline.mode, edition: input.edition, platform: input.platform, requestedVersion: input.requestedVersion,
       currentArea: workflow.pipeline.currentArea, class: workflow.pipeline.class, constraints: workflow.pipeline.constraints });
@@ -488,7 +505,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     // third-party gameplay guide is needed to describe the release itself.
     const patchLookup = v2 && classification === 'patch_sensitive' && !workflow.pipeline.guideUrls?.length
       && ['QUESTION_COVERAGE_INSUFFICIENT', 'CURRENT_OFFICIAL_INDEX_REQUIRED'].includes(body.reason)
-      && isGamingPatchChangeQuestion(workflow.input.question)
+      && isGamingPatchChangeQuestion(workflow.pipeline.prompt)
       && getGamingCurrentnessDiscoverySources(workflow.input.game, undefined, 'current_index').some(source =>
         REVIEWED_GAMING_SOURCE_RULES.some(rule => rule.id === source.ruleId && rule.currentnessArticleRuleIds?.length));
     const currentness = patchLookup || Boolean(resolveGamingHybridCurrentnessReason({ classification, freshnessStatus: body.freshnessStatus,
@@ -699,12 +716,12 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const expansionEditions = resolveGamingRegistryGame(input.game)?.editions.filter(edition => ['expansion', 'dlc'].includes(edition.kind)) ?? [];
       const expansionPattern = expansionEditions.flatMap(edition => [edition.name, ...edition.aliases]).map(gamingRegistryLiteralPattern).join('|');
       const unspecifiedExpansionContent = !workflow.pipeline.edition && expansionEditions.length > 0
-        && new RegExp(`\\b(?:(?:dlc|expansion)[\\s-]+(?:builds?|guides?|content|weapons?|equipment|bosses?|quests?)|${expansionPattern})\\b`, 'iu').test(input.question);
+        && new RegExp(`\\b(?:(?:dlc|expansion)[\\s-]+(?:builds?|guides?|content|weapons?|equipment|bosses?|quests?)|${expansionPattern})\\b`, 'iu').test(workflow.pipeline.prompt);
       if (unspecifiedExpansionContent)
         return { status: 200, body: { ...body, state: 'clarification_required', nextAction: 'clarify',
           reason: 'EDITION_REQUIRED', clarification: `Should this request use ${expansionEditions.map(edition => edition.aliases[0] ?? edition.name).join(' or ')} content, or stay within the ${input.game} base game?` } };
       const genericBuildTerms = new Set(['give', 'make', 'recommend', 'suggest', 'provide', 'best', 'good', 'some', 'build', 'character']);
-      if ((input.mode === 'build' || /\bbuild\b/iu.test(input.question)) && !input.class && !input.role && !input.constraints?.length
+      if ((input.mode === 'build' || /\bbuild\b/iu.test(workflow.pipeline.prompt)) && !input.class && !input.role && !input.constraints?.length
         && !buildGamingRetrievalTerms(workflow.pipeline).requestTerms.some(term => !genericBuildTerms.has(term)))
         return { status: 200, body: { ...body, state: 'clarification_required', nextAction: 'clarify',
           reason: 'BUILD_GOAL_REQUIRED', clarification: 'What playstyle or goal should this build support?' } };
@@ -759,7 +776,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     // An official release index can corroborate applicability without matching the gameplay question.
     for (const item of candidateFreshness) if (!evidence.some(existing => existing.id === item.id && existing.url === item.url)) evidence.push(item);
     evidence.splice(0, evidence.length, ...combineGamingCurrentnessEvidence(evidence, new Date(deps.now())));
-    const freshness = evaluateGamingFreshness({ question: input.question, game: input.game, mode: input.mode,
+    const freshness = evaluateGamingFreshness({ question: workflow.pipeline.prompt, game: input.game, mode: input.mode,
       requestedVersion: input.requestedVersion, edition: input.edition, platform: input.platform, region: input.region,
       freshnessRequirement: workflow.pipeline.freshnessRequirement, allowVersionScope: v2, evidence, now: new Date(deps.now()) });
     const disposition = resolveGamingFreshnessDisposition(workflow.pipeline);
@@ -797,7 +814,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       && !freshness.reasons.some(reason => ['REQUESTED_PATCH_NOT_CURRENT', 'HISTORICAL_AS_OF_UNSUPPORTED',
         'EVIDENCE_LIMIT_EXCEEDED', 'INVALID_VERIFICATION_TIME'].includes(reason)));
     const selected = new Set(sourceScopedDelivery ? sourceScopedEvidence.map(item => item.id) : freshness.selectedEvidenceIds);
-    const patchReport = v2 && isGamingPatchChangeQuestion(input.question);
+    const patchReport = v2 && isGamingPatchChangeQuestion(workflow.pipeline.prompt);
     const releaseIndex = patchReport && freshness.usable ? evidence.find(item => selected.has(item.id)
       && item.currentness === 'current_index' && item.currentnessMetadata?.status === 'verified') : undefined;
     const requiredArticle = releaseIndex?.currentnessMetadata?.requiredArticleUrl;
@@ -880,7 +897,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     const sourceEditionQualifications = [...new Set(evidence.filter(item => selected.has(item.id))
       .map(item => buildGamingSourceEditionQualification(item.edition, workflow.pipeline)).filter(Boolean))];
     const patchPlatforms = !input.platform && freshness.usable && patchReport
-      ? evidence.filter(item => selected.has(item.id)).map(item => gamingReviewedPatchPlatforms(item, input.question)).find(Boolean) : undefined;
+      ? evidence.filter(item => selected.has(item.id)).map(item => gamingReviewedPatchPlatforms(item, workflow.pipeline.prompt)).find(Boolean) : undefined;
     const documentedPatch = freshness.reasons.includes('DOCUMENTED_PATCH_APPLICABILITY_VERIFIED');
     const versionScoped = historical || documentedPatch;
     const supplied = requiredSourceIds.length > 0;
@@ -1091,7 +1108,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       ...(gamingGameplaySelection ? { gamingGameplaySelection } : {}),
       ...(gamingPatchSelection ? { gamingPatchSelection } : {}),
       ...(reviewGamingClaim ? { reviewGamingClaim } : {}),
-      ...(proposal && reading ? { proposal } : {}),
+      ...(workflow.proposal && reading ? { proposal: workflow.proposal, ...(deps.planFirst ? { proposalShown: true } : {}) } : {}),
       interpretation: workflow.researchInterpretation,
       current: freshness.usable && !scopedNotice, allowSourceScopedDelivery: sourceScopedDelivery, qualification, scopedNotice, actorScopeHash: workflow.actor, advisoryFreshnessAllowed: advisoryAllowed,
       ...(ordinaryCoverage && { verifyTypedCoverageAtDelivery: true }),
@@ -1370,14 +1387,14 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     return protect(context, workflow, async () => {
       let result = initial;
       const intent = typeof workflow.researchInterpretation === 'object' ? workflow.researchInterpretation : undefined;
-      const search = { game: workflow.input.game, prompt: redactString(workflow.input.question),
+      const search = { game: workflow.input.game, prompt: redactString(workflow.pipeline.prompt),
         mode: workflow.pipeline.mode, edition: workflow.pipeline.edition, platform: workflow.pipeline.platform,
         // The topic and the goals can let a word of the player out. The free interpretation may repeat private ones.
         semanticTerms: gamingSemanticTerms([intent?.topic ?? '', ...(intent?.evidenceRequirements ?? [])]),
         currentArea: workflow.pipeline.currentArea, class: workflow.pipeline.class, constraints: workflow.pipeline.constraints,
         requestedVersion: workflow.input.requestedVersion,
         patchSensitive: classifyGamingQuestionFreshness(workflow.pipeline) !== 'stable'
-          && !(workflow.input.requestedVersion && GAMING_HISTORICAL_SCOPE.test(workflow.input.question)) };
+          && !(workflow.input.requestedVersion && GAMING_HISTORICAL_SCOPE.test(workflow.pipeline.prompt)) };
       // The own search has ended. What it accepted is read before the host is asked to go on searching.
       const readFound = async (): Promise<GamingHybridResult | undefined> => {
         const found = workflow.candidateSubmission;
@@ -1473,8 +1490,10 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const denied = admit(context, parsed.success ? parsed.data.contractVersion : gamingHybridRequestedContractVersion(payload)); if (denied) return denied;
       if (!parsed.success) return failure(context, 'INVALID_REQUEST', 400, undefined, gamingHybridRequestedContractVersion(payload));
       if (validateGamingPlayerContextInput(parsed.data)) return failure(context, 'INVALID_REQUEST', 400, undefined, parsed.data.contractVersion);
+      const review = proposal ? undefined : reviewRequest(parsed.data);
+      const question = review?.question ?? parsed.data.question;
       const questionScope = parsed.data.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION
-        ? resolveGamingQuestionScope(parsed.data.question) : {};
+        ? resolveGamingQuestionScope(question) : {};
       // Canonicalize the effective request before idempotency and budget identity;
       // equivalent explicit fields and unambiguous question scope share the fences.
       const input = parsed.data.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION
@@ -1489,7 +1508,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       if (input.version && input.requestedVersion !== (assistance?.version === 'gaming-semantic-v2'
         ? normalizeGamingVersionContext(input.version) : input.version))
         return failure(context, 'VERSION_CONTEXT_CONFLICT', 400, undefined, input.contractVersion);
-      const originalGuideUrls = input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION ? gamingHybridRequiredGuideUrls(input.question) : [];
+      const originalGuideUrls = input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION ? gamingHybridRequiredGuideUrls(question) : [];
       const suppliedUrls = !originalGuideUrls.length && assistance?.requiredSourceUrl
         ? [assistance.requiredSourceUrl] : originalGuideUrls;
       const admittedUrls = suppliedUrls.map(gamingHybridAdmittedSourceIdentity);
@@ -1500,7 +1519,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         return failure(context, 'REQUIRED_SUPPLIED_GUIDE_LIMIT_EXCEEDED', 400, undefined, input.contractVersion);
       const contextSource = originalGuideUrls.length ? undefined : guideUrls[0];
       // Ignore negated lookup directives without altering the question or its supplied links.
-      const sourceRequest = input.question.replace(
+      const sourceRequest = question.replace(
         /\b(?:do\s+not|don['’]t)\s+(?:(?:want|need)\s+(?:you\s+)?to\s+)?(?:use|check|read|consult|summari[sz]e|review|explain|analy[sz]e|look\s+up|find|locate|link)\s+/giu, ' ');
       if (input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION && !guideUrls.length
         && (assistance?.evidenceNeed === 'specific_source' || gamingRequestRefersToSpecificSource(sourceRequest, Boolean(assistance)))) {
@@ -1508,7 +1527,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         missing.body.clarification = 'Which guide should I use? Please provide the link.';
         return missing;
       }
-      const request = { game: input.game, prompt: input.question, mode: input.mode };
+      const request = { game: input.game, prompt: question, mode: input.mode };
       const versions = assistance ? extractExplicitGamingVersions(request) : [];
       if (versions.length > 1) return failure(context, 'MULTI_VERSION_SCOPE_UNSUPPORTED', 400, undefined, input.contractVersion);
       if (versions[0] && input.requestedVersion && versions[0] !== normalizeGamingVersionContext(input.requestedVersion))
@@ -1518,7 +1537,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const explicitFreshness = resolveGamingFreshnessDisposition({ ...request, requestedVersion: input.requestedVersion }) === 'REQUIRED';
       // A version alone can accompany a current-patch request. Explicit historical
       // and live questions take precedence over conflicting frontend hints.
-      const historical = GAMING_HISTORICAL_SCOPE.test(input.question.replace(/https?:\/\/\S+/giu, ' '));
+      const historical = GAMING_HISTORICAL_SCOPE.test(question.replace(/https?:\/\/\S+/giu, ' '));
       const freshnessRequirement = !historical && !requiresGamingLiveCurrentness(request)
         && (hint === 'live_status' || hint === 'current_patch') ? hint : undefined;
       const research = !assistance || hint !== undefined || guideUrls.length > 0 || explicitFreshness
@@ -1544,8 +1563,11 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         const title = requirements.length === 1 && requirements[0].completionTitle;
         if (title && gamingLexicalTokens(title).join(' ') === topicKey) procedureFocus = title;
       }
-      const coverageIntent = (proposal?.items.length && input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION
-        ? gamingReadingIntent({ ...request, requestedVersion: input.requestedVersion }, proposal.items.map(item => item.text).join(' ')) : undefined)
+      // A conversation has no pages to compare a plan with. It answers the request as it was written.
+      const playerContext = resolveGamingPlayerContext(input, research ? question : input.question);
+      const reviewed = proposal ?? (research ? review?.plan : undefined);
+      const coverageIntent = (reviewed?.items.length && input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION
+        ? gamingReadingIntent({ ...(review ? { ...playerContext, semanticTerms } : {}), ...request, requestedVersion: input.requestedVersion }, reviewed.items.map(item => item.text).join(' '), Boolean(review)) : undefined)
         ?? resolveGamingCoverageIntent({ ...request, requestedVersion: input.requestedVersion, procedureFocus },
           structuredIntent?.topic, structuredIntent?.evidenceRequirements,
           { interpretation: structuredIntent?.interpretation, suppliedGuide: guideUrls.length > 0 });
@@ -1587,7 +1609,6 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
             && input[field as keyof GamingHybridQuery] !== workflow.input[field as keyof GamingHybridQuery])
           || workflow.input.constraints?.some((constraint, index) => input.constraints?.[index] !== constraint && !(index === slot && suffix)))
           return failure(context, 'QUERY_CONTEXT_CONFLICT', 409, workflow);
-        const playerContext = resolveGamingPlayerContext(input, input.question);
         const pipeline = { ...workflow.pipeline, ...playerContext, semanticTerms, edition: resolveGamingRequestEdition(input),
           ...(conversation ? { conversation: { ...conversation, clarified: true } } : {}),
           region: input.region, requestedVersion: input.requestedVersion };
@@ -1658,8 +1679,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         workflows.delete(prior.workflowId);
       }
       if (assistance?.version === 'gaming-semantic-v2' &&
-        /\b(?:in|for)\s+the\s+game\s|https?:\/\//iu.test(input.question)) {
-        const authoredText = gamingUnquotedText(input.question);
+        /\b(?:in|for)\s+the\s+game\s|https?:\/\//iu.test(question)) {
+        const authoredText = gamingUnquotedText(question);
         if (/\b(?:do\s+not|don['’]t|must\s+not|never)\s+(?:use|read|check|consult|cite|follow)\s+(?:(?:this|that|the)\s+)?(?:(?:guide|article|source|link)\s*:?\s*)?(?:<|\[[^\]\n]{1,120}\]\()?https?:\/\//iu.test(authoredText))
           return clarifyNewQuery(context, input.contractVersion, 'GUIDE_SOURCE_CONTEXT_CONFLICT',
             'Which guide should I use? Please send the gameplay question with the sources you want me to use.');
@@ -1672,7 +1693,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         if (statedGame && !gamingRegistrySourceGameMatchesRequest(statedGame.name, input.game))
           return clarifyNewQuery(context, input.contractVersion, 'GAME_CONTEXT_CONFLICT', 'Which game should the gameplay question cover?');
       }
-      if (assistance?.version === 'gaming-semantic-v2' && guideUrls.length && gamingGuideHandoffNeedsQuestion(input.question))
+      if (assistance?.version === 'gaming-semantic-v2' && guideUrls.length && gamingGuideHandoffNeedsQuestion(question))
         return clarifyNewQuery(context, input.contractVersion, 'GUIDE_GAMEPLAY_QUESTION_REQUIRED',
           'What gameplay question should I answer from the guide? Include the link with your question.');
       const actor = hash(context.actorKey);
@@ -1680,12 +1701,11 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const retainedId = budgets.get(budgetKey);
       const retained = retainedId ? workflows.get(retainedId) : undefined;
       if (retained) {
-        const incomingContext = resolveGamingPlayerContext(input, input.question);
         // Shared acquisition budgets do not make answers interchangeable across
         // freshness modes or spoiler/depth preferences. Keep the original workflow
         // intact and withhold its answer when the effective request has changed.
-        if (input.mode !== retained.pipeline.mode || incomingContext.spoilerMode !== retained.pipeline.spoilerMode
-          || incomingContext.answerDepth !== retained.pipeline.answerDepth
+        if (input.mode !== retained.pipeline.mode || playerContext.spoilerMode !== retained.pipeline.spoilerMode
+          || playerContext.answerDepth !== retained.pipeline.answerDepth
           || freshnessRequirement !== retained.pipeline.freshnessRequirement)
           return failure(context, 'QUERY_CONTEXT_CONFLICT', 409, retained);
         // A new key or a changed storage policy cannot create more search operations.
@@ -1702,14 +1722,14 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       }
       if (workflows.size >= LIMITS.workflows || [...workflows.values()].filter(item => item.actor === actor).length >= LIMITS.workflowsPerActor)
         return failure(context, 'WORKFLOW_CAPACITY_REACHED', 429, undefined, input.contractVersion);
-      const playerContext = resolveGamingPlayerContext(input, input.question);
       if (!parsed.data.platform && questionScope.platform)
         playerContext.contextOrigins = { ...playerContext.contextOrigins, platform: 'question' };
       const workflow: Workflow = { id: randomUUID(), actor, budgetKey, createdAt: deps.now(), input, researchInterpretation,
         revision: 0, acquisitionWorkMs: 0, submittedUrls: new Set(), attemptedAcquisitionUrls: new Set(), backendUrls: new Set(),
-        round: 0, currentnessRound: 0, accepted: [], operations: new Map(),
-        pipeline: { ...playerContext, game: input.game, prompt: input.question, ...(semanticTerms?.length ? { semanticTerms } : {}),
+        round: 0, currentnessRound: 0, accepted: [], operations: new Map(), ...(reviewed ? { proposal: reviewed } : {}),
+        pipeline: { ...playerContext, game: input.game, prompt: conversation ? input.question : question, ...(semanticTerms?.length ? { semanticTerms } : {}),
           ...(procedureFocus ? { procedureFocus } : {}),
+          ...(structuredIntent?.evidenceRequirements?.length ? { evidenceGoals: structuredIntent.evidenceRequirements } : {}),
           ...(coverageIntent ? { coverageIntent } : {}),
           mode: input.mode, requestedVersion: input.requestedVersion, region: input.region, edition: resolveGamingRequestEdition(input),
           guideUrls, auditEnabled: false, ...(freshnessRequirement ? { freshnessRequirement } : {}),

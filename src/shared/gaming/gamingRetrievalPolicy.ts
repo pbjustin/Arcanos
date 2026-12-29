@@ -235,6 +235,8 @@ export interface GamingRetrievalPolicyInput extends GamingPlayerContext {
   procedureFocus?: string;
   /** Checked frontend coverage intent, bound to the request at hybrid intake. */
   coverageIntent?: GamingCoverageIntent;
+  /** What the frontend says has to be known. A page about one of these goals can be read. They support no statement. */
+  evidenceGoals?: readonly string[];
 }
 
 export interface GamingRetrievalTerms {
@@ -717,7 +719,11 @@ export function hasGamingRelevantGuideContribution(text: string, input: GamingRe
   requirements?: readonly GamingRequestRequirement[]): boolean {
   const generic = new Set('create provide focusing focus recommend recommended recommendation recommendations best good guide build builds early game latest current beginner general advice weapon weapons stat stats armor armour route location configuration allocation'.split(' '));
   const anchors = buildGamingRetrievalTerms(input).focusTerms.filter(term => !generic.has(term));
+  // "Something that gets me out of trouble" shares no word with the page about the skill that breaks stuns. The goal names it, and only a
+  // page that holds every word of a goal is about it.
+  const reachesGoal = (goal: string) => { const wanted = gamingSourceTopicTerms(goal); return wanted.filter(term => !generic.has(term)).length > 1 && gamingTermCoverage(text, wanted) === 1; };
   return anchors.length > 0 && gamingTermCoverage(text, anchors) > 0
+    || input.evidenceGoals?.some(reachesGoal) === true
     || input.mode === 'guide' && (EQUIPMENT_UPGRADE_WORD.test(input.prompt) || requestedDisembarkation(input) !== undefined
       || isGamingPatchChangeQuestion(input.prompt))
       && (requirements ?? buildGamingRequestRequirements(input)).some(requirement => isGamingSemanticCoverageRequirement(requirement)
@@ -3271,8 +3277,9 @@ const READABLE_RELATIONS = new Set([undefined, 'function', 'strategy', 'location
 
 /** The reading of a request, where every part can be read. A player who asked to
  * limit spoilers keeps the strict route, which filters single sentences. A draft
- * to review replaces the parts. Its words support nothing, and they choose sections only for a player who allows spoilers. */
-export function gamingReadingIntent(input: GamingRetrievalPolicyInput, draft?: string): GamingCoverageIntent | undefined {
+ * to review replaces the parts. Its words support nothing. They choose sections only for a player who allows spoilers, because a
+ * draft can name what the player has not seen, or where the player's own request holds them. */
+export function gamingReadingIntent(input: GamingRetrievalPolicyInput, draft?: string, draftIsOwn = false): GamingCoverageIntent | undefined {
   const bound = boundGamingCoverageIntent(input);
   const unreadable = (part: GamingRequestRequirement) => part.procedure === 'prerequisite' || !READABLE_RELATIONS.has(part.relation)
     || Object.keys(part).some(key => !READABLE_PART_KEYS.has(key));
@@ -3284,7 +3291,7 @@ export function gamingReadingIntent(input: GamingRetrievalPolicyInput, draft?: s
     || buildGamingRequestRequirements(open).some(unreadable))) return;
   return { question: input.prompt, game: input.game, requestedVersion: input.requestedVersion, mode: input.mode,
     // The words choose which sections are read. A hint of the frontend can add sections and cannot support a statement.
-    requirements: [], focusTerms: [...new Set([...buildGamingClaimCoverageTerms(open), ...(input.semanticTerms ?? []), ...(input.spoilerMode === 'full' ? gamingSourceTopicTerms(draft ?? '').slice(0, 40) : [])])], reading: true };
+    requirements: [], focusTerms: [...new Set([...buildGamingClaimCoverageTerms(open), ...(input.semanticTerms ?? []), ...(input.spoilerMode === 'full' || draftIsOwn ? gamingSourceTopicTerms(draft ?? '').slice(0, 40) : [])])], reading: true };
 }
 
 function boundGamingCoverageIntent(input: GamingRetrievalPolicyInput): GamingCoverageIntent | undefined {

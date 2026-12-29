@@ -1722,6 +1722,8 @@ export interface GamingEvidenceClaims extends GamingEvidenceSelection {
   readonly notStated: readonly string[];
   /** The server's notice naming those parts, present when the remaining parts were delivered. */
   readonly notStatedNotice: string | undefined;
+  /** The player can want advice, so the reasoning stage forms a judgement of its own first. */
+  readonly asksForAdvice?: boolean;
 }
 
 /** Trinity selects owned passages or relationships projected from them. Only

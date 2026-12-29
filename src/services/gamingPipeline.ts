@@ -94,6 +94,7 @@ export type GamingPipelineInput = Pick<
   semanticTerms?: readonly string[];
   /** Request-derived title for preferring a verified ordered section. */
   procedureFocus?: string;
+  evidenceGoals?: readonly string[];
   coverageIntent?: GamingCoverageIntent;
   /** Server-selected before retrieval. An empty object still selects conversation. */
   conversation?: GamingPromptInput['conversation'] & { clarified?: boolean };
@@ -675,6 +676,8 @@ export interface GamingPreparedEvidence {
   gamingGameplaySelection?: import('./gamingGameplaySelection.js').GamingGameplaySelection;
   /** An untrusted draft that a reading sets beside the accepted passages. Only the final stage sees it. */
   proposal?: import('./gamingProposalReview.js').GamingProposal;
+  /** Comparison only: intake and reasoning see it as well. */
+  proposalShown?: boolean;
   /** Internal, actor/workflow-valid acquired receipts; never a public discovery hint. */
   suppliedGuides?: Array<{ requestedUrl: string; sourceId: string; publicUrl: string }>;
 }
@@ -1461,7 +1464,8 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
               webContext,
               retrievalAttempted || retrievalHadUsableSources,
               retrievalHadUsableSources
-            ) + (evidenceClaims?.questionParts?.length ? '\n\n' + buildGamingPartReadingInstruction(evidenceClaims.questionParts) : '')
+            ) + (evidenceClaims?.questionParts ? '\n\n' + buildGamingPartReadingInstruction(evidenceClaims.questionParts, evidenceClaims.asksForAdvice, !prepared?.proposal ? undefined : prepared.proposalShown ? 'shown' : 'withheld')
+              + (prepared?.proposal && prepared.proposalShown ? '\n[PLAN]\n' + JSON.stringify(prepared.proposal.items.map(({ text }) => text)) + '\n[END PLAN]' : '') : '')
               + (semanticReview && !proseCitations
               ? '\nWrite self-contained paragraphs in natural language. Keep each condition with its effect. End every paragraph with its supporting source numbers in square brackets.'
               : ''),

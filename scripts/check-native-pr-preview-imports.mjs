@@ -1026,13 +1026,13 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ['src/shared/gaming/gamingProgressionPolicy.ts', '0475fa29ba41761e3746d1b47ed698d30b95b954b2624795039ccee13d721e01'],
   ['src/shared/gaming/gamingGuideIntakeCore.ts', '3690001bc36462b3af27d18d1d2e779a3ab7549c65c24152ef311bd9ffe691f6'],
   ['src/shared/gaming/gamingGuideAssistancePreviewFixture.ts', 'b913a94b6eb908252b426ded9a73547daef5c2af61ad9e12254df0f2b7ff7810'],
-  ['src/shared/gaming/gamingRetrievalPolicy.ts', '945bf468dc8b41d6e1ac31f300200a01de4e9122db0dd2eb558df86fbdfc9508'],
+  ['src/shared/gaming/gamingRetrievalPolicy.ts', '1fd35f05cdc6469cbeda38c036b14f2b31eb352715ca965f57b01b3ce486db36'],
   ['src/shared/gaming/gamingPlayerContext.ts', 'ed99137a515b6ed87eebad8f29a4ecc1b54e176db4f58ecec4272ef1db06ade4'],
   ['src/shared/gaming/gamingAnswerPolicy.ts', '153422aae26ab21f3fa6ff552431f6017f711712d9f6e3ef4885328c6dd83754'],
   ['src/services/gamingDocumentExtraction.ts', '1bb7dd3a178545120ce9a3df476790bdb4d297e693f59081e577fde14419c883'],
   ['src/services/gamingDocumentChunks.ts', 'a758af0d49a08a3d81ac6d6191c437d4080ba481c158169a535f091d8e279815'],
   ['src/services/gamingDurableDocumentChunks.ts', 'f2d513130e91f0993e7d9367af276f96fc590bfe365d8f5639a65d48484d557d'],
-  ['src/shared/gaming/gamingStoredEvidenceCore.ts', '63acca64f6aeac19d46c05ef9c5a234a21605b814b750347d374022f71abfc09'],
+  ['src/shared/gaming/gamingStoredEvidenceCore.ts', 'd3d615b4725f14763e9a4c129b00f447d9716d686f44d40c2ec0377e1d239062'],
   ['src/shared/gaming/gamingReadingPassages.ts', 'ba46cc44b74da38253ddfc19e00d163a1aae8265ba26d3e17b4128d573c570f8'],
   ['src/shared/gaming/gamingSourceAuthority.ts', 'ea2810e5581a63212582894db4b035db99de00525ff25fa2fc7f2d29d6164bdb'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/gaming/gamingDurableRagPreviewFixture.ts', '28b31099cf22c6aa98c74acfcc8f5b8d5d7ce7568bbf7931ac982a2979a971ee'],
@@ -1051,7 +1051,7 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ],
   [
     'src/shared/gaming/gamingPromptCore.ts',
-    '54d7dcf5db1c5fdab9d4e90752ce8f6f9648a512186f60d60915e8e0dfe06178',
+    '35d02743620afd04f290fdc1943f70f1a1fd8276f35992ca8f18ae99c43db9e4',
   ],
   [
     'src/shared/gaming/gamingGuideResponseCore.ts',
