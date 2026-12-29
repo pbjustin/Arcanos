@@ -9,18 +9,13 @@ import type {
   TrinitySourceType,
   TrinityVerificationStatus
 } from './trinityHonesty.js';
+import type { TrinityPartReading } from './trinityTypes.js';
 
 export interface TrinityStructuredReasoningClaimTag {
   claim_text: string;
   source_type: TrinitySourceType;
   confidence: TrinityConfidence;
   verification_status: TrinityVerificationStatus;
-}
-
-/** What the reasoning stage read for one part of a question: the exact words of the evidence that answer it, and how far they do. */
-export interface TrinityPartReading {
-  quotes: string[];
-  answered: 'fully' | 'partly' | 'not_stated';
 }
 
 export interface TrinityCompactStructuredReasoning {

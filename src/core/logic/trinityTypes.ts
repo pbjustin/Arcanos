@@ -7,7 +7,6 @@ import type { PreviewAskChaosHook } from '@shared/ask/previewChaos.js';
 import type { TrinityRequestedReasoningEffort } from '@shared/gpt/trinityReasoningPolicy.js';
 import type { GAMING_PRE_LIMITATION_CANDIDATE } from '@shared/gaming/gamingPresentedAnswerBinding.js';
 import type { IntentMode } from '@shared/text/intentModeClassifier.js';
-import type { TrinityPartReading } from './trinitySchema.js';
 import type {
   TrinityCapabilityFlags,
   TrinityCoreFixtureHonestyUnit,
@@ -40,6 +39,12 @@ export type TrinityReasoningEffort = TrinityRequestedReasoningEffort;
 export interface TrinityStructuredOutputContract {
   name: string;
   schema: Record<string, unknown>;
+}
+
+/** What the reasoning stage read for one part of a question: the exact words of the evidence that answer it, and how far they do. */
+export interface TrinityPartReading {
+  quotes: string[];
+  answered: 'fully' | 'partly' | 'not_stated';
 }
 
 /** Backend-only selection over the current request's admitted evidence. */

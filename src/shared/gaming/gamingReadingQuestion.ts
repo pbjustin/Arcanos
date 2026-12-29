@@ -3,6 +3,7 @@ import { gamingLexicalTokens, gamingRequestFraming, gamingSourceTopicTerms } fro
 import { gamingReportsChange, gamingSameWord } from './gamingReadingPassages.js';
 import { isGamingPlayerStatement } from './gamingPlayerStatements.js';
 import { GAMING_REQUEST_GRAMMAR, gamingAsksByForm, gamingNamingWords, holdGamingQuotes, readGamingRequest, releaseGamingQuotes, withoutGamingManner } from './gamingRequestSentences.js';
+import { gamingSameMeasure, gamingStatementTense, gamingWithoutConsequence, readGamingAmounts, type GamingAmount } from './gamingStatedAmounts.js';
 
 const { QUESTION_WORD, AUXILIARY, SUBJECT, MEASURE, DIRECT, DIRECT_START, REQUEST, INDIRECT, ASKED_AFTER, FULL_QUESTION } = GAMING_REQUEST_GRAMMAR;
 /** "There are three endings" and "is it true that you can swim" refer to nothing. */
@@ -188,18 +189,40 @@ function readStatement(text: string): { words: string; names: string; numbers: s
 /** A sentence with what its page says it is about. */
 export interface GamingReadingStatement { text: string; source: number; headings: readonly string[] }
 
+interface ParsedText { statement: ReturnType<typeof readStatement>; main: ReturnType<typeof readStatement>; tense: ReturnType<typeof gamingStatementTense>; amounts: readonly GamingAmount[] }
+interface ParsedStatement extends ParsedText { words: ReadonlySet<string>; topics: readonly string[]; about: readonly string[]; subject?: { of: object; text: string; headings: string } }
 /** Every sentence of a page is compared with every other one, so each is parsed once. */
-const parsed = new WeakMap<GamingReadingStatement, { statement: ReturnType<typeof readStatement>; main: ReturnType<typeof readStatement>; words: ReadonlySet<string>; topics: readonly string[]; about: readonly string[] }>();
-// "It takes 100% of its health, so you have to summon a new one." What follows from a statement is not part of it.
-// "It costs 40 shells, but only at the mill" goes on with a limit, which is.
-const CONSEQUENCE = /,\s+(?:so(?!\s+(?:long|far)\b)|because|meaning|which means)\b/iu;
-function parse(item: GamingReadingStatement) {
-  let known = parsed.get(item);
-  if (!known) parsed.set(item, known = { statement: readStatement(item.text), main: readStatement(item.text.split(CONSEQUENCE)[0]), words: new Set(readStatement([...item.headings, item.text].join(' '))?.words.split(' ')),
-    topics: gamingSourceTopicTerms(item.headings.join(' ')), about: gamingLexicalTokens([item.text, ...item.headings].join(' ')) });
-  return known;
+const parsed = new WeakMap<GamingReadingStatement, ParsedStatement>();
+/** "Item: Tide Flask; Health: 40" is about the flask. The name of a column says nothing about it, and "not 40 but 60" denies nothing. */
+const plainWording = (text: string) => text.replace(/(^|[;|] )\p{L}[\p{L} '’-]{0,40}: (?=\D*(?:[;|]|$))/gu, '$1').replace(/\b(?:not|no longer) (?=\d)/giu, '');
+function parseText(text: string): ParsedText {
+  const tense = gamingStatementTense(text);
+  // Neither what follows from a statement nor its reason is part of it.
+  const main = gamingWithoutConsequence(text).split(/,\s+because\b/iu)[0];
+  return { statement: readStatement(plainWording(text)), main: readStatement(plainWording(main)), tense, amounts: readGamingAmounts(main, tense).amounts };
+}
+function parse(item: GamingReadingStatement, read = parsed.get(item) ?? parseText(item.text)): ParsedStatement {
+  const known = parsed.get(item);
+  if (known) return known;
+  let words: ReadonlySet<string> | undefined;
+  let topics: readonly string[] | undefined;
+  let about: readonly string[] | undefined;
+  const fresh: ParsedStatement = { ...read,
+    get words() { return words ??= new Set(readStatement([...item.headings, item.text].join(' '))?.words.split(' ')); },
+    get topics() { return topics ??= gamingSourceTopicTerms(item.headings.join(' ')); },
+    get about() { return about ??= gamingLexicalTokens([item.text, ...item.headings].join(' ')); } };
+  parsed.set(item, fresh);
+  return fresh;
 }
 const statementOf = (item: GamingReadingStatement) => parse(item).statement;
+
+/** The same statement under one more heading, such as the title of its page. Its text is not read again. */
+export function gamingStatementUnder<Statement extends GamingReadingStatement>(item: Statement, heading: string): Statement {
+  const placed = { ...item, headings: [...item.headings, heading] };
+  const { statement, main, tense, amounts } = parse(item);
+  parse(placed, { statement, main, tense, amounts });
+  return placed;
+}
 
 const NAME = /(?<=[\p{L}\p{N},:;'’"“] )\p{Lu}[\p{L}\p{N}'’-]+(?: (?:(?:of|the|and|in|to) ){0,2}\p{Lu}[\p{L}\p{N}'’-]+)*/gu;
 
@@ -208,7 +231,10 @@ export function gamingQuestionSubject(question: string, game = ''): { names: str
   const gameWords = new Set(gamingLexicalTokens(game));
   // "The Lantern Gate in Lantern Hollow" is the gate.
   const asked = game ? question.replaceAll(game, '.') : question;
-  return { names: [...new Set([...asked.matchAll(NAME)].map(match => match[0].toLowerCase()))]
+  // "The Tide Flask and the Ember Ring" are two things.
+  const beside = gamingNamesSideBySide(asked).map(name => name.toLowerCase());
+  const read = [...asked.matchAll(NAME)].map(match => match[0].toLowerCase()).flatMap(name => { const own = beside.filter(part => name.includes(part)); return own.length > 1 ? own : [name]; });
+  return { names: [...new Set(read)]
     .filter(name => !gamingLexicalTokens(name).every(word => gameWords.has(word))), words: new Set(gamingSourceTopicTerms(question)) };
 }
 
@@ -228,15 +254,18 @@ export function gamingNamesSideBySide(question: string, game = ''): string[] {
 
 /** Whether two sentences speak of the same thing as far as names and headings show. */
 function sameSubject(left: GamingReadingStatement, right: GamingReadingStatement, subject: ReturnType<typeof gamingQuestionSubject>): boolean {
-  const names = (text: string) => subject.names.filter(name => text.toLowerCase().includes(name)).join('|');
-  if (names(left.text) && names(left.text) === names(right.text)) return true;
+  const names = (text: string) => { const lower = text.toLowerCase(); return subject.names.filter(name => lower.includes(name)).join('|'); };
+  const about = (item: GamingReadingStatement) => {
+    const known = parse(item);
+    if (known.subject?.of !== subject) known.subject = { of: subject, text: names(item.text), headings: subject.names.length ? names(item.headings.join(' ')) : known.topics.filter(word => subject.words.has(word)).sort().join('|') };
+    return known.subject;
+  };
+  const [one, other] = [about(left), about(right)];
+  if (one.text && one.text === other.text) return true;
   // One page repeats a sentence for each of its topics. Only the name tells them apart.
-  if (left.source === right.source) return false;
-  const about = (item: GamingReadingStatement) => subject.names.length ? names(item.headings.join(' '))
-    : parse(item).topics.filter(word => subject.words.has(word)).sort().join('|');
-  if (about(left) !== about(right)) return false;
+  if (left.source === right.source || one.headings !== other.headings) return false;
   // Without any name, the words of the question in the sentences themselves say what they are about.
-  return about(left) !== '' || !subject.names.length && [left, right].every(item => gamingSourceTopicTerms(item.text)
+  return one.headings !== '' || !subject.names.length && [left, right].every(item => gamingSourceTopicTerms(item.text)
     .filter(word => [...subject.words].some(asked => gamingSameWord(asked, word))).length >= 2);
 }
 
@@ -262,27 +291,42 @@ export function gamingStatementsEqual(left: string, right: string): boolean {
   return one !== '' && one === other;
 }
 
+/** Whether two sentences share a word that the names do not hold. "Healing" and "health" have one stem. */
+function sharesStem(left: string, right: string, names: readonly string[]): boolean {
+  const known = new Set(names.flatMap(gamingLexicalTokens));
+  const words = (text: string) => gamingSourceTopicTerms(text).filter(word => !known.has(word) && !/\d/u.test(word));
+  return words(left).some(word => words(right).some(other => word === other || word.length > 3 && other.length > 3 && word.slice(0, 4) === other.slice(0, 4)));
+}
+
 /**
  * Whether a sentence that reports a change overrides another one, in whatever
- * words: it repeats the old amount beside a new one, or it says everything the
- * other one says with another amount or the opposite.
+ * words. It has `named` the old state as such ("from 100% to 50%", "it used to
+ * break stuns"), or it has `covered` the other sentence: it says everything that
+ * the other one says with another amount or the opposite. The present state and
+ * a sentence about the past are never overridden. Given the names that both are
+ * about, sharing only these is not enough.
  */
-export function gamingChangeOverrides(change: GamingReadingStatement, other: GamingReadingStatement): boolean {
-  if (!gamingReportsChange(change.text)) return false;
-  const now = statementOf(change);
-  return now !== undefined && [parse(other).statement, parse(other).main].some(before => {
+export function gamingReportedChange(change: GamingReadingStatement, other: GamingReadingStatement, names: readonly string[] = []): 'named' | 'covered' | undefined {
+  const [news, said] = [parse(change), parse(other)];
+  if (!news.tense || said.tense === 'before') return;
+  const [was, is] = (['was', 'is'] as const).map(role => news.amounts.filter(amount => amount.role === role));
+  const firm = said.amounts.filter(amount => amount.role !== 'was');
+  if (firm.some(amount => was.some(old => old.value === amount.value && (gamingSameMeasure(old, amount) ?? sharesStem(change.text, other.text, names)))
+    && !is.some(present => present.value === amount.value && gamingSameMeasure(present, amount) !== false))) return 'named';
+  const now = news.statement;
+  if (!now) return;
+  const words = now.words.split(' ');
+  const covers = [said.statement, said.main].some(before => {
     if (!before) return false;
-    const [words, said] = [now.words.split(' '), before.words.split(' ')];
-    const [amount] = before.numbers;
-    const replaces = before.numbers.length === 1 && now.numbers.includes(amount) && now.numbers.some(value => value !== amount)
-      && /\b(?:from|to|instead of|rather than|was|were|previously|formerly|used to|no longer)\b|→/iu.test(change.text);
-    const differs = said.length > 2 && (now.negative !== before.negative
-      || before.numbers.length === 1 && now.numbers.length === 1 && now.numbers[0] !== amount);
+    const own = before.words.split(' ');
+    const differs = news.tense === 'before' ? !was.length && !firm.length && now.negative === before.negative
+      : now.negative !== before.negative || firm.length === 1 && is.length === 1 && gamingSameMeasure(firm[0], is[0]) !== false && firm[0].value !== is[0].value;
     // Comparing the words takes longest and comes last.
-    const shared = replaces || differs ? said.filter(word => words.some(one => gamingSameWord(word, one))).length : 0;
-    return replaces && shared > 0 || differs && shared === said.length;
+    return own.length > 2 && differs && own.every(word => words.some(one => gamingSameWord(word, one)));
   });
+  return !covers ? undefined : news.tense === 'before' ? 'named' : 'covered';
 }
+export const gamingChangeOverrides = (change: GamingReadingStatement, other: GamingReadingStatement): boolean => gamingReportedChange(change, other) !== undefined;
 
 // "Not only the key" and "not before the third week" rule out no key and no week.
 const DENIED = /\b(?:not(?!\s+(?:only|just|before|until|after|yet)\b)|never|no longer|instead of|rather than)\s+([\p{L}\p{N}'’-]+(?: [\p{L}\p{N}'’-]+){1,6})/giu;
@@ -330,28 +374,15 @@ export function gamingStatementsDisagree(left: GamingReadingStatement, right: Ga
   const one = statementOf(left);
   const other = statementOf(right);
   if (!one || !other || one.words !== other.words || one.names !== other.names || one.numbers.length !== other.numbers.length) return ruledOut;
-  // "2 wood and 3 stone" says the same as "3 stone and 2 wood", and not the same as "2 stone and 3 wood".
-  const [here, there] = [left, right].map(item => amountsOf(item.text));
-  const counted = (amounts: Map<string, Set<number>>, word: string) => [...(amounts.get(word) ?? [])].filter(amount => one.numbers.some(value => parseFloat(value) === amount)).sort().join();
-  const differs = [...one.numbers].sort().join() !== [...other.numbers].sort().join()
-    || one.words.split(' ').some(word => counted(here, word) !== counted(there, word));
+  // "2 wood and 3 stone" says the same as "3 stone and 2 wood", and not the same as "2 stone and 3 wood". "Half of it" is 50%.
+  const [here, there] = [left, right].map(item => parse(item).amounts.map(amount => [amount.kind, amount.of || amount.field, amount.value].join()).sort());
+  const equal = here.join('|') === there.join('|');
+  const differs = [...one.numbers].sort().join() === [...other.numbers].sort().join() ? !equal : !equal || here.length !== one.numbers.length;
   return differs !== (one.negative !== other.negative) ? 'opposite' : ruledOut;
 }
 
 const ASKS_AMOUNT = /\bhow (?:much|many|long|often|far|deep|big|high|fast|strong)\b|\bwhat (?:percentage|amount|number|level|price|cost)\b/iu;
-const SECONDS: Readonly<Record<string, number>> = { s: 1, sec: 1, second: 1, min: 60, minute: 60, hour: 3_600, day: 86_400, week: 604_800 };
-
-/** The amounts in a sentence, by the word they count. Times are counted in seconds. */
-function amountsOf(text: string): Map<string, Set<number>> {
-  const amounts = new Map<string, Set<number>>();
-  for (const [, digits, unit, next] of text.toLowerCase().replace(/\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gu, word => NUMBER_WORDS[word])
-    .replace(/(\d),(?=\d{3}\b)/gu, '$1').matchAll(/(\d+(?:\.\d+)?)\s*(%|[\p{L}]+)(?:\s+(?:of\s+)?(?:the\s+|its\s+)?([\p{L}]+))?/gu)) {
-    const seconds = SECONDS[unit.length > 1 ? unit.replace(/s$/u, '') : unit];
-    for (const [counted, amount] of seconds ? [['time', Number(digits) * seconds] as const] : [unit, next].filter(Boolean).map(word => [singular(word), Number(digits)] as const))
-      amounts.set(counted, (amounts.get(counted) ?? new Set()).add(amount));
-  }
-  return amounts;
-}
+export const gamingAsksForAmount = (question: string): boolean => ASKS_AMOUNT.test(question);
 
 /**
  * Whether two sentences give different amounts of the same thing where the
@@ -360,7 +391,9 @@ function amountsOf(text: string): Map<string, Set<number>> {
  */
 export function gamingAmountsDisagree(left: GamingReadingStatement, right: GamingReadingStatement, question: string,
   subject: ReturnType<typeof gamingQuestionSubject>): boolean {
-  if (!ASKS_AMOUNT.test(question) || left.source === right.source && !gamingReportsChange(left.text) && !gamingReportsChange(right.text)) return false;
+  const [one, other] = [parse(left).amounts, parse(right).amounts];
+  // Most sentences state no amount, and reading the question takes longer.
+  if (!one.length || !other.length || !gamingAsksForAmount(question) || left.source === right.source && !gamingReportsChange(left.text) && !gamingReportsChange(right.text)) return false;
   // "At level 5 it deals 90 damage" belongs beside an answer, unless the question names a level itself.
   if (readStatement(question)?.names && (statementOf(left)?.names ?? '') !== (statementOf(right)?.names ?? '')) return false;
   const about = (item: GamingReadingStatement) => [item.text, ...item.headings].join(' ');
@@ -371,6 +404,7 @@ export function gamingAmountsDisagree(left: GamingReadingStatement, right: Gamin
   // The frost ring shares "ring" and "cost" with a question about the ember ring, but not "ember".
   if (subject.names.length ? !subject.names.some(name => about(left).toLowerCase().includes(name) && about(right).toLowerCase().includes(name))
     : asked(left).length < 2 || asked(left).length * 2 < words.length || asked(left).join() !== asked(right).join()) return false;
-  const [one, other] = [amountsOf(left.text), amountsOf(right.text)];
-  return [...one].some(([counted, amounts]) => amounts.size === 1 && other.get(counted)?.size === 1 && [...amounts][0] !== [...other.get(counted)!][0]);
+  // What a page says about the time before a change is no other answer.
+  const alike = (amount: GamingAmount, list: readonly GamingAmount[]) => list.filter(item => item.role !== 'was' && (gamingSameMeasure(amount, item) ?? ['time', 'percent'].includes(item.kind)));
+  return one.some(amount => alike(amount, one).length === 1 && alike(amount, other).length === 1 && alike(amount, other)[0].value !== amount.value);
 }

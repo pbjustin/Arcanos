@@ -36,6 +36,8 @@ import { DEFAULT_GAMING_STAGE_TIMEOUT_MS, DEFAULT_GAMING_GUIDE_STAGE_TIMEOUT_MS,
   GAMING_GENERATION_FINAL_STAGE_RESERVE_MS,
   GAMING_GENERATION_TERMINAL_HEADROOM_MS, GAMING_RUNTIME_BUDGET_SAFETY_BUFFER_MS } from '@shared/gaming/gamingGenerationBudgetCore.js';
 import { readGamingSourceAuthoritySnapshot } from '@core/db/repositories/gamingSourceRepository.js';
+import { gamingPageRecord } from '@shared/gaming/gamingEvidenceStanding.js';
+import { gamingCorrectsPlayer } from '@shared/gaming/gamingPlayerCorrection.js';
 import { resolveGamingFreshnessDisposition, selectGamingAdvisoryGameplayEvidence, isGamingAdvisoryCurrentnessOperation,
   gamingAnswerClaimsVerifiedCurrentness, gamingGuideScopeNotice, gamingSourceScopedEvidenceEligible, gamingSourceScopedGuideNotice } from '@shared/gaming/gamingFreshnessDisposition.js';
 import { buildStoredGamingKnowledgeContext, type GamingSourceGatewayContext } from './gamingSourceIngestion.js';
@@ -45,7 +47,7 @@ import { filterGamingDocumentInstructionLine } from './gamingDocumentExtraction.
 import { createGamingPatchSelection } from './gamingPatchSelection.js';
 import { createGamingGameplaySelection, requiresGamingBoundExecution, requiresGamingGameplaySelection } from './gamingGameplaySelection.js';
 import { gamingQuestionParts } from '@shared/gaming/gamingReadingQuestion.js';
-import { citedGamingReadingSources, gamingFactNeedsItsPage, gamingUnconfirmedPagesNotice } from './gamingReadingSelection.js';
+import { citedGamingReadingSources, findUnprovenGamingAmounts, gamingFactNeedsItsPage, gamingUnconfirmedPagesNotice } from './gamingReadingSelection.js';
 import { asksOnlyForGamingReview, readGamingProposal, splitGamingPlanRequest, type GamingProposal } from './gamingProposalReview.js';
 import { extractExplicitGamingVersions } from './gamingVersion.js';
 import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview, GAMING_MODEL_KNOWLEDGE_NOTICE, markGamingModelKnowledge,
@@ -926,7 +928,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       applicabilityUnverified ? 'Current in-game applicability is unverified. A recent source fetch verifies acquisition only.' : '',
       knowledge.sources.some(source => source.clearSourceAssessment?.findings.some(finding => finding.code === 'EXTRACTION_PARTIAL'))
         ? 'Some sources were only partially extracted. Use only the intact cited passages and state material coverage limits.' : '',
-      !suppliedStableGuide && freshness.verifiedAsOf ? `Last backend verification: ${freshness.verifiedAsOf}.` : '',
+      // Only an official page can confirm what applies. For any other source, the time says when it was read.
+      !suppliedStableGuide && freshness.verifiedAsOf ? freshness.reasons.some(reason => ['OFFICIAL_CURRENT_APPLICABILITY_VERIFIED', 'LIVE_STATUS_VERIFIED'].includes(reason))
+        ? `Last backend verification: ${freshness.verifiedAsOf}.` : `The sources were read at ${freshness.verifiedAsOf}.` : '',
       freshness.effectivePatch ? `${advisory ? 'Official index reports update' : 'Applicable update'}: ${freshness.effectivePatch}.` : '',
       freshness.effectiveBuild ? `${advisory ? 'Official index reports hotfix/build' : 'Applicable hotfix/build'}: ${freshness.effectiveBuild}.` : '',
       freshness.season ? `${advisory ? 'Official index reports season' : 'Applicable season'}: ${freshness.season}.` : '',
@@ -1087,12 +1091,16 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     if (requireGameplay && !gamingGameplaySelection) return discovery(context, workflow, { ...body,
       evidenceSelected: false, coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
     // A named effect is printed as one sentence. Where its page corrects or
-    // limits it, or another accepted page contradicts it, read the pages instead.
-    if (gamingGameplaySelection && gamingFactNeedsItsPage(workflow.pipeline, JSON.parse(gamingGameplaySelection.sourceCatalog).facts,
-      acceptedCandidates.map((candidate, index) => ({ title: candidate.document.metadata.title, text: candidate.document.text,
-        source: usable.sources.findIndex(source => source.sourceId === candidate.candidateId) + 1 || usable.sources.length + 1 + index })))) {
+    // limits it, or another accepted page contradicts it, or only an old page gives
+    // its amount, read the pages instead.
+    const needsPage = gamingGameplaySelection && gamingFactNeedsItsPage(workflow.pipeline, JSON.parse(gamingGameplaySelection.sourceCatalog).facts,
+      acceptedCandidates.map((candidate, index) => ({ title: candidate.document.metadata.title, text: candidate.document.text, record: gamingPageRecord({ freshnessMetadata: { ...candidate.freshness } }),
+        source: usable.sources.findIndex(source => source.sourceId === candidate.candidateId) + 1 || usable.sources.length + 1 + index })), deps.now());
+    if (needsPage) {
       const read = await readAcceptedPages(context, workflow, candidateFreshness, acceptedCandidates, body);
-      return read ?? discovery(context, workflow, { ...body, evidenceSelected: false, coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+      if (read || needsPage === 'disputed') return read ?? discovery(context, workflow, { ...body, evidenceSelected: false, coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+      // An old amount that cannot be read with its page is delivered with its day beside the answer.
+      workflow.answerKnowledge = usable;
     }
     const ordinaryCoverage = v2 && !gamingGameplaySelection && !reviewGamingClaim && !gamingPatchSelection ? finalCoverage : undefined;
     const evidenceClaimCoverage = ordinaryCoverage && (sourceScopedDelivery || requiresGamingEvidenceClaims(workflow.pipeline, usable, ordinaryCoverage))
@@ -1111,7 +1119,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       ...(gamingGameplaySelection ? { gamingGameplaySelection } : {}),
       ...(gamingPatchSelection ? { gamingPatchSelection } : {}),
       ...(reviewGamingClaim ? { reviewGamingClaim } : {}),
-      ...(workflow.proposal && reading ? { proposal: workflow.proposal, ...(deps.planFirst ? { proposalShown: true } : {}) } : {}),
+      ...(workflow.proposal && reading ? { proposal: workflow.proposal, ...(deps.planFirst ? { proposalShown: true } : {}) } : {}), now: deps.now(),
       interpretation: workflow.researchInterpretation,
       current: freshness.usable && !scopedNotice, allowSourceScopedDelivery: sourceScopedDelivery, qualification, scopedNotice, actorScopeHash: workflow.actor, advisoryFreshnessAllowed: advisoryAllowed,
       ...(ordinaryCoverage && { verifyTypedCoverageAtDelivery: true }),
@@ -1213,10 +1221,12 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       url: source.url, title: source.title, sourceId: source.sourceId, patchVersion: source.patchVersion, fetchedAt: source.fetchedAt })),
       provenance: 'arcanos-trinity', requestId: body.requestId };
     if (!expired && Number.isFinite(periodEnd)) historicalNoticeDeadlines.set(presentation, periodEnd);
-    const reason = v2 && binding?.factualIntegrity === 'evidence_claims_v1' && binding.claimDelivery === 'PARTIAL'
+    // A reading says in the answer that an amount is old. A guide that the player named, or a release, comes with a notice of its own.
+    const unproven = v2 && !isGamingReadingRequest(workflow.pipeline) && !scopedNotice && !patchReport ? findUnprovenGamingAmounts(workflow.pipeline, response, usable.sources, deps.now()) : undefined;
+    const reason = unproven || v2 && binding?.factualIntegrity === 'evidence_claims_v1' && binding.claimDelivery === 'PARTIAL'
       ? 'ACCEPTED_PARTIAL_EVIDENCE' : 'ACCEPTED_EVIDENCE';
     // A part the selection reported as not stated is named beside the answer.
-    const reported = reason === 'ACCEPTED_PARTIAL_EVIDENCE' && unstated?.notice && response.includes(unstated.notice) ? unstated : undefined;
+    const reported = unproven ?? (reason === 'ACCEPTED_PARTIAL_EVIDENCE' && unstated?.notice && response.includes(unstated.notice) ? unstated : undefined);
     // A reading says it in the answer. The strict contracts print nothing but their facts.
     const unused = unconfirmedPages ? gamingUnconfirmedPagesNotice(unconfirmedPages) : '';
     if (unused && !response.includes(unused)) body.qualification = [unused, body.qualification].filter(Boolean).join(' ').slice(0, 1_000);
@@ -1267,7 +1277,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     freshness: GamingFreshnessEvidence[] | undefined, artifacts: readonly GamingHybridAcceptedCandidate[], mayContinue = true): Promise<GamingHybridResult> {
     let result = await answer(context, workflow, knowledge, freshness, artifacts);
     if (workflow.input.contractVersion !== GAMING_HYBRID_V2_CONTRACT_VERSION) return result;
-    if (result.status === 200 && result.body.reason === 'QUESTION_COVERAGE_INSUFFICIENT')
+    // Two amounts for one thing also need their pages, which can report a change or name two cases.
+    if (result.status === 200 && ['QUESTION_COVERAGE_INSUFFICIENT', 'CONTRADICTORY_EVIDENCE'].includes(result.body.reason))
       result = await readAcceptedPages(context, workflow, freshness ?? [], artifacts, result.body) ?? result;
     const open = (body: GamingHybridResponse) => body.missingCoverage?.length ?? 0;
     const kept = workflow.partial;
@@ -1328,6 +1339,19 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     });
   }
 
+  /** Go on with a conversation as research: the same question, workflow, revision, expiry and allowances, and no second conversational answer. */
+  async function researchInstead(context: GamingHybridCallContext, workflow: Workflow): Promise<GamingHybridResult> {
+    const { game, question: prompt, mode, requestedVersion } = workflow.input;
+    const read = workflow.researchInterpretation = gamingResearchInterpretation('semanticAssistance' in workflow.input ? workflow.input.semanticAssistance : undefined);
+    const intent = typeof read === 'object' ? read : { interpretation: read, topic: undefined, evidenceRequirements: undefined };
+    const semanticTerms = gamingSemanticTerms([intent.topic, ...intent.evidenceRequirements ?? [], intent.interpretation].filter(value => value !== undefined));
+    const coverageIntent = resolveGamingCoverageIntent({ game, prompt, mode, requestedVersion }, intent.topic, intent.evidenceRequirements, { interpretation: intent.interpretation });
+    workflow.pipeline = { ...workflow.pipeline, conversation: undefined, ...(semanticTerms.length ? { semanticTerms } : {}), ...(coverageIntent ? { coverageIntent } : {}) };
+    logger.info('gaming.conversation.source_required', { requestId: context.requestId, workflowId: workflow.id });
+    await loadStoredKnowledge(context, workflow);
+    return discovery(context, workflow, { ...base(context, workflow), coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT',
+      qualification: 'General knowledge would contradict something that the question states about the game. ARCANOS corrects a player only with a source, so this question needs evidence.' });
+  }
   async function answerConversation(context: GamingHybridCallContext, workflow: Workflow): Promise<GamingHybridResult> {
     const body = base(context, workflow);
     const prompt = gamingUnquotedText(workflow.input.question);
@@ -1350,6 +1374,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     if (question.length <= 1_000 && playerQuestion.test(question)
       && !/\b(?:what|which|example|(?:write|suggest|give me) (?:a|one))\s+question\b/iu.test(prompt))
       return clarification(workflow, body, question);
+    // A patch can have changed what the model learned. Without a source it corrects nothing that the player said about the game.
+    if (gamingCorrectsPlayer([workflow.input.question, ...workflow.input.constraints ?? []].join('\n'), response)) return researchInstead(context, workflow);
     return { status: 200, body: { ...body, state: 'answer_ready', nextAction: 'answer', reason: 'CONVERSATIONAL_ANSWER',
       freshnessStatus: 'not_applicable', qualification: GAMING_MODEL_KNOWLEDGE_NOTICE, answer: {
         response: markGamingModelKnowledge(response), sources: [], provenance: 'arcanos-trinity', requestId: body.requestId, grounding: 'model_knowledge'
@@ -1618,7 +1644,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
             ? { ...value, semanticAssistance: { ...value.semanticAssistance, interpretation: undefined } } : value)
           .filter(([field]) => !['idempotencyKey', 'workflowId', 'expectedRevision', ...allowed].includes(field))
           .sort(([left], [right]) => left.localeCompare(right));
-        const slot = conversation ? compactReplySlot(workflow.input) : undefined;
+        // A conversation that needed a source goes on as research.
+        const talk = workflow.pipeline.conversation ? conversation : undefined;
+        const slot = talk ? compactReplySlot(workflow.input) : undefined;
         const prefix = slot === undefined ? undefined : workflow.input.constraints![slot] + '; ';
         const amended = slot === undefined ? undefined : input.constraints?.[slot];
         const suffix = prefix && amended?.startsWith(prefix) ? amended.slice(prefix.length) : undefined;
@@ -1627,20 +1655,20 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
             && input[field as keyof GamingHybridQuery] !== workflow.input[field as keyof GamingHybridQuery])
           || workflow.input.constraints?.some((constraint, index) => input.constraints?.[index] !== constraint && !(index === slot && suffix)))
           return failure(context, 'QUERY_CONTEXT_CONFLICT', 409, workflow);
-        const pipeline = { ...workflow.pipeline, ...playerContext, semanticTerms, edition: resolveGamingRequestEdition(input),
-          ...(conversation ? { conversation: { ...conversation, clarified: true } } : {}),
+        const pipeline = { ...workflow.pipeline, ...playerContext, semanticTerms: conversation && !talk ? workflow.pipeline.semanticTerms : semanticTerms, edition: resolveGamingRequestEdition(input),
+          ...(talk ? { conversation: { ...talk, clarified: true } } : {}),
           region: input.region, requestedVersion: input.requestedVersion };
-        const decision = (request: GamingPipelineInput) => conversation
+        const decision = (request: GamingPipelineInput) => talk
           ? conversationDecision(request) : resolveGamingUserDecisionGap(request).clarification;
         const pending = decision(workflow.pipeline);
         if (pending && workflow.last.reason === 'REQUEST_CLARIFICATION_REQUIRED' && workflow.last.clarification === pending) {
           if (pending === decision(pipeline)) return failure(context, 'CLARIFICATION_UNRESOLVED', 409, workflow);
-        } else if (conversation) {
+        } else if (talk) {
           const replies = suffix ? [suffix] : pipeline.constraints?.slice(workflow.pipeline.constraints?.length ?? 0) ?? [];
           const roleReply = pipeline.role !== workflow.pipeline.role ? pipeline.role : undefined;
           if (roleReply) replies.push(roleReply);
-          const updated = conversation.interpretation !== workflow.pipeline.conversation?.interpretation
-            ? conversation.interpretation : undefined;
+          const updated = talk.interpretation !== workflow.pipeline.conversation?.interpretation
+            ? talk.interpretation : undefined;
           if (replies.length !== 1 || !answersConversationQuestion(workflow.last.clarification ?? '', replies[0], !!roleReply, updated))
             return failure(context, 'CLARIFICATION_UNRESOLVED', 409, workflow);
         }
@@ -1650,7 +1678,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           workflow.revision += 1;
           workflow.input = input;
           workflow.pipeline = pipeline;
-          workflow.researchInterpretation = researchInterpretation;
+          if (talk || !conversation) workflow.researchInterpretation = researchInterpretation;
           if (pipeline.conversation) return answerConversation(context, workflow);
           const retained = workflow.currentnessSubmission ?? workflow.candidateSubmission;
           let knowledge = retained?.knowledge ?? workflow.knowledge;

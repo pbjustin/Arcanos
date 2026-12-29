@@ -2,6 +2,7 @@ import { gamingBlockDependsOn, gamingReadingSentences, gamingSameWord } from '@s
 import { gamingChangeOverrides, gamingNamesSideBySide, gamingQuestionParts, gamingQuestionSubject, gamingStatementsDisagree, gamingStatementsEqual, type GamingReadingStatement } from '@shared/gaming/gamingReadingQuestion.js';
 import { gamingSourceTopicTerms, gamingTermCoverage } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { gamingNamesIn, gamingNamesThing, gamingSentenceRefutes, type GamingPremiseSentence } from '@shared/gaming/gamingStatementSupport.js';
+import { gamingStatedSince } from '@shared/gaming/gamingStatedAmounts.js';
 import { normalizeGamingDocumentTextBlocks } from '@shared/gaming/gamingDocumentTextNormalization.js';
 import { filterGamingDocumentInstructions } from './gamingDocumentExtraction.js';
 
@@ -113,7 +114,7 @@ export function compareGamingProposalItem<Statement extends GamingReadingStateme
   related: readonly Statement[], refuting: readonly Statement[] = []): GamingProposalFinding<Statement> {
   const said = { text: item.text, source: 0, headings: [] };
   const subject = gamingQuestionSubject(': ' + item.text);
-  const same = gamingBlockDependsOn('', item.text) ? [] : statements.filter((statement, at) => gamingStatementsEqual(statement.text, item.text) && !statement.text.includes('?')
+  const same = gamingBlockDependsOn('', item.text) ? [] : statements.filter((statement, at) => gamingStatementsEqual(gamingStatedSince(statement.text), item.text) && !statement.text.includes('?')
     && !(statements[at + 1]?.source === statement.source && gamingBlockDependsOn(statement.text, statements[at + 1].text)) && !statements.some(other => gamingChangeOverrides(other, statement)));
   const compared = new Map(statements.map(statement => [statement, gamingChangeOverrides(statement, said) ? 'opposite' : gamingStatementsDisagree(said, statement, subject)]));
   const opposite = statements.filter(statement => compared.get(statement) === 'opposite');

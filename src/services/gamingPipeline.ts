@@ -678,6 +678,8 @@ export interface GamingPreparedEvidence {
   proposal?: import('./gamingProposalReview.js').GamingProposal;
   /** Comparison only: intake and reasoning see it as well. */
   proposalShown?: boolean;
+  /** The time of the workflow. Without it, no page counts as old. */
+  now?: number;
   /** Internal, actor/workflow-valid acquired receipts; never a public discovery hint. */
   suppliedGuides?: Array<{ requestedUrl: string; sourceId: string; publicUrl: string }>;
 }
@@ -1394,7 +1396,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     && isGamingReadingRequest(resolvedParams);
   const evidenceClaims = reading ? createGamingReadingSelection(resolvedParams, clearKnowledge,
     prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? [], observeCitationResolution,
-    counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0, prepared?.proposal)
+    counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0, prepared?.proposal, prepared?.now)
     : selectionCoverage ? createGamingEvidenceClaims(resolvedParams, clearKnowledge, selectionCoverage,
     prepared?.suppliedGuides?.map(guide => guide.sourceId) ?? [], observeCitationResolution,
     counts => { claimCounts = projectGamingClaimCounts(counts); }, answerQualifications.length > 0,

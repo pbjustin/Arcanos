@@ -439,7 +439,7 @@ export function gamingPassageRelates(blocks: readonly GamingReadingBlock[], { st
 }
 
 /** One sentence of a page by its place. The same words can stand elsewhere on the page, also at the end of another sentence. */
-export interface GamingSentencePlace { text: string; block: number; sentence: number }
+export interface GamingSentencePlace { text: string; block: number; sentence: number; /** The beginning that is still printed where the sentence is shortened. */ left?: string }
 
 /**
  * The sentences of a passage that nothing explains: no word of the question, no
@@ -467,25 +467,33 @@ export function gamingStorySentences(blocks: readonly GamingReadingBlock[], { st
 
 /** The blocks of a page with a mark in the place of each of these sentences. */
 export function hideGamingSentences(blocks: readonly GamingReadingBlock[], hidden: readonly GamingSentencePlace[]): readonly GamingReadingBlock[] {
-  const places = new Set(hidden.map(({ block, sentence }) => block + ':' + sentence));
+  const places = new Map(hidden.map(({ block, sentence, left }) => [block + ':' + sentence, left ? left + ' ' + OMITTED : OMITTED]));
   return !places.size ? blocks : blocks.map((block, index) => {
     let from = 0;
     let text = '';
     (block.kind === 'prose' || block.kind === 'label' ? gamingReadingSentences(block.text) : [block.text]).forEach((sentence, position) => {
       const at = block.text.indexOf(sentence, from);
-      text += block.text.slice(from, at) + (places.has(index + ':' + position) ? OMITTED : sentence);
+      text += block.text.slice(from, at) + (places.get(index + ':' + position) ?? sentence);
       from = at + sentence.length;
     });
     return { ...block, text: text + block.text.slice(from) };
   });
 }
 
-/** Take single sentences out of blocks. Each omission leaves a mark, and a sentence goes with the one after it that corrects or limits it. */
-export function omitGamingSentences(blocks: readonly GamingReadingBlock[], keep: (sentence: string) => boolean): GamingReadingBlock[] {
+/**
+ * Take single sentences out of blocks. Each omission leaves a mark, and a sentence goes with the one after it that corrects or limits it.
+ * One about something `foreign` takes along what refers to it in the same paragraph, and nothing before it.
+ */
+export function omitGamingSentences(blocks: readonly GamingReadingBlock[], keep: (sentence: string) => boolean, foreign: (sentence: string) => boolean = () => false): GamingReadingBlock[] {
   const read = blocks.map(block => ({ block, sentences: gamingReadingSentences(block.text).map(text => ({ text, kept: block.text === OMITTED || block.kind === 'heading' || keep(text) })) }));
   const all = read.flatMap(({ block, sentences }) => block.kind === 'heading' ? [] : sentences);
   for (let index = all.length - 1; index > 0; index--)
     if (!all[index].kept && all[index - 1].kept && gamingBlockDependsOn(all[index - 1].text, all[index].text)) all[index - 1].kept = false;
+  for (const { block, sentences } of read) if (block.kind !== 'heading') sentences.reduce((other, sentence) => {
+    const left = foreign(sentence.text) || other && OPENS_WITH_PRONOUN.test(sentence.text);
+    if (left) sentence.kept = false;
+    return left;
+  }, false);
   let gap = false;
   const left = read.flatMap(({ block, sentences }) => {
     if (sentences.every(({ kept }) => kept)) { const next = gap ? { ...block, gap: true as const } : block; gap = false; return [next]; }
@@ -502,6 +510,7 @@ export function omitGamingSentences(blocks: readonly GamingReadingBlock[], keep:
 
 /** Words that stand for something named before. */
 const PRONOUN = 'it|its|they|their|them|this|that|these|those|such|both|neither|either|he|she|his|her|all of (?:them|these|this)|the (?:same|latter|former|rest|others?)';
+const OPENS_WITH_PRONOUN = new RegExp(`^(?:${PRONOUN})\\b`, 'iu');
 // The opening refers back to what stands before it.
 const BACK_REFERENCE = new RegExp(`^(?:${PRONOUN}|doing (?:so|this|that)|if (?:so|not)|once (?:done|there|inside)`
   + '|however|but|yet|though|although|still|instead|otherwise|unless|until|except|only|also|additionally|then|afterwards?|after (?:that|this)'
@@ -511,11 +520,11 @@ const RESTRICTION = /\b(?:not|no|none|nobody|nothing|neither|nor|never|cannot|un
 // A prohibition or a duty governs what stands before it even when it names something else.
 const DUTY = /^(?:never|do not|don['’]t|avoid|stop|always|make sure|be sure|be careful)\b|\b(?:must|never|cannot|can['’]t)\b/iu;
 // A sentence that reports a change of something is read with what it changes.
-const CHANGE_CAUSE = String.raw`(?:patch|update|updates|hotfix|version|rework|expansion|season|release|dlc|balance (?:pass|change|patch))`;
-const CHANGE_VERB = String.raw`(?:chang|lower|rais|reduc|increas|remov|add|rework|replac|nerf|buff|fix|halv|doubl|cut|disabl|patch)\p{L}*`;
-const CHANGE = new RegExp(String.raw`\b(?:now|nowadays|today|no longer|formerly|previously|originally|earlier|older|former|used to|as of|(?:since|after|with) (?:the )?(?:[\p{L}\d.,]+ ){0,4}${CHANGE_CAUSE})\b`
-  + String.raw`|\b${CHANGE_CAUSE}\b[^.!?]{0,80}\b${CHANGE_VERB}`
-  + String.raw`|\b(?:was|were|has been|have been|is now|are now|got)\s+(?:\p{L}+\s+)?${CHANGE_VERB}|\bwent (?:up|down|from)\b|\bfrom \d[\d.,]*%? to \d`, 'iu');
+export const GAMING_CHANGE_CAUSE = String.raw`(?:patch|update|updates|hotfix|version|rework|expansion|season|release|dlc|balance (?:pass|change|patch))`;
+export const GAMING_CHANGE_VERB = String.raw`(?:chang|lower|rais|reduc|increas|remov|add|rework|replac|nerf|buff|fix|halv|doubl|cut|disabl|patch)\p{L}*`;
+const CHANGE = new RegExp(String.raw`\b(?:now|nowadays|today|no longer|formerly|previously|originally|earlier|older|former|used to|as of|(?:since|after|with) (?:the )?(?:[\p{L}\d.,]+ ){0,4}${GAMING_CHANGE_CAUSE})\b`
+  + String.raw`|\b${GAMING_CHANGE_CAUSE}\b[^.!?]{0,80}\b${GAMING_CHANGE_VERB}`
+  + String.raw`|\b(?:was|were|has been|have been|is now|are now|got)\s+(?:\p{L}+\s+)?${GAMING_CHANGE_VERB}|\bwent (?:up|down|from)\b|\bfrom \d[\d.,]*%? to \d`, 'iu');
 const REFERS = /\b(?:this|that|it|its|these|those|them|they|the (?:value|amount|cost|price|number|effect|damage|limit|cap|reward|requirement|duration|cooldown|chance|rate|old|new|previous))\b/iu;
 
 export const gamingReportsChange = (text: string): boolean => CHANGE.test(text);

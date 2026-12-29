@@ -1,4 +1,4 @@
-import { buildGamingRequestRequirements, gamingClaimWords, gamingLexicalTokens, gamingRecipeIdentity, gamingSourceTopicTerms, gamingSubjectAmount, gamingSubjectFact,
+import { buildGamingRequestRequirements, gamingClaimWords, gamingLexicalTokens, gamingRecipeIdentity, gamingSourceTopicTerms, gamingSubjectAmount, gamingSubjectFact, isGamingReadingRequest,
   type GamingRetrievalPolicyInput } from './gamingRetrievalPolicy.js';
 import { gamingRegistrySourceGameMatchesRequest } from './gamingGameRegistry.js';
 
@@ -94,7 +94,8 @@ export function hasGamingProseConflict(input: GamingRetrievalPolicyInput, texts:
     if (!/\b(?:has|have|contains?|spans?|consists|costs?|sells?|price|priced|craft|make|requires?|needs?)\b/iu.test(line)) continue;
     const count = /^(.{1,100}?)\s+((?:has|have|contains?|spans?|consists of)\s+.+)$/iu.exec(line);
     const cost = /\b(?:costs?|sells? for|priced at|price is)\s+/iu.exec(line);
-    if (count || cost) {
+    // A reading compares amounts itself, with their headings, dates and reported changes, and prints both sides.
+    if ((count || cost) && !isGamingReadingRequest(input)) {
       const prefix = (count ? count[1] : line.slice(0, cost!.index)).trim();
       const owner = subject(prefix.replace(/\s+(?:(?:do|does) not|do(?:es)?n['’]t|never|no longer)$/iu, ''));
       const negated = owner !== subject(prefix);

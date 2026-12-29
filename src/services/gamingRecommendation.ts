@@ -1,4 +1,5 @@
-import { gamingChangeOverrides, gamingQuestionSubject, gamingStatementsDisagree, type GamingReadingStatement } from '@shared/gaming/gamingReadingQuestion.js';
+import { gamingQuestionSubject, gamingStatementsDisagree, type GamingReadingStatement } from '@shared/gaming/gamingReadingQuestion.js';
+import type { GamingPassageStanding } from '@shared/gaming/gamingEvidenceStanding.js';
 import { checkGamingReason, gamingDecidingWords, gamingNamesThing, gamingPremisesBearOn, type GamingOptions, type GamingPremiseSentence } from '@shared/gaming/gamingStatementSupport.js';
 import type { GamingPlayerContext } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingLexicalTokens } from '@shared/gaming/gamingRetrievalPolicy.js';
@@ -68,8 +69,6 @@ export function readGamingAdvice(value: unknown, parts: readonly string[]): Gami
     && parts.includes(item.part) && Object.hasOwn(AIMS, item.aim) && Object.hasOwn(STANCES, item.stance)) ? value as GamingAdvice[] : undefined;
 }
 
-/** How a passage stands for the question as it is now. */
-export type GamingStanding = 'usable' | 'dated' | 'contested' | 'superseded';
 /** An accepted passage as it would be printed. `above` holds its headings, innermost first, and the title of its page. */
 export interface GamingPremise<Passage> { passage: Passage; sentences: readonly GamingPremiseSentence[]; above: readonly string[] }
 export interface GamingAdviceContext<Passage> {
@@ -77,7 +76,7 @@ export interface GamingAdviceContext<Passage> {
   /** Every accepted passage, because one that was not named can show an error. */
   accepted: readonly GamingPremise<Passage>[];
   /** How a passage stands on the thing that the judgement is about. */
-  standing: (passage: Passage, choice: string, over: string) => GamingStanding;
+  standing: (passage: Passage, choice: string, over: string) => GamingPassageStanding;
   /** Whether the player says exactly this, and neither denies nor supposes it. */
   playerSaid: (quote: string) => boolean;
   /** Whether text can stand in an answer: no link, citation, instruction or claim of this service. */
@@ -89,23 +88,10 @@ export interface GamingAdviceContext<Passage> {
   /** The player's request and the game. A name in them is not invented. */
   request: string;
 }
-/**
- * How a passage stands beside everything else that was accepted: a later change
- * overrides it, another page or the reply contradicts it, or nothing speaks
- * against it. `disputes` are the statements of other pages that say the opposite
- * about the things that a judgement is about.
- */
-export function gamingStandings<Passage, Statement extends GamingReadingStatement>({ statements, of, reported }: { statements: readonly Statement[]; of: (passage: Passage) => readonly Statement[]; reported: (passage: Passage) => boolean }) {
-  const disputes = (passage: Passage, choice: string, over: string): Statement[] => {
-    const own = of(passage);
-    const subject = gamingQuestionSubject(': ' + [choice, over].filter(Boolean).join(', '));
-    return statements.filter(right => right.source !== own[0]?.source && own.some(left => gamingStatementsDisagree(left, right, subject) === 'opposite'));
-  };
-  const standing = (passage: Passage, choice: string, over: string): GamingStanding => {
-    const own = of(passage);
-    return statements.some(right => !own.includes(right) && own.some(left => gamingChangeOverrides(right, left))) ? 'superseded' : reported(passage) || disputes(passage, choice, over).length ? 'contested' : 'usable';
-  };
-  return { disputes, standing };
+/** The statements of other pages that say the opposite of a ground about the things that a judgement is about. */
+export function gamingDisputes<Statement extends GamingReadingStatement>(own: readonly Statement[], statements: readonly Statement[], choice: string, over: string): Statement[] {
+  const subject = gamingQuestionSubject(': ' + [choice, over].filter(Boolean).join(', '));
+  return statements.filter(right => right.source !== own[0]?.source && own.some(left => gamingStatementsDisagree(left, right, subject) === 'opposite'));
 }
 
 export interface GamingRecommendation<Passage> extends Pick<GamingAdvice, 'part' | 'player' | 'aim' | 'stance' | 'choice' | 'over'> {

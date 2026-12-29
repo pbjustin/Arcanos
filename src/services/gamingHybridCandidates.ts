@@ -833,10 +833,10 @@ export function selectGamingHybridAcceptedEvidence(input: GamingStoredKnowledgeI
     throw Object.assign(new Error('Accepted evidence does not belong to this valid workflow.'), { code: 'EVIDENCE_MEMBERSHIP_INVALID' });
   }
   const reading = isGamingReadingRequest(input);
-  const records = accepted.flatMap(candidate => {
-    const textBinding = gamingHybridRecordTextBinding(candidate);
+  const bound = accepted.map(candidate => ({ candidate, textBinding: gamingHybridRecordTextBinding(candidate) }));
+  const recordsFor = (whole: boolean) => bound.flatMap(({ candidate, textBinding }) => {
     return (candidate.evidenceRecords ?? []).filter(record => record.sourceId === candidate.candidateId
-      && (record.relevance >= RECORD_RELEVANCE_FLOOR || reading) && record.normalized.use !== (reading ? 'strict' : 'reading')
+      && (record.relevance >= RECORD_RELEVANCE_FLOOR || whole) && record.normalized.use !== (whole ? 'strict' : 'reading')
       && record.revisionId === candidate.contentHash && record.publicUrl === candidate.publicUrl
       && isGamingHybridRecordTextBound(record, textBinding))
       // Rebuild applicability only from the artifact just verified above. A
@@ -845,23 +845,26 @@ export function selectGamingHybridAcceptedEvidence(input: GamingStoredKnowledgeI
         provenance: { ...record.provenance, approvedContentHash: candidate.contentHash,
           hybridFreshness: { ...candidate.freshness } } }));
   });
+  const records = recordsFor(reading);
   const limits = hybridEvidenceLimits();
   const fullPool: GamingStoredKnowledgeContext = { context: '', sources: accepted.map(candidate => ({
     sourceId: candidate.candidateId, game: candidate.sourceContext.game, edition: candidate.freshness.edition ?? candidate.sourceContext.edition,
     url: candidate.publicUrl, sourceType: candidate.sourcePolicy.category, origin: 'live',
     fetchedAt: candidate.freshness.fetchedAt, snippet: '', clearSourceAssessment: candidate.sourceAssessment,
     freshnessMetadata: { ...candidate.freshness }
-  })), evidence: records.map(record => ({ sourceId: record.sourceId, revisionId: record.revisionId, recordId: record.recordId,
+  })), evidence: [] };
+  const assess = (pool: typeof records) => assessGamingClearEvidence(input, { ...fullPool, evidence: pool.map(record => ({ sourceId: record.sourceId, revisionId: record.revisionId, recordId: record.recordId,
     recordType: record.recordType, publicUrl: record.publicUrl, text: record.searchText,
     ...(Array.isArray(record.normalized.evidenceUnits) ? { evidenceUnits: record.normalized.evidenceUnits as ResolvedGamingDocument['evidenceUnits'] } : {}),
     lexicalScore: record.relevance, combinedScore: record.relevance, provenance: { fetchedAt: record.fetchedAt.toISOString() }
-  })) };
-  const fullAssessment = assessGamingClearEvidence(input, fullPool, { requireRequestCoverage: true, now: new Date(context.now ?? Date.now()) });
+  })) }, { requireRequestCoverage: true, now: new Date(context.now ?? Date.now()) });
+  const fullAssessment = assess(records);
   const selected = selectStoredGamingEvidence(records, { ...input, requireRequestCoverage: true,
     requiredSourceIds: requiredGamingHybridSourceIds(input, accepted) }, limits, undefined, assessGamingRequestCoverage);
   const knowledge = formatStoredGamingEvidence(selected, input, limits);
   retainHybridJudgeSpans(knowledge, accepted);
-  knowledge.materialConflict = hasGamingMaterialConflict(fullAssessment);
+  // A reading has no typed rows. Where those contradict each other, reading the pages settles nothing.
+  knowledge.materialConflict = hasGamingMaterialConflict(fullAssessment) || reading && hasGamingMaterialConflict(assess(recordsFor(false)));
   knowledge.structuralConflictAssessmentUnavailable = fullAssessment.blockingFindings
     .some(finding => finding.code === 'STRUCTURAL_CONFLICT_ASSESSMENT_UNVERIFIED');
   for (const source of knowledge.sources) source.origin = 'live';

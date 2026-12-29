@@ -13,6 +13,7 @@ import { GAMING_BUILD_RESOURCE_HARD_LIMITS } from "@services/gamingBuildResource
 import { isPublicGamingScope, publicGamingWords } from "@services/gamingPublicQuery.js";
 import { buildGamingRetrievalTerms, gamingSemanticTerms, prioritizeGamingTerms } from "@shared/gaming/gamingRetrievalPolicy.js";
 import { gamingRegistryLiteralPattern } from "@shared/gaming/gamingGameRegistry.js";
+import { GAMING_STALE_AFTER_MS } from "@shared/gaming/gamingEvidenceStanding.js";
 import type { GamingPlayerContext } from "@shared/gaming/gamingPlayerContext.js";
 import {
   getGamingDiscoveryBudgetMs,
@@ -336,7 +337,7 @@ function isClearlyStale(date: string | undefined): boolean {
   if (!date) {
     return false;
   }
-  return Date.now() - Date.parse(date) > 540 * 24 * 60 * 60_000;
+  return Date.now() - Date.parse(date) > GAMING_STALE_AFTER_MS;
 }
 
 function classifyCandidate(result: GamingSearchResult): GamingDiscoveredCandidate["characteristics"] {
