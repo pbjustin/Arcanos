@@ -244,6 +244,10 @@ describe('a judgement that arrives', () => {
     const joined = court.say({ part_1: { evidenceIds: [court.id(offer)], answered: 'fully' }, reveals: [{ evidenceId: court.id(offer), sentence: reveal }],
       advice: [advise({ choice: 'Cinder Court', over: 'Ash Court', deciding: [court.quote(offer), court.quote('The Ash Court sells nothing.')] })] });
     expect([given(joined), joined.split(offer).length, joined.includes('murders')]).toEqual([['recommends: Cinder Court over Ash Court'], 2, false]);
+    const [heading, spells] = ['The Cinder Court betrays you', 'It sells you fire spells at half price.'];
+    const under = select('Should I join the Cinder Court?', [`<h1>Courts</h1><h2>${heading}</h2><p>${spells}</p>`], { mode: 'guide', spoilerMode: 'none' });
+    const told = (sentence: string) => under.say({ part_1: { evidenceIds: [under.id(spells)], answered: 'fully' }, reveals: [{ evidenceId: under.id(spells), sentence }], advice: [advise({ choice: 'Cinder Court', deciding: [under.quote(spells)] })] });
+    expect([told('Another heading'), told(heading)].map(answer => [given(answer).length, answer.includes('betrays')])).toEqual([[1, true], [1, false]]);
 
     const [warm, dry, old] = ['The Reed Cloak keeps you warm.', 'The Bark Cloak keeps you dry.', 'The Reed Cloak reduces poison damage by 50%.'];
     const cloaks = select('Should I wear the Reed Cloak or the Bark Cloak?', [`<h1>Reed Cloak</h1><p>${warm} ${old}</p>`, `<h1>Bark Cloak</h1><p>${dry}</p>`, '<h1>Patch notes</h1><p>In the July update the poison reduction of the Reed Cloak was lowered from 50% to 30%.</p>']);

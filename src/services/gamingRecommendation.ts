@@ -217,12 +217,14 @@ function limitsOf<Passage>(choice: string, deciding: ReadonlyArray<GamingGround<
  * `settle` keeps one that would only repeat the quotations out of the rest of the answer.
  */
 export function printGamingRecommendation<Passage>({ stance, choice, over, player, aim, deciding, whole, limits, against, dated, contested }: GamingRecommendation<Passage>,
-  { show, settle, cite, isShown }: { show: (passages: readonly Passage[]) => string[]; settle: (passages: readonly Passage[]) => void; cite: (passage: Passage) => string; isShown: (passage: Passage) => boolean }): string[] {
+  { show, settle, cite, isShown, isReveal }: { show: (passages: readonly Passage[]) => string[]; settle: (passages: readonly Passage[]) => void; cite: (passage: Passage) => string; isShown: (passage: Passage) => boolean;
+    /** Whether a heading gives the story away. */
+    isReveal: (heading: string) => boolean }): string[] {
   const [favoured, passed] = stance === 'for' ? [choice, over] : [over, choice];
   // Whose sentence it is can be checked. What it speaks for is the judgement of the model.
   const side = ({ about }: GamingGround<Passage>) => { const name = [favoured, passed].find(option => option && about.includes(option)); return name ? name + ': ' : ''; };
   // Each citation ends its line, because the final answer numbers its sources by that. A heading is named where it says more than the label.
-  const quote = (ground: GamingGround<Passage>, label = '') => '- ' + label + '“' + ground.text + '”' + (ground.under && !ground.about.some(name => plain(name).toLowerCase() === plain(ground.under!).toLowerCase()) ? ' (under “' + ground.under + '”)' : '') + ' ' + cite(ground.passage);
+  const quote = (ground: GamingGround<Passage>, label = '') => '- ' + label + '“' + ground.text + '”' + (ground.under && !isReveal(ground.under) && !ground.about.some(name => plain(name).toLowerCase() === plain(ground.under!).toLowerCase()) ? ' (under “' + ground.under + '”)' : '') + ' ' + cite(ground.passage);
   const rests = show(whole);
   settle(deciding.map(({ passage }) => passage));
   const weighed = [...show(against), ...limits.filter(({ passage }) => !isShown(passage)).map(ground => quote(ground))];

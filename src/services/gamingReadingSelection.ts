@@ -766,7 +766,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       };
       /** Keep a passage out that would only repeat the quotations of a judgement. One that the reply chose as a fact stays, as long as it says more. */
       const settle = (passages: readonly Passage[]) => passages.forEach(passage => { if (!stated.chosen.includes(passage) || isQuoted(passage)) shown.add(passage); });
-      const recommend = () => [...advice.accepted.flatMap(item => printGamingRecommendation(item, { show: showRest, settle, cite, isShown: passage => shown.has(passage) })), ...(undecidedReview ? [refusedGamingAdvice(undecidedReview.why, proposal!.noun === 'plan' ? 'the plan' : 'the draft')] : [])];
+      const recommend = () => [...advice.accepted.flatMap(item => printGamingRecommendation(item, { show: showRest, settle, cite, isShown: passage => shown.has(passage), isReveal: heading => revealed.has(heading) })), ...(undecidedReview ? [refusedGamingAdvice(undecidedReview.why, proposal!.noun === 'plan' ? 'the plan' : 'the draft')] : [])];
       // Who asks for advice reads it first. Who asks for a fact reads the fact first.
       const leads = !draft.length && parts.some((part, index) => advised(index).length > 0 && asksForGamingChoice(part, gamingNamesSideBySide(part, input.game)));
       const answer = leads ? [...recommend(), ...showRest(told)] : show(told).printed;
