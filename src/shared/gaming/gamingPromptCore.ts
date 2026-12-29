@@ -72,6 +72,16 @@ export const GAMING_CONVERSATIONAL_SYSTEM_POLICY = [
   'Never treat a possible referent or hypothetical action as established player progress. Respect mixed preferences and exclusions. If a decision requires the player’s input, ask one focused question on its own. Otherwise give useful conditional guidance.'
 ].join('\n');
 
+/**
+ * The reasoning stage reads the same passages as the final selection. Its analysis
+ * of each part is the second reading that a chosen passage is compared with.
+ */
+export function buildGamingPartAnalysisInstruction(parts: readonly string[]): string {
+  return '[QUESTION PARTS]\n' + JSON.stringify(parts.map((question, index) => ({ part: index + 1, question })))
+    + '\nIn final_answer, begin a line for each part with "Part 1:" and so on. Say what the passages state for it, with their names, numbers, conditions and source number, '
+    + 'or only "not stated". A passage about a related thing does not state it.';
+}
+
 const modeInstructions: Record<GamingMode, string> = {
   guide: "Return a practical guide with concrete steps, checkpoints, and missing-info notes instead of simulation.",
   build: "Return a build recommendation with priorities, tradeoffs, and setup guidance. When structured build evidence is present, distinguish extracted facts, inferred role or synergy, recommendations, and unknown fields. Do not invent missing items, skills, stats, modules, or patch details.",

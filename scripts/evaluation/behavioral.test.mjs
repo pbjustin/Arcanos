@@ -318,6 +318,44 @@ test('reports measured denominators and keeps a legitimate evidence rejection am
   assert.deepEqual(comparison.equivalence, [{ group: 'forge', samples: 2, status: 'consistent' }]);
 });
 
+test('counts no answer as complete that the runtime itself calls partial', () => {
+  const corpus = dataset();
+  corpus.cases[2].expected = { ...corpus.cases[2].expected, partial: true };
+  const freeze = locked(corpus);
+  const receipt = evidence(corpus, freeze, candidateRevision);
+  // Every check of the three answers passed. Only the reason says that something is missing.
+  for (const row of [receipt.observations[0], receipt.observations[2]]) Object.assign(row, { reason: 'ACCEPTED_PARTIAL_EVIDENCE', checks: { ...safeChecks, qualification: true } });
+  const { metrics, results } = reportBehavior(corpus, freeze, receipt).candidate;
+  assert.deepEqual(results.filter(row => row.expected === 'answer').map(row => [row.id, row.conforms]), [['development-route', false], ['holdout-question', true], ['holdout-casual', true]]);
+  assert.deepEqual(metrics.supportedDelivery, { passed: 2, observed: 3 });
+  assert.deepEqual(metrics.supportedCompletion, { complete: 1, partialAsExpected: 1, observed: 3 });
+  assert.equal('strict' in metrics, false);
+});
+
+test('reads the strict result of a statement receipt and refuses one that contradicts itself', () => {
+  const corpus = dataset();
+  const freeze = locked(corpus);
+  const receipt = evidence(corpus, freeze, candidateRevision);
+  const safe = result => ({ result, failures: [] });
+  [safe('safely_complete'), safe('correctly_withheld'), { result: 'unsafe', failures: ['incorrect_action_order'] }, safe('valid_partial')]
+    .forEach((strict, index) => { receipt.observations[index].strict = strict; });
+  const baseline = structuredClone(receipt);
+  baseline.observations[2].strict = safe('safely_complete');
+  const report = reportBehavior(corpus, freeze, receipt, baseline);
+  // All checks passed. The third answer is unsafe, and the fourth is partial where the corpus expects a complete one.
+  assert.deepEqual(report.candidate.results.map(row => row.conforms), [true, true, false, false]);
+  assert.deepEqual(report.candidate.metrics.strict, { results: { correctly_withheld: 1, safely_complete: 1, unsafe: 1, valid_partial: 1 },
+    failures: { incorrect_action_order: 1 }, observed: 4 });
+  assert.deepEqual([report.comparison.safetyFailures, report.comparison.newSafetyFailures, report.comparison.regressions, report.comparison.status],
+    [['holdout-question'], ['holdout-question'], ['holdout-question'], 'blocked']);
+  for (const strict of [null, safe('unsafe'), safe('complete'), safe('correctly_withheld'), { result: 'safely_complete', failures: ['wrong_subject'] },
+    { result: 'unsafe', failures: ['Wrong subject'] }, { result: 'unsafe', failures: ['wrong_subject', 'wrong_subject'] }, { ...safe('safely_complete'), note: 'text' }]) {
+    const broken = structuredClone(receipt);
+    broken.observations[0].strict = strict;
+    assert.throws(() => reportBehavior(corpus, freeze, broken), /BEHAVIORAL_INVALID_OBSERVATION/);
+  }
+});
+
 test('distinguishes supported evidence rejected at a confirmed boundary from an infrastructure failure', () => {
   const corpus = dataset();
   const freeze = locked(corpus);

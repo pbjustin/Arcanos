@@ -201,11 +201,17 @@ export function gamingClearIntactProseText(document: Pick<ResolvedGamingDocument
   metrics: Pick<ResolvedGamingDocument['metrics'], 'truncated'>;
 }): string {
   const units = readGamingEvidenceUnits(document.evidenceUnits, undefined, document.text);
-  let prose = document.text;
+  // A document ends in its own copy of every record. Such a line goes as a whole,
+  // so that a long text is not copied again for each of them. A record without a
+  // line break never reaches into another line, so this takes out nothing else.
+  const records = new Set(units.map(unit => unit.text));
+  let prose = [...records].some(record => record.includes('\n')) ? document.text
+    : document.text.split('\n').map(line => records.has(line) ? '' : line).join('\n');
   // A metadata serialization can be a prefix of a complete gameplay record.
   // Remove whole records first so a shorter label cannot turn the remainder
   // of an excluded or incomplete record into fallback prose.
-  for (const unit of [...units].sort((left, right) => right.text.length - left.text.length)) prose = prose.split(unit.text).join('');
+  for (const { text } of [...units].sort((left, right) => right.text.length - left.text.length))
+    if (prose.includes(text)) prose = prose.split(text).join('');
   if (!document.metrics.truncated) return prose.trim();
   let proseEnd = 0;
   for (const match of prose.matchAll(/[.!?](?=\s|$)/gu)) proseEnd = match.index + 1;

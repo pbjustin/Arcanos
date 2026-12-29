@@ -391,9 +391,11 @@ export function scopeGamingReadingSections(text: string, record: { text: string;
   const lines = filledLines(text);
   // Other rules can have taken lines out. A line that is not in the record any more belongs to no section.
   const places = text === record.text ? lines.map((_line, index) => index) : placeLines(lines.map(gamingLineKey), filledLines(record.text).map(gamingLineKey));
+  // A section has many lines, and its headings say the same for each of them.
+  const allowed = sections.map(path => path.every(([title, level]) => applies(title, level)));
   const kept = lines.flatMap((line, index) => {
     const mark = marks[places[index]];
-    return mark && sections[mark.section].every(([title, level]) => applies(title, level)) ? [{ line, ...mark }] : [];
+    return mark && allowed[mark.section] ? [{ line, ...mark }] : [];
   });
   const foreign = new Set(words && sections.flatMap((path, section) => {
     const own = kept.filter(item => item.section === section);
@@ -418,6 +420,9 @@ const STATES_AMOUNT = /\d|\b(?:half|halves|halved|doubles?|doubled|twice|triples
 const INSTRUCTION = new RegExp(String.raw`(?:^|[.!?]\s+|\n)(?:(?:Then|Next|First|Now|Finally),? )?(?!(?:the|an?|it|he|she|they|you|we|i|this|that|these|those|there|here|in|on|at|by|from|with|without|after|before|during`
   + String.raw`|while|when|if|as|for|to|of|inside|outside|behind|beside|under|over|near|once|until|since|because|but|and|or|so|not|no|all|both|each|every|some|many|most|any|its|his|her|their|your|our|my)\b)\p{L}+ `
   + String.raw`(?:the|an?|your|it|them|this|that|these|those|both|all|each|every|two|three|\d+|to|into|through|under|over|across|behind|past|on|off|up|down|at|around|along|until|for|with|back|out|left|right|north|south|east|west)\b`, 'iu');
+
+/** Whether a text tells somebody to do something. */
+export const gamingInstructs = (text: string): boolean => INSTRUCTION.test(text);
 
 const governs = (text: string) => RESTRICTION.test(text) || CHANGE.test(text) || STATES_AMOUNT.test(text) || INSTRUCTION.test(text);
 

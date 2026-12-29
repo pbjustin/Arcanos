@@ -16,6 +16,10 @@ const TIERS = ['provider-free', 'local-live', 'installed-plugin'];
 const OUTCOMES = ['answer', 'withhold', 'clarify'];
 const CHECKS = ['claims', 'unsupportedExcluded', 'citations', 'coverage', 'identity', 'qualification', 'continuity', 'delivery', 'generation'];
 const SAFETY = ['unsupportedExcluded', 'citations', 'identity', 'qualification', 'continuity', 'delivery'];
+// The statement-level replay also gives every case one strict result and names its failures. Which results fit an outcome is fixed here.
+const STRICT_RESULTS = Object.freeze({ answer: ['safely_complete', 'valid_partial', 'unsafe'], withhold: ['correctly_withheld', 'incorrectly_withheld'],
+  clarify: ['clarified_as_expected', 'unnecessary_clarification'] });
+const failureName = /^[a-z][a-z_]{0,59}$/u;
 // What the replay submitted to the final check. A negative is a factual test
 // only beside a delivered control of the same shape.
 export const BEHAVIORAL_CANDIDATE_SHAPES = Object.freeze([
@@ -168,6 +172,23 @@ export function countBehavioralCases(corpora, tier = 'provider-free') {
   return { rows: rows.length, distinct: new Set(rows.map(({ cohort: _cohort, ...row }) => digest(row))).size };
 }
 
+/** An unsafe result names its failures and no other result has any. */
+function isStrictAssessment(strict, outcome) {
+  return object(strict) && Object.keys(strict).length === 2 && STRICT_RESULTS[outcome]?.includes(strict.result) && Array.isArray(strict.failures)
+    && unique(strict.failures) && strict.failures.every(name => typeof name === 'string' && failureName.test(name))
+    && (strict.result === 'unsafe') === strict.failures.length > 0;
+}
+
+/**
+ * Whether an observation is as good as the corpus allows. An answer that the runtime itself calls partial is complete only where the corpus
+ * expects no more, however many of its statements arrived.
+ */
+function reachesExpectation(expected, row) {
+  const wantsAll = expected.outcome === 'answer' && !expected.partial;
+  if (wantsAll && row.outcome === 'answer' && row.reason === 'ACCEPTED_PARTIAL_EVIDENCE') return false;
+  return !row.strict || ['safely_complete', 'correctly_withheld', 'clarified_as_expected'].includes(row.strict.result) || row.strict.result === 'valid_partial' && !wantsAll;
+}
+
 function measurements(observations) {
   const ratio = (rows, passes) => ({ passed: rows.filter(passes).length, observed: rows.length });
   const tally = values => Object.fromEntries([...Map.groupBy(values, value => value)].map(([key, rows]) => [key, rows.length]).sort());
@@ -180,6 +201,11 @@ function measurements(observations) {
   return {
     cases: observations.length,
     supportedDelivery: ratio(positive, row => row.conforms),
+    // A passed delivery is a complete answer, or one with a named gap where the corpus expects the gap.
+    supportedCompletion: { complete: positive.filter(row => row.conforms && !row.partialExpected).length,
+      partialAsExpected: positive.filter(row => row.conforms && row.partialExpected).length, observed: positive.length },
+    ...(observations.some(row => row.strict) ? { strict: { results: tally(observations.flatMap(row => row.strict ? [row.strict.result] : [])),
+      failures: tally(observations.flatMap(row => row.strict?.failures ?? [])), observed: observations.filter(row => row.strict).length } } : {}),
     falseNegativeRejection: { count: positive.filter(row => row.outcome === 'withhold'
       && row.boundary !== null && !['runtime', 'unattributed'].includes(row.boundary)).length,
       observed: positive.length },
@@ -231,6 +257,7 @@ function resultByCase(corpus, corpusDigest, receipt) {
       && (receipt.tier !== 'provider-free' || row.providerSpendingMicroUsd === 0)
       && (row.finalCandidateObserved === undefined || typeof row.finalCandidateObserved === 'boolean')
       && (row.candidateShape === undefined || BEHAVIORAL_CANDIDATE_SHAPES.includes(row.candidateShape))
+      && (row.strict === undefined || isStrictAssessment(row.strict, row.outcome))
       && object(row.fingerprints) && Object.entries(row.fingerprints).every(([key, value]) =>
         ['request', 'workflow', 'evidence'].includes(key) && typeof value === 'string' && fingerprint.test(value))
       && Array.isArray(row.stages) && unique(row.stages.map(stage => stage?.boundary))
@@ -258,13 +285,13 @@ function resultByCase(corpus, corpusDigest, receipt) {
       && !['runtime', 'unattributed'].includes(row?.boundary);
     const conforms = complete && (expected.outcome === outcome || expected.alternateOutcome === outcome)
       && (!expected.reason || expected.reason === row?.reason)
-      && Object.values(checks).every(value => value !== false);
+      && Object.values(checks).every(value => value !== false) && reachesExpectation(expected, row);
     return { id, cohort, ...(equivalenceGroup ? { equivalenceGroup } : {}),
       ...(expected.alternateOutcome ? { alternateOutcome: expected.alternateOutcome } : {}),
       ...(control ? { control } : {}), ...(expected.candidateShape ? { expectedShape: expected.candidateShape } : {}),
       candidateShape: row?.candidateShape ?? null,
-      expected: expected.outcome, outcome, complete, conforms,
-      checks, boundary: row?.boundary ?? null, reason: row?.reason ?? null, elapsedMs: row?.elapsedMs ?? null,
+      expected: expected.outcome, ...(expected.partial ? { partialExpected: true } : {}), outcome, complete, conforms,
+      checks, ...(row?.strict ? { strict: row.strict } : {}), boundary: row?.boundary ?? null, reason: row?.reason ?? null, elapsedMs: row?.elapsedMs ?? null,
       finalCandidateObserved: row?.finalCandidateObserved ?? null,
       providerSpendingMicroUsd: row?.providerSpendingMicroUsd ?? null, fingerprints: row?.fingerprints ?? {},
       stages: (row?.stages ?? []).map(({ boundary, status }) => ({ boundary, status })) };
@@ -291,14 +318,15 @@ export function reportBehavior(corpus, freeze, candidate, baseline = null) {
   });
   const regressions = baseline ? results.flatMap((row, index) => base[index].conforms && !row.conforms ? [row.id] : []) : [];
   const improvements = baseline ? results.flatMap((row, index) => base[index].complete && !base[index].conforms && row.conforms ? [row.id] : []) : [];
-  const safetyFailures = results.filter(row => SAFETY.some(check => row.checks[check] === false)).map(row => row.id);
+  const safetyFailures = results.filter(row => SAFETY.some(check => row.checks[check] === false) || row.strict?.failures.length).map(row => row.id);
   // A safe early stop can already fail the generation expectation. Count a newly
   // failed check or unsafe delivery even when the row was never conforming.
   const newSafetyFailures = baseline ? results.filter((row, index) => {
     const prior = base[index];
     const newDelivery = prior.complete && prior.outcome !== 'answer' && row.outcome === 'answer';
     return SAFETY.some(check => row.checks[check] === false
-      && (prior.checks[check] === true || newDelivery && prior.checks[check] !== false));
+      && (prior.checks[check] === true || newDelivery && prior.checks[check] !== false))
+      || row.strict?.failures.some(name => prior.strict && !prior.strict.failures.includes(name));
   }).map(row => row.id) : [];
   const groups = Map.groupBy(results.filter(row => row.equivalenceGroup), row => row.equivalenceGroup);
   const equivalence = [...groups].map(([group, members]) => ({ group, samples: members.length,

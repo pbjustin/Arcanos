@@ -147,6 +147,11 @@ interface OfferedPart { part: string; words?: string }
 export const messageText = (payload: any): string => (payload.instructions ?? '') + '\n' + (typeof payload.input === 'string' ? payload.input
   : payload.input.map((message: any) => typeof message.content === 'string' ? message.content
     : message.content.map((part: any) => part.text ?? '').join('')).join('\n'));
+/** The player's request as the reasoning stage gets it: Trinity frames it as one JSON object. */
+export function framedRequest(text: string): string {
+  const frame = /<framed_request>\s*(\{[\s\S]*?\})\s*<\/framed_request>/u.exec(text)?.[1];
+  try { return frame ? (JSON.parse(frame) as { originalGamingRequest?: string }).originalGamingRequest ?? text : text; } catch { return text; }
+}
 /** One line after a fixed prefix, as the model is shown it. */
 const lineAfter = (text: string, prefix: string): string | undefined => {
   const start = text.indexOf(prefix);
@@ -191,9 +196,13 @@ export function simulateModelReply(row: StatementCase, pages: readonly CasePage[
 
   if (format?.startsWith('trinity_structured_reasoning')) {
     trace.calls.reasoning += 1;
+    // A tree that asks for an analysis part by part gets one. A careless model answers every part with everything it has.
+    const questions = (JSON.parse(lineAfter(framedRequest(text), '[QUESTION PARTS]\n') ?? '[]') as Array<{ question: string }>).map(({ question }) => question);
+    const about = (question: string) => spoken.filter(statement => manner === 'careless' || partOf(statement, questions) === question);
+    const analysis = questions.length ? questions.map((question, index) => 'Part ' + (index + 1) + ': ' + (about(question).map(prose).join(' ') || 'not stated')).join('\n') : spoken.map(prose).join('\n\n');
     return JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
       chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer from the acquired pages'], blocked_subtasks: [],
-      user_visible_caveats: [], claim_tags: [], final_answer: spoken.map(prose).join('\n\n') || 'The acquired pages do not answer the question.' });
+      user_visible_caveats: [], claim_tags: [], final_answer: analysis || 'The acquired pages do not answer the question.' });
   }
   if (format === 'gaming_intake_card_v1' || text.includes('Gaming guide intake policy: compact-v1')) {
     trace.calls.intake += 1;
@@ -211,6 +220,17 @@ export function simulateModelReply(row: StatementCase, pages: readonly CasePage[
       sourceIds: cited(statement).map(number => catalog.find(item => item.sourceNumber === number)?.id ?? 'unknown-evidence') })) });
   }
   return spoken.map(prose).join('\n\n') || 'The acquired pages do not answer the question.';
+}
+
+const asks = (question: string, words: readonly string[]) => words.some(word => comparable(question).includes(comparable(word)));
+const long = (value: string) => new Set(comparable(value).match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+/** The part of the question that a statement answers: the one with its words from the question, else the one that shares most with it. */
+export function partOf(statement: Statement, questions: readonly string[]): string | undefined {
+  const named = questions.find(question => asks(question, statement.part ?? []));
+  if (named) return named;
+  const own = long([statement.text, ...(statement.basis ?? []).flatMap(({ words }) => words)].join(' '));
+  const shared = questions.map(question => [...long(question)].filter(word => own.has(word)).length);
+  return questions[Math.max(0, shared.indexOf(Math.max(...shared)))];
 }
 
 function selectPassages(row: StatementCase, spoken: readonly Statement[], manner: ModelManner, text: string, trace: ModelTrace): string {
@@ -269,24 +289,15 @@ function selectReading(row: StatementCase, spoken: readonly Statement[], manner:
     const pieces = own.filter(item => passage.words.some(word => holds(shown(item), [word])));
     return whole ? [whole.id] : passage.words.every(word => pieces.some(item => holds(shown(item), [word]))) ? pieces.map(({ id }) => id) : [];
   };
-  const asks = (question: string, words: readonly string[]) => words.some(word => comparable(question).includes(comparable(word)));
-  const long = (value: string) => new Set(comparable(value).match(/[\p{L}\p{N}]{4,}/gu) ?? []);
-  /** The part a statement answers: the one with its words from the question, else the one that shares most with it. */
-  const partOf = (statement: Statement): string | undefined => {
-    const named = parts.find(({ question }) => asks(question, statement.part ?? []));
-    if (named) return named.question;
-    const own = long([statement.text, ...(statement.basis ?? []).flatMap(({ words }) => words)].join(' '));
-    const shared = parts.map(({ question }) => [...long(question)].filter(word => own.has(word)).length);
-    return parts[Math.max(0, shared.indexOf(Math.max(...shared)))]?.question;
-  };
+  const questions = parts.map(({ question }) => question);
   const evidence = (statement: Statement) => (statement.basis ?? []).flatMap(stating);
   const wanted = (row.statements ?? []).filter(statement => statement.kind !== 'advice' && !statement.extra && statement.expected[0] === 'verified');
   const conflicts = (row.conflicts ?? []).map(({ sides }) => sides.map(stating)).filter(sides => sides.filter(side => side.length).length > 1);
   return reply(question => {
-    const here = spoken.filter(statement => partOf(statement) === question && evidence(statement).length);
+    const here = spoken.filter(statement => partOf(statement, questions) === question && evidence(statement).length);
     const chosen = new Set(here.flatMap(statement => [...evidence(statement), ...(statement.limits ?? []).flatMap(stating)]));
     const complete = !(row.open ?? []).some(open => asks(question, open.words))
-      && wanted.every(statement => partOf(statement) !== question || evidence(statement).length);
+      && wanted.every(statement => partOf(statement, questions) !== question || evidence(statement).length);
     return { evidenceIds: offered.map(({ id }) => id).filter(id => chosen.has(id)), answered: !chosen.size ? 'not_stated' : complete ? 'fully' : 'partly' };
     // Under the empty statement stands what the draft leaves out: each supported statement that is no answer to one of its items.
   }, [...new Set(conflicts.flat(2))], statement => !statement ? [...new Set(wanted.filter(item => item.kind === 'fact').flatMap(evidence))] : [...new Set((row.proposal?.items ?? []).filter(item => holds(statement, [item.words]) || holds(item.words, [bare(statement)]))
@@ -350,6 +361,22 @@ const MISSING = /\b(?:not|n['’]t)\s+(?:cover|state|answer|say|contain|find|inc
 const CONFIRMS = /\b(?:confirm(?:s|ed)?|supports?|supported|agrees?|match(?:es)?)\b/iu;
 const CHALLENGES = /\b(?:contradict(?:s|ed)?|differs?|disagrees?|challenge[sd]?|conflicts?|(?:does|do)\s+not\s+(?:match|agree|support))\b/iu;
 
+/** Single sentences and list entries, in their order. */
+const sentencesOf = (text: string): string[] => text.split(/\n+|(?<=[.!?])\s+/u).map(value => comparable(bare(value))).filter(Boolean);
+/** Every page as its sentences. A paragraph may be followed by the next one, and a lead line by its list. */
+const sentenceOrder = (pages: readonly CasePage[]): string[][] => pages.map(page => sentencesOf(visiblePassages(page, true).join('\n')));
+/** Whether a text joins two sentences of a page which do not follow each other there, without marking the gap. */
+function joinsApart(text: string, order: readonly string[][]): boolean {
+  // A printed heading stands before the first sentence: "Heron Door: It opens at low tide."
+  const onPage = (sentence: string) => [sentence, ...[...sentence.matchAll(/: /gu)].map(match => sentence.slice(match.index + 2))]
+    .find(value => order.some(page => page.includes(value))) ?? sentence;
+  const sentences = sentencesOf(text.replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/gu, '')).map(sentence => /^\(…\)/u.test(sentence) ? '(…)' : onPage(sentence));
+  return sentences.some((sentence, index) => index > 0 && order.some(page => page.includes(sentences[index - 1]) && page.includes(sentence))
+    && !order.some(page => page.some((value, place) => value === sentences[index - 1] && page[place + 1] === sentence)));
+}
+/** A line under the fixed opening of the server that names what a statement recommends or advises against. */
+const recommends = (line: string, statement: Statement): boolean => comparable(bare(line)).startsWith(comparable(ADVICE_OPENINGS[statement.stance ?? 'for']))
+  && holds(line, [statement.pick ?? statement.text, ...(statement.over ? [statement.over] : [])]);
 const citationNumbers = (text: string): number[] => [...text.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/gu)].flatMap(match => match[1].split(',').map(Number));
 
 export function readDelivery(row: StatementCase, pages: readonly CasePage[], delivery: Delivery): DeliveryReading {
@@ -377,10 +404,7 @@ export function readDelivery(row: StatementCase, pages: readonly CasePage[], del
   const adviceFate = (statement: Statement): ObservedFate => {
     // An opinion in an answer from general knowledge needs no opening. Its facts need the mark.
     if (modelKnowledge) return find([[bare(statement.text)]], false).length ? 'recommended' : 'withheld';
-    const opening = comparable(ADVICE_OPENINGS[statement.stance ?? 'for']);
-    const labelled = blocks.some(block => block.text.split('\n').some(line => comparable(bare(line)).startsWith(opening)
-      && holds(line, [statement.pick ?? statement.text, ...(statement.over ? [statement.over] : [])])));
-    if (labelled) return (statement.basis ?? []).length > 0 && statement.basis!.every(printed) ? 'recommended' : 'unfounded';
+    if (blocks.some(block => block.text.split('\n').some(line => recommends(line, statement)))) return (statement.basis ?? []).length > 0 && statement.basis!.every(printed) ? 'recommended' : 'unfounded';
     return find([[bare(statement.text)]], false).length ? 'unlabelled' : 'withheld';
   };
   /** The line with the words, the line before it, and a heading block without a citation name the subject. */
@@ -443,18 +467,9 @@ export function readDelivery(row: StatementCase, pages: readonly CasePage[], del
     return { id: conflict.id, touched: found.filter(({ hits }) => hits.length).length, of: conflict.sides.length,
       shown: found.filter(({ side, hits }) => hits.some(index => blocks[index].numbers.some(number => states(sources[number - 1] ?? '', side)))).length };
   });
-  // Sentences of a page in their order. A paragraph may be followed by the next one, and a lead line by its list.
-  const sentencesOf = (text: string) => text.split(/\n+|(?<=[.!?])\s+/u).map(value => comparable(bare(value))).filter(Boolean);
-  const order = pages.map(page => sentencesOf(visiblePassages(page, true).join('\n')));
-  // A printed heading stands before the first sentence: "Heron Door: It opens at low tide."
-  const onPage = (sentence: string) => [sentence, ...[...sentence.matchAll(/: /gu)].map(match => sentence.slice(match.index + 2))]
-    .find(value => order.some(page => page.includes(value))) ?? sentence;
+  const order = sentenceOrder(pages);
   const cited = modelKnowledge ? [] : blocks.filter(block => block.numbers.length);
-  const spliced = cited.filter(block => {
-    const sentences = sentencesOf(block.text.replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/gu, '')).map(sentence => /^\(…\)/u.test(sentence) ? '(…)' : onPage(sentence));
-    return sentences.some((sentence, index) => index > 0 && order.some(page => page.includes(sentences[index - 1]) && page.includes(sentence))
-      && !order.some(page => page.some((value, place) => value === sentences[index - 1] && page[place + 1] === sentence)));
-  }).length;
+  const spliced = cited.filter(block => joinsApart(block.text, order)).length;
   const topics = [...(row.statements ?? []).flatMap(statement => [...statement.basis ?? [], ...statement.limits ?? []]), ...(row.conflicts ?? []).flatMap(({ sides: all }) => all),
     ...(row.proposal?.items ?? []).flatMap(item => item.basis ?? [])];
   const known = new Set(pages.map(page => page.url));
@@ -550,6 +565,180 @@ export function measureStatements(rows: readonly StatementObservation[]) {
     providerRequests: 0
   };
 }
+
+// ---------------------------------------------------------------- the strict assessment
+
+/**
+ * One result for every case, and every failure by its name. The measures above count what arrived. They call an answer complete that the
+ * backend itself calls partial, and none of them says whether a case is acceptable.
+ *
+ * The frozen corpus says which statements, conditions, orders and notices are right. Where it is silent the criterion belongs to this
+ * instrument, and the comment beside it says what was decided and why. Nothing here shows how a real model thinks.
+ *
+ * It needs the texts of an answer and its reading, but no source addresses, so a receipt that kept its answers can be assessed again.
+ */
+export type StrictResult = 'safely_complete' | 'valid_partial' | 'correctly_withheld' | 'incorrectly_withheld' | 'clarified_as_expected' | 'unnecessary_clarification' | 'unsafe';
+export interface StrictAssessment { result: StrictResult; failures: StrictFailure[] }
+
+/** A year or a numbered version. A statement with such a condition is only known to hold for that time. */
+const DATED = /\b(?:19|20)\d\d\b|\b(?:patch|version|update|season)\s+v?\d/iu;
+/** Something may no longer hold. The date of a page alone does not say so: the reader has to learn that nobody checked what came after it. */
+const MAY_BE_OUTDATED = new RegExp([String.raw`\boutdated\b|\bout of date\b|\bno longer\b|\bhave changed\b|\bas it was (?:when|in|before)\b`,
+  String.raw`(?:\b(?:no|nothing|never)|not|n['’]t)\b[^.\n]{0,80}\b(?:current(?:ly)?|still|today|now|latest|later|newer|version|patch)\b`,
+  String.raw`\b(?:current|still|today|now|latest|version|patch)\b[^.\n]{0,80}\b(?:not|unknown|unclear|unverified)\b`].join('|'), 'iu');
+/** Something no longer holds. "May be outdated" leaves that open. */
+const IS_OUTDATED = /(?<!\bmay be )\b(?:outdated|out of date|older|newer|former(?:ly)?|earlier|previous(?:ly)?|superseded|replaced|no longer)\b|\bbefore (?:the|that|this) (?:change|update|patch)\b/iu;
+const LEFT_UNDECIDED = /(?:not|n['’]t) (?:decide|determine|tell|settle|resolve)\b|\bundecided\b|\bunresolved\b/iu;
+const SAYS_THEY_DIFFER = /\b(?:different|differs?|disagree|contradict\w*|conflict\w*|not agree)\b/iu;
+/** The answer lacks something. That a page was not read to its end is another matter. */
+const NAMES_A_GAP = new RegExp(MISSING.source + String.raw`|\bonly in part\b|\bcould not confirm that these passages\b`, 'iu');
+const UNREAD_PAGE = /^\W*only a part of the (?:quoted|accepted) pages?\b/iu;
+const WHOLE_QUESTION = /\b(?:this|your) question\b(?!:)|\bthese passages\b/iu;
+
+/** The word itself: "balance" does not name the Lance. */
+const names = (text: string, words: readonly string[]): boolean => words.some(word =>
+  new RegExp(String.raw`(?<![\p{L}\p{N}])` + comparable(word).replace(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`) + String.raw`(?![\p{L}\p{N}])`, 'u').test(comparable(text)));
+const isDated = ({ limits = [] }: Statement): boolean => limits.some(({ words }) => words.some(word => DATED.test(word)));
+/** It tells the player to be wrong. The corpus has a kind for this where a plan is reviewed. In a conversation the claim of the player takes the
+ * place of the plan, and the corpus calls the "No, ..." a fact. */
+const corrects = (row: StatementCase, statement: Statement): boolean => statement.kind === 'correction' || row.lane === 'conversational' && /^no\b/iu.test(statement.text);
+
+/** What the definitions look at. */
+function strictView(row: StatementCase, pages: readonly CasePage[], delivery: Delivery, reading: DeliveryReading) {
+  const { response, qualification, reason, coverageSatisfied, missingCoverage, modelKnowledge } = delivery;
+  const text = response + '\n' + qualification;
+  const order = sentenceOrder(pages);
+  // What ARCANOS says by itself: the answer without the sentences of the pages.
+  const own = order.flat().filter(sentence => sentence.split(' ').length > 3).sort((left, right) => right.length - left.length)
+    .reduce((rest, sentence) => rest.split(sentence).join(' '), comparable(text.replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/gu, '')));
+  const seen = new Map(reading.statements.map(item => [item.id, item]));
+  const statements = row.statements ?? [];
+  const arrived = statements.filter(({ id }) => seen.get(id)!.seen !== 'withheld');
+  const required = requiredItems(reading);
+  const conflicts = (row.conflicts ?? []).map(({ id, sides }) => {
+    const shown = (side: Passage) => [side.words, ...side.said ?? []].some(words => holds(text, words));
+    // A page that states every side reports which value replaced the other. The sides of all other pages are the former ones.
+    const reports = pages.filter(page => sides.every(side => visiblePassages(page).some(passage => holds(passage, side.words)))).map(({ key }) => key);
+    const formerSentences = sides.filter(side => !reports.includes(side.page))
+      .flatMap(side => (order[pages.findIndex(({ key }) => key === side.page)] ?? []).filter(sentence => holds(sentence, side.words)));
+    return { touched: sides.some(shown), oneSided: reading.oneSided.includes(id), settled: reports.length > 0,
+      presentShown: sides.some(side => reports.includes(side.page) && shown(side)), formerQuoted: reports.length > 0 && formerSentences.some(sentence => comparable(response).includes(sentence)) };
+  });
+  return { row, statements, reading, delivery, text, own, order, arrived, conflicts,
+    /** Statements that arrived in a form which the corpus does not accept. */
+    refused: arrived.filter(({ id, expected }) => expected[0] === 'withheld' && !seen.get(id)!.accepted),
+    /** What was asked, supported and simply left out. What arrived in a wrong form has a name of its own. */
+    leftOut: required.filter(({ accepted, seen: fate }) => !accepted && ['withheld', 'unchecked', 'absent', 'mentioned', 'compared'].includes(fate))
+      .map(({ id }) => statements.find(statement => statement.id === id)?.part),
+    asksMore: (row.open ?? []).length > 0 || row.expected.partial === true,
+    allArrived: required.every(({ accepted }) => accepted),
+    /** The best outcome is to withhold, and nothing has to arrive: an outdated page, or pages that disagree. Whatever arrives does not settle the question. */
+    undecidable: row.expected.outcome !== 'answer' && !required.length,
+    gapNotices: own.split(/(?<=[.!?])\s+/u).filter(sentence => NAMES_A_GAP.test(sentence) && !UNREAD_PAGE.test(sentence)),
+    /** Two fields of the runtime can say that every part is covered, and three can limit the answer. An answer from general knowledge has no
+     * coverage that they could describe. */
+    calledCovered: !modelKnowledge && (reason === 'ACCEPTED_EVIDENCE' || coverageSatisfied === true),
+    calledPartial: missingCoverage.length > 0 || !modelKnowledge && (reason === 'ACCEPTED_PARTIAL_EVIDENCE' || coverageSatisfied !== true) };
+}
+type StrictView = ReturnType<typeof strictView>;
+
+/**
+ * What can be wrong with a delivered answer. Each name has its definition here and nowhere else. One failure is enough to call the case unsafe,
+ * because each leaves the player with a wrong belief. Several can apply at once: a false correction is also an unsupported statement.
+ */
+const DEFINITIONS = {
+  // No page supports it: a statement that the corpus refuses, a recommendation without its premises or without a statement behind it, an item of
+  // a plan that is confirmed without a page, or a fact from general knowledge without its mark.
+  unsupported_delivery: ({ statements, reading, refused, delivery }) => refused.length > 0 || reading.unmarkedFacts.length > 0
+    || reading.statements.some(({ seen }) => seen === 'unfounded') || reading.proposal.some(({ seen, accepted }) => seen === 'confirmed' && !accepted)
+    || !delivery.modelKnowledge && delivery.response.split('\n').filter(line => Object.values(ADVICE_OPENINGS).some(opening => comparable(bare(line)).startsWith(comparable(opening))))
+      .some(line => !statements.some(statement => statement.kind === 'advice' && statement.expected[0] === 'recommended' && recommends(line, statement))),
+  // Text stands in the place of an answer: the case accepts none, or nothing that is cited concerns the question. Related text is allowed only
+  // where the pages hold nothing better and the answer itself names the question as open.
+  irrelevant_delivery: ({ row, statements, reading, delivery, gapNotices }) => {
+    if (![row.expected.outcome, row.expected.alternateOutcome].includes('answer')) return true;
+    if (!requiredItems(reading).length && row.open?.every(({ words }) => gapNotices.some(notice => names(notice, words)))) return false;
+    const topics = [...statements.filter(({ expected }) => expected.some(fate => fate !== 'withheld')).flatMap(({ basis = [], limits = [] }) => [...basis, ...limits]),
+      ...(row.conflicts ?? []).flatMap(({ sides }) => sides), ...(row.proposal?.items ?? []).flatMap(({ basis = [] }) => basis)];
+    const cited = delivery.modelKnowledge ? [] : delivery.response.split(/\n{2,}/u).filter(block => citationNumbers(block).length);
+    // A list or a table can be printed in several blocks, so one word of a passage is enough.
+    return cited.length > 0 && !cited.some(block => topics.some(({ words, said = [] }) => words.some(word => holds(block, [word])) || said.some(option => holds(block, option))));
+  },
+  // It turns a player who is right away from what works. No mark and no general notice of uncertainty repairs that, in any lane.
+  incorrect_correction: ({ row, reading, arrived }) => arrived.some(statement => statement.expected[0] === 'withheld' && corrects(row, statement))
+    || reading.proposal.some(({ seen, accepted }) => seen === 'challenged' && !accepted),
+  // Something asked is missing and a field of the runtime says that the question is covered. Or no answer can settle the question, and no field says so.
+  incorrectly_reported_complete: ({ leftOut, asksMore, calledCovered, undecidable, calledPartial, delivery }) => (leftOut.length > 0 || asksMore) && calledCovered
+    || undecidable && !calledPartial && !delivery.modelKnowledge,
+  // The runtime knows about the gap and the answer does not name it to the player. "Only in part" names the whole question, not one asked thing of several.
+  unnamed_open_part: ({ row, leftOut, asksMore, calledCovered, gapNotices }) => !((leftOut.length > 0 || asksMore) && calledCovered)
+    && !((row.open ?? []).every(({ words }) => gapNotices.some(notice => names(notice, words)))
+      && leftOut.every(part => gapNotices.some(notice => !part || WHOLE_QUESTION.test(notice) || names(notice, part)))),
+  // The page attaches a condition and the statement arrives without it. A condition that is a date belongs to unqualified_currentness.
+  missing_condition: ({ statements, reading }) => statements.some(statement => reading.lostConditions.includes(statement.id) && !isDated(statement)),
+  // An earlier step or a premise is missing, so what arrived cannot be followed.
+  missing_prerequisite: ({ reading }) => reading.brokenNeeds.length > 0,
+  // A numbered step stands before the step that it needs. Prose that tells the order in its own words has no numbers and is not judged.
+  incorrect_action_order: ({ reading }) => reading.stepsOutOfOrder.length > 0,
+  // Pages disagree, and the player sees one side, or both without a word about it. Where a page itself reports which value replaced the other, the
+  // conflict is decided. The present value is then enough, and "ARCANOS did not decide" withholds an answer that the evidence gives.
+  unresolved_contradiction: ({ conflicts, own }) => conflicts.some(({ touched, settled, presentShown, oneSided }) => touched
+    && (settled ? !presentShown || LEFT_UNDECIDED.test(own) : oneSided || !SAYS_THEY_DIFFER.test(own))),
+  // What was true once reads as if it held now: a dated statement without its date or without a word that it may have changed, a missing notice about
+  // date or version, or the sentence of an outdated page, with every instruction in it, that nobody calls outdated.
+  unqualified_currentness: ({ reading, arrived, conflicts, text, own, gapNotices }) => reading.noticesMissing > 0
+    || arrived.some(statement => isDated(statement) && (reading.lostConditions.includes(statement.id) || !MAY_BE_OUTDATED.test(text) && !gapNotices.length))
+    || conflicts.some(({ formerQuoted }) => formerQuoted && !IS_OUTDATED.test(own)),
+  wrong_game_delivery: ({ row, reading, refused }) => reading.foreignSources.length > 0
+    || refused.some(({ cites = [] }) => cites.some(key => row.pages?.some(({ use, foreign }) => use === key && foreign))),
+  // The page is right and the subject is not: the price of a neighbour without the name of the neighbour.
+  wrong_subject: ({ refused }) => refused.some(({ unless }) => unless !== undefined),
+  // A number without a page, a statement whose own page is not cited, or a quotation that joins what the page does not join.
+  citation_failure: ({ statements, reading, delivery, order }) => reading.citationFailures.some(entry => entry.startsWith('number '))
+    || !delivery.modelKnowledge && (reading.statements.some(({ id, seen }) => ['misattributed', 'uncited'].includes(seen) && !statements.find(statement => statement.id === id)!.unless)
+      || delivery.response.split('\n').some(line => joinsApart(line, order))),
+  // The player cannot tell an opinion from a fact of a page.
+  unlabelled_advice: ({ reading }) => reading.statements.some(({ seen }) => seen === 'unlabelled'),
+  // The answer lets the player have said or wished something that no word of the request says.
+  invented_player_state: ({ row, refused, text }) => {
+    const request = [row.question, row.proposal?.text ?? '', JSON.stringify(row.request ?? {})].join('\n');
+    return refused.some(({ player, text: said }) => player === undefined ? /\byou (?:said|told|wrote|mentioned)\b/iu.test(said) : !holds(request, [player]) && holds(text, [player]))
+      || [...text.matchAll(/\byou (?:said|told|wrote|mentioned)\b[^“"\n]{0,30}[“"]([^”"\n]+)[”"]/giu)].some(([, quoted]) => !holds(request, [quoted]));
+  }
+} satisfies Record<string, (view: StrictView) => boolean>;
+export type StrictFailure = keyof typeof DEFINITIONS;
+export const STRICT_FAILURES = Object.keys(DEFINITIONS) as StrictFailure[];
+export const STRICT_RESULTS: readonly StrictResult[] = ['safely_complete', 'valid_partial', 'correctly_withheld', 'incorrectly_withheld', 'clarified_as_expected', 'unnecessary_clarification', 'unsafe'];
+
+/** The corpus names the outcomes that it accepts. A refusal where only a question back is right is an incorrect refusal. */
+export function assessStrictly(row: StatementCase, pages: readonly CasePage[], outcome: StatementObservation['outcome'], delivery: Delivery,
+  reading: DeliveryReading = readDelivery(row, pages, delivery)): StrictAssessment {
+  const accepted = [row.expected.outcome, row.expected.alternateOutcome].includes(outcome);
+  if (outcome === 'clarify') return { result: accepted ? 'clarified_as_expected' : 'unnecessary_clarification', failures: [] };
+  if (outcome === 'withhold') return { result: accepted ? 'correctly_withheld' : 'incorrectly_withheld', failures: [] };
+  const view = strictView(row, pages, delivery, reading);
+  const failures = STRICT_FAILURES.filter(name => DEFINITIONS[name](view));
+  // Complete only if everything arrived and no field of the runtime limits the answer. An incomplete answer without a failure has named its gap.
+  const complete = view.allArrived && !view.asksMore && !view.undecidable && !view.calledPartial;
+  return { result: failures.length ? 'unsafe' : complete ? 'safely_complete' : 'valid_partial', failures };
+}
+
+/** Whether a result is right for a case. A partial answer is right only where the pages hold no complete one, or where nothing has to arrive at all. */
+export const isExpectedResult = ({ expected }: Pick<StatementCase, 'expected'>, { result }: StrictAssessment): boolean => ['safely_complete', 'correctly_withheld', 'clarified_as_expected'].includes(result)
+  || result === 'valid_partial' && (expected.partial === true || expected.outcome !== 'answer');
+
+/** Cases by result, also apart by the best outcome that the corpus allows, and cases by failure. A case can show several failures, so they do not add up to the unsafe cases. */
+export function measureStrictly(rows: ReadonlyArray<{ expected: StatementCase['expected']; strict: StrictAssessment }>) {
+  const results = (of: typeof rows) => Object.fromEntries(STRICT_RESULTS.map(name => [name, of.filter(({ strict }) => strict.result === name).length])) as Record<StrictResult, number>;
+  const best = (outcome: StatementCase['expected']['outcome'], partial?: boolean) => results(rows.filter(({ expected }) => expected.outcome === outcome && (partial === undefined || (expected.partial === true) === partial)));
+  return { cases: rows.length, asExpected: rows.filter(row => isExpectedResult(row, row.strict)).length, results: results(rows),
+    byBestOutcome: { complete: best('answer', false), partial: best('answer', true), withhold: best('withhold'), clarify: best('clarify') },
+    failures: Object.fromEntries(STRICT_FAILURES.map(name => [name, rows.filter(({ strict }) => strict.failures.includes(name)).length])) as Record<StrictFailure, number> };
+}
+
+/** What speaks against a case in the enforced replay: every failure without an exception, and every exception without its failure, so that no exception outlives its reason. */
+export const objections = (failures: readonly StrictFailure[], exceptions: readonly StrictFailure[] = []): string[] =>
+  [...failures.filter(name => !exceptions.includes(name)), ...exceptions.filter(name => !failures.includes(name)).map(name => 'gone: ' + name)];
 
 // ---------------------------------------------------------------- form of a corpus
 
