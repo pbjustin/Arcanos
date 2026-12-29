@@ -109,34 +109,40 @@ Tavily receives `POST https://api.tavily.com/search` with `query`, `max_results`
 score is not read. A title and an excerpt only rank a URL. ARCANOS then acquires the
 page, and a statement that only the excerpt makes cannot be delivered.
 
-A query holds the game, edition, platform, requested version, class and current area,
-and words of the player from two places only:
+A query holds the game, edition, platform and requested version, and those words that the
+player and the frontend both use:
 
-- The question itself, from the word where it starts to ask.
-- Other words of the message that the frontend names in `topic` or
-  `evidenceRequirements`. The free `interpretation` cannot name a word, because it may
-  repeat private ones.
+- The frontend names a word in `topic`, `evidenceRequirements`, `class` or
+  `currentArea`. Only the beginning of such a text counts, up to its first preposition or
+  condition: "Raids on the hospital wifi" names the raids. The free `interpretation`
+  names nothing, because it may repeat private text.
+- The player uses the word for a thing: with an article, as what the question asks about,
+  or as what the player does something with ("How do I beat ..."). A word after "my", in a
+  condition, beside a password, an account or a title such as "Dr.", and a name that acts
+  or stands in a statement without an article may be private.
 
-No other statement is sent, and neither are player constraints, role, progress or the
-conversation. The question itself also loses names given as "my friend ...",
-signatures, handles, e-mail addresses, passwords, account, session and workflow
-identifiers, file paths and network addresses.
+If the frontend names one word that may be private, it is not believed in the others and
+nothing is sent. Edition, platform and version must consist of terms of their kind.
+Numbers, addresses, handles, codes and links never become a word of a query. Nothing else
+of the message is sent, and neither are player constraints, role, progress or the
+conversation.
 
-This filter has limits:
+Where nothing is left, ARCANOS sends nothing and reports `DISCOVERY_NO_RESULTS`. The
+workflow is as it was, and host search continues. This is the price of the rule:
 
-- Any other private word inside the question cannot be told from a word of the game.
-- The scope fields are sent as the frontend filled them.
-- Without a named topic, a subject that only an earlier sentence holds is not searched.
-  "I am stuck at (a boss). How do I dodge her?" and "I play with (a friend). How do I
-  revive him?" have the same form, so neither name is sent. The direct Gaming route
-  never names a topic.
-- Without a named topic, a message of several sentences in which none asks, such as
-  "I need ... Thanks!", names no subject either. If only the name of the game would be
-  left, nothing is sent and host search continues.
-- Without a named topic, an introduction such as "The copper gate, how do I ..." is
-  sent if it says nothing about the player, and so is a message of one sentence.
-- Questions, introductions and names are recognised by English wording. In another
-  language only the question mark and the named topic help.
+- Without a topic nothing is searched. The direct Gaming route has none, so it searches
+  only for a class or an area that the message names too, and for the latest patch if the
+  question is about a release.
+- The rule reads the function words of English. In another language nothing is searched.
+- "Does (a character) learn ...?" and "I am stuck at (a boss)" have the form of a sentence
+  about a friend. "When I reach the gate, what do I do?" has the form of a sentence about
+  the player's day. The host searches for these.
+
+The rule has two limits. A private word is sent if the player asks about it like a thing
+of the game and the frontend makes it the subject of its topic, as in "copper gate
+epilepsy". The title of the game is sent as the frontend filled it. The
+[instructions for the frontend](gpt/arcanos-gaming-semantic-assistance.instructions.md)
+keep private information out of these fields.
 
 | Limit | Value |
 | --- | --- |

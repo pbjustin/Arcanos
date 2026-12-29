@@ -29,16 +29,28 @@ A round sends at most two requests, a workflow at most four. The same question a
 
 ### What leaves ARCANOS
 
-A query holds the game, the question itself and the topic that the frontend names. Other statements of the player stay. The agent that measured it wrote 156 everyday messages for that. It had contributed one repair to the filter before:
+A query holds the game and those words of the topic that the player uses too. A word that the message ties to the player or to a person is not sent, and a frontend that names one such word is not believed in the others. Then ARCANOS sends nothing and the host can still search. [The rule and its price](../../../../GAMING_DISCOVERY_RECOVERY.md#search-providers) are described with the providers.
 
-| Messages | `main` (Brave) | Now, no topic named | Now, topic named |
+The first filter removed known private patterns from the question and sent the rest. The agent that measured it wrote 156 everyday messages. The same evaluation, repeated unchanged with the request that Brave receives:
+
+| Messages | `main` | First filter, no topic / topic | Now, no topic / topic |
 | --- | ---: | ---: | ---: |
-| 64 with something private outside the question: sent | 63 | 3 | 2 |
-| 20 with something private inside the question: sent | 19 | 17 | 17 |
-| 72 ordinary questions: a word of the subject is lost | 1 | 26 | 5 |
+| 64 with something private outside the question: sent | 63 | 3 / 2 | 0 / 0 |
+| 20 with something private inside the question: sent | 19 | 17 / 17 | 0 / 0 |
+| 72 ordinary questions: a word of the subject is lost | 1 | 26 / 5 | 72 / 44 |
 
-- A private word inside the question itself cannot be told from a word of the game.
-- Without a named topic, a subject that stands only in an earlier sentence is not searched. The host can still search then. The direct Gaming route never names a topic.
+A wider set of 720 messages goes through the workflow to Brave and to Tavily, with both rounds, the open part and the cache. Messages of which something private is sent:
+
+| What the frontend names | First filter | Now |
+| --- | ---: | ---: |
+| No topic | 161 of 720 | 0 |
+| The subject of the game | 143 of 720 | 0 |
+| A topic that repeats something private | 155 of 158 | 5 |
+| A topic that begins with the private words | 415 of 417 | 36 |
+
+- The last two rows break the instructions for the frontend. What is left there looks like a word of the game: "Joris kick" has the form of "Malenia strategy".
+- 40 of the messages were written before the rule and first tried when it was finished. Five of their repeated topics passed, which led to the present rule. Of 26 more, one passed.
+- Without a topic nothing is searched. The direct Gaming route never names one.
 
 ### What it delivers
 

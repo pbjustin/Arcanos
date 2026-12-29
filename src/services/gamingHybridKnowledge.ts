@@ -1372,8 +1372,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const intent = typeof workflow.researchInterpretation === 'object' ? workflow.researchInterpretation : undefined;
       const search = { game: workflow.input.game, prompt: redactString(workflow.input.question),
         mode: workflow.pipeline.mode, edition: workflow.pipeline.edition, platform: workflow.pipeline.platform,
-        // The topic and the goals can let a word of the player out. The free interpretation may repeat private ones.
-        semanticTerms: gamingSemanticTerms([intent?.topic ?? '', ...(intent?.evidenceRequirements ?? [])]),
+        // The topic and the goals can name a word of the player as public. The free interpretation may repeat private ones.
+        semanticTerms: [intent?.topic, ...(intent?.evidenceRequirements ?? [])].filter((hint): hint is string => Boolean(hint)),
         currentArea: workflow.pipeline.currentArea, class: workflow.pipeline.class, constraints: workflow.pipeline.constraints,
         requestedVersion: workflow.input.requestedVersion,
         patchSensitive: classifyGamingQuestionFreshness(workflow.pipeline) !== 'stable'

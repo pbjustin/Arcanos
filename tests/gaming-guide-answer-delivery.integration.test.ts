@@ -179,6 +179,8 @@ let omitFinalCitations = false;
 let searchUnavailable = false;
 const stages: string[] = [];
 const searches: string[] = [];
+/** Discovery stands in for the host's own search. What ARCANOS itself may send of a question has its own tests. */
+const HOST_SEARCH = 'Which guide answers the question?';
 const acquired: string[] = [];
 const presentationVersion = 'gaming-clear-presentation/v1';
 const finalOutputs: string[] = [];
@@ -330,7 +332,7 @@ beforeEach(() => {
     searches.push(url.searchParams.get('q')!);
     if (searchUnavailable) return new Response('Search unavailable.', { status: 503 });
     return new Response(JSON.stringify({ web: { results: scenario.pages.map(page => ({ url: page.url,
-      title: page.title, description: `${scenario.game} ${scenario.question}` })) } }), { headers: { 'content-type': 'application/json' } });
+      title: page.title, description: `${scenario.game} ${scenario.question} ${HOST_SEARCH}` })) } }), { headers: { 'content-type': 'application/json' } });
   });
   sdk.mockImplementation(async (payload: any) => {
     generationStarted ||= performance.now();
@@ -518,7 +520,7 @@ function harness(backend: boolean, now = Date.now, replayPatchProse = false) {
     if (!backend) {
       expect(result.result).toMatchObject({ revision: 0, nextAction: 'search', discovery: { continuationRequired: true } });
       expect(searches).toEqual([]); expect(acquired).toEqual([]); expect(stages).toEqual([]);
-      const found = await discoverGamingSources({ game: scenario.game, prompt: scenario.question, mode: 'guide', queryVariants: true,
+      const found = await discoverGamingSources({ game: scenario.game, prompt: HOST_SEARCH, semanticTerms: [HOST_SEARCH], mode: 'guide', queryVariants: true,
         provider: createBraveGamingSearchProvider() });
       expect(found.discoveryFailureReason).toBeUndefined();
       result = await invoke('arcanos_gaming_submit_candidates', { contractVersion: 'gaming-hybrid-v2',
@@ -2772,12 +2774,11 @@ describe.each([false])('natural guide request delivery, SYNTHETIC external effec
     expect(result.result.requirementSupport!.length).toBeGreaterThan(0);
     expect(result.result.requirementSupport!.every(link => link.evidenceIds.every(id => result.result.selectedEvidenceIds!.includes(id)))).toBe(true);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    const expectedSearches = fixture.id === 'gta-iv-opening' ? 1 : 2;
-    expect(searches).toHaveLength(expectedSearches); expect(new Set(searches).size).toBe(expectedSearches);
+    expect(searches).toHaveLength(2); expect(new Set(searches).size).toBe(2);
     expect(acquired.sort()).toEqual(fixture.pages.map(page => page.url).sort());
     const callCount = sdk.mock.calls.length;
     expect((await app.query()).result.answer).toEqual(answer);
-    expect(sdk).toHaveBeenCalledTimes(callCount); expect(searches).toHaveLength(expectedSearches);
+    expect(sdk).toHaveBeenCalledTimes(callCount); expect(searches).toHaveLength(2);
   });
 
   it('delivers the acquired passage for an awkwardly worded draft without requesting a quality verdict', async () => {

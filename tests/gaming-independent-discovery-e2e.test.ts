@@ -57,26 +57,28 @@ interface Scenario {
   id: string;
   game: string;
   question: string;
+  /** What the frontend names. ARCANOS searches only for words that the question and the topic share. */
+  topic: string;
   pages: Array<{ url: string; title: string; body: string }>;
   claims: Claim[];
   advisory?: boolean;
 }
 const scenarios: Scenario[] = [
-  { id: 'A', game: 'The Legend of Zelda: Ocarina of Time', question: 'Where do I get the Deku Shield early in Ocarina of Time?',
+  { id: 'A', game: 'The Legend of Zelda: Ocarina of Time', question: 'Where do I get the Deku Shield early in Ocarina of Time?', topic: 'Deku Shield',
     pages: [{ url: 'https://heldout-guides.example/oot/deku-shield-shop', title: 'Ocarina of Time early Deku Shield shop guide',
       body: '<h2>Early equipment</h2><p>In the game The Legend of Zelda: Ocarina of Time, the Kokiri Shop in Kokiri Forest sells the Deku Shield for 40 Rupees. Child Link can buy and equip the Deku Shield before entering the first dungeon. Collect Rupees around Kokiri Forest, then enter the Kokiri Shop to purchase the shield.</p>' }],
     claims: [{ url: 'https://heldout-guides.example/oot/deku-shield-shop',
       draft: 'Child Link can buy the Deku Shield at Kokiri Shop in Kokiri Forest for 40 Rupees early on.',
       answerProbe: /Deku Shield.*Kokiri Shop.*Kokiri Forest.*40 Rupees/iu,
       support: [/Kokiri Shop/iu, /Kokiri Forest/iu, /40 Rupees/iu, /Child Link/iu] }] },
-  { id: 'B', game: 'Elden Ring', question: 'Find a good early-game Samurai build guide. No major spoilers.', advisory: true,
+  { id: 'B', game: 'Elden Ring', question: 'Find a good early-game Samurai build guide. No major spoilers.', topic: 'Samurai build', advisory: true,
     pages: [{ url: 'https://heldout-guides.example/elden-ring/starting-samurai', title: 'Elden Ring early-game Samurai build guide',
       body: '<p>In the game Elden Ring, an early-game Samurai build uses the starting Uchigatana and Unsheathe skill with base-game equipment. Prioritize Vigor for survival, then meet Dexterity requirements. Raise Endurance enough to retain a medium equipment load rather than heavy rolling.</p><h2>Starting katana upgrades and combat</h2><p>Upgrade the Uchigatana with Smithing Stones at the Church of Elleh smithing table before seeking new weapons. Use a light attack to test an opening, use Unsheathe only after an enemy attack misses, then dodge and recover stamina. These starting Samurai recommendations require no expansion. They use no later-story rewards.</p>' }],
     claims: [{ url: 'https://heldout-guides.example/elden-ring/starting-samurai',
       draft: 'For a spoiler-light base-game Samurai start, retain the Uchigatana and Unsheathe, prioritize Vigor, meet Dexterity requirements, and keep a medium equipment load.',
       answerProbe: /Uchigatana.*Unsheathe.*Vigor.*Dexterity.*medium/iu,
       support: [/Uchigatana/iu, /Unsheathe/iu, /Vigor/iu, /Dexterity/iu, /medium/iu] }] },
-  { id: 'C', game: 'Elite Dangerous', question: 'Find a detailed guide explaining system colonisation and how to get started.',
+  { id: 'C', game: 'Elite Dangerous', question: 'Find a detailed guide explaining system colonisation and how to get started.', topic: 'System colonisation',
     pages: [{ url: 'https://heldout-guides.example/elite/colonisation-first-system', title: 'Elite Dangerous system colonisation getting started guide',
       body: '<p>In the game Elite Dangerous, system colonisation starts by selecting an uninhabited candidate system and purchasing a colonisation claim from a colonisation contact. Travel to the selected system with the claim, deploy the system colonisation ship, and deliver the construction commodities requested by the project. Complete the requested deliveries before the project deadline. Establish a colony in Elite Dangerous’ outer systems.</p><p>This authored walkthrough reports the PC Live 4.0 release and patch 19.02. It does not establish availability on console or Legacy releases, and it does not verify which patch is active today. Check the project requirements before committing the claim because commodity quantities depend on the selected project.</p>' }],
     claims: [{ url: 'https://heldout-guides.example/elite/colonisation-first-system',
@@ -86,7 +88,7 @@ const scenarios: Scenario[] = [
     { url: 'https://heldout-guides.example/elite/colonisation-first-system',
       draft: 'The selected excerpts do not establish platform or edition compatibility, or which patch is active.',
       answerProbe: /do not establish platform.*edition.*patch/iu, support: [] }] },
-  { id: 'D', game: 'Xenoblade Chronicles 2', question: 'Find a Chapter 2 guide for Rex as DPS and Nia as healer. Avoid later-story spoilers.', advisory: true,
+  { id: 'D', game: 'Xenoblade Chronicles 2', question: 'Find a Chapter 2 guide for Rex as DPS and Nia as healer. Avoid later-story spoilers.', topic: 'Rex and Nia in Chapter 2', advisory: true,
     pages: [{ url: 'https://heldout-guides.example/xc2/chapter-two-rex', title: 'Xenoblade Chronicles 2 Chapter 2 Rex DPS guide',
       body: '<p>In the game Xenoblade Chronicles 2, this Chapter 2 guide uses Rex as DPS. Rex should keep his starting attacker Blade, maintain auto-attacks long enough to recharge Arts, and cancel an auto-attack into an Art when the timing ring appears. Position Rex to use the damage bonus stated on the equipped Art. This Chapter 2 Rex DPS advice uses only the party equipment available at this checkpoint.</p>' },
     { url: 'https://heldout-community.example/xc2/chapter-two-nia', title: 'Xenoblade Chronicles 2 Chapter 2 Nia healer guide',
@@ -99,7 +101,7 @@ const scenarios: Scenario[] = [
       draft: 'For Nia as healer, keep Dromarch equipped, support her healing role with accessories, and collect healing potions when health is low.',
       answerProbe: /Nia as healer.*Dromarch.*accessories.*healing potions/iu,
       support: [/Nia as healer/iu, /Dromarch/iu, /accessories/iu, /healing potions/iu] }] },
-  { id: 'E', game: 'Aetherglass Requiem', question: 'How do I restart the rainwheel at the Glass Orchard?',
+  { id: 'E', game: 'Aetherglass Requiem', question: 'How do I restart the rainwheel at the Glass Orchard?', topic: 'Rainwheel restart',
     pages: [{ url: 'https://heldout-community.example/aetherglass/rainwheel', title: 'Aetherglass Requiem Glass Orchard rainwheel guide',
       body: '<p>Aetherglass Requiem is an exploration game. In the game Aetherglass Requiem, restart the rainwheel at the Glass Orchard by closing the east sluice, inserting the copper spindle, and turning the wheel three times. The rainwheel restarts only when the east sluice is closed and the copper spindle is inserted. Wait for the blue water indicator before reopening the sluice.</p>' }],
     claims: [{ url: 'https://heldout-community.example/aetherglass/rainwheel',
@@ -260,7 +262,8 @@ function harness(backend: boolean) {
     return response.body.result.structuredContent as { statusCode: number; result: GamingHybridResponse };
   }
   const payload = { contractVersion: 'gaming-hybrid-v2', game: scenario.game, question: scenario.question,
-    idempotencyKey: `heldout-query-${scenario.id}`, storagePolicy: 'transient_only' };
+    idempotencyKey: `heldout-query-${scenario.id}`, storagePolicy: 'transient_only',
+    ...(backend ? { semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', topic: scenario.topic } } : {}) };
   const query = (overrides: Record<string, unknown> = {}) => invoke('arcanos_gaming_hybrid_query', { ...payload, ...overrides }) as Promise<{ statusCode: number; result: GamingHybridResponse }>;
   async function complete() {
     let result = await query();
@@ -268,6 +271,7 @@ function harness(backend: boolean) {
       expect(result.result).toMatchObject({ revision: 0, nextAction: 'search', discovery: { continuationRequired: true } });
       expect(searches).toEqual([]); expect(acquired).toEqual([]); expect(stages).toEqual([]);
       const found = await discoverGamingSources({ game: scenario.game, prompt: scenario.question, mode: 'guide', queryVariants: true,
+        semanticTerms: [scenario.topic],
         provider: createBraveGamingSearchProvider() });
       expect(found.discoveryFailureReason).toBeUndefined();
       result = await invoke('arcanos_gaming_submit_candidates', { contractVersion: 'gaming-hybrid-v2',
