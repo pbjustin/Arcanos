@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { gamingPassageClaim, readOfferedGamingPassages, readOfferedGamingParts, restateGamingEvidence } from './testUtils/gamingEvidenceSelectionModel.js';
+import { gamingPassageClaim, quoteGamingEvidence, readOfferedGamingPassages, readOfferedGamingParts } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 // From the player's message to the delivered answer: what an answer may say about the player, and which parts of
@@ -59,7 +59,7 @@ beforeEach(() => {
     const format: string = payload.text?.format?.name ?? '';
     let output = reply || 'Use the acquired passages.';
     if (format.startsWith('trinity_structured_reasoning')) output = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
-      chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer the question'], blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: reply || restateGamingEvidence(payload) });
+      chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer the question'], blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: reply || 'See the pages.', ...quoteGamingEvidence(payload) });
     else if (format === 'gaming_intake_card_v1') output = JSON.stringify({ task_card: output });
     else if (/^gaming_(?:reading_selection|evidence_claims)_v1$/u.test(format)) {
       const catalog = readOfferedGamingPassages(input);

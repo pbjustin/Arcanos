@@ -118,7 +118,7 @@ describe('the parts of a message', () => {
   });
 
   it('keep the asked word and a readable name for the check of the answer', () => {
-    const read = (prompt: string) => readGamingAskedParts(gamingQuestionParts(prompt, game), game, []).map(({ names, asked }) => ({ names, asked }));
+    const read = (prompt: string) => readGamingAskedParts(gamingQuestionParts(prompt, game), game).map(({ names, asked }) => ({ names, asked }));
     expect(read('How do I unlock the Frost Gate? Prerequisites? Rewards?')).toEqual([
       { names: ['frost gate'], asked: ['unlock'] }, { names: ['frost gate'], asked: ['prerequisites'] }, { names: ['frost gate'], asked: ['rewards'] }]);
     expect(read('What does the Tide Flask do? Include its cost.')[1]).toMatchObject({ names: ['tide flask'], asked: expect.arrayContaining(['cost']) });
