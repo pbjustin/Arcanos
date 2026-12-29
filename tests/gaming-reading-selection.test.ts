@@ -300,6 +300,11 @@ describe('a sentence that can tell the story', () => {
     const answer = render({ part_1: part(id('heals its wearer')), disagreeing: [id('heals its wearer'), id('Mira')] });
     expect(answer).toContain('The Ember Ring heals its wearer. Orla betrays the smith. [1]');
     expect(answer).toMatch(/may contradict this: Ember Ring notes: Mira betrays the smith\. \[2\]/u);
+    // The two prices are the contradiction, and the story beside them is none.
+    const sails = [40, 70].map(price => ({ title: 'Red Sail ' + price, html: `<h1>Red Sail ${price}</h1><p>The Red Sail costs ${price} coins.</p><p>The tailor is a smuggler.</p>` }));
+    const shop = select('How much does the Red Sail cost?', sails);
+    const prices = shop.render({ part_1: part(shop.id('40 coins')), disagreeing: [shop.id('40 coins'), shop.id('70 coins')] });
+    expect([prices.includes('40 coins'), prices.includes('70 coins'), prices.includes('smuggler')]).toEqual([true, true, false]);
   });
 });
 

@@ -736,9 +736,10 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
         || gamingSourceTopicTerms(parts[index]).some(word => !subject.names.some(name => holds(name, word)) && holds(at.text, word))))) ? [index] : []);
       // No page says that an old amount still applies.
       const unproven = undated.flatMap((statements, index) => statements.length && !answers[index].flatMap(within).some(at => !earlier.has(at) && !standing.aged(at) && standing.sameAmount(at, statements)) ? [index] : []);
-      // What contradicts something is shown.
+      // What contradicts something is shown. Where only the reply sees that a passage does, any sentence of it can be the one.
       const needed = new Set([...contested, ...earlier.keys()].map(({ text }) => text));
-      hidden = hidden.filter(({ item, places }) => !reported.includes(item) && !places.some(({ text }) => needed.has(text)));
+      const isUnclear = (item: Passage) => reported.includes(item) && !within(item).some(({ text }) => needed.has(text));
+      hidden = hidden.filter(({ item, places }) => !isUnclear(item) && !places.some(({ text }) => needed.has(text)));
       printed = printTurns();
       const shown = new Set<Passage>();
       /** Print passages page by page. One that stands in the answer already is not repeated. An amount that may no longer hold stands behind its day. */
