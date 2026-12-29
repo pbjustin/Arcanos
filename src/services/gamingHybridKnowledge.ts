@@ -1729,6 +1729,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         round: 0, currentnessRound: 0, accepted: [], operations: new Map(), ...(reviewed ? { proposal: reviewed } : {}),
         pipeline: { ...playerContext, game: input.game, prompt: conversation ? input.question : question, ...(semanticTerms?.length ? { semanticTerms } : {}),
           ...(procedureFocus ? { procedureFocus } : {}),
+          ...(structuredIntent?.evidenceRequirements?.length ? { evidenceGoals: structuredIntent.evidenceRequirements } : {}),
           ...(coverageIntent ? { coverageIntent } : {}),
           mode: input.mode, requestedVersion: input.requestedVersion, region: input.region, edition: resolveGamingRequestEdition(input),
           guideUrls, auditEnabled: false, ...(freshnessRequirement ? { freshnessRequirement } : {}),

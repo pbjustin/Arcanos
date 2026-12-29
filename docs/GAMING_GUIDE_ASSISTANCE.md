@@ -301,6 +301,11 @@ effects, and every question of a player who limits spoilers. "What is X?" keeps
 it where the strict rules find passages that X owns. The same accepted pages
 are never read twice in one workflow.
 
+To be admitted, a page shares a word with the question or holds every word of an
+evidence goal of the frontend with at least two words. "Something that gets me out
+of trouble" shares none with the page about the skill that breaks stuns. A goal lets
+a page in and supports nothing.
+
 | Step | Who decides |
 | --- | --- |
 | Whether a page can be used | Backend: identity, applicability, freshness, contradictions and source authority, as before |

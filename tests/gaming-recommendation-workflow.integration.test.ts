@@ -201,6 +201,38 @@ describe('a choice between two things without a table', () => {
   });
 });
 
+describe('a page that shares no word with the question', () => {
+  const game = 'Lantern Reach';
+  const request = 'Is Ember Shout worth a slot, or something that gets me out of trouble?';
+  const goals = ['What Ember Shout does', 'Which ability ends a freeze'];
+  const pagesOf = { 'Ember Shout': '<p>The Ember Shout raises your damage for 10 seconds. It does not end a freeze.</p>', 'Marsh Dash': '<p>The Marsh Dash is an ability for every class. The Marsh Dash ends a freeze at once.</p>' };
+  const script: Script = ({ rows, id }) => rows.some(row => row.id && row.text!.includes('ends a freeze')) ? { advice: [{ player: 'gets me out of trouble', aim: 'survival', choice: 'Marsh Dash', over: 'Ember Shout',
+    premises: [id('ends a freeze'), id('raises your damage')], reason: 'The Marsh Dash ends a freeze at once.' }] } : { evidence: { 1: [id('raises your damage')] } };
+  const decisions = (result: GamingHybridResponse) => Object.fromEntries((result.candidates ?? []).filter(({ url }) => pages.has(url!)).map(({ url, decision, reasonCodes }) => [url!.slice(site.length), decision === 'rejected' ? reasonCodes[0] : 'read']));
+
+  it('is read where it holds every word of a goal of the frontend', async () => {
+    publish(game, pagesOf);
+    const result = await ask(game, request, script, { semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', evidenceRequirements: goals } });
+    expect(score(result, request)).toMatchObject({ ...SUPPORTED, choice: 'Marsh Dash', over: 'Ember Shout', useful: USEFUL });
+    expect(result.answer!.sources).toHaveLength(2);
+  });
+
+  it.each<[string, string[] | undefined]>([['without a goal', undefined], ['with a goal of which it holds only a part', ['What Ember Shout does', 'Which ability ends a freeze and heals allies']], ['with a goal of one word', ['What Ember Shout does', 'Dash']]])(
+    'stays out %s', async (_name, evidenceRequirements) => {
+    publish(game, pagesOf);
+    const result = await ask(game, request, script, { semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', ...(evidenceRequirements ? { evidenceRequirements } : {}) } });
+    expect(result.answer?.response ?? '').not.toMatch(/ARCANOS recommends|Marsh Dash/u);
+  });
+
+  it('stays out where it is about another game', async () => {
+    publish(game, { 'Ember Shout': pagesOf['Ember Shout'] });
+    publish('Fallout 4', { 'Marsh Dash': pagesOf['Marsh Dash'] });
+    const result = await ask(game, request, script, { semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', evidenceRequirements: goals } });
+    expect(decisions(result)['marsh-dash'] ?? 'not read').not.toBe('read');
+    expect(result.answer?.response ?? '').not.toContain('Marsh Dash');
+  });
+});
+
 describe('a fact and a judgement in one question', () => {
   const game = 'Mossgate Trials';
   const skills = { 'Trial Skills': '<h2>Fog Step</h2><p>Fog Step breaks a hold and recharges in 18 seconds.</p><h2>War Cry</h2><p>War Cry raises your damage for 10 seconds. It does not break a hold.</p>' };

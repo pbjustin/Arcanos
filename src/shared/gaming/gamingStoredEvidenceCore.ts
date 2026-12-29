@@ -70,6 +70,7 @@ export interface GamingStoredKnowledgeInput extends GamingPlayerContext {
   hybridRetrieval?: boolean;
   semanticTerms?: readonly string[];
   procedureFocus?: string;
+  evidenceGoals?: readonly string[];
   coverageIntent?: GamingCoverageIntent;
   /** Server-only v2 requirement-aware selection. Never a public discovery hint. */
   requireRequestCoverage?: boolean;

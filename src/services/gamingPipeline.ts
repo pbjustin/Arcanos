@@ -94,6 +94,7 @@ export type GamingPipelineInput = Pick<
   semanticTerms?: readonly string[];
   /** Request-derived title for preferring a verified ordered section. */
   procedureFocus?: string;
+  evidenceGoals?: readonly string[];
   coverageIntent?: GamingCoverageIntent;
   /** Server-selected before retrieval. An empty object still selects conversation. */
   conversation?: GamingPromptInput['conversation'] & { clarified?: boolean };
