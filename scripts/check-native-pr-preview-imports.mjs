@@ -1033,7 +1033,7 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ['src/services/gamingDocumentChunks.ts', 'a758af0d49a08a3d81ac6d6191c437d4080ba481c158169a535f091d8e279815'],
   ['src/services/gamingDurableDocumentChunks.ts', 'f2d513130e91f0993e7d9367af276f96fc590bfe365d8f5639a65d48484d557d'],
   ['src/shared/gaming/gamingStoredEvidenceCore.ts', '63acca64f6aeac19d46c05ef9c5a234a21605b814b750347d374022f71abfc09'],
-  ['src/shared/gaming/gamingReadingPassages.ts', '43afafaf56498cc73b834ce80801706a368021ccf8cff3ab89192ce8ee56243d'],
+  ['src/shared/gaming/gamingReadingPassages.ts', '76e5f299295c2397e982bc7f47bb04f6ccd8dbee9cbceb2e4fa328850c0c99aa'],
   ['src/shared/gaming/gamingSourceAuthority.ts', 'ea2810e5581a63212582894db4b035db99de00525ff25fa2fc7f2d29d6164bdb'], // gitleaks:allow -- public source semantic SHA-256
   ['src/shared/gaming/gamingDurableRagPreviewFixture.ts', '28b31099cf22c6aa98c74acfcc8f5b8d5d7ce7568bbf7931ac982a2979a971ee'],
   ['src/shared/gaming/gamingLiveSourceValidationPreviewFixture.ts', 'ee48374f834a0b2109244b4677ee86391db2b11a7d7655cabb5c42d199dc8e2e'], // gitleaks:allow -- public source semantic SHA-256

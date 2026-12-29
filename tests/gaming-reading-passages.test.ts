@@ -425,6 +425,7 @@ describe('amounts that do not agree', () => {
     ['the same time in other units', 'How long does the lantern oil burn?', 'The lantern oil burns for 2 minutes.', 'Expect 120 seconds before the lantern oil burns out.', false],
     ['another amount', 'How much health does the Tide Flask restore?', 'The Tide Flask restores 40 health.', 'The Tide Flask costs 20 pearls.', false],
     ['another item', 'How much health does the Tide Flask restore?', 'The Tide Flask restores 40 health.', 'The Coral Flask restores 20 health.', false],
+    ['the amount of an earlier time', 'How much health does the Tide Flask restore?', 'The Tide Flask restores 40 health.', 'Before patch 1.4 the Tide Flask restored 60 health.', false],
     ['a question without an amount', 'Where is the Tide Flask?', 'The Tide Flask restores 40 health.', 'The Tide Flask restores 20 health.', false]
   ])('compares %s', (_name, question, left, right, expected) => {
     expect(asks(question, left, right)).toBe(expected);
@@ -442,7 +443,15 @@ describe('amounts that do not agree', () => {
     ['has a date in the middle', 'Since the July 15, 2026 update Wailing Grasp sacrifices 50% of the health of the Bone Hound.', 'Wailing Grasp sacrifices 100% of the health of the Bone Hound.', true],
     ['changes something else', 'The cooldown was changed from 2 to 3 seconds.', 'The ring has 2 slots.', false],
     ['reports no change', 'In the arena the Ember Ring does not break stuns.', 'The Ember Ring breaks stuns.', false],
-    ['says the same', 'Since the spring update the Ember Ring breaks stuns.', 'The Ember Ring breaks stuns.', false]
+    ['says the same', 'Since the spring update the Ember Ring breaks stuns.', 'The Ember Ring breaks stuns.', false],
+    ['already gives the new amount', 'July 15, 2026: The health sacrifice was changed from 100% to 50%.', 'Wailing Grasp sacrifices 50% of the health of the Bone Hound.', false],
+    ['meets an amount of the past', 'Previously, the Tide Flask restored 20 health.', 'The Tide Flask restores 40 health.', false],
+    ['repeats what is called the former amount', 'Previously, the Tide Flask restored 20 health.', 'The Tide Flask restores 20 health.', true],
+    ['describes an effect that ended', 'The Ember Ring used to break stuns.', 'The Ember Ring breaks stuns.', true],
+    ['writes the same share in another way', 'Since the update Wailing Grasp takes 50% of the health.', 'Wailing Grasp takes half of the health.', false],
+    ['agrees with "60 shells, not 40"', 'After patch 2.1 the Amber Lamp costs 60 shells, not 40.', 'The Amber Lamp costs 60 shells.', false],
+    ['is a row of a table', 'Since patch 1.4 the Tide Flask restores 20 health.', 'Item: Tide Flask; Health: 40', true],
+    ['meets a range', 'The price of the Amber Lamp varies from 40 to 60 shells.', 'The Amber Lamp costs 40 shells.', false]
   ])('sees whether a reported change overrides a sentence when it %s', (_name, change, other, expected) => {
     expect(gamingChangeOverrides({ text: change, source: 1, headings: [] }, { text: other, source: 1, headings: [] })).toBe(expected);
   });
@@ -483,6 +492,7 @@ describe('sentences that cannot both hold', () => {
     ['two versions', 'In patch 1.2 Amber Shrines restore 20 health.', 'Since update 1.4, Amber Shrines restore 40 health.', 'opposite'],
     ['the same value at another date', 'Amber Shrines restore 20 health.', '2026-07-15: Amber Shrines restore 20 health.', false],
     ['another unit', 'Amber Shrines restore 20 health.', 'Amber Shrines restore 20 stamina.', false],
+    ['the same share in another way', 'Amber Shrines restore half of the health.', 'Amber Shrines restore 50% of the health.', false],
     ['another condition', 'Amber Shrines restore 20 health.', 'Amber Shrines restore 40 health at night.', false]
   ])('compares %s', (_name, left, right, expected) => {
     expect(gamingStatementsDisagree(say(left), say(right, 2), subject)).toBe(expected);

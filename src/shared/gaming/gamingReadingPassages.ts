@@ -419,6 +419,9 @@ const INSTRUCTION = new RegExp(String.raw`(?:^|[.!?]\s+|\n)(?:(?:Then|Next|First
   + String.raw`|while|when|if|as|for|to|of|inside|outside|behind|beside|under|over|near|once|until|since|because|but|and|or|so|not|no|all|both|each|every|some|many|most|any|its|his|her|their|your|our|my)\b)\p{L}+ `
   + String.raw`(?:the|an?|your|it|them|this|that|these|those|both|all|each|every|two|three|\d+|to|into|through|under|over|across|behind|past|on|off|up|down|at|around|along|until|for|with|back|out|left|right|north|south|east|west)\b`, 'iu');
 
+/** Whether a text tells somebody to do something. */
+export const gamingInstructs = (text: string): boolean => INSTRUCTION.test(text);
+
 const governs = (text: string) => RESTRICTION.test(text) || CHANGE.test(text) || STATES_AMOUNT.test(text) || INSTRUCTION.test(text);
 
 /**
@@ -506,11 +509,11 @@ const RESTRICTION = /\b(?:not|no|none|nobody|nothing|neither|nor|never|cannot|un
 // A prohibition or a duty governs what stands before it even when it names something else.
 const DUTY = /^(?:never|do not|don['’]t|avoid|stop|always|make sure|be sure|be careful)\b|\b(?:must|never|cannot|can['’]t)\b/iu;
 // A sentence that reports a change of something is read with what it changes.
-const CHANGE_CAUSE = String.raw`(?:patch|update|updates|hotfix|version|rework|expansion|season|release|dlc|balance (?:pass|change|patch))`;
-const CHANGE_VERB = String.raw`(?:chang|lower|rais|reduc|increas|remov|add|rework|replac|nerf|buff|fix|halv|doubl|cut|disabl|patch)\p{L}*`;
-const CHANGE = new RegExp(String.raw`\b(?:now|nowadays|today|no longer|formerly|previously|originally|earlier|older|former|used to|as of|(?:since|after|with) (?:the )?(?:[\p{L}\d.,]+ ){0,4}${CHANGE_CAUSE})\b`
-  + String.raw`|\b${CHANGE_CAUSE}\b[^.!?]{0,80}\b${CHANGE_VERB}`
-  + String.raw`|\b(?:was|were|has been|have been|is now|are now|got)\s+(?:\p{L}+\s+)?${CHANGE_VERB}|\bwent (?:up|down|from)\b|\bfrom \d[\d.,]*%? to \d`, 'iu');
+export const GAMING_CHANGE_CAUSE = String.raw`(?:patch|update|updates|hotfix|version|rework|expansion|season|release|dlc|balance (?:pass|change|patch))`;
+export const GAMING_CHANGE_VERB = String.raw`(?:chang|lower|rais|reduc|increas|remov|add|rework|replac|nerf|buff|fix|halv|doubl|cut|disabl|patch)\p{L}*`;
+const CHANGE = new RegExp(String.raw`\b(?:now|nowadays|today|no longer|formerly|previously|originally|earlier|older|former|used to|as of|(?:since|after|with) (?:the )?(?:[\p{L}\d.,]+ ){0,4}${GAMING_CHANGE_CAUSE})\b`
+  + String.raw`|\b${GAMING_CHANGE_CAUSE}\b[^.!?]{0,80}\b${GAMING_CHANGE_VERB}`
+  + String.raw`|\b(?:was|were|has been|have been|is now|are now|got)\s+(?:\p{L}+\s+)?${GAMING_CHANGE_VERB}|\bwent (?:up|down|from)\b|\bfrom \d[\d.,]*%? to \d`, 'iu');
 const REFERS = /\b(?:this|that|it|its|these|those|them|they|the (?:value|amount|cost|price|number|effect|damage|limit|cap|reward|requirement|duration|cooldown|chance|rate|old|new|previous))\b/iu;
 
 export const gamingReportsChange = (text: string): boolean => CHANGE.test(text);
