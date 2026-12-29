@@ -56,7 +56,9 @@ beforeEach(() => {
     // The server prints the offered passages that this draft restates.
     const result = deliverDraftedGamingAnswer(request.context.runOptions,
       'The Uchigatana requires 11 Strength and 15 Dexterity, so the starting Samurai can already use it. '
-      + 'Prioritize Vigor toward 20 for early survival, then add Endurance if stamina or equipment load limits you. [Source 1]');
+      + 'Prioritize Vigor toward 20 for early survival, then add Endurance if stamina or equipment load limits you. '
+      // The question also asks for the keybindings. Without them the workflow goes on searching.
+      + 'PC Samurai katana keybindings use keyboard and mouse controls for movement and Unsheathe. [Source 1]');
     return { result, gamingPresentationPolicy: request.context.runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
   });
 });
