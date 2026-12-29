@@ -712,7 +712,6 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput):
     return stopped;
   };
   const identities = new Set<string>();
-  const qualifierValues = new Map<Element, string>();
   const qualifierSelector = 'p,figcaption,small,[role="note"],div,span';
   const standaloneSpans = new Map<Element, Set<Element>>();
   function standaloneSpan(element: Element): boolean {
@@ -763,6 +762,41 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput):
     const nearby = node.prevAll('p,aside,div,span,small').slice(0, 2).add(node.nextAll('p,aside,div,span,small').slice(0, 2));
     return nearby.add(nearby.find(qualifierSelector).filter(qualifierBlock));
   }
+  /** What a block says about the records around it, and where it stands. */
+  interface QualifierSource { value: string; scope?: Element; comment: boolean; post?: Element; intact: boolean }
+  const qualifierSources = new Map<Element, QualifierSource | undefined>();
+  /** Every list and table of a page asks for the same blocks. Nothing here depends on
+   * the record that asks, so each block is read once, whatever the page holds. */
+  function qualifierSource(element: Element): QualifierSource | undefined {
+    if (qualifierSources.has(element)) return qualifierSources.get(element);
+    const node = $(element);
+    let source: QualifierSource | undefined;
+    if ((!node.is('span') || qualifierBlock(0, element))
+      && !node.closest(`${GAMING_DOCUMENT_FURNITURE_SELECTOR},blockquote,table:not([role="presentation"]),ul,ol,dl`).length) {
+      const copy = node.clone();
+      // Nested blocks are discovered separately; plain wrappers must not count them again.
+      copy.find(qualifierSelector).filter(qualifierBlock).remove();
+      // Container wrappers must not import a sibling record or a quoted correction.
+      copy.find(`script,style,template,table,ul,ol,dl,blockquote,section,article,main,figure,${GAMING_DOCUMENT_FURNITURE_SELECTOR},${UNRELATED_DISCUSSION}`).remove();
+      const value = text(copy.text());
+      // Nearby wrappers must obey the same comparison boundary as discovered blocks.
+      const comparison = node.is('div,span') && COMPARISON_PROSE.test(value) && !PRIMARY_RECORD_QUALIFICATION.test(value);
+      if (!comparison && QUALIFIER.test(value)) source = { value, scope: node.closest('section,article,main,figure').get(0),
+        comment: node.closest(UNRELATED_DISCUSSION).length > 0, post: node.closest(DISCUSSION).get(0),
+        intact: closed(element) && (!formattedQualifierBlock(element) || node.find('*').toArray().every(child => $(child).is('br') || closed(child))) };
+    }
+    qualifierSources.set(element, source);
+    return source;
+  }
+  const scopeQualifiers = new Map<Element, cheerio.Cheerio>();
+  const childQualifiers = new Map<Element, cheerio.Cheerio>();
+  /** The blocks anywhere in a scope, or its children alone, that can qualify a record. The records of a page share their scopes. */
+  function qualifiersOf(scope: Element, childrenOnly = false): cheerio.Cheerio {
+    const known = childrenOnly ? childQualifiers : scopeQualifiers;
+    if (!known.has(scope)) known.set(scope, (childrenOnly ? $(scope).children(qualifierSelector) : $(scope).find(qualifierSelector))
+      .filter(qualifierBlock).filter((_, block) => !deadlineExpired() && qualifierSource(block) !== undefined));
+    return known.get(scope)!;
+  }
   function context(element: Element, scope: string, caption?: string, ancestorLimit = 6): GamingEvidenceUnit['context'] {
     const node = $(element);
     let heading: string | undefined;
@@ -784,44 +818,26 @@ export function extractGamingHtmlEvidence(input: GamingEvidenceExtractionInput):
     let relevant = nearbyQualifiers(node);
     let ancestor = node.parent();
     for (let depth = 0; depth < ancestorLimit && ancestor.length && !ancestor.is('html'); depth++, ancestor = ancestor.parent()) {
-      relevant = relevant.add(ancestor.children(qualifierSelector).filter(qualifierBlock)).add(nearbyQualifiers(ancestor));
+      relevant = relevant.add(qualifiersOf(ancestor.get(0)!, true)).add(nearbyQualifiers(ancestor));
     }
     if (ancestor.length && !ancestor.is('html') && wholeArticleContext) {
       const enclosingScopes = container.parents('article,main');
       if (enclosingScopes.length > ancestorLimit) markContext(scope, 'required_context_missing');
       // Plain wrappers must not hide notes in an enclosing article/main scope.
       // The candidate-scope check below still excludes independent sibling scopes.
-      relevant = relevant.add(enclosingScopes.slice(0, ancestorLimit).find(qualifierSelector).filter(qualifierBlock));
+      for (const enclosing of enclosingScopes.slice(0, ancestorLimit).toArray()) relevant = relevant.add(qualifiersOf(enclosing));
     }
     if (ancestor.length && !ancestor.is('html') && !wholeArticleContext) markContext(scope, 'required_context_missing');
-    if (container.length) relevant = relevant.add(container.find(qualifierSelector).filter(qualifierBlock));
+    if (container.length) relevant = relevant.add(qualifiersOf(container.get(0)!));
     let qualifierElements = 0;
     relevant.each((_, sibling) => {
       if (deadlineExpired()) { markContext(scope, 'required_context_missing'); return false; }
-      const selected = $(sibling);
-      if (selected.is('span') && !qualifierBlock(0, sibling)) return;
-      if (selected.closest(`${GAMING_DOCUMENT_FURNITURE_SELECTOR},blockquote,table:not([role="presentation"]),ul,ol,dl`).length) return;
-      const candidateScope = selected.closest('section,article,main,figure').get(0);
-      if (candidateScope && candidateScope !== container.get(0) && !ancestors.includes(candidateScope)) return;
-      if (selected.closest(UNRELATED_DISCUSSION).length && (!post.length || selected.closest(DISCUSSION).get(0) !== post.get(0))) return;
-      // Container wrappers must not import a sibling record or a quoted correction.
-      let value = qualifierValues.get(sibling);
-      if (value === undefined) {
-        const copy = selected.clone();
-        // Nested blocks are discovered separately; plain wrappers must not count them again.
-        copy.find(qualifierSelector).filter(qualifierBlock).remove();
-        copy.find(`script,style,template,table,ul,ol,dl,blockquote,section,article,main,figure,${GAMING_DOCUMENT_FURNITURE_SELECTOR},${UNRELATED_DISCUSSION}`).remove();
-        value = text(copy.text());
-        qualifierValues.set(sibling, value);
-      }
-      // Nearby wrappers must obey the same comparison boundary as discovered blocks.
-      if (selected.is('div,span') && COMPARISON_PROSE.test(value) && !PRIMARY_RECORD_QUALIFICATION.test(value)) return;
-      if (QUALIFIER.test(value)) {
-        if (++qualifierElements > 64) { markContext(scope, 'required_context_missing'); return false; }
-        qualifiers.push(value);
-        if (!closed(sibling) || formattedQualifierBlock(sibling)
-          && selected.find('*').toArray().some(child => !$(child).is('br') && !closed(child))) markContext(scope, 'content_truncated');
-      }
+      const source = qualifierSource(sibling);
+      if (!source || source.scope && source.scope !== container.get(0) && !ancestors.includes(source.scope)) return;
+      if (source.comment && (!post.length || source.post !== post.get(0))) return;
+      if (++qualifierElements > 64) { markContext(scope, 'required_context_missing'); return false; }
+      qualifiers.push(source.value);
+      if (!source.intact) markContext(scope, 'content_truncated');
     });
     const attribution = post.length
       ? text(post.find('[itemprop="author"]').first().text()).slice(0, 160) : undefined;
