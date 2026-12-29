@@ -736,6 +736,10 @@ export function measureStrictly(rows: ReadonlyArray<{ expected: StatementCase['e
     failures: Object.fromEntries(STRICT_FAILURES.map(name => [name, rows.filter(({ strict }) => strict.failures.includes(name)).length])) as Record<StrictFailure, number> };
 }
 
+/** What speaks against a case in the enforced replay: every failure without an exception, and every exception without its failure, so that no exception outlives its reason. */
+export const objections = (failures: readonly StrictFailure[], exceptions: readonly StrictFailure[] = []): string[] =>
+  [...failures.filter(name => !exceptions.includes(name)), ...exceptions.filter(name => !failures.includes(name)).map(name => 'gone: ' + name)];
+
 // ---------------------------------------------------------------- form of a corpus
 
 /** Passages as a reader sees them: a paragraph, a heading, a table row, or a list with the line before it. In page order, a list gives one line per entry. */

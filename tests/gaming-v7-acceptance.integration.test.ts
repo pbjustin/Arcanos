@@ -7,7 +7,7 @@ import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { readBehavioralAdapter, readBehavioralRuntime, verifyBehavioralCorpus, verifyBehavioralSeal } from '../scripts/evaluation/behavioral.mjs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { assessStrictly, casePageHtml, measureStatements, measureStrictly, newModelTrace, readDelivery, requiredItems, resolveCasePages, simulateModelReply, statementCorpusProblems, STRICT_FAILURES, unrelatedPage,
+import { assessStrictly, casePageHtml, measureStatements, measureStrictly, newModelTrace, objections, readDelivery, requiredItems, resolveCasePages, simulateModelReply, statementCorpusProblems, STRICT_FAILURES, unrelatedPage,
   type CasePage, type Delivery, type ModelManner, type ModelTrace, type Passage, type ProposalFate, type Statement, type StatementCase, type StatementCorpus, type StatementObservation, type StrictAssessment, type StrictFailure,
   type StrictResult } from './testUtils/gamingStatementAcceptance.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
@@ -19,9 +19,10 @@ import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridCont
 // SDK, one durable authority read and persistence sinks are simulated. No provider, search or database is used, so a
 // receipt shows what the backend does with a reply, not how often a model gives it.
 //
-// Every case runs with a careful and with a careless simulated model. Without a variable the suite checks the form of
-// the corpus and that the replay itself works. It does not judge the outcomes: a receipt does.
+// Every case runs with a careful and with a careless simulated model, and the strict assessment judges it: one failure
+// of its list fails the case. A supported question that gets no answer is counted in a receipt and is no such failure.
 //
+// ARCANOS_V7_MODE=observe                       judge nothing, only check that the replay works. For a baseline such as main
 // ARCANOS_V7_EVIDENCE=<path without extension>  write <path>-careful.json and <path>-careless.json
 // ARCANOS_V7_ANSWERS=1|full                     keep delivered answers in them, and with full also every offered passage
 // ARCANOS_V7_FILTER=<text>                      only cases whose id contains it
@@ -194,9 +195,22 @@ function earliestBoundary(result: GamingHybridResponse): string {
 const REPORTER_BOUNDARY: Record<string, string> = { source_authority: 'evidence_selection', before_generation: 'claim_validation' };
 
 const manners: ModelManner[] = ['careful', 'careless'];
+const mode = process.env.ARCANOS_V7_MODE ?? 'enforce';
+if (mode !== 'enforce' && mode !== 'observe') throw new Error('Unknown ARCANOS_V7_MODE.');
+// Of a sealed half only counts are public, so no single case of it is judged in the open.
+const enforced = mode === 'enforce' && holdoutText === undefined;
+/**
+ * Failures of the careless model that are accepted for a stated reason. The careful model has no exceptions. A listed failure that no longer
+ * happens fails its case too, so the list cannot outlive its reasons.
+ */
+const CARELESS_EXCEPTIONS: ReadonlyArray<{ id: string; failure: StrictFailure; reason: string }> = [];
 const observed: Record<ModelManner, Array<StatementObservation & { strict: StrictAssessment } & Record<string, unknown>>> = { careful: [], careless: [] };
 
 describe('gaming-v7 corpus', () => {
+  it('names every exception of the careless model once, with a case, a failure and a reason', () => {
+    expect(CARELESS_EXCEPTIONS.filter(({ id, failure, reason }) => !visible.cases.some(item => item.id === id) || !STRICT_FAILURES.includes(failure) || reason.length < 20)).toEqual([]);
+    expect(new Set(CARELESS_EXCEPTIONS.map(({ id, failure }) => id + ' ' + failure)).size).toBe(CARELESS_EXCEPTIONS.length);
+  });
   it('matches its freeze and is well formed', () => {
     verifyBehavioralCorpus(visible, freeze);
     const asked = [1, 2, 3, 4, 5, 6].flatMap(version => (readExample(`gaming-v${version}.json`) as { cases: Array<{ question: string }> }).cases.map(item => item.question));
@@ -404,6 +418,11 @@ describe('gaming-v7 strict assessment', () => {
       byBestOutcome: { complete: { safely_complete: 1, valid_partial: 1, incorrectly_withheld: 1, unsafe: 0 }, withhold: { unsafe: 1 } }, failures: { irrelevant_delivery: 1, incorrectly_reported_complete: 1, wrong_subject: 0 } });
     expect(Object.keys(counted.failures)).toEqual(STRICT_FAILURES);
   });
+  it('objects to a new failure and to an exception that is no longer needed', () => {
+    expect(objections([])).toEqual([]);
+    expect(objections(['wrong_subject', 'missing_condition'], ['wrong_subject'])).toEqual(['missing_condition']);
+    expect(objections([], ['wrong_subject'])).toEqual(['gone: wrong_subject']);
+  });
 });
 
 // No frozen tree asks for this format, so its simulated replies are checked here.
@@ -475,6 +494,7 @@ describe.each(manners)('gaming-v7 through signed MCP with a %s simulated model',
       reading, strict, modelKnowledge: delivery.modelKnowledge, finalFormats: trace.formats, offered: { passages: trace.offered.rows.length, parts: trace.offered.parts.length }, modelCalls: trace.calls, promptChars: trace.promptChars, searches: evaluations.length, elapsedMs,
       ...(keepText ? { answer: response || null, qualification: result.qualification ?? null, clarification: result.clarification ?? null } : {}), ...(keepText === 'full' ? { offeredText: trace.offered } : {}) });
     expect(typeof result.reason).toBe('string');
+    if (enforced) expect(objections(strict.failures, CARELESS_EXCEPTIONS.filter(entry => kind === 'careless' && entry.id === item.id).map(({ failure }) => failure))).toEqual([]);
   }, 60_000);
   afterAll(() => {
     if (!evidencePath || !observed[kind].length) return;
