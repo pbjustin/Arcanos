@@ -136,7 +136,8 @@ or the player's wolf. So a word of the question leaves only if all three are tru
 - The frontend names it in `topic` or `evidenceRequirements`. The fields `class`,
   `currentArea`, `constraints`, `role` and `progressPoint` and the free
   `interpretation` never leave.
-- The player's question holds it.
+- The player's message holds it. A general word has to stand in a request of the message.
+  In "Our server pass is dungeon key. How do I join a raid?" only "join" and "raid" do.
 - Something public shows it: the game registry, a short list of general words such as
   "quest" and "upgrade", or a page about this game that the workflow has accepted or
   found in storage. A page shows a name if its title or a heading holds the name and an
@@ -180,8 +181,10 @@ A public word can mean something private: a sister who has the name of a charact
 password that consists of listed words. So where the message speaks of a relative or a
 friend, a name of one word does not count. Beside a password or an account the listed words
 do not count either, and what follows "our guild" or "called" always needs the proof of a
-name. Where the message shows no such sign, the rule cannot see it. The query then looks
-like an ordinary one.
+name. Where the message shows no such sign, the rule cannot see it: "Lydia from accounting"
+beside a page about the character Lydia, or a player called "shield potion" in the question
+itself. That needs a frontend that writes the name into its topic. The query then holds
+public words only and looks like an ordinary one.
 
 #### What returns to the host
 
