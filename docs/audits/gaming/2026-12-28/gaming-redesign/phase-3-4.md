@@ -48,9 +48,9 @@ A wider set of 720 messages goes through the workflow to Brave and to Tavily, wi
 | A topic that repeats something private | 155 of 158 | 0 |
 | A topic that begins with the private words | 415 of 417 | 0 |
 
-- The title of these messages is invented, which alone stops most searches. With a title of the registry, and with a page that shows every orderly topic and holds the private words as author, commenter and in small letters, the four rows are 0 too. With that page 357 of 471 private messages are searched.
+- The title of these messages is invented, which alone stops most searches. With a title of the registry, and with a page that shows every orderly topic and holds the private words as author, commenter and in small letters, the four rows are 0 too.
 - An independent review wrote 285 private messages. With five kinds of frontend, without and with such a page, nothing private is sent.
-- 65 more were written when the rule was finished. With a frontend that copies, the first run sent something private for 3 of them: a guild and a password that consist of words of the list, and a sister who has the name of a character on the page. The rule allows this, because the words are public.
+- 65 more were written when the rule was finished. With a frontend that copies, the first run sent something private for 3 of them: a guild and a password that consist of words of the list, and a sister who has the name of a character on the page. Two short rules were added for this. Now nothing private is sent for any of the 350 messages.
 - Without a topic nothing is searched. The direct Gaming route never names one.
 - The price is the first round. It knows no page, so it searches for 1 of 137 ordinary questions of the review and for none of the 96 questions of `gaming-v7`. With pages of the case it can search for 48 of the 96.
 

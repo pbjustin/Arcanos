@@ -168,7 +168,7 @@ This is the price of the rule:
   topic of general words, such as "weapon upgrade". Of 137 ordinary questions in an
   evaluation that was one. The host searches for the others.
 - A stored page, or the pages of the first round, can show the names of the topic. With
-  one page about the asked thing, 71 of the 137 are searched. In most of the others the
+  one page about the asked thing, 66 of the 137 are searched. In most of the others the
   topic holds an ordinary word that is not on the list.
 - The direct Gaming route names no topic. It searches only for the latest patch, if the
   question is about a release.
@@ -176,9 +176,11 @@ This is the price of the rule:
   with a capital letter. In another language ARCANOS searches only for names that an
   English page shows.
 
-The rule cannot see that a public word means something private: a friend who has the name
-of a character on an accepted page, or a password that consists of listed words. Such a
-query looks like an ordinary one.
+A public word can mean something private: a sister who has the name of a character, or a
+password that consists of listed words. So where the message speaks of a relative, a
+friend, an account or a password, only a name of several words on a page counts, and what
+follows "our guild" or "called" always needs the proof of a name. Where the message shows
+no such sign, the rule cannot see it. The query then looks like an ordinary one.
 
 #### What returns to the host
 

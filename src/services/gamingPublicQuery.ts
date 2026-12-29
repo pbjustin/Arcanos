@@ -50,6 +50,16 @@ const stems = (text: string): string[] => read(text).map(stem);
 const isLarge = (word: string): boolean => /^[\p{Lu}\p{N}]/u.test(word);
 /** A word that only holds a sentence together. It never leaves and needs no proof. */
 const isSmall = (word: string): boolean => word.length < 2 || /^[\d.]+$/u.test(word) || gamingFunctionWord(word) || SMALL_WORDS.includes(word) || !gamingSourceTopicTerms(word).length;
+/**
+ * Who speaks of a relative, a friend or a secret can mean a public word in a private way: a sister Penny, or a password made
+ * of "shield door potion". Then only a name of several words on a page counts, such as "Copper Gate".
+ */
+const PRIVATE_TALK = /(?<![\p{L}\p{N}])(?:pass(?:word|phrase|code)|log-?in|account|user ?name|nick ?name|gamer ?tag|e-?mail|phone|(?:grand|step)?(?:mother|father|son|daughter|child)|brother|sister|mom|mum|dad|husband|wife|girlfriend|boyfriend|friend|cousin|uncle|aunt|kid|children|roommate|colleague)s?(?![\p{L}\p{N}])/iu;
+/** "Our guild loot party" and "a dog called potion" name something of the player. The words up to the next small one can belong to the name. */
+const namedByPlayer = (text: string): string[] => [...text.normalize("NFKC").matchAll(/(?<![\p{L}\p{N}])(?:(?:my|our|his|her|their)\s+[\p{L}\p{N}'’-]+|called|named)\s+(?=([^.!?,;:]+))/giu)].flatMap(([, rest]) => {
+  const words = read(rest), end = words.findIndex(word => isSmall(plain(word)));
+  return words.slice(0, end < 0 ? undefined : end).map(stem);
+});
 /** Words that a text writes large inside a sentence, as it writes names. "Chapter 2" is no name. */
 const writtenAsNames = (text: string): string[] => text.normalize("NFKC").match(/(?<=[\p{L}\p{N},;'’"”)] ["'“‘(]?)\p{Lu}[\p{L}\p{N}]*(?![\p{L}\p{N}]| \d)/gu)?.map(stem) ?? [];
 
@@ -117,12 +127,12 @@ export function readPublicGamingRequest(input: { question: string; hints: readon
   // The words of an accepted platform and edition are in every query already.
   const registered = new Set([game, input.platform ?? "", input.edition ?? "", ...entry?.aliases ?? [], ...(entry?.editions ?? []).flatMap(edition => [edition.name, ...edition.aliases]),
     ...PLATFORM_NAMES, ...GAMING_GUIDE_PUBLIC_TOPIC_LEXEMES.filter(isLarge)].flatMap(stems));
-  const general = new Set([...GENERAL_WORDS, ...GAMING_GUIDE_PUBLIC_TOPIC_LEXEMES].flatMap(stems)), asked = new Set(stems(input.question));
+  const general = new Set([...GENERAL_WORDS, ...GAMING_GUIDE_PUBLIC_TOPIC_LEXEMES].flatMap(stems)), asked = new Set(stems(input.question)), isPrivateTalk = PRIVATE_TALK.test(input.question);
   const [topic, ...goals] = input.hints.map(hint => {
     const words = read(hint);
     // A guild can be called "Loot Party". A general word that is written as a name needs the proof of a name.
-    const names = new Set([input.question, hint].flatMap(writtenAsNames));
-    const isPublic = (word: string) => registered.has(stem(word)) || general.has(stem(word)) && !names.has(stem(word));
+    const names = new Set([...[input.question, hint].flatMap(writtenAsNames), ...namedByPlayer(input.question)]);
+    const isPublic = (word: string) => registered.has(stem(word)) || !isPrivateTalk && general.has(stem(word)) && !names.has(stem(word));
     const unknown = (word?: string) => word !== undefined && !isSmall(plain(word)) && !isPublic(word);
     const rows: string[][] = [];
     words.forEach((word, at) => {
@@ -132,7 +142,7 @@ export function readPublicGamingRequest(input: { question: string; hints: readon
       else if (words[at - 1] === "of" && unknown(words[at - 2])) rows.at(-1)!.push("of", word);
       else rows.push([word]);
     });
-    return rows.every(name => nameOn(name)) ? words.filter(word => !isSmall(plain(word)) && asked.has(stem(word))).map(plain) : undefined;
+    return rows.every(name => nameOn(name) && (name.length > 1 || !isPrivateTalk)) ? words.filter(word => !isSmall(plain(word)) && asked.has(stem(word))).map(plain) : undefined;
   });
   if (input.hints.length && !topic) return "TOPIC_NOT_PUBLIC";
   return { game, words: topic?.length ? [...new Set([topic, ...goals].flatMap(words => words ?? []))] : [] };
