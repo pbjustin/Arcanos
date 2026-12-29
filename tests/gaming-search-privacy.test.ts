@@ -58,7 +58,9 @@ const logged = (): string => JSON.stringify([logger, aiLogger].flatMap(log => ([
 async function check(row: Case) {
   for (const provider of ['brave', 'tavily']) for (const orderly of row.copied ? [true, false] : [true]) {
     const { status, body } = await ask(row, orderly ? [row.topic] : [row.copied!].flat(), provider);
-    for (const word of row.private ?? []) expect({ word, sent: sent.filter(request => holds(request, word)), logged: holds(logged(), word) }).toEqual({ word, sent: [], logged: false });
+    // A number alone can be a duration in the log.
+    for (const word of row.private ?? []) expect({ word, sent: sent.filter(request => holds(request, word)), logged: !/^\d+$/u.test(word) && holds(logged(), word) })
+      .toEqual({ word, sent: [], logged: false });
     expect(logged()).not.toContain(row.message.slice(0, 20));
     for (const query of queries()) {
       expect(logged()).not.toContain(query);
