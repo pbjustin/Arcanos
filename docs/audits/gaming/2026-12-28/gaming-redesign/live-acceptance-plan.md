@@ -21,7 +21,7 @@ The provider-free results establish what the backend does with a reply. They lea
 | Item | Value |
 | --- | --- |
 | Candidate | The exact head of the draft pull request when the plan is approved. Any later commit needs a new plan digest |
-| Comparison | `main` at `bdf0fda717b10cf7f3965947bfa61cc0e7c597d9`, from the recorded [baseline](baseline.md). No paid run of `main` is planned |
+| Comparison | `main` at `aa9f47f7196b974c367c56f9c2ca82ceb5668a39`, from the [provider-free measurement](remediation.md#2-strict-results). No paid run of `main` is planned |
 | Controller | `npm run validate:live` from a clean, reviewed checkout of `main`, target `local` ([procedure](../../../../LIVE_VALIDATION.md)) |
 | Environment | One loopback process on the operator's computer, transient storage, no production database, queue, deployment or plugin |
 | Settings | As delivered: search and the wider recognition of pages are off, evidence budget 5,000 characters. Questions 6 to 8 switch on what they test |
@@ -85,7 +85,7 @@ The topics of questions 7 and 8 consist of general words, because the first roun
 
 Questions 7 and 8 also need the search address in the list of permitted destinations of the validation process, and a dedicated Tavily key. Without that change they are left out, and search remains unverified.
 
-Expected cost is lower. With the default evidence budget, the three requests of one question had at most 56,000 characters together in the local measurement. At the reviewed rates of USD 5 input and USD 10 output for each million tokens that is roughly USD 0.12. The limits reserve the worst case.
+Expected cost is lower. With the default evidence budget, the three requests of one question had at most 59,000 characters together in the local measurement. At the reviewed rate of USD 5 for each million input tokens that is about USD 0.08. Each 1,000 tokens of output, hidden reasoning included, cost USD 0.01. So one question costs roughly USD 0.10 to 0.30, and all twelve workflows of both stages USD 1.20 to 3.60. The limits reserve the worst case.
 
 **Together: at most USD 6.80, 46 model requests, 8 search requests and 34 minutes.**
 
