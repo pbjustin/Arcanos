@@ -24,7 +24,7 @@ import { assessGamingSourcePolicy, classifyGamingQuestionFreshness, evaluateGami
 import { combineGamingCurrentnessEvidence, GAMING_CURRENTNESS_ADAPTER_VERSION } from '@shared/gaming/gamingCurrentnessAdapters.js';
 import { resolveGamingHybridCandidateAttempt, resolveGamingHybridCurrentnessReason, projectGamingHybridCandidateRetention,
   projectGamingHybridCandidateEvidence, normalizeGamingHybridCandidateUrl, gamingHybridRequiredGuideUrls, gamingHybridCitationLinks,
-  gamingHybridCitationTargets, projectGamingHybridSuppliedGuides, projectGamingGuideOutcome, gamingGuideSearchHint } from '@shared/gaming/gamingHybridPolicyCore.js';
+  gamingHybridCitationTargets, projectGamingHybridSuppliedGuides, projectGamingGuideOutcome } from '@shared/gaming/gamingHybridPolicyCore.js';
 import { assessGamingClearEvidence, type GamingRequestCoverageAssessment } from '@shared/gaming/gamingClearEvidence.js';
 import { assessGamingClaimCorroboration } from '@shared/gaming/gamingClaimCorroboration.js';
 import { GAMING_PRESENTED_ANSWER, GAMING_UNSTATED_PARTS, hasBoundGamingPresentedAnswer,
@@ -405,9 +405,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       selectedEvidenceCount: Math.min(2048, result.body.selectedEvidenceIds?.length ?? 0),
       recoveryGranted: result.body.nextAction === 'search' && result.body.discovery?.continuationRequired === true });
     return { ...result, body: { ...result.body, ...outcome, ...(outcome.frontendOutcome === 'need_new_source'
-      && result.body.discovery?.searchQueries.length ? { searchHint: result.body.nextAction === 'verify_currentness'
-        || workflow.input.edition || workflow.input.platform || workflow.input.requestedVersion || frontendSubjects(workflow).length
-        ? result.body.discovery.searchQueries[0] : gamingGuideSearchHint({ ...workflow.input, game: redactString(workflow.input.game) }) } : {}) } };
+      && result.body.discovery?.searchQueries.length ? { searchHint: result.body.discovery.searchQueries[0] } : {}) } };
   }
   function admit(context: GamingHybridCallContext, requestedContractVersion?: GamingHybridQuery['contractVersion']): GamingHybridResult | undefined {
     prune();
