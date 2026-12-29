@@ -65,6 +65,29 @@ describe('structured reasoning service wrapper', () => {
     );
   });
 
+  it.each(['compact', 'full'] as const)('asks for a reading of each part of a question only where the caller wants one (%s)', async schemaVariant => {
+    const budget = { startedAt: 0, hardDeadline: 60_000, watchdogLimit: 60_000, safetyBuffer: 0 };
+    const ask = async (questionParts?: number) => {
+      await runStructuredReasoning({} as never, 'gpt-6.1-sol', 'synthetic prompt', budget, 500, { schemaVariant, ...(questionParts === undefined ? {} : { questionParts }) });
+      return runStructuredReasoningGenericMock.mock.calls.at(-1)![1] as { schema: { name: string; strict: boolean; schema: { required: string[]; properties: Record<string, any> } }; validate: (value: unknown) => boolean };
+    };
+    const reply = { response_mode: 'answer', achievable_subtasks: [], blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: 'ok',
+      ...(schemaVariant === 'full' ? { reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [], chosen_path_justification: '' } : {}) };
+    const [plain, two] = [await ask(), await ask(2)];
+    expect(await ask(0)).toMatchObject({ schema: plain.schema });
+    expect(Object.keys(plain.schema.schema.properties)).not.toContain('question_parts');
+    expect(plain.validate(reply)).toBe(true);
+    // The quotations are written first. The name stays, because other checks admit this format by it.
+    expect(two.schema).toMatchObject({ name: plain.schema.name, strict: true });
+    expect(two.schema.schema.required).toEqual(['question_parts', ...plain.schema.schema.required]);
+    expect(Object.keys(two.schema.schema.properties)[0]).toBe('question_parts');
+    expect(two.schema.schema.properties.question_parts).toMatchObject({ additionalProperties: false, required: ['part_1', 'part_2'] });
+    const reading = { quotes: ['It costs 40 shells.'], answered: 'fully' };
+    expect(two.validate({ ...reply, question_parts: { part_1: reading, part_2: { quotes: [], answered: 'not_stated' } } })).toBe(true);
+    for (const question_parts of [undefined, {}, { part_1: reading }, { part_1: reading, part_2: { quotes: 'It costs 40 shells.', answered: 'fully' } }, { part_1: reading, part_2: { quotes: [], answered: 'maybe' } }, { part_1: reading, part_2: { quotes: [4], answered: 'fully' } }])
+      expect(two.validate({ ...reply, question_parts })).toBe(false);
+  });
+
   it.each(['gpt-6-luna', 'gpt-5', 'ft:gpt-4.1:synthetic:authority'])(
     'rejects caller-selected structured reasoning model %s before generic transport', async model => {
       await expect(runStructuredReasoning({} as never, model, 'Synthetic prompt',

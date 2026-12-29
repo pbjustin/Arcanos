@@ -8,7 +8,7 @@ import { gamingArchiveGuideUrl, gamingArchiveStorageHost, gamingArchiveDerivativ
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/gamingPromptCore.js';
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
 import { checkPrintedGamingPassages, forgeGamingSelection, isGamingPassageSelection, readOfferedGamingPassages, selectDraftedGamingPassages,
-  type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
+  quoteGamingEvidence, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 const acquire = jest.fn();
@@ -140,7 +140,7 @@ beforeEach(() => {
       expect(serialized).toContain(active.passage);
       text = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
         chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer using the acquired gameplay guide'],
-        blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: answer });
+        blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: answer, ...quoteGamingEvidence(payload) });
     } else if (serialized.includes('Gaming guide intake policy: compact-v1')) {
       providerStages.push('intake');
       text = 'Answer the gameplay question using acquired source [1], preserving player context and spoiler restrictions.';

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
 import { GAMING_CLEAR_PRESENTATION_POLICY_VERSION } from '../src/shared/gaming/gamingPromptCore.js';
 import { inspectGamingFinalRequest } from './testUtils/gamingPresentationFixtures.js';
-import { checkPrintedGamingPassages, isGamingPassageSelection, readOfferedGamingPassages, selectDraftedGamingPassages,
+import { checkPrintedGamingPassages, isGamingPassageSelection, quoteGamingEvidence, readOfferedGamingPassages, selectDraftedGamingPassages,
   type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
@@ -117,7 +117,7 @@ beforeEach(() => {
       text = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [],
         alternatives_considered: [], chosen_path_justification: '', response_mode: 'answer',
         achievable_subtasks: ['answer using acquired community guidance'], blocked_subtasks: [], user_visible_caveats: [],
-        claim_tags: [], final_answer: answerFromEvidence(input) });
+        claim_tags: [], final_answer: answerFromEvidence(input), ...quoteGamingEvidence(payload) });
     } else if (stages.length === 0) {
       stages.push('intake'); expect(input).toContain(expectedQuestion);
       text = 'Task: answer the original beginner question using acquired source evidence and retain its qualifications.';

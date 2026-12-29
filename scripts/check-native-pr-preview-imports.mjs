@@ -1051,7 +1051,7 @@ const CRITICAL_ENTRY_FILE_DIGESTS = new Map([
   ],
   [
     'src/shared/gaming/gamingPromptCore.ts',
-    '694f797b29cd685dc72386428953e075500b97a519710f18b6d4ff61807c1d5a',
+    '54d7dcf5db1c5fdab9d4e90752ce8f6f9648a512186f60d60915e8e0dfe06178',
   ],
   [
     'src/shared/gaming/gamingGuideResponseCore.ts',

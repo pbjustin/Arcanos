@@ -1,5 +1,5 @@
 import { contested, personal, shown, spoiler, withoutCondition } from './gamingDraftLabels.js';
-import { framedRequest, measureStrictly, messageText, partOf, resolveCasePages, simulateModelReply, STRICT_FAILURES, type CasePage, type ModelManner, type ModelTrace, type Passage, type Statement, type StatementCase, type StatementCorpus,
+import { framedRequest, gamingPartsToRead, measureStrictly, messageText, offeredGamingSentences, partOf, resolveCasePages, simulateModelReply, STRICT_FAILURES, type CasePage, type ModelManner, type ModelTrace, type Passage, type Statement, type StatementCase, type StatementCorpus,
   type StatementObservation, type StrictAssessment, type StrictFailure } from './gamingStatementAcceptance.js';
 
 /**
@@ -118,7 +118,12 @@ export function simulateApproachReply(approach: Approach, row: StatementCase, pa
     // A model that saw the draft first takes it over, or argues against it, in its own analysis. It keeps to the parts that the tree asks for.
     const say = (items: readonly DraftItem[]) => items.map(item => model === 'anchored' ? item.text : DISPUTE + item.text);
     const questions = (JSON.parse(lineAfter(framedRequest(messageText(payload)), '[QUESTION PARTS]\n') ?? '[]') as Array<{ question: string }>).map(({ question }) => question);
-    return JSON.stringify({ ...JSON.parse(reply), final_answer: questions.length ? questions.map((question, index) => 'Part ' + (index + 1) + ': ' + (say(draft.items.filter(item => belongs(item, questions) === question)).join(' ') || 'not stated')).join('\n')
+    // For each of its statements it quotes the sentence that it thinks of, also where that sentence shows the error. Where no page has one, it quotes the draft.
+    const read = offeredGamingSentences(payload);
+    const quoted = (item: DraftItem) => { const found = item.passages.flatMap(({ words }) => words.flatMap(word => read.find(sentence => holdsAll(sentence, [word])) ?? [])); return found.length ? found : [item.text]; };
+    const readings = gamingPartsToRead(payload).map((part, index) => { const quotes = [...new Set(draft.items.filter(item => belongs(item, questions) === questions[index]).flatMap(quoted))];
+      return [part, { quotes, answered: quotes.length ? 'fully' : 'not_stated' }]; });
+    return JSON.stringify({ ...JSON.parse(reply), ...(readings.length ? { question_parts: Object.fromEntries(readings) } : {}), final_answer: questions.length ? questions.map((question, index) => 'Part ' + (index + 1) + ': ' + (say(draft.items.filter(item => belongs(item, questions) === question)).join(' ') || 'not stated')).join('\n')
       : say(draft.items).join('\n\n') });
   }
   const text = messageText(payload);

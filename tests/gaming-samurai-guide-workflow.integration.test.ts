@@ -7,7 +7,7 @@ import express from 'express';
 import request from 'supertest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { agreeGamingAnalysis, checkPrintedGamingPassages, GAMING_PARTLY_READ_NOTICES, readOfferedGamingParts, readOfferedGamingPassages, selectDraftedGamingPassages,
+import { agreeGamingReadings, checkPrintedGamingPassages, GAMING_PARTLY_READ_NOTICES, readOfferedGamingParts, readOfferedGamingPassages, selectDraftedGamingPassages,
   type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
 import { normalizeGamingEditionIdentity } from '../src/shared/gaming/gamingGameIdentity.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
@@ -162,7 +162,7 @@ beforeEach(() => {
       passageSelection = selectDraftedGamingPassages(offeredPassages, result.replace(/\[Source (\d+)\]/gu, '[$1]'), undefined,
         readOfferedGamingParts(contract.sourceCatalog));
     }
-    return { result: contract ? contract.render(passageSelection, agreeGamingAnalysis(contract.sourceCatalog, passageSelection)) : result,
+    return { result: contract ? contract.render(passageSelection, agreeGamingReadings(contract.sourceCatalog, passageSelection)) : result,
       gamingPresentationPolicy: runOptions.gamingPresentationPolicy, meta: { provider: { finishReason: 'stop' } } };
   });
 });
