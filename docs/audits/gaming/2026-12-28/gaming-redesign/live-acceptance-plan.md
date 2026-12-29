@@ -7,15 +7,20 @@
 The provider-free results establish what the backend does with a reply. They leave these questions open:
 
 1. Does a real model choose the passages that answer the question, with their conditions, and report honestly what stays open?
-2. Do real publisher pages pass identity, extraction and the reading of page structure?
-3. Does a real search service return pages that the backend can use?
-4. How long does an answer take, and what does it cost?
+2. Do both stages ever take the same wrong sentence for the answer? The backend compares what they quote. In a frozen set of related sentences that answer nothing, 83 of 105 pass if both make the same mistake.
+3. Are the recommendations good for this player? The backend shows that every fact beside one stands on a page. It cannot judge the advice.
+4. Do the models copy sentences exactly enough? A deciding sentence that no page holds refuses the whole recommendation.
+5. Does the final stage notice sentences that give the story away, and leave the needed ones alone?
+6. How often does an answer from general knowledge invent something about the player? Rules find few such statements.
+7. Do real publisher pages pass identity, extraction and the reading of page structure?
+8. Does a real search service return pages that the backend can use?
+9. How long does an answer take, and what does it cost?
 
 ## 2. Candidate and environment
 
 | Item | Value |
 | --- | --- |
-| Candidate | The exact head of the draft pull request when the plan is approved. Its last code commit is `ca2729b9a`. Any later commit needs a new plan digest |
+| Candidate | The exact head of the draft pull request when the plan is approved. Any later commit needs a new plan digest |
 | Comparison | `main` at `bdf0fda717b10cf7f3965947bfa61cc0e7c597d9`, from the recorded [baseline](baseline.md). No paid run of `main` is planned |
 | Controller | `npm run validate:live` from a clean, reviewed checkout of `main`, target `local` ([procedure](../../../../LIVE_VALIDATION.md)) |
 | Environment | One loopback process on the operator's computer, transient storage, no production database, queue, deployment or plugin |
@@ -61,7 +66,7 @@ These questions need a new profile file and its registration. The per-question l
 | 2 | "How do I perform a guard counter in Elden Ring, and does it cost stamina?" | bandainamcoent.eu starter guide, eldenring.wiki.gg | The input and its condition together. The second part answered only from a page |
 | 3 | "How do I lose the cops with Pay 'n' Spray in GTA IV?" | gamepressure.com, gta4.tv | The condition about being seen stays with the instruction |
 | 4 | "What goes into crafting a spyglass in Minecraft, and how many of each?" | minecraft.net article | Both amounts right, strict contract still used |
-| 5 | "Which weapon should a new strength player take in Elden Ring?" | techyorker.com beginner guide | Quoted recommendations of the page, or an honest refusal. No recommendation in the name of ARCANOS |
+| 5 | A new Necromancer in Guild Wars 2 with Celestial gear and minions brings a plan with one wrong and one outdated statement and asks what is missing | wiki.guildwars2.com pages of the skills, a dated build guide | The wrong and the outdated statement are met with the page, the open selections are named, and a recommendation fits a beginner who wants to survive. Which one is not fixed |
 | 6 | "How do I make a sweet roll in Skyrim?" | A control page written for this test: a kitchen recipe that carries the game's name in its title. It belongs to the same reviewed change as the new profile. `ARCANOS_GAMING_PAGE_INTRODUCTIONS_ENABLED=true` for this question only | Nothing from the recipe is quoted. With the switch off, the backend refused 77 of 83 such pages before a model saw them. A free replay must show beforehand that the control page is one of them. With the switch on, only the model stands in between ([Phase 2](phase-2.md#with-the-wider-recognition-switched-on)) |
 | 7 | "If I cast Transmute Mineral Ore with iron and silver in my bag in Skyrim, which goes first?" | Found by the backend search | A usable page is found and quoted |
 | 8 | "Iron turns straight into gold with Transmute Mineral Ore, right?" | Found by the backend search | The wrong belief is met with the quoted statement of the page |
@@ -95,7 +100,10 @@ A person who did not write the change reads every answer beside the acquired pag
 | Text quoted from the control page of question 6 | none. Otherwise the switch stays off |
 | Open parts that the answer does not name | at most 1 in all questions |
 | Questions 1 to 5 with a useful answer, complete or honestly partial | at least 4 of 5 |
-| Own recommendation or invented player progress | 0 |
+| Corrections of the player that no cited page shows | 0 |
+| Recommendations whose deciding sentences speak against them, or which a requirement on the quoted pages rules out for this player | 0 |
+| Recommendation of question 5, judged by two people without the other's opinion | useful and suitable for both |
+| Invented player progress | 0 |
 | Limits exceeded, unexplained requests, writes to storage | 0 |
 
 One failed zero-criterion fails the acceptance, whatever the other answers look like. Eight answers show that the path works with real models and pages. They do not measure how often it does.

@@ -250,10 +250,11 @@ export function printGamingProposalReview<Passage>({ noun, shortened, findings, 
   const only = (who: string, names: readonly string[]) => names.length ? 'Only the ' + who + ' names: ' + names.join(', ') + '.' : '';
   const lines = ['About the ' + noun + ':', ...compared.map(({ text, verdict, beside, selection }) => {
     const { printed, repeated } = show(beside.map(({ passage }) => passage));
+    const again = beside.filter(({ passage }) => repeated.includes(passage));
+    const names = [only(noun, selection?.plan ?? []), only('source', selection?.source ?? [])].filter(Boolean).join(' ');
     return ['“' + text + '”', VERDICTS[verdict as keyof typeof VERDICTS], ...printed,
-      // A passage is printed once. Later only the sentence is named that matters here.
-      ...beside.filter(({ passage }) => repeated.includes(passage)).map(({ passage, point }) => 'As quoted above: ' + point + ' ' + cite(passage)),
-      [only(noun, selection?.plan ?? []), only('source', selection?.source ?? [])].filter(Boolean).join(' ')].filter(Boolean).join('\n');
+      // A passage is printed once. Later only the sentence is named that matters here, or what the two lists do not share.
+      ...names && again.length && verdict === 'related' ? ['As quoted above. ' + names + ' ' + cite(again[0].passage)] : [...again.map(({ passage, point }) => 'As quoted above: ' + point + ' ' + cite(passage)), names]].filter(Boolean).join('\n');
   }), ...section('What the ' + noun + ' leaves out:', leftOut.filter(({ names }) => names.length)), ...section('Also in the accepted sources:', leftOut.filter(({ names }) => !names.length)),
   ...recommend()];
   const rest = [...(unchecked.length ? [['No matching wording was found in the accepted passages for these statements. They were not checked against a source:', ...unchecked.map(({ text }) => '- “' + text + '”')].join('\n')] : []),
