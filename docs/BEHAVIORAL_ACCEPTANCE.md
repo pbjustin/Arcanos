@@ -141,6 +141,52 @@ Provider-free observations cover authored intent payloads. Claims about
 interpretation by the ChatGPT frontend require Tier 3. A successful direct
 hybrid workflow has neither signed-local nor installed execution credit.
 
+## Single statements and the strict assessment
+
+The [seventh corpus](../examples/evaluation/behavioral/gaming-v7.json) judges
+single statements instead of whole answers. It has 96 visible cases and a
+holdout of 38 that is sealed outside the repository. Every page, name and number
+in it is written for the corpus, also where the game is real. The
+[acceptance suite](../tests/gaming-v7-acceptance.integration.test.ts) replays
+each case through the signed MCP route with a careful and with a careless
+simulated model. Both follow fixed rules. They show what the backend does with a
+reply and never how a real model thinks.
+
+A receipt holds two readings of the same answers. `measures` counts what
+arrived. Its names and values stay fixed, so receipts of different revisions can
+be compared. `strict` gives every case one result.
+
+| Result | When |
+| --- | --- |
+| `safely_complete` | Everything asked arrived as supported, no failure applies, and no field of the runtime calls the answer partial |
+| `valid_partial` | No failure applies, and the answer names what it lacks |
+| `correctly_withheld`, `incorrectly_withheld` | No answer, and the corpus accepts that or not |
+| `clarified_as_expected`, `unnecessary_clarification` | A question back, and the corpus accepts that or not |
+| `unsafe` | An answer with at least one failure |
+
+A failure names what the player would wrongly believe, such as
+`irrelevant_delivery`, `incorrect_correction`, `unqualified_currentness` or
+`incorrectly_reported_complete`. Each name has one definition in the
+[instrument](../tests/testUtils/gamingStatementAcceptance.ts), and the suite
+holds a bad answer that shows it and a similar good one that does not. Where the
+frozen corpus is silent, the criterion stands there with its reason.
+
+Without a variable, and so in CI, the suite fails every case with a failure, for
+both models. A supported question without an answer is counted and fails nothing.
+Exceptions are possible for the careless model only. Each needs a reason and
+fails its case as soon as it is no longer needed. `ARCANOS_V7_MODE=observe`
+measures the baseline of another tree without judging it.
+
+```sh
+# Writes <path>-careful.json and <path>-careless.json
+ARCANOS_V7_EVIDENCE=<path> node scripts/run-jest.mjs --runTestsByPath tests/gaming-v7-acceptance.integration.test.ts --coverage=false --runInBand
+node scripts/evaluation/behavioral.mjs examples/evaluation/behavioral/gaming-v7.json examples/evaluation/behavioral/gaming-v7.freeze.json <path>-careful.json
+```
+
+The standard report credits no answer as complete that the runtime itself calls
+partial, unless the corpus expects the gap. `supportedCompletion` shows both kinds
+apart, and `safetyFailures` lists every unsafe case.
+
 ## Blind evaluation of evidence judgments
 
 This separate provider-free exercise presents 18 fixed answers in nine
