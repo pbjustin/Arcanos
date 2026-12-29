@@ -157,8 +157,8 @@ const OPENS_CASE = new RegExp(`^(?:${WHERE})\\b`, 'iu');
 const SETTING = new RegExp(`\\d|\\b(?:${WHERE})\\b`, 'iu');
 /** What stands under "June 2026 update" holds since then. */
 const UPDATE = /\b(?:patch|update|hotfix)\b/iu;
-/** "Skills in PvP" and "Before the update" as the title of a page. "Shields for beginners" and "Guide 2" name no case. */
-const TITLE_SETTING = /\b(?:in|at|on|without|under|during|before|after|against|versus|vs)\b/iu;
+/** "Skills in PvP", "Before the update" and "Shields (beta)" as the title of a page. "Shields for beginners" and "Guide 2" name no case. */
+const TITLE_SETTING = /\b(?:in|at|on|without|under|during|before|after|against|versus|vs|alpha|beta|demo)\b/iu;
 const isTitlePlain = (title: string) => !DOUBTED.test(title) && !TITLE_SETTING.test(title) && (UPDATE.test(title) || !gamingNamesCase(title));
 /** Whether a heading or a lead only names the things and a kind, such as "Tower Ward effects", or an update. Anything more can be a case or a doubt. */
 const isPlain = (text: string, things: readonly string[]) => !SETTING.test(UPDATE.test(text) ? text.replace(/\d/gu, '') : text) && !text.match(CASE) && !denials(text)
