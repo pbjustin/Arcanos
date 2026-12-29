@@ -640,9 +640,12 @@ the answer then says so.
 
 "Can you check this plan and tell me what is wrong?" with a plan below is divided into
 the question and the plan. The form decides, and no word of a game: a line such as "My
-build:" or "ChatGPT suggested this:" introduces the plan, or it follows the question as a
-list or as a block of several statements. Where the form leaves a doubt, for example with a question inside the plan,
-the request stays one question. The whole request identifies the operation as before.
+build:" introduces the plan. Without such a line, a list, a block of several statements or
+what follows "ChatGPT suggested this:" is one only beside a question that asks for nothing
+but a review, such as "Is that right?". In "Two things: my bow broke and I have no wood. Is
+it good to buy arrows?" there is none. Where the form leaves a doubt, for example with a
+question inside the plan, the request stays one question. The whole request identifies the
+operation as before.
 This needs hybrid v2, a question for evidence and one that a reading can answer, so a
 player who limits spoilers keeps the strict contract.
 
@@ -657,8 +660,9 @@ written them.
 Intake and reasoning do not see it. The reasoning stage is told that a plan is withheld,
 and judges first what a good plan needs. The final stage receives the plan after the
 passages and names, for each statement, the passages that are about it and whether they
-agree, conflict or limit it. This only orders the review. A passage that shares no word with
-the statement is dropped, and a verdict is the backend's own.
+agree, conflict or limit it. This only orders the review. A passage is dropped unless it
+names a thing of the statement or has a sentence that begins with one of its words or shares
+two with it, because "staff" or "harbor" alone connects nothing. A verdict is the backend's own.
 
 | What the answer says about a statement | When |
 | --- | --- |

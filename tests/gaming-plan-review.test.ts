@@ -155,6 +155,16 @@ describe('the review of a plan', () => {
     expect(selection.notStatedNotice).toMatch(/^No matching wording was found/u);
   });
 
+  // The reply names a passage for every statement. One common word connects none of them with it.
+  it('puts no passage beside a statement that is about something else', () => {
+    const { id, render } = review('I play a fire mage with the Ember Staff.\nI keep two potions for the last phase.\nI do the Story objectives first because they are quick.', undefined,
+      '<h1>Lanternfall notes</h1><h2>Frost magic</h2><p>The Frost Staff slows enemies and costs little mana.</p><h2>Fishing</h2><p>A worm costs two shells.</p><h2>Trials</h2><p>Its objectives are split into Exploration and Heroic Missions.</p>');
+    const answer = render({ 'Ember Staff': [id('Frost Staff')], 'two potions': [id('worm')], 'Story objectives': [id('split into')] });
+    // A sentence that begins with the word is about the thing.
+    expect(verdictsOf(answer)).toEqual([['I do the Story objectives first because they are quick.', ABOUT]]);
+    expect(answer).toContain('- “I play a fire mage with the Ember Staff.”\n- “I keep two potions for the last phase.”');
+  });
+
   it('is partial where nothing of the plan was compared', () => {
     const { selection, id, render } = review('I trade herbs with the miller every week.');
     render({}, { left_out: [id('Oak Bow')] });

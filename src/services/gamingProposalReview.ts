@@ -145,6 +145,24 @@ function compareGamingSelection(statement: string, passage: string): { shared: s
   return { shared: names.filter(name => holdsName(passage, name)), lacking: names.filter(name => !holdsName(passage, name)) };
 }
 
+/** Numbers and places in a row. They do not say what a statement is about. */
+const COUNTS = /^(?:\d.*|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|last|next)$/u;
+
+/** What a sentence begins with: "objectives" in "Its objectives are split". Of "The Frost Staff" that is only the frost. */
+const SUBJECT = /^(?:- )?(?:(?:the|an?|its|their|this|these|each|every|all) )?([\p{L}'’-]+)/iu;
+/**
+ * Whether a sentence is about what a statement of a plan says. One common word, such as "staff" or "harbor", connects
+ * nothing: the sentence has to begin with it, or they share two. One is enough where the statement has only two of its own.
+ */
+function speaksOfPlan(words: readonly string[], { text, headings }: GamingReadingStatement): boolean {
+  // "Hat" and "hats" are too short to be compared by their beginning.
+  const single = (word: string) => word.replace(/s$/u, '');
+  const own = words.filter(word => !COUNTS.test(word)).map(single);
+  const there = gamingSourceTopicTerms([...headings, text].join(' ')).map(single);
+  const subject = single(SUBJECT.exec(text)?.[1].toLowerCase() ?? '');
+  return own.some(word => gamingSameWord(word, subject)) || own.filter(word => there.some(other => gamingSameWord(word, other))).length >= Math.min(2, Math.max(1, own.length - 1));
+}
+
 /** The accepted passages, as a review reads them. */
 export interface GamingReviewEvidence<Passage, Statement extends GamingReadingStatement> {
   /** The passages that a reply can name, in page order. */
@@ -186,8 +204,8 @@ export interface GamingProposalReview<Passage> {
 /**
  * Set a draft beside the accepted passages. The reply says which passages are
  * about a statement. It is not trusted with more: a passage is dropped that
- * shares no word with the statement, or only one where other passages name the
- * thing that the statement speaks of. The passage that shares most words then
+ * neither names a thing of the statement nor has a sentence about it, or that
+ * shares one word where other passages name the thing that the statement speaks of. The passage that shares most words then
  * takes the place. If there is none either, the statement counts as not looked
  * at, and the review as not whole. A verdict is found without the reply: a page says
  * the same, or the same with another number or the contrary, or reports a change of it.
@@ -230,7 +248,8 @@ export function reviewGamingProposal<Passage, Statement extends GamingReadingSta
     // "Keep calling wolves from the Glass Shroud" speaks of the shroud. A name of one word can be any word.
     const things = gamingNamesIn(item.text).filter(name => name.includes(' ') && passages.some(passage => gamingNamesThing(about(passage), name)));
     const namesThing = (passage: Passage) => things.some(name => gamingNamesThing(about(passage), name));
-    const named = reply.named[index].filter(passage => shared(passage) > (things.length && !namesThing(passage) ? 1 : 0));
+    const named = reply.named[index].filter(passage => shared(passage) > (things.length && !namesThing(passage) ? 1 : 0)
+      && (gamingNamesIn(item.text).some(name => gamingNamesThing(about(passage), name)) || statements(passage).some(({ statement }) => speaksOfPlan(words, statement))));
     // The passage that shares most words belongs beside the statement, also where the reply names another one that shares fewer.
     const most = Math.max(0, ...named.filter(passage => !things.length || namesThing(passage)).map(shared));
     const nearest = closest(shared, Math.max(2, words.length / 2, most + 1)).filter(passage => !named.length || namesThing(passage));
