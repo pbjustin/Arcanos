@@ -76,6 +76,9 @@ describe('a passage that answers', () => {
     ['What do I have to pay at the Heron Door?', { title: 'Doors', heading: 'Heron Door', text: 'It asks for 3 brass seals.' }, 'Bring 3 brass seals. [1]'],
     ['How do I get rid of my stars at the paint shop?', { title: 'Paint shop', text: 'The paint shop removes your wanted level once you are out of sight of the guards.' }, 'Lose the guards first, then the paint shop removes your wanted level. [1]'],
     ['How do I start the taxi missions?', { title: 'Side jobs', heading: 'Taxi missions', text: 'Call Mira on the phone and accept the fare.' }, 'Phone Mira and accept the fare. [1]'],
+    // The page states where the thing is sold. The analysis makes the way out of it.
+    ['How can I get a shield in the first area?', { text: 'The first shield is the Reed Shield. The Reed Shield is sold to children at the harbor shop for 40 shells.' }, 'As a child, buy the Reed Shield at the harbor shop for 40 shells. [1]'],
+    ['How do I wrap up the Glass Mail quest?', { title: 'Glass Mail', text: 'To finish Glass Mail, deliver 2 parcels to Mira without using the ferry.' }, 'Bring Mira 2 parcels and do not use the ferry. [1]'],
     ['How much does the Night Ferry cost?', { title: 'Night Ferry', text: 'It is free for everyone who carries a lamp.' }, 'Nothing: it is free if you carry a lamp. [1]'],
     ['How much is the ferry to Gull Island?', [{ title: 'Boats', text: 'A crossing to Gull Island costs 40 shells.' }, { title: 'Boats', heading: 'Weather', text: 'While a storm flag flies, every fare is doubled.', rest: 'Gull Island' }], '40 shells, and double while a storm flag flies. [1]'],
     ['Does an Expert Trial work without a sub?', { title: 'Trials', text: 'Every Expert Trial is open to subscribers.' }, 'No, you need a subscription. [1]'],
@@ -99,6 +102,13 @@ describe('a passage that answers', () => {
   it('does not restate a long passage by two common words', () => {
     const passage = { title: 'Trials', text: 'You can switch between story, veteran and master mode outside of combat. The Expert Trial ignores this setting.' };
     expect(answers('Which goals does the Expert Trial have?', passage, 'Part 1: Its goals are story, hunting, trade, combat and singing. [1]')).toBe(false);
+  });
+});
+
+describe('the name of the game', () => {
+  it('is no thing that a passage has to name, also where a player uses only a part of it', () => {
+    const [asked] = readGamingAskedParts(['How can I get a shield in the first area of Ocean of Lanterns?'], 'The Saga of Mira: Ocean of Lanterns', []);
+    expect(asked.names).toEqual([]);
   });
 });
 
