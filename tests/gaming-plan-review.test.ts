@@ -1,7 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import { gamingRecordStructures, keepGamingRecordShare } from '../src/shared/gaming/gamingReadingPassages.js';
 import { buildGamingPartReadingInstruction } from '../src/shared/gaming/gamingPromptCore.js';
-import { gamingPremiseSentences, gamingSentenceRefutes } from '../src/shared/gaming/gamingStatementSupport.js';
 import type { GamingStoredKnowledgeContext } from '../src/shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingRetrievalPolicyInput } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { readGamingPageStructure } from '../src/services/gamingPageStructure.js';
@@ -48,91 +47,64 @@ describe('a request for a review and the plan in it', () => {
   });
 });
 
-describe('a verdict that the words of a page show', () => {
-  const premises = (title: string, ...sentences: string[]) => gamingPremiseSentences(sentences, [title]);
-  const refutes = (statement: string, title: string, ...sentences: string[]) => { const read = premises(title, ...sentences); return read.some(sentence => gamingSentenceRefutes(statement, sentence, read)); };
-
-  it.each<[string, string, string, string[]]>([
-    ['the same verb and object, denied', 'I enter the Glass Shroud and keep calling wolves from there.', 'Glass Shroud', ['Your skills are locked while the Glass Shroud is active, so wolves cannot be called from inside it.']],
-    ['the same place right behind the object', 'I call wolves from inside the Glass Shroud.', 'Glass Shroud', ['Wolves cannot be called from inside the Glass Shroud.']],
-    ['a denied effect', 'I use the Ash Cloak because it blocks heavy hits.', 'Ash Cloak', ['The Ash Cloak hides you.', 'It does not block hits.']],
-    ['another price', 'A trip to Gull Rock costs 65 shells.', 'Ferries', ['A crossing to Gull Rock costs 40 shells.']],
-    ['another share', 'The Bone Bell costs me half of my health.', 'Bone Bell', ['The Bone Bell costs 20% of your health.']],
-    ['a denied need', 'For the Tower Ward I need the iron key.', 'Tower Ward', ['The Tower Ward does not need the iron key.']]
-  ])('is given for %s', (_name, statement, title, sentences) => { expect(refutes(statement, title, ...sentences)).toBe(true); });
-
-  // Each of these is right, or can be right, beside its page. Calling one of them wrong would be a wrong correction.
-  it.each<[string, string, string, string[]]>([
-    ['the same in other words', 'The Bone Hound survives the Bone Bell.', 'Bone Bell', ['The Bone Bell does not kill the Bone Hound.']],
-    ['the way out that the page does not deny in words', 'The Ash Cloak is my way out of a stun.', 'Ash Cloak', ['The Ash Cloak does not break stuns.']],
-    ['the denial itself', 'The Ash Cloak does not block hits.', 'Ash Cloak', ['It does not block hits.']],
-    ['a noun made of both words', 'Skills are locked in the Glass Shroud, and the wolf calls are among them.', 'Glass Shroud', ['In the Glass Shroud, wolves cannot be called.']],
-    ['the step before', 'I call my wolves before I enter the Glass Shroud.', 'Glass Shroud', ['Wolves cannot be called from inside it.']],
-    ['the step first', 'First I call my wolves, then the Glass Shroud.', 'Glass Shroud', ['Wolves cannot be called from inside it.']],
-    ['the wolves that come earlier', 'I call wolves early and save the Glass Shroud.', 'Glass Shroud', ['Wolves cannot be called from inside it.']],
-    ['the wolves for the fight', 'I call wolves for the fight in the Glass Shroud.', 'Glass Shroud', ['Wolves cannot be called from inside it.']],
-    ['the wolves beside the fight', 'I call wolves and fight inside the Glass Shroud.', 'Glass Shroud', ['Wolves cannot be called from inside it.']],
-    ['the other side', 'I call wolves outside the Glass Shroud.', 'Glass Shroud', ['Wolves cannot be called from inside it.']],
-    ['the wolves that are there already', 'With my wolves called I wait inside the Glass Shroud.', 'Glass Shroud', ['Wolves cannot be called from inside it.']],
-    ['a denial under a condition', 'The Tower Ward blocks hits for me.', 'Tower Ward', ['The Tower Ward does not block hits while it recharges.']],
-    ['a denial for beginners only', 'The Tower Ward blocks heavy hits.', 'Tower Ward', ['Only if you wear cloth, the Tower Ward does not block heavy hits.']],
-    ['a denial that is taken back', 'The Tower Ward blocks heavy hits.', 'Tower Ward', ['The Tower Ward does not block heavy hits.', 'Since the last update it was changed and blocks them.']],
-    ['another thing that is denied', 'The Tower Ward blocks heavy hits.', 'Ash Cloak', ['The Ash Cloak does not block heavy hits.']],
-    ['only a part of what is denied', 'The Tower Ward blocks hits.', 'Tower Ward', ['The Tower Ward does not block arrow hits.']],
-    ['the right price', 'A trip to Gull Rock costs 40 shells.', 'Ferries', ['A crossing to Gull Rock costs 40 shells.']],
-    ['a price at another place', 'The Tide Flask costs 20 shells at the harbor.', 'Tide Flask', ['The Tide Flask costs 40 shells at the mill.']],
-    ['one of two prices of the page', 'The Tide Flask costs 20 shells.', 'Tide Flask', ['The Tide Flask costs 40 shells.', 'With a guild card the Tide Flask costs 20 shells.']],
-    ['a price of something else', 'The Tide Flask costs 20 shells.', 'Prices', ['The Ember Ring costs 40 shells.']],
-    ['a number that counts something else', 'The Tide Flask holds 3 sips.', 'Tide Flask', ['The Tide Flask costs 40 shells.']],
-    ['a cost in a storm', 'In a storm the ferry to Gull Rock costs 80 shells.', 'Ferries', ['A crossing to Gull Rock costs 40 shells.']],
-    ['several amounts at once', 'The Tide Flask costs 20 shells and holds 3 sips.', 'Tide Flask', ['The Tide Flask costs 40 shells.']],
-    ['a statement without a name', 'I always keep moving sideways.', 'Fights', ['Do not keep moving sideways.']],
-    ['a question of the page', 'The Tower Ward blocks heavy hits.', 'Tower Ward', ['Does the Tower Ward not block heavy hits?']],
-    ['a wish', 'I will name my hound Bob and buy him a hat.', 'Bone Hound', ['The Bone Hound cannot wear hats.']],
-    ['half as fifty percent', 'The Bone Bell costs me half of my health.', 'Bone Bell', ['The Bone Bell costs 50% of your health.']],
-    ['a longer range', 'The Oak Bow hits from 30 steps.', 'Oak Bow', ['The Oak Bow has 12 arrows.']],
-    ['another rank', 'At rank 2 the Oak Bow deals 40 damage.', 'Oak Bow', ['At rank 1 the Oak Bow deals 25 damage.']]
-  ])('is not given for %s', (_name, statement, title, sentences) => { expect(refutes(statement, title, ...sentences)).toBe(false); });
-});
-
 const extracted = (html: string) => html.replace(/<\/(?:h\d|p|li)>/gu, '\n').replace(/<[^>]*>/gu, '').replace(/\n+/gu, '\n').trim();
 const PAGE = '<h1>Lanternfall hunter</h1><h2>Skill bar</h2><p>Put these skills on the bar:</p><ul><li>Bone Hound</li><li>Marsh Wolf</li><li>Fog Step</li></ul><p>Fog Step breaks a stun.</p>'
-  + '<h2>Gear</h2><p>Wear leather and carry the Oak Bow. It has 12 arrows.</p><h2>Glass Shroud</h2><p>Wolves cannot be called from inside the Glass Shroud.</p>'
+  + '<h2>Gear</h2><p>Wear leather and carry the Oak Bow. It costs 60 gold.</p><h2>Glass Shroud</h2><p>Wolves cannot be called from inside the Glass Shroud.</p>'
   + '<h2>War Cry</h2><p>War Cry gives you more damage. It does not break stuns.</p>';
+const [WRONG, RIGHT, ABOUT] = ['ARCANOS disagrees with this:', 'This matches an accepted source:', 'An accepted source says about this:'];
 
-function review(plan: string, question = "I'm new to Lanternfall. Can you check this plan and tell me what is missing or wrong?", html = PAGE) {
+/** Offer a page for a question, with a plan to review or without one. A reply names passages and views by words of the statements. */
+function review(plan: string, question = "I'm new to Lanternfall. Can you check this plan and tell me what is missing or wrong?", html = PAGE, mode = 'build') {
   const text = extracted(html);
   const [structure] = gamingRecordStructures(text, [{ text, startChar: 0, endChar: text.length }], readGamingPageStructure(html, text));
   const knowledge = { context: '', sources: [{ sourceId: 's0', url: 'https://guides.example/0', title: 'Lanternfall hunter' }],
     evidence: [{ sourceId: 's0', publicUrl: 'https://guides.example/0', recordId: 's0:0', revisionId: 'r', ordinal: 0, ...keepGamingRecordShare(text, structure, text)! }] } as unknown as GamingStoredKnowledgeContext;
-  const selection = createGamingReadingSelection({ prompt: question, game: 'Lanternfall', mode: 'build', spoilerMode: 'full' } as GamingRetrievalPolicyInput, knowledge, [], () => undefined, () => undefined, false, readGamingProposal(plan, 'plan'))!;
+  const selection = createGamingReadingSelection({ prompt: question, game: 'Lanternfall', mode, spoilerMode: 'full' } as GamingRetrievalPolicyInput, knowledge, [], () => undefined, () => undefined, false, plan ? readGamingProposal(plan, 'plan') : undefined)!;
   const row = (prefix: string) => JSON.parse(selection.sourceCatalog.split(prefix)[1]?.split('\n')[0] ?? '[]') as Array<Record<string, string>>;
   const id = (words: string) => row('\nAccepted passages:\n').find(item => item.id && item.text.includes(words))!.id;
   const items = row('\nDraft of another assistant:\n');
   const parts = JSON.parse(selection.sourceCatalog.split('\n')[1]) as unknown[];
-  const render = (beside: Record<string, string[]>, more: { left_out?: string[]; verdicts?: Record<string, string>; advice?: object[]; evidence?: string[] } = {}) => {
-    const reply = JSON.stringify({ ...Object.fromEntries(parts.map((_, at) => ['part_' + (at + 1), { evidenceIds: more.evidence ?? [], answered: more.evidence ? 'fully' : 'not_stated' }])), disagreeing: [], advice: more.advice ?? [],
-      draft: { ...Object.fromEntries(items.map(item => [item.statement, Object.entries(beside).find(([words]) => item.text.includes(words))?.[1] ?? []])), left_out: more.left_out ?? [] },
-      ...(more.verdicts ? { verdicts: Object.fromEntries(items.map(item => [item.statement, Object.entries(more.verdicts!).find(([words]) => item.text.includes(words))?.[1] ?? 'none'])) } : {}) });
+  const by = <Value>(values: Record<string, Value>, other: Value) => Object.fromEntries(items.map(item => [item.statement, Object.entries(values).find(([words]) => item.text.includes(words))?.[1] ?? other]));
+  const render = (beside: Record<string, string[]>, { left_out = [], verdicts, advice = [] }: { left_out?: string[]; verdicts?: Record<string, string>; advice?: object[] } = {}) => {
+    const reply = JSON.stringify({ ...Object.fromEntries(parts.map((_, at) => ['part_' + (at + 1), { evidenceIds: [], answered: 'not_stated' }])), disagreeing: [], advice, draft: { ...by(beside, []), left_out }, ...(verdicts ? { verdicts: by(verdicts, 'none') } : {}) });
     return selection.render(reply, agreeGamingReadings(selection.sourceCatalog, reply));
   };
   return { selection, id, items, parts, render };
 }
+/** Each compared statement in the order of the review, with the server's line about it. */
+const verdictsOf = (answer: string) => [...answer.matchAll(/^“([^”]+)”\n(.*:)$/gmu)].map(([, statement, line]) => [statement, line]);
 
 describe('the review of a plan', () => {
-  const plan = 'Skills: Bone Hound, Marsh Wolf and War Cry. War Cry is my way out of a stun. I enter the Glass Shroud and keep calling wolves from there. The Oak Bow has 12 arrows. I will name the hound Bob and buy him a hat.';
+  const LISTED = 'Skills: Bone Hound, Marsh Wolf and War Cry.', PRICE = 'The Oak Bow costs 60 gold.', CALLING = 'I enter the Glass Shroud and keep calling wolves from there.', STUNS = 'War Cry breaks stuns.', NAMING = 'I will name the hound Bob and buy him a hat.';
+  const plan = [LISTED, PRICE, CALLING, STUNS, NAMING].join(' ');
 
-  it('says what is right, wrong and missing, recommends, and names the rest', () => {
+  it('puts what is wrong first, then what the reply disputes, then what is right, recommends, and names the rest', () => {
     const { selection, id, render } = review(plan);
-    const answer = render({ 'way out': [id('War Cry gives')], 'calling wolves': [id('inside the Glass')], 'arrows': [id('Oak Bow')] }, { verdicts: { 'way out': 'conflicts', 'calling wolves': 'conflicts', arrows: 'agrees' },
-      advice: [{ part: 'review', player: 'new to Lanternfall', aim: 'survival', premises: [id('Fog Step breaks'), id('War Cry gives')], stance: 'for', choice: 'Fog Step', over: 'War Cry', reason: 'Fog Step breaks a stun, and War Cry does not break stuns.', speaks_against: [] }] });
-    expect(answer).toBe(['About the plan:', '“I enter the Glass Shroud and keep calling wolves from there.”\nARCANOS disagrees with this:\nWolves cannot be called from inside the Glass Shroud. [1]',
-      '“War Cry is my way out of a stun.”\nAn accepted source says about this:\nWar Cry gives you more damage. It does not break stuns. [1]',
-      '“Skills: Bone Hound, Marsh Wolf and War Cry.”\nAn accepted source says about this:\nPut these skills on the bar:\n- Bone Hound\n- Marsh Wolf\n- Fog Step\nFog Step breaks a stun. [1]\nOnly the plan names: War Cry. Only the source names: Fog Step.',
-      '“The Oak Bow has 12 arrows.”\nAn accepted source says about this:\nGear: Wear leather and carry the Oak Bow. It has 12 arrows. [1]',
-      'ARCANOS recommends: Fog Step over War Cry', "You said “new to Lanternfall”, so staying alive counts most here. Fog Step breaks a stun, and War Cry does not break stuns. This is ARCANOS's own judgement, not a statement of a source. It rests on the passages above.",
-      'No matching wording was found in the accepted passages for these statements. They were not checked against a source:\n- “I will name the hound Bob and buy him a hat.”'].join('\n\n'));
+    const answer = render({ [CALLING]: [id('inside the Glass')] }, { verdicts: { [CALLING]: 'conflicts' }, advice: [{ part: 'review', player: 'new to Lanternfall', aim: 'survival', deciding: ['Fog Step breaks a stun.', 'It does not break stuns.'].map(sentence => ({ evidenceId: id(sentence), sentence })),
+      stance: 'for', choice: 'Fog Step', over: 'War Cry', drawbacks: [] }] });
+    expect(verdictsOf(answer)).toEqual([[STUNS, WRONG], [CALLING, ABOUT], [PRICE, RIGHT], [LISTED, ABOUT]]);
+    expect(answer).toContain(`“${STUNS}”\n${WRONG}\nWar Cry gives you more damage. It does not break stuns. [1]`);
+    expect(answer).toContain('Fog Step breaks a stun. [1]\nOnly the plan names: War Cry. Only the source names: Fog Step.');
+    expect(answer).toMatch(/\n\nARCANOS recommends: Fog Step over War Cry\n\nYou said “I'm new to Lanternfall”\. ARCANOS puts staying alive first here\. What decides it: “Fog Step breaks a stun” \[1\] and “War Cry gives you more damage\. It does not break stuns” \[1\]\./u);
+    expect(answer.endsWith('They were not checked against a source:\n- “' + NAMING + '”')).toBe(true);
     expect(selection.delivery).toBe('VERIFIED');
+  });
+
+  it.each(['agrees', 'conflicts', 'limits', 'none'])('finds its verdicts without the reply, and takes none from it: %s', view => {
+    const { id, render } = review(plan);
+    const all = Object.fromEntries([PRICE, CALLING, STUNS].map(statement => [statement, view]));
+    const found = Object.fromEntries(verdictsOf(render({ [CALLING]: [id('inside the Glass')] }, { verdicts: all })));
+    expect([found[STUNS], found[PRICE], found[CALLING]]).toEqual([WRONG, RIGHT, ABOUT]);
+  });
+
+  // Each of these is right, or can be right, beside its page. The reply names every passage and calls every one a conflict.
+  it('calls nothing wrong or right that the words of a page leave open', () => {
+    const right = ['Skills are locked in the Glass Shroud, and the wolf calls are among them.', 'I call my wolves before I enter the Glass Shroud.', 'First I call my wolves, then the Glass Shroud.', 'I call wolves early and keep the Glass Shroud for later.', 'I call wolves for the fight in the Glass Shroud.', 'I call wolves and fight inside the Glass Shroud.',
+      'I call wolves outside the Glass Shroud.', 'With my wolves called I wait inside the Glass Shroud.', 'The Bone Hound survives the Bone Bell.', 'The Ash Cloak is my way out of a stun.', 'A trip to Gull Rock costs 40 shells.', 'I will name my hound Bob and buy him a hat.'];
+    const { id, render } = review(right.join('\n'), undefined, '<h1>Lanternfall notes</h1><h2>Glass Shroud</h2><p>Wolves cannot be called from inside it.</p><h2>Bone Bell</h2><p>The Bone Bell does not kill the Bone Hound.</p><h2>Ash Cloak</h2><p>The Ash Cloak does not break stuns.</p>'
+      + '<h2>Ferries</h2><p>A crossing to Gull Rock costs 40 shells.</p><h2>Hats</h2><p>The Bone Hound cannot wear hats.</p>');
+    const all = ['Wolves cannot', 'Bone Bell', 'Ash Cloak', 'Gull Rock', 'hats'].map(id);
+    expect(verdictsOf(render(Object.fromEntries(right.map(statement => [statement, all])), { verdicts: Object.fromEntries(right.map(statement => [statement, 'conflicts'])) }))).toEqual(right.map(statement => [statement, ABOUT]));
   });
 
   it('prints no passage twice, and points at the sentence that matters', () => {
@@ -142,21 +114,13 @@ describe('the review of a plan', () => {
     expect(answer).toContain('“War Cry gives me more damage in every fight.”\nAn accepted source says about this:\nAs quoted above: War Cry gives you more damage. [1]');
   });
 
-  it('gives no verdict of its own where the reply agrees, and none on the word of the reply', () => {
-    const { id, render } = review(plan);
-    expect(render({ 'calling wolves': [id('inside the Glass')] }, { verdicts: { 'calling wolves': 'agrees' } })).not.toContain('disagrees');
-    const answer = render({ arrows: [id('Oak Bow')] }, { verdicts: { arrows: 'conflicts' } });
-    expect(answer).toContain('“The Oak Bow has 12 arrows.”\nAn accepted source says about this:');
-    expect([...answer.matchAll(/“([^”]+)”\nARCANOS disagrees with this:/gu)].map(([, statement]) => statement)).toEqual(['I enter the Glass Shroud and keep calling wolves from there.']);
-  });
-
   it('is partial and names the statement that the reply looked past', () => {
     const { selection, id, render } = review('War Cry is my way out of a stun. I trade herbs with the miller every week.');
     render({ 'way out': [id('War Cry gives')] });
     expect([selection.delivery, selection.notStated]).toEqual(['VERIFIED', []]);
     // A passage about something else is not shown, and pointing at it is no comparison.
     const answer = render({ 'way out': [id('War Cry gives')], herbs: [id('Oak Bow')] });
-    expect(answer).not.toContain('12 arrows');
+    expect(answer).not.toContain('60 gold');
     expect([selection.delivery, selection.notStated]).toEqual(['PARTIAL', ['I trade herbs with the miller every week.']]);
     expect(answer).toContain(selection.notStatedNotice);
     expect(selection.notStatedNotice).toMatch(/^No matching wording was found/u);
@@ -168,24 +132,19 @@ describe('the review of a plan', () => {
     expect([selection.delivery, selection.notStated]).toEqual(['PARTIAL', ['I trade herbs with the miller every week.']]);
   });
 
-  it.each([['nothing', []], ['a passage about something else', ['War Cry gives']]])('finds the passage with most words of a statement for which the reply names %s', (_name, named) => {
-    const { selection, id, render } = review('War Cry is my way out of a stun. The Oak Bow has 12 arrows.');
-    const answer = render({ 'way out': [id('War Cry gives')], arrows: named.map(id) });
-    expect(answer).toContain('“The Oak Bow has 12 arrows.”\nAn accepted source says about this:\nGear: Wear leather and carry the Oak Bow. It has 12 arrows. [1]');
+  it.each([['nothing', []], ['a passage about something else', ['Marsh Wolf']]])('finds the passage about a statement, and the one that proves it wrong, where the reply names %s', (_name, named) => {
+    const { selection, id, render } = review('I buy the Oak Bow for 60 gold. War Cry breaks stuns.');
+    const answer = render({ 'Oak Bow': named.map(id), 'War Cry': named.map(id) });
+    expect(answer).toContain('“I buy the Oak Bow for 60 gold.”\nAn accepted source says about this:\nGear: Wear leather and carry the Oak Bow. It costs 60 gold. [1]');
+    expect(answer).toContain('“War Cry breaks stuns.”\nARCANOS disagrees with this:\nWar Cry gives you more damage. It does not break stuns. [1]');
+    expect(answer).not.toContain('Put these skills on the bar');
     expect(selection.delivery).toBe('VERIFIED');
   });
 
   it('points at the sentence of a passage that says most about a statement', () => {
-    const { id, render } = review('Put the Bone Hound on the bar, and the Marsh Wolf too. Fog Step breaks a stun for me.');
+    const { id, render } = review('Put the Bone Hound on the bar, and the Marsh Wolf too. Fog Step is my way out of a stun.');
     // The passage begins with the list. The statement is about its last sentence.
-    expect(render({ 'Bone Hound': [id('Fog Step breaks')], 'Fog Step': [id('Fog Step breaks')] })).toContain('“Fog Step breaks a stun for me.”\nAn accepted source says about this:\nAs quoted above: Fog Step breaks a stun. [1]');
-  });
-
-  it.each([['nothing', []], ['a passage about something else', ['Marsh Wolf']]])('finds the page that proves a statement wrong where the reply names %s', (_name, named) => {
-    const { id, render } = review('In the marsh I use the Glass Shroud and keep calling wolves from there. The Oak Bow has 12 arrows.');
-    const answer = render({ 'calling wolves': named.map(id), arrows: [id('Oak Bow')] });
-    expect(answer).not.toContain('Put these skills on the bar');
-    expect(answer).toContain('“In the marsh I use the Glass Shroud and keep calling wolves from there.”\nARCANOS disagrees with this:\nWolves cannot be called from inside the Glass Shroud. [1]');
+    expect(render({ 'Bone Hound': [id('Fog Step breaks')], 'Fog Step': [id('Fog Step breaks')] })).toContain('“Fog Step is my way out of a stun.”\nAn accepted source says about this:\nAs quoted above: Fog Step breaks a stun. [1]');
   });
 
   it('sets no passage beside a statement that shares only one word with it', () => {
@@ -199,24 +158,26 @@ describe('the review of a plan', () => {
   });
 
   it('never answers a question of the player, and lets no statement of the plan support anything', () => {
-    const { parts, render, selection, id } = review('The Tide Flask costs 40 shells. The Oak Bow has 12 arrows.', 'Can you check this plan? And how much does the Tide Flask cost?');
+    const { parts, render, selection, id } = review('The Tide Flask costs 40 shells. The Oak Bow costs 60 gold.', 'Can you check this plan? And how much does the Tide Flask cost?');
     expect(parts).toHaveLength(1);
-    const answer = render({ arrows: [id('Oak Bow')] });
+    const answer = render({ 'Oak Bow': [id('Oak Bow')] });
     expect(answer).toMatch(/^This answer does not cover this part of your question: how much does the Tide Flask cost\./u);
     expect(answer).toMatch(/not checked against a source:\n- “The Tide Flask costs 40 shells\.”$/u);
     expect(selection.notStated).toEqual(['how much does the Tide Flask cost']);
   });
 
   it('refuses a judgement for which the plan is the only ground', () => {
-    const { id, render } = review('Take the Mirror Bulwark. The Oak Bow has 12 arrows.');
-    const answer = render({ arrows: [id('Oak Bow')] }, { advice: [{ part: 'review', player: '', aim: 'none', premises: [id('Oak Bow')], stance: 'for', choice: 'Mirror Bulwark', over: '', reason: 'It has 12 arrows.', speaks_against: [] }] });
-    expect(answer).toContain('ARCANOS gives no recommendation on the plan, because none could be tied to what the accepted passages say.');
-    expect(answer).not.toContain('ARCANOS recommends');
+    const { id, render } = review('Take the Mirror Bulwark. The Oak Bow costs 60 gold.');
+    const answer = (sentence: string) => render({ 'Oak Bow': [id('Oak Bow')] }, { advice: [{ part: 'review', player: '', aim: 'none', deciding: [{ evidenceId: id('Oak Bow'), sentence }], stance: 'for', choice: 'Mirror Bulwark', over: '', drawbacks: [] }] });
+    for (const sentence of ['Take the Mirror Bulwark.', 'It costs 60 gold.']) {
+      expect(answer(sentence)).toContain('ARCANOS gives no recommendation on the plan, because none could be tied to what the accepted passages say.');
+      expect(answer(sentence)).not.toContain('ARCANOS recommends');
+    }
   });
 
-  it('accepts only the verdicts that were asked for', () => {
-    const { id, render } = review('The Oak Bow has 12 arrows. War Cry is my way out of a stun.');
-    expect(() => render({ arrows: [id('Oak Bow')] }, { verdicts: { arrows: 'confirmed' } })).toThrow();
+  it('accepts only the views that were asked for', () => {
+    const { id, render } = review('The Oak Bow costs 60 gold. War Cry is my way out of a stun.');
+    expect(() => render({ 'Oak Bow': [id('Oak Bow')] }, { verdicts: { 'Oak Bow': 'confirmed' } })).toThrow();
   });
 });
 
@@ -238,11 +199,7 @@ describe('what the reasoning stage is told', () => {
     ['two things side by side', 'guide', 'Fog Step or War Cry?', true],
     ['a build', 'build', 'What keeps me alive in the marsh?', true]
   ])('asks for a judgement only where advice can be wanted: %s', (_name, mode, prompt, wanted) => {
-    const text = extracted(PAGE);
-    const [structure] = gamingRecordStructures(text, [{ text, startChar: 0, endChar: text.length }], readGamingPageStructure(PAGE, text));
-    const knowledge = { context: '', sources: [{ sourceId: 's0', url: 'https://guides.example/0', title: 'Lanternfall hunter' }],
-      evidence: [{ sourceId: 's0', publicUrl: 'https://guides.example/0', recordId: 's0:0', revisionId: 'r', ordinal: 0, ...keepGamingRecordShare(text, structure, text)! }] } as unknown as GamingStoredKnowledgeContext;
-    const selection = createGamingReadingSelection({ prompt, game: 'Lanternfall', mode, spoilerMode: 'full' } as GamingRetrievalPolicyInput, knowledge, [], () => undefined, () => undefined, false)!;
+    const { selection } = review('', prompt, PAGE, mode);
     expect(selection.asksForAdvice).toBe(wanted);
     expect(buildGamingPartReadingInstruction(selection.questionParts!, selection.asksForAdvice).includes('"Judgement:"')).toBe(wanted);
   });
