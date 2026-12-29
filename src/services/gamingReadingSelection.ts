@@ -296,9 +296,9 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
     const read = new Map<Passage, GamingPremise<Passage>>();
     // A judgement cannot rest on a sentence that the answer hides.
     const premise = (item: Passage) => {
-      const above = [...headings(item).reverse(), pageTitle(item.page), ...item.page.blocks[item.start].path.filter(([, level]) => level === 1).map(([title]) => title)].filter(Boolean);
-      if (!read.has(item)) read.set(item, { passage: item, above, sentences: gamingPremiseSentences(within(item).filter(({ index, text }) => !hidden.some(entry => entry.item === item
-        && entry.places.some(place => place.block === index && place.text === text))).map(({ text }) => text), above) });
+      const [sections, titles] = [headings(item).reverse(), [pageTitle(item.page), ...item.page.blocks[item.start].path.filter(([, level]) => level === 1).map(([title]) => title)].filter(Boolean)];
+      if (!read.has(item)) read.set(item, { passage: item, above: [...sections, ...titles], sentences: gamingPremiseSentences(within(item).filter(({ index, text }) => !hidden.some(entry => entry.item === item
+        && entry.places.some(place => place.block === index && place.text === text))).map(({ text }) => text), sections, titles) });
       return read.get(item)!;
     };
     /** Sentences of other pages that say the opposite about the thing that a judgement is about. */
