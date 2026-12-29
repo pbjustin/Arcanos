@@ -138,6 +138,8 @@ or the player's wolf. So a word of the question leaves only if all three are tru
   `interpretation` never leave.
 - The player's message holds it. A general word has to stand in a request of the message.
   In "Our server pass is dungeon key. How do I join a raid?" only "join" and "raid" do.
+  What a request only refers to stands beside it. So the host searches for "My weapon is
+  too weak. How do I upgrade it?"
 - Something public shows it: the game registry, a short list of general words such as
   "quest" and "upgrade", or a page about this game that the workflow has accepted or
   found in storage. A page shows a name if its title or a heading holds the name and an
