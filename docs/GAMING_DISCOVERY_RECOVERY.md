@@ -76,8 +76,9 @@ the version is verified first and the pages are read right after.
 - An answer to every part ends the workflow at once.
 - An answer that leaves a part open stands in `answer` beside `nextAction: search`, with
   `reason: ACCEPTED_PARTIAL_EVIDENCE` and `coverageSatisfied: false`. `missingCoverage`
-  names the open parts, and `searchQueries` ask for them. The backend's own search goes on
-  with the open parts by itself, as far as its allowance and the request time reach.
+  names the open parts for the next search. The backend's own search goes on with them by
+  itself, as far as its allowance, the request time and [its rule](#what-leaves-arcanos)
+  reach.
 - A client that finds no other page has its answer. It submits nothing and ends there.
 - A second submission ends the workflow. It replaces the answer only by one that leaves no
   more open. A page that is refused, a page without use and a failed generation leave the
@@ -127,40 +128,71 @@ Tavily receives `POST https://api.tavily.com/search` with `query`, `max_results`
 score is not read. A title and an excerpt only rank a URL. ARCANOS then acquires the
 page, and a statement that only the excerpt makes cannot be delivered.
 
-A query holds the game, edition, platform and requested version, and those words that the
-player and the frontend both use:
+#### What leaves ARCANOS
 
-- The frontend names a word in `topic`, `evidenceRequirements`, `class` or
-  `currentArea`. Only the beginning of such a text counts, up to its first preposition or
-  condition: "Raids on the hospital wifi" names the raids. The free `interpretation`
-  names nothing, because it may repeat private text.
-- The player uses the word for a thing: with an article, as what the question asks about,
-  or as what the player does something with ("How do I beat ..."). A word after "my", in a
-  condition, beside a password, an account or a title such as "Dr.", and a name that acts
-  or stands in a statement without an article may be private.
+The form of a sentence does not show whether a name is public: "Emberfang" can be a boss
+or the player's wolf. So a word of the question leaves only if all three are true:
 
-If the frontend names one word that may be private, it is not believed in the others and
-nothing is sent. Edition, platform and version must consist of terms of their kind.
-Numbers, addresses, handles, codes and links never become a word of a query. Nothing else
-of the message is sent, and neither are player constraints, role, progress or the
-conversation.
+- The frontend names it in `topic` or `evidenceRequirements`. The fields `class`,
+  `currentArea`, `constraints`, `role` and `progressPoint` and the free
+  `interpretation` never leave.
+- The player's question holds it.
+- Something public shows it: the game registry, a short list of general words such as
+  "quest" and "upgrade", or a page about this game that the workflow has accepted or
+  found in storage. A page shows a name if its title or a heading holds the name and an
+  English sentence writes it with a capital letter. An ordinary word of a page shows
+  nothing, and neither does the name of an author or a commenter.
 
-Where nothing is left, ARCANOS sends nothing and reports `DISCOVERY_NO_RESULTS`. The
-workflow is as it was, and host search continues. This is the price of the rule:
+The title comes from the registry or from such a page, never from the text that the
+frontend sent. Edition, platform and version must consist of labels of their kind.
+Numbers, addresses, handles, codes and links never become a word of a query.
 
-- Without a topic nothing is searched. The direct Gaming route has none, so it searches
-  only for a class or an area that the message names too, and for the latest patch if the
+If a word of the topic has no proof, a query would miss what is asked. Then ARCANOS sends
+nothing and spends nothing. The workflow is as it was, `reason` is
+`DISCOVERY_QUERY_WITHHELD`, and host search continues. The log says why in `declined`:
+
+| `declined` | Cause |
+| --- | --- |
+| `TITLE_NOT_PUBLIC` | Neither the registry nor a page knows the title |
+| `SCOPE_NOT_PUBLIC` | Edition, platform or version says more than a label |
+| `TOPIC_NOT_PUBLIC` | A word of the topic has no proof |
+| `TOPIC_NOT_SHARED` | The frontend names no topic, or the question holds no word of it that a query can use |
+
+A goal with such a word adds nothing, and the topic and the other goals still count. The
+direct Gaming route keeps its public reason `DISCOVERY_NO_RESULTS`, and its log record
+holds the code.
+
+This is the price of the rule:
+
+- The first round usually knows no page. It searches only for a game of the registry and a
+  topic of general words, such as "weapon upgrade". Of 137 ordinary questions in an
+  evaluation that was one. The host searches for the others.
+- A stored page, or the pages of the first round, can show the names of the topic. With
+  one page about the asked thing, 71 of the 137 are searched. In most of the others the
+  topic holds an ordinary word that is not on the list.
+- The direct Gaming route names no topic. It searches only for the latest patch, if the
   question is about a release.
-- The rule reads the function words of English. In another language nothing is searched.
-- "Does (a character) learn ...?" and "I am stuck at (a boss)" have the form of a sentence
-  about a friend. "When I reach the gate, what do I do?" has the form of a sentence about
-  the player's day. The host searches for these.
+- The list is English, and a German page shows no name, because German writes every noun
+  with a capital letter. In another language ARCANOS searches only for names that an
+  English page shows.
 
-The rule has two limits. A private word is sent if the player asks about it like a thing
-of the game and the frontend makes it the subject of its topic, as in "copper gate
-epilepsy". The title of the game is sent as the frontend filled it. The
+The rule cannot see that a public word means something private: a friend who has the name
+of a character on an accepted page, or a password that consists of listed words. Such a
+query looks like an ordinary one.
+
+#### What returns to the host
+
+`searchQueries` and `searchHint` go into the search of the host, so they hold nothing of
+the question that the frontend did not name itself: the title, the scope, the topic as the
+frontend wrote it, and those words of the goals that the question holds too. This is the
+same after a declined search. For a request without a topic they hold the title alone, and
+the host adds the public subject. A scope that says more than a label stays out. A title
+that the registry does not know stands as the frontend wrote it, because a query without a
+title finds nothing. The
 [instructions for the frontend](gpt/arcanos-gaming-semantic-assistance.instructions.md)
-keep private information out of these fields.
+keep private names out of all these fields.
+
+#### What a search may spend
 
 | Limit | Value |
 | --- | --- |
@@ -179,8 +211,9 @@ workflows, and 24 operations in five minutes. A spent allowance reports
 Each granted search writes one `gaming.discovery.search` record with provider, trigger,
 round, number of open parts, cache use, requests, credits, results, submitted
 candidates, elapsed time, a query hash and an outcome: `ok`, `failed`, `timeout`,
-`budget_exhausted` or `not_configured`. `budget_exhausted` also covers a request
-without enough time left to search. The record holds no question, query or URL. Credits
+`declined`, `budget_exhausted` or `not_configured`. `declined` stands for a search that was
+not sent, with its code, and `budget_exhausted` also covers a request without enough time
+left to search. The record holds no question, query or URL. Credits
 count each Tavily request that was sent, failed ones included. The provider's own
 account is authoritative.
 
