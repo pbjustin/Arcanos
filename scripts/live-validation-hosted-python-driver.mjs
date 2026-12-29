@@ -1,20 +1,24 @@
 /**
- * Railway rehearsal client for the Core profile. Normal exercises the CLI in a Linux pseudo-terminal.
- * The other scenarios drive the transport fixture one turn at a time with the answers actually returned.
- * Its fixed synthetic bearer works only on a single-use loopback relay. The real ingress bearer stays
- * here, outside the Python process. No candidate package is imported by the launcher or the controller.
+ * Python client next to the candidate, for each profile that names it (profile layer). A normal rehearsal and a paid
+ * run exercise the CLI in a Linux pseudo-terminal. The other scenarios drive the transport fixture one turn at a time
+ * with the answers actually returned. Its fixed synthetic bearer works only on a single-use loopback relay. The real
+ * ingress bearer stays here, outside the Python process. No candidate package is imported by the launcher or the
+ * controller, and every fact about the conversation comes from this process, never from the candidate's own code.
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { HostedContractError, HOSTED_REHEARSALS, requireHosted } from './live-validation-hosted-contract.mjs';
+import { allowsRemoteClient, HostedContractError, hostedRehearsalKindsOf, requireHosted } from './live-validation-hosted-contract.mjs';
 import { keepsForm, similarity } from './live-validation-hosted-core-daemon.mjs';
-import { hostedSecret, listenHosted, matchesHostedBearer, readHostedJson, sha256 } from './live-validation-hosted-wire.mjs';
+import { DAEMON_FERN_EVALUATOR, describeFernConversation } from './live-validation-hosted-daemon-fern.mjs';
+import { hostedCode, hostedSecret, listenHosted, matchesHostedBearer, readHostedJson, refuseHosted, sha256 } from './live-validation-hosted-wire.mjs';
 
 const FAILED = 'LIVE_VALIDATION_HOSTED_PYTHON_FAILED';
 const MISSING = 'LIVE_VALIDATION_HOSTED_PYTHON_MISSING';
+/** Nobody knows whether the backend took this question. It is never sent again, and nothing is asked after it. */
+const UNCERTAIN = 'LIVE_VALIDATION_HOSTED_PYTHON_UNCERTAIN';
 const INGRESS = 'http://validation-ingress.railway.internal:8080';
 // The loopback-only constant from tests/fixtures/daemon_core_client.py is never a valid ingress credential.
 const FIXTURE_BEARER_HASH = sha256('synthetic-core-client-token');
@@ -29,15 +33,20 @@ export const PYTHON_CLIENT_FILES = Object.freeze({
 const STATES = {
   authentication_rejected: 'Authentication rejected', backend_unavailable: 'Backend unavailable', generation_failed: 'Generation failed',
   invalid_configuration: 'Invalid configuration', request_rejected: 'Request rejected', rate_limited: 'Request rejected',
-  response_incomplete: 'Response incomplete', response_withheld: 'Response withheld', result_unavailable: 'Result unavailable', interrupted: 'Stopped waiting'
+  response_incomplete: 'Response incomplete', response_withheld: 'Response withheld', result_unavailable: 'Result unavailable', interrupted: 'Stopped waiting', stopped_waiting: 'Stopped waiting'
 };
+/** What a profile wants to know about its conversation as a whole. */
+const CONVERSATIONS = { [DAEMON_FERN_EVALUATOR]: describeFernConversation };
+const PUBLIC_ANSWER_CHARACTERS = 2_000;
+/** Keys, tokens, signed-in addresses and long random words, which no answer to a harmless question contains. */
+const CREDENTIAL = /-----BEGIN |\bBearer\s+[\w-]{16}|\b(?:sk|pk|gh[a-z]|xox[a-z])[-_][\w-]{12}|\beyJ[\w-]{16}|\b(?:AKIA|AIza)[\w-]{12}|:\/\/[^\s/@]+:[^\s/@]+@|\b(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{40}/iu;
 
 // Start before the launcher drops privileges, but don't load any candidate code until signed admission.
 // The fixture uses Requests directly for POST and same-job GET. It needs no subprocess or other socket.
 const BOOTSTRAP = String.raw`
 import io, json, os, pathlib, runpy, sys, tempfile, threading
 pipe = sys.stdin
-port, prefix, uid, gid, terminal = json.loads(pipe.readline())
+port, prefix, uid, gid, terminal = json.loads(pipe.readline())  # The last one is empty, or how often and how long to ask for an answer.
 if os.name == 'posix':
     if os.geteuid() == 0 or os.getegid() == 0:
         raise PermissionError()
@@ -65,8 +74,8 @@ def verify(names, paths):
     config = sys.modules['arcanos.config'].Config
     if denied or config.OPENAI_API_KEY or not config.is_core_client() or config.requires_local_provider() or config.local_fallback_allowed():
         raise RuntimeError()
-def drive_terminal(home):
-    import errno, re, sqlite3, termios, time
+def drive_terminal(home, pause, patience):
+    import errno, re, select, sqlite3, termios, time
     # One trusted PTY fork after admission, before importing the candidate. Both sides lose subprocess access.
     bearer = "synthetic-core-client-token"
     memory, database = home / "memory.json", home / "history.db"
@@ -99,7 +108,8 @@ def drive_terminal(home):
         if line is not None:
             os.write(tty, (line + "\n").encode())
         start = len(seen)
-        while closing or len(seen) == start or not seen.endswith(b"> "):
+        # An answer can contain the prompt sign too. It ends the output only if nothing follows it.
+        while closing or len(seen) == start or not seen.endswith(b"> ") or select.select([tty], [], [], pause / 2)[0]:
             try:
                 chunk = os.read(tty, 8192)
             except OSError as error:
@@ -113,51 +123,79 @@ def drive_terminal(home):
             seen.extend(chunk)
         return bytes(seen[start:]).decode().replace("\r", "")
     def saved():
+        if not memory.exists() and not memory.is_symlink():
+            return []
         if memory.is_symlink() or memory.stat().st_size > 1048576:
             raise RuntimeError()
         return json.loads(memory.read_text(encoding="utf8"))["conversations"]
-    expected = []
+    # A terminal may break a long line. Every word and its place count, blanks and line breaks do not.
+    def folded(text):
+        return " ".join(text.split())
+    expected, rests = [], []
+    def without(output, text):
+        rests.append(folded(output).replace(folded(text), "", 1))
     try:
         prompt()
         for line in pipe:
             question = json.loads(line)
-            pending = prompt(question)
-            job, = re.findall(r"Use /resume ([0-9a-f-]{36}) to retrieve this answer once\.", pending)
-            for _ in range(420):
+            output = prompt(question)
+            without(output, question)
+            jobs = re.findall(r"Use /resume ([0-9a-f-]{36}) to retrieve this answer once\.", output)
+            job, = jobs or [None]
+            late, limit = False, time.monotonic() + patience
+            for _ in range(420 if job else 0):
                 output = prompt("/resume " + job)
-                if "Backend request is still pending." not in output:
+                # Reading the original job again is safe, whatever the last read ended with.
+                if len(saved()) > len(expected) or not ("Backend request is still pending." in output or "Recovery paused: " in output):
                     break
-                time.sleep(0.1)
+                without(output, "")
+                late = time.monotonic() > limit
+                if late:
+                    break
+                time.sleep(pause)
             else:
-                raise RuntimeError()
+                if job:
+                    raise RuntimeError()
             rows = saved()
-            if len(rows) != len(expected) + 1 or rows[-1]["user"] != question:
+            row = rows[-1] if len(rows) == len(expected) + 1 else None
+            if row is None and len(rows) != len(expected) or row and row["user"] != question:
                 raise RuntimeError()
-            row = rows[-1]
-            answer = row["ai"]
-            if not answer.strip() or output.count(answer) != 1:
-                raise RuntimeError()
-            expected.append(row)
-            # Only the local relay sees the answer. It exports a digest, counts and flags.
-            print(json.dumps([dict(accepted=True, job_id=job, text=answer, tokens=row["tokens"],
-                                  incomplete="Response incomplete:" in output, shown=output.count(answer))]))
+            if row:
+                expected.append(row)
+            answer = row["ai"] if row else ""
+            if answer.strip():
+                shown = folded(output).count(folded(answer))
+                if shown != 1:
+                    raise RuntimeError()
+                # Only the local relay sees the answer. It exports a digest, counts and flags, or what the profile makes public.
+                turn = dict(accepted=True, job_id=job, text=answer, tokens=row["tokens"], incomplete="Response incomplete:" in output, shown=shown)
+            else:
+                # No answer. Keep only the name that the console has for that, and never ask a second time.
+                name, = ["stopped waiting"] if late else re.findall(r"^[> ]*(Authentication rejected|Backend unavailable|Generation failed|Invalid configuration"
+                    r"|Request rejected|Response incomplete|Response withheld|Result unavailable|Stopped waiting): ", output, re.MULTILINE)
+                turn = dict(accepted=job is not None, job_id=job, state=name.lower().replace(" ", "_"), recorded=row is not None)
+            without(output, answer)
+            print(json.dumps([turn]))
         goodbye = prompt("/exit", closing=True)
-        if os.waitpid(pid, 0)[1] != 0 or "See you later!" not in goodbye or not expected or saved() != expected or database.is_symlink():
+        without(goodbye, "")
+        if os.waitpid(pid, 0)[1] != 0 or "See you later!" not in goodbye or saved() != expected or database.is_symlink():
             raise RuntimeError()
-        transcript = bytes(seen).decode().replace("\r", "")
-        if any(transcript.count(r["ai"]) != 1 for r in expected):
+        answers = [folded(r["ai"]) for r in expected if r["ai"].strip()]
+        if any(answer in rest for answer in answers for rest in rests):
             raise RuntimeError()
-        with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as db:
-            messages = db.execute("SELECT role,content FROM messages ORDER BY id LIMIT 65").fetchall()
-            if messages != [pair for r in expected for pair in (("user", r["user"]), ("assistant", r["ai"]))]:
-                raise RuntimeError()
+        messages = []
+        if expected:
+            with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as db:
+                messages = db.execute("SELECT role,content FROM messages ORDER BY id LIMIT 65").fetchall()
+        if messages != [pair for r in expected for pair in (("user", r["user"]), ("assistant", r["ai"]))]:
+            raise RuntimeError()
         # Job-read capabilities are credentials too, even though this run has no provider key.
         def exposed(data):
             return bearer.encode() in data or re.search(rb"v1\.[A-Za-z0-9_-]{43}", data)
         if exposed(seen) or any(p.is_symlink() or (p.is_file() and
                 (p.stat().st_size > 4194304 or exposed(p.read_bytes()))) for p in home.rglob("*")):
             raise RuntimeError()
-        print(json.dumps(dict(terminal="linux-pty", history=len(expected), auditRows=len(messages))))
+        print(json.dumps(dict(terminal="linux-pty", history=len(answers), auditRows=len(messages))))
     finally:
         os.close(tty)
 common = ['arcanos.backend_client', 'arcanos.backend_client.chat', 'arcanos.cli.conversation_failures']
@@ -167,7 +205,7 @@ print(json.dumps('.'.join(map(str, sys.version_info[:3]))))
 with tempfile.TemporaryDirectory() as home:
     os.environ.update(DATA_DIR=home, HOME=home, USERPROFILE=home, LOCALAPPDATA=home)
     if terminal:
-        drive_terminal(pathlib.Path(home))
+        drive_terminal(pathlib.Path(home), *terminal)
         sys.exit(0)
     isolate()
     main = runpy.run_path(sys.argv[1])['main']
@@ -193,7 +231,7 @@ async function* results(stream) {
 }
 
 /** Exactly one reviewed submission followed by bounded reads with the capability received for that job. */
-async function relay(request, response, turn, { origin, token, prefix, signal }) {
+async function relay(request, response, turn, { origin, token, prefix, signal, answerPath }) {
   requireHosted(turn && !turn.busy && !turn.terminal && matchesHostedBearer(request, FIXTURE_BEARER_HASH), FAILED);
   turn.busy = true;
   const post = request.method === 'POST';
@@ -223,15 +261,23 @@ async function relay(request, response, turn, { origin, token, prefix, signal })
     headers['x-arcanos-job-read-token'] = turn.capability;
     turn.reads += 1;
   }
-  const upstream = await fetch(origin + route, { method: request.method, headers, body, redirect: 'error', signal });
-  const chunks = []; let bytes = 0;
-  for await (const chunk of upstream.body) {
-    bytes += chunk.byteLength;
-    requireHosted(bytes <= 1_048_576, FAILED);
-    chunks.push(chunk);
+  let upstream; let value; let raw; const chunks = []; let bytes = 0;
+  try {
+    upstream = await fetch(origin + route, { method: request.method, headers, body, redirect: 'error', signal });
+    for await (const chunk of upstream.body) {
+      bytes += chunk.byteLength;
+      requireHosted(bytes <= 1_048_576, FAILED);
+      chunks.push(chunk);
+    }
+    raw = Buffer.concat(chunks);
+    value = JSON.parse(raw.toString('utf8'));
+  } catch (error) {
+    // The console can read an accepted job again. Whether a lost question was accepted, nobody knows.
+    requireHosted(turn.console && !signal.aborted && error?.name !== 'HostedContractError', FAILED);
+    if (post) turn.terminal = turn.uncertain = true; else turn.lost += 1;
+    turn.busy = false;
+    return refuseHosted(response, { code: UNCERTAIN }, 502);
   }
-  const raw = Buffer.concat(chunks);
-  const value = JSON.parse(raw.toString('utf8'));
   if (post) {
     turn.httpStatus = upstream.status;
     if (upstream.status === 202) {
@@ -239,36 +285,56 @@ async function relay(request, response, turn, { origin, token, prefix, signal })
       turn.jobId = value.jobId;
       turn.capability = value.jobReadToken;
     } else turn.terminal = true;
-  } else {
+  } else if (turn.console && value?.jobId !== turn.jobId) turn.lost += 1; // An error instead of a result. The console keeps the job and reads it again.
+  else {
     requireHosted(value.jobId === turn.jobId && ['pending', 'completed', 'failed'].includes(value.status), FAILED);
     turn.jobStatus = value.status;
     turn.terminal = value.status !== 'pending';
-    if (turn.console && value.status === 'completed') turn.presentation = value.result?.presentation;
+    if (value.status === 'completed') {
+      turn.presentation = value.result?.presentation;
+      turn.answer = answerPath?.reduce((item, key) => item?.[key], value);
+    }
   }
   turn.busy = false;
   response.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') ?? 'application/json' });
-  response.end(raw);
+  return response.end(raw);
 }
 
-/** Keep text and the job capability inside the container. The controller compares the hashes to ingress. */
-function projectTurn({ id }, turn, outcome, profile, rehearsal) {
+/** The words of a reviewed harmless conversation may be read by everybody who may read the receipt, a credential by nobody. */
+export function publishAnswer(text, secrets = []) {
+  // Only the beginning can be published. The search goes a little further, so that no secret is cut in two at its end.
+  if (CREDENTIAL.test(text.slice(0, 3 * PUBLIC_ANSWER_CHARACTERS)) || secrets.some(secret => text.includes(secret))) return { answer: null, answerWithheld: 'CREDENTIAL' };
+  const characters = [...text];
+  return { answer: characters.slice(0, PUBLIC_ANSWER_CHARACTERS).join(''), ...(characters.length > PUBLIC_ANSWER_CHARACTERS ? { answerCut: true } : {}) };
+}
+
+/** What this process itself saw of one question. Its text and the job capability stay in the container. */
+const observeTurn = ({ id }, turn) => ({ id, accepted: Boolean(turn?.jobId), httpStatus: turn?.httpStatus ?? null, jobSha256: turn?.jobId ? sha256(turn.jobId) : null,
+  reads: turn?.reads ?? 0, lostReads: turn?.lost ?? 0, jobStatus: turn?.jobStatus ?? null, messages: turn?.submitted ? turn.expected.messages.length : null, state: turn ? 'Unnamed' : 'Not asked',
+  answerSha256: null, tokens: null, reduced: null, publicAnswer: null, similarity: null, formKept: null, contextKept: null, exactReply: null });
+
+/** Add how the client ended this question. The controller compares the hashes to ingress. */
+function projectTurn(unit, turn, outcome, { profile, mode, rehearsal, token }) {
+  const { id } = unit;
   const answered = typeof outcome?.text === 'string' && outcome.text.trim().length > 0;
   requireHosted(turn.submitted && !turn.busy && outcome?.accepted === Boolean(turn.jobId)
     && (!turn.jobId || turn.reads > 0) && (answered
-      ? turn.jobStatus === 'completed' && !Object.hasOwn(outcome, 'state') && typeof outcome.incomplete === 'boolean'
+      ? turn.jobStatus === 'completed' && typeof turn.answer === 'string' && !Object.hasOwn(outcome, 'state') && typeof outcome.incomplete === 'boolean'
         && Number.isSafeInteger(outcome.tokens) && outcome.tokens >= 0
       : !Object.hasOwn(outcome, 'text') && typeof outcome.state === 'string' && Object.hasOwn(STATES, outcome.state)
         && (!turn.jobId || outcome.job_id === turn.jobId)), FAILED);
-  const reply = profile.synthetic.replies.authority.byUnit[id];
+  const row = observeTurn(unit, turn);
+  if (!answered) return { ...row, state: STATES[outcome.state], ...(outcome.recorded ? { recorded: true } : {}) };
+  Object.assign(row, { state: 'answered', answerSha256: sha256(outcome.text.trim()), tokens: outcome.tokens, reduced: outcome.incomplete, publicAnswer: turn.presentation === 'public-answer-v1',
+    ...(profile.evidence.publicAnswers ? publishAnswer(turn.answer, [token, turn.capability]) : {}) });
+  // Nobody has reviewed the words of a real answer, so there is nothing to compare them with.
+  if (mode === 'paid') return row;
+  const reply = Object.values(profile.synthetic.replies).find(item => item.byUnit).byUnit[id];
   const context = profile.synthetic.contextUnit;
   const normalize = text => text.split('\n').map(line => line.trim()).filter(Boolean).join('\n');
-  return { id, accepted: outcome.accepted, httpStatus: turn.httpStatus, jobSha256: turn.jobId ? sha256(turn.jobId) : null,
-    reads: turn.reads, jobStatus: turn.jobStatus ?? null, state: answered ? 'answered' : STATES[outcome.state],
-    answerSha256: answered ? sha256(outcome.text.trim()) : null, tokens: answered ? outcome.tokens : null,
-    reduced: answered ? outcome.incomplete : null, publicAnswer: answered ? outcome.presentation === 'public-answer-v1' : null,
-    similarity: answered ? similarity(reply, outcome.text) : null, formKept: answered ? keepsForm(reply, outcome.text) : null,
-    contextKept: answered ? context?.unit !== id || !outcome.text.includes(context.otherwise) : null,
-    exactReply: answered ? (rehearsal === 'maximum' ? normalize(outcome.text).endsWith(normalize(reply)) : normalize(outcome.text) === normalize(reply)) : null };
+  return Object.assign(row, { similarity: similarity(reply, outcome.text), formKept: keepsForm(reply, outcome.text),
+    contextKept: context?.unit !== id || !outcome.text.includes(context.otherwise),
+    exactReply: rehearsal === 'maximum' ? normalize(outcome.text).endsWith(normalize(reply)) : normalize(outcome.text) === normalize(reply) });
 }
 
 /** A launcher may serve profiles without this fixture. No Python or candidate code runs for those. */
@@ -294,55 +360,78 @@ export function startHostedPythonClient({ directory, user, origin = INGRESS, tes
     if (child.exitCode === null) { try { child.kill('SIGKILL'); } catch { /* Another user. */ } }
   };
   let used = false;
-  async function run({ profile, token, signal, rehearsal }) {
+  async function run({ profile, token, signal, mode = 'rehearsal', rehearsal = null }) {
     requireHosted(!used && !lifetime.signal.aborted, 'LIVE_VALIDATION_RUN_REPLAY_FORBIDDEN');
-    requireHosted(HOSTED_REHEARSALS.includes(rehearsal) && profile.id === 'core-daemon-foundation' && profile.rehearsalDriver === 'railway-python'
-      && /^[A-Za-z0-9_-]{43}$/u.test(token), FAILED);
+    const paid = mode === 'paid'; const realConsole = origin === INGRESS || testTerminal;
+    requireHosted(profile.rehearsalDriver === 'railway-python' && allowsRemoteClient(profile, mode) && /^[A-Za-z0-9_-]{43}$/u.test(token)
+      // A paid run without the real console would pay for less than it claims.
+      && (paid ? rehearsal === null && realConsole : hostedRehearsalKindsOf(profile).includes(rehearsal))
+      // The transport fixture gives up on an answer after twenty seconds, long before the backend does.
+      && !(rehearsal === 'failures' && Object.values(profile.synthetic.failures).some(failure => failure.timeout)), FAILED);
     used = true;
     const deadline = AbortSignal.any([lifetime.signal, AbortSignal.timeout(170_000), ...(signal ? [signal] : [])]);
     deadline.addEventListener('abort', stop, { once: true });
     const prefix = '/' + hostedSecret();
     const network = { observed: 0, denied: 0 };
-    let turn; let server;
+    const { answerPath } = profile.ingress.routes.find(route => route.answerPath) ?? {};
+    const units = []; const answers = {}; const consoleSession = {}; const sessionId = randomUUID();
+    let turn; let server; let python; let current;
+    const evidence = () => ({ id: 'railway-python', providerKeyConfigured: false, runtime: { ...runtime, python }, network, session: sha256(consoleSession.instanceId ?? sessionId), units });
     try {
       deadline.throwIfAborted();
       server = await listenHosted(async (request, response) => {
         network.observed += 1;
-        try { await relay(request, response, turn, { origin, token, prefix, signal: deadline }); }
+        try { await relay(request, response, turn, { origin, token, prefix, signal: deadline, answerPath }); }
         catch { network.denied += 1; throw new HostedContractError(FAILED); }
       }, { host: '127.0.0.1', port: 0 });
       const output = results(child.stdout);
-      const terminal = rehearsal === 'normal' && (origin === INGRESS || testTerminal);
-      child.stdin.write(JSON.stringify([server.port, prefix, user?.uid ?? null, user?.gid ?? null, terminal]) + '\n');
-      const python = (await output.next()).value;
-      requireHosted(typeof python === 'string' && /^3\.\d{2}\.\d+$/u.test(python), FAILED);
-      const sessionId = randomUUID(); const units = []; const history = []; const consoleSession = {};
+      const terminal = paid || rehearsal === 'normal' && realConsole;
+      // A real answer takes seconds, so ask for it less often. Each question gets as long as the backend may work on it, and some seconds more.
+      const patience = Math.ceil(Number(profile.candidate.environment.GPT_ROUTE_HARD_TIMEOUT_MS ?? 60_000) / 1_000) + 15;
+      child.stdin.write(JSON.stringify([server.port, prefix, user?.uid ?? null, user?.gid ?? null, terminal ? [paid ? 0.5 : 0.1, patience] : null]) + '\n');
+      const version = (await output.next()).value;
+      requireHosted(typeof version === 'string' && /^3\.\d{2}\.\d+$/u.test(version), FAILED);
+      python = version;
+      const history = []; let recorded = 0;
       for (const unit of profile.fixture.units) {
+        // A rehearsal goes on and shows how a closed run is reported. A paid one asks nothing that builds on a missing answer.
+        if (paid && units.length > 0 && units.at(-1).state !== 'answered') { units.push(observeTurn(unit)); continue; }
         const messages = [...history, { role: 'user', content: unit.prompt }];
         const metadata = { instanceId: sessionId };
-        turn = { expected: { action: 'query', prompt: unit.prompt, messages }, reads: 0 };
+        current = unit;
+        turn = { expected: { action: 'query', prompt: unit.prompt, messages }, reads: 0, lost: 0 };
         if (terminal) turn.console = consoleSession;
         else Object.assign(turn.expected, { metadata, sessionId, executionMode: 'async' });
         child.stdin.write(JSON.stringify(terminal ? unit.prompt : [{ messages, metadata, jobBacked: true }]) + '\n');
         const values = (await output.next()).value;
         requireHosted(Array.isArray(values) && values.length === 1 && network.denied === 0, FAILED);
-        if (terminal) {
-          requireHosted(values[0]?.shown === 1 && values[0].job_id === turn.jobId && turn.presentation === 'public-answer-v1', FAILED);
-          values[0].presentation = turn.presentation;
-        }
-        const row = projectTurn(unit, turn, values[0], profile, rehearsal);
-        if (terminal) row.shown = values[0].shown;
-        units.push(row);
-        if (row.state === 'answered') history.push(messages.at(-1), { role: 'assistant', content: values[0].text });
+        const [outcome] = values;
+        // The console prints no presentation, and the fixture prints what it received. In both cases the relay has seen the real one.
+        if (terminal) requireHosted((outcome?.job_id ?? undefined) === turn.jobId && (!Object.hasOwn(outcome, 'text') || outcome.shown === 1 && turn.presentation === 'public-answer-v1'), FAILED);
+        else requireHosted(!Object.hasOwn(outcome ?? {}, 'text') || outcome.presentation === turn.presentation, FAILED);
+        const row = projectTurn(unit, turn, outcome, { profile, mode, rehearsal, token });
+        if (terminal && row.state === 'answered') row.shown = outcome.shown;
+        units.push(row); recorded += row.state === 'answered' || row.recorded ? 1 : 0;
+        requireHosted(!turn.uncertain, UNCERTAIN);
+        if (row.state === 'answered') { history.push(messages.at(-1), { role: 'assistant', content: outcome.text }); answers[unit.id] = turn.answer; }
         turn = null;
       }
       child.stdin.end();
       const proof = terminal ? (await output.next()).value : null;
-      if (terminal) requireHosted(isDeepStrictEqual(proof, { terminal: 'linux-pty', history: units.length, auditRows: 2 * units.length }), FAILED);
+      if (terminal) requireHosted(isDeepStrictEqual(proof, { terminal: 'linux-pty', history: Object.keys(answers).length, auditRows: 2 * recorded }), FAILED);
       requireHosted((await output.next()).done && (await exit) === 0 && !deadline.aborted && network.denied === 0, FAILED);
-      return { id: 'railway-python', completed: true, gracefulExit: true, providerKeyConfigured: false, runtime: { ...runtime, python }, network, units,
+      const describe = CONVERSATIONS[profile.acceptance.evaluator];
+      return { ...evidence(), completed: true, gracefulExit: true, ...(describe ? { conversation: describe(answers) } : {}),
         ...(terminal ? { console: proof, credentialOnScreen: false, credentialInFiles: false } : {}) };
-    } catch { throw new HostedContractError(signal?.aborted ? 'LIVE_VALIDATION_CANCELLED' : FAILED); }
+    } catch (error) {
+      const code = signal?.aborted ? 'LIVE_VALIDATION_CANCELLED' : paid && hostedCode(error) === UNCERTAIN ? UNCERTAIN : FAILED;
+      // Money may be gone. Whatever is known by now must not get lost together with the client.
+      if (paid && turn?.submitted && units.at(-1)?.id !== current.id) {
+        units.push({ ...observeTurn(current, turn), ...(profile.evidence.publicAnswers && typeof turn.answer === 'string' ? publishAnswer(turn.answer, [token, turn.capability]) : {}) });
+      }
+      if (paid && units.length > 0) return { ...evidence(), completed: false, gracefulExit: false, failureCode: code };
+      throw new HostedContractError(code);
+    }
     finally { deadline.removeEventListener('abort', stop); stop(); await server?.close(); }
   }
   return Object.freeze({ run, stop });

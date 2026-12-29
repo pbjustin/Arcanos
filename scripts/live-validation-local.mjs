@@ -46,6 +46,8 @@ const SCRATCH_PREFIX = 'arcanos-local-validation-';
 const ENV_ALLOWLIST = /^(?:PATH|SYSTEMROOT|WINDIR|COMSPEC|PATHEXT|SYSTEMDRIVE|WSL_INTEROP)$/iu;
 const PRIVATE_HONESTY_FILE = 'honesty-diagnostics.json';
 const CORE_HONESTY_RETENTION_MS = 24 * 60 * 60 * 1000;
+// Every commit's runtime expects a PR number. A rehearsal without a PR sends the highest value it accepts, and reports null.
+const NO_PR_NUMBER = 1_000_000_000;
 const WINDOWS_PRIVATE_WRITER = fileURLToPath(new URL('./live-validation-daemon-private-answer.ps1', import.meta.url));
 
 function isOutside(root, directory) {
@@ -428,8 +430,8 @@ export async function runLocalLiveValidation({
   let credential;
   let token;
   try {
-    requireValidation(!(paidAuthorized && rehearse) && SHA.test(commitSha ?? '') && Number.isSafeInteger(prNumber)
-      && prNumber > 0 && prNumber <= 1_000_000_000 && target
+    requireValidation(!(paidAuthorized && rehearse) && SHA.test(commitSha ?? '')
+      && (rehearse && prNumber === null || Number.isSafeInteger(prNumber) && prNumber > 0 && prNumber <= 1_000_000_000) && target
       && (!target.profile || target.profile === profile), 'LIVE_VALIDATION_LOCAL_ARGUMENTS_INVALID');
     requireValidation(!paidAuthorized || typeof assertCurrentHead === 'function' && typeof readCredential === 'function',
       'LIVE_VALIDATION_LOCAL_AUTHORIZATION_REQUIRED');
@@ -501,9 +503,10 @@ export async function runLocalLiveValidation({
     const identity = { role: 'runtime', sourceCommit: commitSha, target: 'local',
       ...(coordinated && gamingCase !== undefined ? { gamingCase } : {}),
       deploymentId: randomUUID(), buildManifestSha256: validationHash(manifest) };
+    const runtimePr = prNumber ?? NO_PR_NUMBER;
     const config = { mode: coordinated ? 'coordinated' : native ? 'native' : 'runtime',
       ...(coordinated ? { deadline } : {}), repositoryRoot: root, scratch,
-      commitSha, prNumber, profile, gamingCase, target, profileHash: reviewedHash, manifest, workspaceArtifactSha256, identity, token,
+      commitSha, prNumber: runtimePr, profile, gamingCase, target, profileHash: reviewedHash, manifest, workspaceArtifactSha256, identity, token,
       ...(native && evidenceDirectory !== undefined ? { evidenceDirectory: scratchRoot } : {}),
       ...(driver ? { windowsPython: driver.interpreter } : {}), ...(credential ? { credential } : {}) };
     Object.assign(result, { artifact: manifest, profileHash: reviewedHash, modelRoster: target.models, runtimeIdentity: identity });
@@ -531,13 +534,13 @@ export async function runLocalLiveValidation({
     } else if (native) {
       const receipt = reply.receipt;
       requireValidation(receipt?.sourceCommit === commitSha && receipt?.compiledSha256 === manifest.compiledSha256
-        && receipt?.prNumber === prNumber && receipt?.scope === (paidAuthorized ? 'LOCAL_LIVE_OPENAI' : 'LOCAL_PROVIDER_FREE')
+        && receipt?.prNumber === runtimePr && receipt?.scope === (paidAuthorized ? 'LOCAL_LIVE_OPENAI' : 'LOCAL_PROVIDER_FREE')
         && validationHash(receipt.runtimeIdentity) === validationHash(identity),
       'LIVE_VALIDATION_LOCAL_NATIVE_EVIDENCE_MISMATCH');
       result.status = receipt.status === 'PASS' && receipt.fixtureListenerClosed === true ? 'PASS' : 'FAILED';
       result.code = result.status === 'PASS' ? 'LIVE_VALIDATION_LOCAL_NATIVE_PASS' : code({ code: receipt.code });
       if (receipt.usage) result[paidAuthorized ? 'actualUsage' : 'syntheticUsage'] = receipt.usage;
-      result.daemonEvidence = receipt;
+      result.daemonEvidence = { ...receipt, prNumber };
       if (receipt.client) result.nativeClientStatus = receipt.client.passed === true ? 'PASS' : 'FAIL';
       if (result.nativeClientStatus === 'FAIL' && isLiveValidationDaemonFailureCode(receipt.client.failureCode)) {
         result.driverFailureCode = receipt.client.failureCode;
@@ -547,7 +550,7 @@ export async function runLocalLiveValidation({
       origin = reply.origin;
       request = localRequest(origin, config, signal, dependencies.fetchImplementation ?? globalThis.fetch);
       const readyMs = readReady(await request('/ready'), config);
-      plan = { runId: randomUUID(), prNumber, commitSha, runtimeDeploymentId: identity.deploymentId,
+      plan = { runId: randomUUID(), prNumber: runtimePr, commitSha, runtimeDeploymentId: identity.deploymentId,
         profileHash: reviewedHash, expiresAtMs: readyMs + runLimits.durationMs, paidAuthorized: true,
         ...(captureGamingFailures ? { captureGamingFailures } : {}) };
       if (!paidAuthorized) {

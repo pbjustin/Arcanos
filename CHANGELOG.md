@@ -8,6 +8,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) where practical
 
 ### Added
 
+- `npm run validate:live` checks uncommitted work, a local commit, merged `main`, a
+  pushed commit or a pull request, on this computer, on Railway or with the
+  Windows console here and the backend on Railway. Suites run the existing
+  checks of one area or module, with disposable PostgreSQL and Redis where they
+  need them. A two-question conversation with the Python console can run
+  completely on Railway. See the [guide](docs/LIVE_VALIDATION.md).
 - Added shared infrastructure for isolated live validation on Railway with
   registered profiles, signed one-time authorizations and a durable guard ledger.
   The Core profile supports remote provider-free Python transport checks and

@@ -12,11 +12,15 @@ on:
       - "infra/live-validation/hosted/**"
       - "scripts/live-validation-bootstrap.mjs"
       - "scripts/live-validation-budget.mjs"
+      - "scripts/live-validation-checks.mjs"
       - "scripts/live-validation-core-policy.mjs"
       - "scripts/live-validation-egress.mjs"
       - "scripts/live-validation-hosted-*"
+      - "scripts/live-validation-startup.mjs"
+      - "scripts/live-validation-suites.mjs"
       - "scripts/live-validation-target.mjs"
       - "scripts/start-live-validation-hosted.mjs"
+      - "src/liveValidation*Contract.json"
 
 permissions:
   contents: read
@@ -43,8 +47,9 @@ jobs:
         with:
           node-version: "24.18.1"
 
+      # The suite client ends a cancelled command with everything below it, in another way than on Linux.
       - name: Run the tests, which need no package
-        run: node --test scripts/live-validation-hosted-run.test.mjs
+        run: node --test scripts/live-validation-hosted-run.test.mjs scripts/live-validation-hosted-suite.test.mjs
 
   containers:
     name: Rehearse hosted roles in containers
@@ -78,3 +83,16 @@ jobs:
 
       - name: Rehearse the loss of the database
         run: node scripts/live-validation-hosted-containers.mjs --engine docker --candidate-sha "$HEAD_SHA" --no-build --rehearsal normal --stop-database
+
+      - name: Give a run up, and find nothing left of it
+        run: node scripts/live-validation-hosted-containers.mjs --engine docker --candidate-sha "$HEAD_SHA" --no-build --cancel-after 5
+
+      - name: Run one repository suite next to the candidate
+        run: node scripts/live-validation-hosted-containers.mjs --engine docker --candidate-sha "$HEAD_SHA" --no-build --profile suite-docs
+
+      - name: Rehearse a conversation whose jobs go through Redis and a separate worker
+        run: node scripts/live-validation-hosted-containers.mjs --engine docker --candidate-sha "$HEAD_SHA" --no-build --profile core-daemon-fern-worker
+
+      # The real console in a Linux terminal, with synthetic answers. No key and no provider is involved.
+      - name: Rehearse the two-question conversation of the remote Python client
+        run: node scripts/live-validation-hosted-containers.mjs --engine docker --candidate-sha "$HEAD_SHA" --no-build --profile core-daemon-fern --remote-python

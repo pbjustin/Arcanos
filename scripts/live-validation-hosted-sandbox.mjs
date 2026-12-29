@@ -2,6 +2,7 @@
  * Credential-free controller in a private Railway VM. The operator uses the existing OAuth connection for
  * individual Railway operations. There is no listener or long-lived grant to the VM. Only the signed operations
  * of one approved rehearsal can cross the authenticated sandbox exec channel. No shell command travels in it.
+ * The private controller service checks its own operations with the same rules, also those of one approved paid run.
  */
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
@@ -9,10 +10,10 @@ import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validationHash } from './live-validation-bootstrap.mjs';
-import { assertRemoteRehearsalEnvironment, hostedPlanDigest, HOSTED_REHEARSALS, requireHosted } from './live-validation-hosted-contract.mjs';
+import { allowsRemoteClient, assertRemoteRehearsalEnvironment, hostedPlanDigest, hostedRehearsalsOf, isHostedSubject, requireHosted } from './live-validation-hosted-contract.mjs';
 import { HOSTED_PROFILES } from './live-validation-hosted-profiles.mjs';
-import { assertHostedSandboxTarget, createHostedSandboxOperator, HOSTED_RAILWAY_DOCUMENTS, isHostedRootIndex } from './live-validation-hosted-railway.mjs';
-import { hostedTargetSha256, validateHostedTarget } from './live-validation-hosted-target.mjs';
+import { assertHostedSandboxTarget, CONTROLLER_NAME, createHostedSandboxOperator, HOSTED_RAILWAY_DOCUMENTS, isHostedRootIndex } from './live-validation-hosted-railway.mjs';
+import { HOSTED_SERVICE_NAMES, hostedSessionTargetSha256, hostedTargetSha256, isHostedImage, validateHostedTarget } from './live-validation-hosted-target.mjs';
 import { hostedCode, openHostedCommand, readHostedPublicKey, sealHostedCommand } from './live-validation-hosted-wire.mjs';
 
 const INVALID = 'LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN';
@@ -63,22 +64,35 @@ export async function exchangeSandboxBatch(directory, replies, timeoutMs = 12_00
 }
 
 /**
+ * What a digest binds besides its source, for a client that runs next to the candidate. A person approves the paid plan
+ * of the private service before that service has even started. So this one plan names the reviewed resources and the
+ * kind of controller, and neither the deployment nor the signing key that the service will get. The live inventory has
+ * to prove those before anything is deployed. Every other plan names them.
+ */
+export function hostedOperatorScope({ target, profile, mode, workspaceId, controller, sandboxId }) {
+  const clientScope = profile.rehearsalDriver;
+  if (controller && mode === 'paid') return { targetSha256: hostedSessionTargetSha256(target), clientScope: { clientScope, controller: CONTROLLER_NAME, workspaceId } };
+  return { targetSha256: hostedTargetSha256(target), clientScope: { clientScope, ...(controller ? { controller, workspaceId } : sandboxId ? { sandboxId, workspaceId } : {}) } };
+}
+
+/**
  * Operator side. No choice of query, source, variables, target, restart or stop can come from the candidate.
  * Deployment ownership comes solely from Railway's answers to our own one-shot deployment requests.
  */
 export function createSandboxOperatorSession({ target: input, workspaceId, sandboxId, controller, controllerSha, pr, profile, profileSha256,
-  rehearsal, attempt, planSha256, directory, request }) {
+  mode = 'rehearsal', rehearsal, attempt, planSha256, directory, request }) {
   const target = validateHostedTarget(input);
   assertHostedSandboxTarget(target, workspaceId, controller?.serviceId ?? sandboxId);
   requireHosted(!controller || !sandboxId && controller.controllerSha === controllerSha && controller.deploymentId, INVALID);
-  const binding = controller ? { controller } : { sandboxId };
+  const paid = mode === 'paid';
   const { services, projectId, environmentId } = target;
   const key = readHostedPublicKey(target.controllerPublicKey);
   const scope = { projectId, environmentId };
-  requireHosted([controllerSha, pr.commitSha, pr.baseSha, pr.treeSha].every(value => sha.test(value))
-    && profile.rehearsalDriver === 'railway-python' && HOSTED_REHEARSALS.includes(rehearsal) && [1, 2].includes(attempt) && target.reviewedNotificationRuleIds?.length === 0
-    && planSha256 === hostedPlanDigest({ pr, controllerSha, targetSha256: hostedTargetSha256(target), profile, profileSha256, attempt,
-      stage: { mode: 'rehearsal', rehearsal }, clientScope: { clientScope: profile.rehearsalDriver, ...binding, workspaceId } }), INVALID);
+  requireHosted([controllerSha, pr.commitSha, pr.treeSha].every(value => sha.test(value)) && isHostedSubject(pr) && allowsRemoteClient(profile, mode)
+    && (paid ? controller && rehearsal === null && Number.isSafeInteger(attempt) && attempt >= 1 && attempt <= 100
+      : hostedRehearsalsOf(profile).includes(rehearsal) && [1, 2].includes(attempt)) && target.reviewedNotificationRuleIds?.length === 0
+    && planSha256 === hostedPlanDigest({ pr, controllerSha, profile, profileSha256, attempt, stage: { mode, rehearsal },
+      ...hostedOperatorScope({ target, profile, mode, workspaceId, controller, sandboxId }) }), INVALID);
   const file = name => path.join(directory, planSha256 + '.' + name);
   const claim = name => writeFileSync(file(name), '', { flag: 'wx', mode: 0o600 });
   const owned = role => existsSync(file(role + '.id')) && readFileSync(file(role + '.id'), 'utf8');
@@ -101,7 +115,7 @@ export function createSandboxOperatorSession({ target: input, workspaceId, sandb
         claim('variables');
         break;
       case 'deploy':
-        requireHosted(role && equal(variables, { environmentId, serviceId: services[role], ...(role === 'postgres' ? {} : { commitSha: controllerSha }) }), INVALID);
+        requireHosted(role && equal(variables, { environmentId, serviceId: services[role], ...(isHostedImage(role) ? {} : { commitSha: controllerSha }) }), INVALID);
         claim('deploy-' + role);
         break;
       case 'stop': case 'cancel': case 'deployment': case 'restart': {
@@ -220,7 +234,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       console.log(JSON.stringify(await exchangeSandboxBatch('/dev/shm/' + value, replies, replies.length ? 0 : 12_000)));
     }
   } catch (error) {
-    console.error(JSON.stringify({ code: hostedCode(error, LOST), role: ['guard', 'ingress', 'postgres', 'candidate'].find(item => item === error.field) }));
+    console.error(JSON.stringify({ code: hostedCode(error, LOST), role: Object.keys(HOSTED_SERVICE_NAMES).find(item => item === error.field) }));
     process.exitCode = 1;
   }
 }

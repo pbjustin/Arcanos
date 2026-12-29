@@ -8,7 +8,7 @@
 import { request as httpRequest } from 'node:http';
 import { pipeline } from 'node:stream';
 import { assertHostedAuthorization } from './live-validation-hosted-authorization.mjs';
-import { hostedAdmissionTimeoutMs, requireHosted } from './live-validation-hosted-contract.mjs';
+import { allowsRemoteClient, hostedAdmissionTimeoutMs, requireHosted } from './live-validation-hosted-contract.mjs';
 import { assertHostedInternalOrigin, callHosted, HOSTED_AUTHORIZATION, hostedCode, hostedSecret, matchesHostedBearer, openHostedCommand, openHostedMessage, persistHosted, readHostedJson, refuseHosted, replyHosted, sha256 } from './live-validation-hosted-wire.mjs';
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -49,7 +49,7 @@ export function createHostedIngress({ registry, publicKey, identity, guardOrigin
         && candidate.manifestSha256 === candidateManifestSha256, 'LIVE_VALIDATION_DEPLOYMENT_MISMATCH');
       await callHosted(candidateControlOrigin, '/admission', { body: envelope });
       const admitted = await callHosted(guardOrigin, '/admission', { body: envelope, timeoutMs: hostedAdmissionTimeoutMs(profile) });
-      run = { authorization, closed: false, deadlineMs: admitted.deadlineMs, units: profile.fixture.units,
+      run = { authorization, profile, closed: false, deadlineMs: admitted.deadlineMs, units: profile.fixture.units,
         // The backend sees one stable caller for the whole run, but not the credential that opens this entrance.
         caller: 'Bearer ' + sha256('arcanos-hosted-caller\0' + authorization.credentials.clientSha256),
         routes: profile.ingress.routes.map(route => ({ ...route, pattern: new RegExp('^' + route.path.replaceAll('{uuid}', UUID) + '$', 'u') })) };
@@ -149,7 +149,7 @@ export function createHostedIngress({ registry, publicKey, identity, guardOrigin
     requireHosted(request.method === 'POST', 'LIVE_VALIDATION_ROUTE_DENIED');
     const envelope = await readHostedJson(request);
     if (action === 'admission') return replyHosted(response, await admit(envelope));
-    requireHosted(['identity', 'usage', 'close', 'evidence', 'probe', 'client'].includes(action), 'LIVE_VALIDATION_ROUTE_DENIED');
+    requireHosted(['identity', 'usage', 'close', 'evidence', 'probe', 'client', 'result'].includes(action), 'LIVE_VALIDATION_ROUTE_DENIED');
     const command = openHostedCommand(publicKey, envelope, action, now());
     if (action === 'identity') {
       const [guard, candidate] = await Promise.all([read(guardOrigin), read(candidateControlOrigin)]);
@@ -159,12 +159,11 @@ export function createHostedIngress({ registry, publicKey, identity, guardOrigin
     const own = run && command.runId === run.authorization.runId;
     requireHosted(own || ['usage', 'close'].includes(action), 'LIVE_VALIDATION_HOSTED_RUN_UNKNOWN');
     if (own && action === 'close') run.closed = true;
-    if (action === 'client') {
-      requireHosted(!run.closed && now() < run.deadlineMs && run.authorization.mode === 'rehearsal', 'LIVE_VALIDATION_HOSTED_CLIENT_FORBIDDEN');
-      return replyHosted(response, await callHosted(candidateControlOrigin, '/client', { body: envelope, timeoutMs: 180_000 }));
-    }
-    // The other role verifies the same signature itself. This role cannot create or change a command.
-    if (action === 'evidence' || action === 'probe') return replyHosted(response, await callHosted(candidateControlOrigin, '/' + action, { body: envelope, timeoutMs: 60_000 }));
+    // Only a client that the profile allows in this mode, and only while the run can still ask something.
+    requireHosted(action !== 'client' || !run.closed && now() < run.deadlineMs && allowsRemoteClient(run.profile, run.authorization.mode), 'LIVE_VALIDATION_HOSTED_CLIENT_FORBIDDEN');
+    // The other role verifies the same signature itself. This role cannot create or change a command. The result of a
+    // client stays readable after the run has closed, because a run that stopped early still has to say why.
+    if (['evidence', 'probe', 'client', 'result'].includes(action)) return replyHosted(response, await callHosted(candidateControlOrigin, '/' + action, { body: envelope, timeoutMs: 60_000 }));
     const usage = await callHosted(guardOrigin, '/' + action, { body: envelope });
     return replyHosted(response, { usage, ingress: evidence() });
   }

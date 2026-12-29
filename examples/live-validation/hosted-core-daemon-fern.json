@@ -1,0 +1,137 @@
+{
+  "contract": "arcanos-hosted-profile/v1",
+  "id": "core-daemon-fern",
+  "version": 1,
+  "domain": "daemon",
+  "covers": ["daemon"],
+  "defaultForPullRequests": [],
+  "targets": ["railway"],
+  "modes": ["rehearsal", "paid"],
+  "infrastructure": { "postgres": { "major": 18 }, "redis": null, "workers": 0, "nativeWindowsClient": true },
+  "driver": "native-windows-daemon",
+  "rehearsalDriver": "railway-python",
+  "remoteModes": ["rehearsal", "paid"],
+  "fixture": {
+    "id": "core-daemon-fern-two-questions",
+    "units": [
+      { "id": "fern-names", "prompt": "My plant is named Fern. Suggest two short names for its watering reminder." },
+      { "id": "fern-reminder", "prompt": "Use the second suggestion in a one-sentence reminder, and include my plant's name." }
+    ]
+  },
+  "candidate": {
+    "entry": "dist/start-server.js",
+    "readinessPath": "/readyz",
+    "environment": {
+      "NODE_ENV": "development",
+      "ARCANOS_PROCESS_KIND": "web",
+      "RUN_WORKERS": "false",
+      "DISABLE_DIAGNOSTICS_CRON": "true",
+      "GPT_ACCESS_NL_DISPATCH_MODE": "rules",
+      "OPENAI_MAX_RETRIES": "0",
+      "GPT_JOB_MAX_RETRIES": "0",
+      "GPT_ROUTE_ASYNC_CORE_DEFAULT": "true",
+      "ARCANOS_GPT61_AUTHORITY_ENABLED": "true",
+      "ARCANOS_GPT61_AUTHORITY_MODEL": "gpt-6.1-sol",
+      "ARCANOS_BEHAVIORAL_PROFILE_ID": "arcanos-behavior/v1",
+      "TRINITY_REASONING_MAX_OUTPUT_TOKENS": "4096",
+      "TRINITY_CLEAR_AUDIT_TIMEOUT_MS": "10000",
+      "GPT_ROUTE_HARD_TIMEOUT_MS": "60000",
+      "GPT_DIRECT_EXECUTION_THRESHOLD_MS": "250",
+      "PUBLIC_PROVIDER_CLIENT_RATE_LIMIT_MAX": "2",
+      "PUBLIC_PROVIDER_RATE_LIMIT_MAX": "3",
+      "PUBLIC_PROVIDER_RATE_LIMIT_WINDOW_MS": "3600000"
+    },
+    "generatedSecrets": ["ARCANOS_JOB_READ_CAPABILITY_SECRET"],
+    "databaseEvidence": [
+      { "id": "gpt-jobs", "sql": "SELECT status, retry_count, count(*) FROM job_data WHERE job_type = 'gpt' GROUP BY status, retry_count ORDER BY status, retry_count" }
+    ]
+  },
+  "ingress": {
+    "routes": [
+      { "id": "core-question", "method": "POST", "path": "/gpt/arcanos-core", "maxBodyBytes": 262144, "submission": true, "promptPath": ["prompt"] },
+      { "id": "job-result", "method": "GET", "path": "/jobs/{uuid}/result", "maxBodyBytes": 0, "submission": false, "answerPath": ["result", "result", "result"] }
+    ]
+  },
+  "provider": {
+    "models": [
+      { "id": "gpt-6-luna", "inputMicroUsdPerToken": 0.25, "outputMicroUsdPerToken": 0.5 },
+      { "id": "gpt-6.1-sol", "inputMicroUsdPerToken": 5, "outputMicroUsdPerToken": 10 }
+    ],
+    "operations": { "responses": "forward", "modelList": "local", "modelLookup": "local", "embeddings": "refuse" },
+    "credentialChecks": ["gpt-6-luna", "gpt-6.1-sol"],
+    "stages": [
+      { "id": "reasoning", "model": "gpt-6.1-sol", "formatPrefix": "trinity_structured_reasoning", "maxOutputTokens": 4096, "bindsUnit": false, "reasoningEfforts": ["low", "medium"] },
+      { "id": "authority", "model": "gpt-6.1-sol", "maxOutputTokens": 1000, "bindsUnit": true, "reasoningEfforts": ["low"] },
+      { "id": "clear", "model": "gpt-6-luna", "systemIncludes": "CLEAR principles", "maxOutputTokens": 1024, "bindsUnit": false, "reasoningEfforts": ["none"], "sampling": { "temperature": 0.7, "topP": 1 } },
+      { "id": "intake", "model": "gpt-6-luna", "maxOutputTokens": 500, "bindsUnit": true, "reasoningEfforts": ["none"], "sampling": { "temperature": 0.2, "topP": 1 } }
+    ],
+    "requestTimeoutMs": 60000
+  },
+  "limits": {
+    "maxSubmissions": 2,
+    "maxRequests": 10,
+    "maxSpendMicroUsd": 500000,
+    "maxTotalTokens": 120000,
+    "maxInputTokensPerRequest": 48000,
+    "maxOutputTokensPerRequest": 4096,
+    "maxConcurrency": 1,
+    "durationMs": 600000
+  },
+  "retries": { "provider": 0, "job": 0, "replacementGeneration": 0 },
+  "synthetic": {
+    "delayMs": { "intake": 300, "clear": 300, "reasoning": 1200, "authority": 1200, "authority/fern-reminder": 6000 },
+    "contextUnit": { "unit": "fern-reminder", "requires": "Leaf Drink", "otherwise": "NO EARLIER ANSWER RECEIVED" },
+    "failures": {
+      "authority/fern-reminder": { "error": true }
+    },
+    "replies": {
+      "intake": { "text": "The user wants a direct, practical answer." },
+      "clear": { "jsonByFormat": { "clear_audit": { "clarity": 4, "leverage": 4, "efficiency": 4, "alignment": 4, "resilience": 4, "overall": 4 } } },
+      "reasoning": { "jsonByFormat": {
+        "trinity_structured_reasoning": { "response_mode": "answer", "achievable_subtasks": ["Answer"], "blocked_subtasks": [], "user_visible_caveats": [], "claim_tags": [], "final_answer": "Draft.", "reasoning_steps": ["Read"], "assumptions": [], "constraints": [], "tradeoffs": [], "alternatives_considered": [], "chosen_path_justification": "Supplied text." },
+        "trinity_structured_reasoning_compact": { "response_mode": "answer", "achievable_subtasks": ["Answer"], "blocked_subtasks": [], "user_visible_caveats": [], "claim_tags": [], "final_answer": "Draft." }
+      } },
+      "authority": { "byUnit": {
+        "fern-names": "1. Fern Sip\n2. Leaf Drink",
+        "fern-reminder": "Leaf Drink: it's time to give Fern some water."
+      } }
+    }
+  },
+  "acceptance": {
+    "evaluator": "core-daemon-fern/v1",
+    "criteria": ["routing", "transport", "interactive-cli", "python-transport", "single-conversation", "submitted-once", "context-preservation", "two-suggestions", "plant-name", "second-suggestion", "one-sentence", "answer-integrity", "completeness", "failure-reporting", "usage-reporting", "recovery", "persistence", "credential-isolation", "spending-compliance", "ledger-reconciliation", "provider-provenance", "native-windows"],
+    "mayReportIncomplete": []
+  },
+  "evidence": {
+    "sanitized": [
+      "Verdict of each criterion with its counters, digests and closed codes",
+      "Both answers of the client next to the candidate, at most 2,000 characters each and only without anything like a credential. The plant is made up",
+      "Every provider reservation and price by stage and unit, without text",
+      "Identity of the candidate, the build, the deployments and the running roles",
+      "Cleanup readback"
+    ],
+    "private": ["Answers, console transcripts and the isolated profile of the native Windows client, on the operator's computer only"],
+    "publicAnswers": true
+  },
+  "cleanup": [
+    "Close the run in the ledger and keep its permanent claim",
+    "Stop every deployment that this run started and read each one back",
+    "Discard the database with its container, which has no volume",
+    "Remove the temporary client credential and the isolated console settings"
+  ],
+  "unsupported": [
+    "Production mode of the backend, which requires Redis for provider admission",
+    "Durable workers, MCP delivery and any module other than ARCANOS:CORE",
+    "Acceptance of native Windows by the Linux client, or of the Linux client by native Windows"
+  ],
+  "limitations": [
+    "The normal rehearsal and the paid run use the real console in a Linux terminal, which retrieves each job by hand. The other rehearsals use the Python transport fixture.",
+    "Rehearsals use synthetic replies. They prove delivery, limits and the checks of this profile, and are no conversation with the provider.",
+    "The backend settings are the ones of core-daemon-foundation, except for its own limit of provider questions. That is two for one caller and three in all, because this conversation has two.",
+    "The limits cover both questions at their longest. The largest rehearsal commits USD 0.17. With drafts of full length between the stages, USD 0.31 would be reserved at most.",
+    "The backend joins paragraphs, breaks lines after sentences and can drop or replace one. The criteria judge each answer as it was delivered.",
+    "Whatever cannot be told with confidence goes to a person. That includes a second name that is also ordinary text, such as Water Fern.",
+    "The guard refuses the backend's embedding requests, so everything in the backend that needs them takes its failure path.",
+    "The console reports no price, and the tokens of a question's last model call only. The verdict shows both beside the metered values."
+  ]
+}

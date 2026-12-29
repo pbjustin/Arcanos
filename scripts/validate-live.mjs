@@ -1,12 +1,12 @@
-import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync,
+import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmdirSync, rmSync,
   unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createValidationBuildManifest, validationHash } from './live-validation-bootstrap.mjs';
+import { CANCELLED, CANDIDATE_CHANGED, checkCode, createRevisionGuard, npmInvocation, offlineScratchEnvironment, PROCESS_TREE_STOP_FAILED, readRevision,
+  removeOfflineScratch, runChecks, runProcess, universalOfflineEnvironment, verdictOfChecks } from './live-validation-checks.mjs';
 import { createLiveValidationGitHubApi, readTrustedOperatorFile, readTrustedRunnerGitState,
   resolveLiveValidationSelection } from './live-validation-controller.mjs';
 import { validateLiveValidationTarget } from './live-validation-target.mjs';
@@ -18,10 +18,14 @@ import { coordinatedLimits, coordinatedStageModels, coordinatedUsageComplete, CO
   LIVE_VALIDATION_SEMANTIC_PROFILE, LIVE_VALIDATION_SEMANTIC_LIMITS, LIVE_VALIDATION_SEMANTIC_CASES, LIVE_VALIDATION_CONVERSATIONAL_CASE,
   gamingClaimSlot, SELECTABLE_GAMING_CASES, VERSION_CASE, semanticGamingCaseLimits, semanticGamingTokenLimits } from './live-validation-budget.mjs';
 import { gamingHostKeyDigest, verifyGamingDelivery } from './live-validation-gaming-delivery.mjs';
-import { selectHostedProfile } from './live-validation-hosted-acceptance.mjs';
+import { HOSTED_EXPLANATIONS, selectHostedProfile } from './live-validation-hosted-acceptance.mjs';
 import { readLiveValidationProfiles, scopedLiveValidationSuite } from './live-validation-profiles.mjs';
+import { explainValidationCode } from './live-validation-messages.mjs';
+import { compareWithProduction, readProductionExpectations, startupCheckSettings, STARTUP_CHECK } from './live-validation-parity.mjs';
 import { LIVE_VALIDATION_METADATA_DIAGNOSTIC_CODES } from './live-validation-provider.mjs';
-import { selectUniversalValidation, universalOfflineEnvironment, UNIVERSAL_PROFILES } from './live-validation-universal-policy.mjs';
+import { checkOutCandidate, createLocalSnapshot, isValidationSource, linkCandidate, resolveHostedSubject, resolveLocalSubject } from './live-validation-source.mjs';
+import { selectSuites, SUITES } from './live-validation-suites.mjs';
+import { executionRequirements, moduleCoverage, selectUniversalValidation, UNIVERSAL_DOMAINS, UNIVERSAL_PROFILES } from './live-validation-universal-policy.mjs';
 import { readProductionBuildIdentity } from './production-build-identity.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,7 +34,6 @@ const SEMANTIC_CHECKS = ['Original mission request', 'Natural acquired walkthrou
 const REPO_API = '/repos/pbjustin/Arcanos';
 const SHA = /^(?!0{40}$)[a-f0-9]{40}$/u;
 const HASH = /^[a-f0-9]{64}$/u;
-const SAFE_CODE = /^LIVE_VALIDATION_[A-Z0-9_]+$/u;
 // Only the reviewed failed check 9 receipt qualifies, never an arbitrary failed run.
 const VERSION_SUPPLEMENT_PR = 1628;
 const VERSION_SUPPLEMENT_PR_CEILING = 2_600_000;
@@ -74,21 +77,48 @@ const VERSION_AFTER_EVIDENCE_INTEGRITY_PR_CEILING = VERSION_AFTER_CITATION_BINDI
 const VERSION_AFTER_OVERVIEW_PR_CEILING = VERSION_AFTER_EVIDENCE_INTEGRITY_PR_CEILING
   + allocationLimit(VERSION_AFTER_OVERVIEW_SLOT);
 
-function requireUniversal(condition, code) {
-  if (!condition) throw Object.assign(new Error(code), { code });
+export { runProcess };
+/** `detail` names what was wrong, for example an option. It never holds the content of a file or a credential. */
+function requireUniversal(condition, code, detail) {
+  if (!condition) throw Object.assign(new Error(explainValidationCode(code, detail) ?? code), { code, ...(detail ? { detail } : {}) });
 }
 
-const errorCode = error => SAFE_CODE.test(error?.code ?? '') ? error.code : 'LIVE_VALIDATION_UNIVERSAL_BLOCKED';
+const errorCode = error => checkCode(error);
+// Each of these belongs to one named PR, so no other source runs it.
+const PR_BOUND_PROFILES = Object.keys(UNIVERSAL_PROFILES).filter(name =>
+  name === COORDINATED_PROFILE || UNIVERSAL_PROFILES[name].historicalPrNumber !== undefined);
 const isPositiveInteger = value => /^[1-9][0-9]*$/u.test(value ?? '') && Number.isSafeInteger(Number(value));
 
 // Existing suite plans retain their original aggregate authorization. The
 // standalone version case must only ever authorize its one non-transferable share.
 const semanticEnvelope = id => id === VERSION_CASE ? semanticGamingCaseLimits(id) : LIVE_VALIDATION_SEMANTIC_LIMITS;
 
+/**
+ * Which commit is checked says nothing about spending. A source without a PR can still not be paid here: that would
+ * bring a provider key to this computer. Every refusal names its reason before any file, network or key is touched.
+ */
+function requireLocalSelection(argv) {
+  const valueOf = flag => argv[argv.indexOf(flag) + 1];
+  const uses = (...flags) => flags.some(flag => argv.includes(flag));
+  const paid = uses('--authorize-plan', '--local-key-stdin', '--max-spend-micro-usd', '--max-provider-requests');
+  if (uses('--source')) {
+    requireUniversal(isValidationSource(valueOf('--source')), 'LIVE_VALIDATION_SOURCE_INVALID');
+    requireUniversal(!uses('--pr', '--commit-sha'), 'LIVE_VALIDATION_SOURCE_WITH_PR');
+    requireUniversal(!paid, 'LIVE_VALIDATION_SOURCE_PAID_FORBIDDEN');
+    requireUniversal(valueOf('--source') !== 'local' || !uses('--candidate-dir'), 'LIVE_VALIDATION_SNAPSHOT_CANDIDATE_CONFLICT');
+  }
+  if (uses('--suite')) {
+    requireUniversal(!uses('--domain', '--profile'), 'LIVE_VALIDATION_SUITE_SELECTION_CONFLICT');
+    requireUniversal(!paid && !uses('--rehearse'), 'LIVE_VALIDATION_SUITE_PROVIDER_FREE');
+  }
+}
+
 export function parseUniversalLiveArguments(argv) {
-  const args = { domains: [], profiles: [] };
-  const fields = { '--pr': 'prNumber', '--commit-sha': 'commitSha', '--target': 'target', '--domain': 'domains',
-    '--profile': 'profiles', '--candidate-dir': 'candidateDirectory', '--evidence-dir': 'evidenceDirectory',
+  requireLocalSelection(argv);
+  const args = { domains: [], profiles: [], suites: [] };
+  const fields = { '--pr': 'prNumber', '--source': 'source', '--commit-sha': 'commitSha', '--target': 'target', '--domain': 'domains',
+    '--profile': 'profiles', '--suite': 'suites', '--container-engine': 'containerEngine', '--postgres-bin': 'postgresBin', '--redis-bin': 'redisBin',
+    '--candidate-dir': 'candidateDirectory', '--evidence-dir': 'evidenceDirectory',
     '--gaming-case': 'gamingCase', '--gaming-host-key': 'gamingHostKey', '--gaming-run-report': 'gamingRunReport', '--verify-gaming-delivery': 'gamingDelivery',
     '--gaming-version-supplement': 'versionSupplement', '--gaming-version-final': 'versionFinal',
     '--gaming-version-after-401': 'versionAfter401',
@@ -107,26 +137,32 @@ export function parseUniversalLiveArguments(argv) {
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index];
     requireUniversal(!seen.has(flag) && (Object.hasOwn(fields, flag) || Object.hasOwn(switches, flag)),
-      'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID');
+      'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID', /^--[a-z0-9-]{1,60}$/u.test(flag) ? flag : undefined);
     seen.add(flag);
     if (Object.hasOwn(switches, flag)) args[switches[flag]] = true;
     else {
       const value = argv[++index];
-      requireUniversal(typeof value === 'string' && value.length > 0 && !value.startsWith('--'), 'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID');
+      requireUniversal(typeof value === 'string' && value.length > 0 && !value.startsWith('--'), 'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID', flag);
       args[fields[flag]] = value;
     }
   }
-  requireUniversal(!['railway', 'both'].includes(args.target), 'LIVE_VALIDATION_RAILWAY_DEFERRED');
-  requireUniversal(isPositiveInteger(args.prNumber) && args.target === 'local'
+  requireUniversal(!['railway', 'hybrid', 'both'].includes(args.target), 'LIVE_VALIDATION_RAILWAY_DEFERRED');
+  // A suite, and every source without a PR, is there to be run. Only a PR still starts with a plan, because that plan may be paid for later.
+  if ((args.source || args.suites.length) && !args.planOnly) args.offlineOnly = true;
+  requireUniversal((args.source || isPositiveInteger(args.prNumber)) && args.target === 'local'
     && (!args.commitSha || SHA.test(args.commitSha)) && (!args.authorization || HASH.test(args.authorization))
     && !(args.offlineOnly && args.planOnly) && !(args.authorization && (args.offlineOnly || args.planOnly))
     && (!args.rehearse || args.offlineOnly) && (!args.localKeyStdin || args.authorization), 'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID');
-  args.prNumber = Number(args.prNumber);
-  for (const field of ['domains', 'profiles']) {
+  args.prNumber = args.source ? null : Number(args.prNumber);
+  for (const field of ['domains', 'profiles', 'suites']) {
     if (typeof args[field] === 'string') args[field] = args[field].split(',');
     requireUniversal(args[field].every(value => /^[a-z][a-z0-9-]*$/u.test(value))
       && new Set(args[field]).size === args[field].length, 'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID');
   }
+  requireUniversal(args.suites.every(id => Object.hasOwn(SUITES, id)), 'LIVE_VALIDATION_SUITE_UNKNOWN', Object.keys(SUITES).join(', '));
+  requireUniversal(args.containerEngine === undefined || ['docker', 'podman'].includes(args.containerEngine), 'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID');
+  requireUniversal(!args.source || !args.versionSupplement && !args.profiles.some(name => PR_BOUND_PROFILES.includes(name)),
+    'LIVE_VALIDATION_SOURCE_PR_BOUND');
   const semantic = args.profiles.includes(LIVE_VALIDATION_SEMANTIC_PROFILE);
   if (args.profiles.includes(COORDINATED_PROFILE)) {
     const limits = coordinatedLimits(args.gamingCase);
@@ -173,7 +209,7 @@ export function parseUniversalLiveArguments(argv) {
     && Number(args.maxSpendMicroUsd) === semanticEnvelope(args.gamingCase).maxSpendMicroUsd
     && Number(args.maxRequests) === semanticEnvelope(args.gamingCase).maxRequests,
   'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
-  for (const field of ['targetFile', 'candidateDirectory', 'evidenceDirectory', 'windowsPython',
+  for (const field of ['targetFile', 'candidateDirectory', 'evidenceDirectory', 'windowsPython', 'postgresBin', 'redisBin',
     'gamingHostKey', 'gamingRunReport', 'gamingDelivery']) {
     requireUniversal(!args[field] || path.isAbsolute(args[field]), 'LIVE_VALIDATION_UNIVERSAL_ARGUMENT_INVALID');
   }
@@ -265,152 +301,6 @@ function evidenceDirectory(requested, root, candidate) {
   return resolved;
 }
 
-const PROCESS_TREE_STOP_FAILED = 'LIVE_VALIDATION_PROCESS_TREE_STOP_FAILED';
-
-async function stopProcessTree(child, env) {
-  if (!child.pid) return true;
-  if (process.platform === 'win32') {
-    const taskkill = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe');
-    const result = spawnSync(taskkill, ['/PID', String(child.pid), '/T', '/F'],
-      { env, windowsHide: true, timeout: 10_000, stdio: 'ignore' });
-    if (result.status === 0) return true;
-    child.kill('SIGKILL');
-    return false;
-  }
-
-  try {
-    process.kill(-child.pid, 'SIGKILL');
-  } catch (error) {
-    if (error.code === 'ESRCH') return true;
-    child.kill('SIGKILL');
-    return false;
-  }
-  // A group signal is not a wait. Do not release the gate scratch while a
-  // group member can still run. A zombie has exited even if not yet reaped.
-  const deadline = Date.now() + 10_000;
-  while (Date.now() < deadline) {
-    const snapshot = spawnSync('/bin/ps', ['-A', '-o', 'pgid=', '-o', 'stat='],
-      { env, encoding: 'utf8', timeout: 1_000 });
-    if (snapshot.status !== 0) return false;
-    const liveMember = snapshot.stdout.split('\n').some(line => {
-      const [group, state] = line.trim().split(/\s+/u);
-      return Number(group) === child.pid && !/^[ZX]/u.test(state);
-    });
-    if (!liveMember) return true;
-    await delay(25);
-  }
-  return false;
-}
-
-export function runProcess(executable, args, { cwd, env, signal, captureJson = false }) {
-  return new Promise(resolve => {
-    const started = Date.now();
-    const hash = createHash('sha256');
-    if (signal?.aborted) {
-      resolve({ status: 'FAILED', exitCode: null, cancelled: true, elapsedMs: 0, evidenceSha256: hash.digest('hex') });
-      return;
-    }
-    const child = spawn(executable, args, { cwd, env, detached: process.platform !== 'win32',
-      windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stopping;
-    const abort = () => { stopping = stopProcessTree(child, env).catch(() => false); };
-    signal?.addEventListener('abort', abort, { once: true });
-    const output = [];
-    let bytes = 0;
-    child.stdout.on('data', chunk => {
-      hash.update(chunk);
-      if (captureJson && (bytes += chunk.length) <= 2 * 1024 * 1024) output.push(chunk);
-    });
-    child.stderr.on('data', chunk => hash.update(chunk));
-    child.on('error', () => {});
-    child.on('close', async (code, killedBy) => {
-      signal?.removeEventListener('abort', abort);
-      const treeStopped = await stopping;
-      const cancelled = Boolean(killedBy || signal?.aborted);
-      let observation;
-      if (captureJson && bytes <= 2 * 1024 * 1024) {
-        try { observation = JSON.parse(Buffer.concat(output).toString('utf8')); } catch { /* Reject missing structured evidence. */ }
-      }
-      resolve({ status: code === 0 && !cancelled ? 'PASS' : 'FAILED', exitCode: code,
-        cancelled, elapsedMs: Date.now() - started, evidenceSha256: hash.digest('hex'),
-        ...(treeStopped === false ? { code: PROCESS_TREE_STOP_FAILED } : {}),
-        ...(observation ? { observation } : {}) });
-    });
-  });
-}
-
-function npmInvocation(args, environment) {
-  const bin = path.dirname(process.execPath);
-  const cli = [environment.npm_execpath, path.join(bin, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-    path.resolve(bin, '../lib/node_modules/npm/bin/npm-cli.js')].find(candidate => candidate && path.isAbsolute(candidate) && existsSync(candidate));
-  requireUniversal(cli, 'LIVE_VALIDATION_NPM_TOOLCHAIN_UNAVAILABLE');
-  return [process.execPath, [cli, ...args]];
-}
-
-function offlineScratchEnvironment(scratch) {
-  return { HOME: scratch, USERPROFILE: scratch, LOCALAPPDATA: scratch, APPDATA: scratch, XDG_CONFIG_HOME: scratch,
-    DATA_DIR: path.join(scratch, 'data'), TEMP: scratch, TMP: scratch, TMPDIR: scratch };
-}
-
-function removeOfflineScratch(scratch, scratchRoot) {
-  requireUniversal(path.dirname(realpathSync(scratch)) === scratchRoot && !lstatSync(scratch).isSymbolicLink(),
-    'LIVE_VALIDATION_OFFLINE_GATE_CLEANUP_FAILED');
-  rmSync(scratch, { recursive: true, force: true });
-}
-
-async function runOfflineGates({ gates, candidate, root, commitSha, environment, signal, windowsPython, run = runProcess }) {
-  const results = [];
-  for (const gate of gates) {
-    const cwd = gate.cwd === 'trusted' ? root : candidate;
-    if (!candidate || !cwd || signal?.aborted || gate.skipReason || gate.nativeWindows && process.platform !== 'win32') {
-      results.push({ id: gate.id, status: 'NOT_RUN', ...(gate.optional ? { optional: true } : {}),
-        code: !candidate || !cwd ? 'LIVE_VALIDATION_CANDIDATE_REQUIRED' : signal?.aborted ? 'LIVE_VALIDATION_CANCELLED'
-          : gate.skipReason ?? 'LIVE_VALIDATION_NATIVE_WINDOWS_REQUIRED' });
-      continue;
-    }
-    const scratchRoot = realpathSync(tmpdir());
-    const scratch = mkdtempSync(path.join(scratchRoot, 'arcanos-offline-gate-'));
-    const env = { ...universalOfflineEnvironment(environment), ...offlineScratchEnvironment(scratch) };
-    if (gate.runner === 'python') Object.assign(env, { PYTHONPATH: path.join(candidate, 'daemon-python'), PYTHONNOUSERSITE: '1' });
-    if (gate.id === 'live-runtime-regressions' && process.platform === 'win32' && windowsPython) {
-      env.ARCANOS_VALIDATION_WINDOWS_PYTHON = windowsPython;
-    }
-    let retainScratch = false;
-    try {
-      const invocation = gate.runner === 'node' ? [process.execPath, gate.args]
-        : gate.runner === 'npm' ? npmInvocation(gate.args, environment)
-          : [gate.runner === 'python' ? windowsPython ?? 'python' : gate.runner, gate.args];
-      const { observation, ...result } = await run(...invocation, { cwd, env, signal,
-        captureJson: gate.evidence === 'backend-evaluation' });
-      retainScratch = result.code === PROCESS_TREE_STOP_FAILED;
-      if (gate.evidence === 'backend-evaluation' && !result.cancelled) {
-        const acceptance = observation?.acceptance;
-        requireUniversal(observation?.revision === commitSha && observation.evidenceMode === 'provider-free'
-          && ['passed', 'failed', 'incomplete'].includes(acceptance),
-          'LIVE_VALIDATION_EVALUATION_EVIDENCE_INVALID');
-        if (result.status === 'PASS' && (acceptance === 'failed' || observation.runner?.status !== 'completed'
-          || observation.runner.selectedTests < 1 || observation.runner.observedTests !== observation.runner.selectedTests
-          || observation.runner.failedTests !== 0)) result.status = 'BLOCKED';
-        result.evaluation = { acceptance, scope: 'SYNTHETIC_BACKEND_EVALUATION',
-          selectedTests: Number.isSafeInteger(observation.runner?.selectedTests) ? observation.runner.selectedTests : null,
-          observedTests: Number.isSafeInteger(observation.runner?.observedTests) ? observation.runner.observedTests : null,
-          failedTests: Number.isSafeInteger(observation.runner?.failedTests) ? observation.runner.failedTests : null };
-      }
-      results.push({ id: gate.id, ...result });
-    } catch (error) {
-      results.push({ id: gate.id, status: 'BLOCKED', code: errorCode(error) });
-    } finally {
-      try {
-        requireUniversal(!retainScratch, 'LIVE_VALIDATION_OFFLINE_GATE_CLEANUP_FAILED');
-        removeOfflineScratch(scratch, scratchRoot);
-      } catch {
-        results.push({ id: gate.id + '-cleanup', status: 'BLOCKED', code: 'LIVE_VALIDATION_OFFLINE_GATE_CLEANUP_FAILED' });
-      }
-    }
-  }
-  return results;
-}
-
 function executionTarget(base, job) {
   const policy = UNIVERSAL_PROFILES[job.profile];
   if (policy?.models) return { profile: job.profile, models: policy.models, limits: job.limits };
@@ -439,7 +329,11 @@ function readLocalArtifact(candidate, commitSha) {
   return { ...createValidationBuildManifest(candidate, commitSha, 'runtime'), workspaceArtifactSha256: build.artifactDigest };
 }
 
-async function prepareCandidate({ pr, directory, environment, signal, documentationOnly, run = runProcess }) {
+/**
+ * Check out the selected commit in a directory of its own and prepare what the selected checks need, no more. A
+ * snapshot is already there. A commit that this computer has is read from its own objects, everything else from GitHub.
+ */
+async function prepareCandidate({ pr, directory, environment, signal, documentationOnly, needs = documentationOnly ? [] : ['install', 'build'], root = ROOT, protect, run = runProcess }) {
   const candidate = path.join(directory, 'candidate');
   const env = universalOfflineEnvironment(environment, { commitSha: pr.commitSha });
   Object.assign(env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
@@ -449,32 +343,111 @@ async function prepareCandidate({ pr, directory, environment, signal, documentat
     ['-C', candidate, 'fetch', '--depth=1', '--no-tags', 'origin', pr.commitSha],
     ['-C', candidate, '-c', 'core.autocrlf=false', 'checkout', '--no-overwrite-ignore', '--detach', pr.commitSha],
   ];
-  for (const args of git) {
-    const result = await run('git', args, { cwd: directory, env, signal });
-    requireUniversal(result.status === 'PASS', 'LIVE_VALIDATION_CANDIDATE_PREPARATION_FAILED');
+  requireUniversal(pr.snapshot || !existsSync(candidate), 'LIVE_VALIDATION_REPORT_DESTINATION_OCCUPIED');
+  if (pr.local && !pr.snapshot) {
+    try { linkCandidate({ root, candidate }); checkOutCandidate(candidate, pr.commitSha); }
+    catch { requireUniversal(false, 'LIVE_VALIDATION_CANDIDATE_PREPARATION_FAILED'); }
+  } else if (!pr.snapshot) {
+    for (const args of git) {
+      const result = await run('git', args, { cwd: directory, env, signal });
+      requireUniversal(result.status === 'PASS', 'LIVE_VALIDATION_CANDIDATE_PREPARATION_FAILED');
+    }
   }
   assertCandidateHasNoLocalSettings(candidate);
+  // The dependencies and the build decide about every later result, so they already have to come from exactly this commit.
+  const guard = protect?.(candidate);
   const evidence = [];
-  if (!documentationOnly) {
+  const build = needs.includes('build');
+  const steps = [['candidate-install', ['ci', '--include=dev', '--no-audit', '--no-fund'], build || needs.includes('packages') || needs.includes('install')],
+    ['candidate-packages', ['run', 'build:packages'], needs.includes('packages') && !build], ['candidate-build', ['run', 'build'], build]].filter(step => step[2]);
+  if (steps.length) {
     const scratchRoot = realpathSync(tmpdir());
     const scratch = mkdtempSync(path.join(scratchRoot, 'arcanos-candidate-npm-'));
     const npmEnv = { ...env, ...offlineScratchEnvironment(scratch), RAILWAY_GIT_COMMIT_SHA: pr.commitSha,
       npm_config_userconfig: path.join(scratch, 'user.npmrc'), npm_config_globalconfig: path.join(scratch, 'global.npmrc') };
     let retainScratch = false;
     try {
-      for (const [id, args] of [['candidate-install', ['ci', '--include=dev', '--no-audit', '--no-fund']],
-        ['candidate-build', ['run', 'build']]]) {
+      for (const [id, args] of steps) {
         const result = await run(...npmInvocation(args, environment), { cwd: candidate, env: npmEnv, signal });
-        evidence.push({ id, ...result });
+        const changed = guard && !guard.unchanged();
+        evidence.push({ id, support: true, ...result, ...(changed ? { status: 'INVALIDATED', code: CANDIDATE_CHANGED } : result.cancelled ? { status: 'CANCELLED' } : {}) });
         retainScratch = result.code === PROCESS_TREE_STOP_FAILED;
-        requireUniversal(!retainScratch, PROCESS_TREE_STOP_FAILED);
-        requireUniversal(result.status === 'PASS', 'LIVE_VALIDATION_CANDIDATE_PREPARATION_FAILED');
+        const code = retainScratch ? PROCESS_TREE_STOP_FAILED : changed ? CANDIDATE_CHANGED : result.cancelled ? CANCELLED : 'LIVE_VALIDATION_CANDIDATE_PREPARATION_FAILED';
+        // The failed step is the evidence that somebody needs who has changed a dependency or the build.
+        if (retainScratch || changed || result.status !== 'PASS') throw Object.assign(new Error(code), { code, evidence });
       }
     } finally {
       if (!retainScratch) removeOfflineScratch(scratch, scratchRoot);
     }
   }
   return { candidate, evidence };
+}
+
+const SERVICE_GROUPS = [['postgres', 'postgres-sessions'], ['redis'], ['python'], ['python-daemon']];
+/**
+ * Run the selected checks with the disposable services and the Python that they name, and no others. If one of them is
+ * not available here, its checks do not run, the others do, and the report says why. Everything that was started is
+ * stopped again.
+ */
+async function runSelectedChecks({ gates, candidate, root, commitSha, environment, guard, args, directory, signal, run, startResources }) {
+  const needed = new Set(gates.filter(gate => !gate.skipReason && !(gate.nativeWindows && process.platform !== 'win32')).flatMap(gate => gate.needs ?? []));
+  const groups = candidate ? SERVICE_GROUPS.map(group => group.filter(need => needed.has(need))).filter(group => group.length) : [];
+  const running = [];
+  const services = [];
+  let checks = gates;
+  let offline;
+  try {
+    if (groups.length) {
+      const resources = await import('./live-validation-resources.mjs');
+      const { postgresBin, redisBin } = args;
+      const python = args.windowsPython ?? environment.ARCANOS_VALIDATION_PYTHON;
+      const inContainer = groups.some(([need]) => need.startsWith('postgres') && !postgresBin || need === 'redis' && !redisBin);
+      const containerEngine = args.containerEngine ?? (inContainer && !startResources ? await resources.findContainerEngine() : undefined);
+      for (const needs of groups) {
+        try {
+          const started = await (startResources ?? resources.startValidationResources)({ needs, directory: path.join(directory, 'services'),
+            containerEngine, postgresBin, redisBin, python, signal });
+          running.push(started);
+          services.push(...started.describe.map(service => ({ ...service, status: service.via === 'interpreter' ? 'FOUND' : 'STARTED' })));
+        } catch (error) {
+          services.push({ id: needs.join(', '), status: 'UNAVAILABLE', code: errorCode(error), reason: error?.reason ?? null,
+            ...(error?.cleanupFailures ? { cleanupFailures: error.cleanupFailures } : {}) });
+          checks = checks.map(check => check.needs?.some(need => needs.includes(need)) ? { ...check, skipReason: 'LIVE_VALIDATION_RESOURCE_UNAVAILABLE' } : check);
+        }
+      }
+    }
+    offline = await runChecks({ checks, candidate, root, commitSha, environment, guard, signal, run, windowsPython: args.windowsPython,
+      resourceEnvironment: check => Object.assign({}, ...running.map(service => service.environmentFor(check))) });
+  } finally {
+    for (const service of running.reverse()) {
+      const { status, failures } = await service.stop().catch(() => ({ status: 'FAIL', failures: ['readback'] }));
+      if (status !== 'PASS') services.push({ id: 'cleanup', status: 'FAILED', cleanupFailures: failures });
+    }
+  }
+  if (groups.length) {
+    const clean = services.every(service => !service.cleanupFailures);
+    offline.push({ id: 'services-cleanup', support: true, status: clean ? 'PASS' : 'BLOCKED', ...(clean ? {} : { code: 'LIVE_VALIDATION_RESOURCE_CLEANUP_FAILED' }) });
+  }
+  return { offline, services };
+}
+
+/** Only the check of the production start runs both roles here. Its settings are compared with the tracked ones of the same commit. */
+function compareStartup(candidate, offline) {
+  const passed = id => offline.some(check => check.id === id && check.status === 'PASS');
+  if (!candidate || !offline.some(check => check.id === STARTUP_CHECK && check.status !== 'NOT_RUN')) return undefined;
+  const read = name => readFileSync(path.join(candidate, name), 'utf8');
+  // A prepared checkout was built by somebody else, so nothing is known about its command.
+  const built = passed('candidate-install') && (passed('candidate-build') || passed('build'));
+  try {
+    return compareWithProduction(readProductionExpectations(read), startupCheckSettings(read, built ? { buildCommand: 'npm ci --include=dev --no-audit --no-fund && npm run build' } : {}));
+  } catch { return undefined; } // The commit has an unreadable railway.json. Its own checks have already said so.
+}
+
+/** The Node.js that ran everything here, and the one that the repository asks for. Another version can change a result. */
+function readToolchain(root) {
+  let expectedNode = null;
+  try { expectedNode = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).engines?.node ?? null; } catch { /* Then nothing is known about it. */ }
+  return { node: process.versions.node, expectedNode, platform: process.platform };
 }
 
 const DEFAULT_CLAIM_DIRECTORY = path.join(homedir(), '.arcanos-live-validation-claims');
@@ -738,13 +711,36 @@ function reserveReport(directory) {
   }
 }
 
+const ceilingText = ({ maxSpendMicroUsd, maxRequests, maxWorkflows }) =>
+  `${maxSpendMicroUsd} microUSD, ${maxRequests} provider requests, ${maxWorkflows} workflows`;
+const testText = tests => !tests ? '' : tests.passed === null ? ', invalid test counters'
+  : `, ${tests.passed} tests passed, ${tests.failed} failed, ${tests.skipped} skipped`;
+/** What was run and what it may be used for, before any detail. */
+function reportSummary(report) {
+  const { snapshot, spending, futurePaidRun, services, coverage, parity } = report;
+  return [...(report.status ? [`Result **${report.status}** (${report.code}).`, ''] : []), report.source
+    ? `No PR was involved. Commit \`${report.commitSha}\`, selected with \`--source ${report.source}\`.`
+    : `PR #${report.prNumber} at \`${report.commitSha}\`.`, '',
+  ...(snapshot ? [`It is a snapshot of the uncommitted work on top of \`${snapshot.baseCommitSha}\`. It has ${snapshot.changed.length} changed files, and it stays on this computer.`,
+    ...snapshot.excluded.map(item => `- Left out: ${item.path} (${item.reason})`), ''] : []),
+  `Target **${report.target}**. Recommendation **${report.mergeRecommendation}**.`, '',
+  report.planSha256 ? `Plan SHA-256 \`${report.planSha256}\`.` : 'Approval digest withheld.', '',
+  !spending ? `Aggregate ceiling ${ceilingText(report.envelope)}.`
+    : spending.mode === 'PAID' ? `Authorized spending: at most ${ceilingText(report.envelope)}.`
+      : 'Authorized spending: 0 microUSD. This run is provider-free, so no provider request was allowed.', '',
+  ...(futurePaidRun ? [`For information only: a later paid run would need its own authorization. Its ceiling would be ${ceilingText(futurePaidRun.ceiling)}. It would also need: ${futurePaidRun.requirements.join(', ')}.`, ''] : []),
+  ...(services ? ['## Disposable services', '', ...services.map(({ id, status, via, engine, reason, cleanupFailures }) =>
+    `- ${id} **${status}**${via ? ` (${engine ?? via})` : ''}${reason ? `. ${reason}` : ''}${cleanupFailures ? `. Left behind: ${cleanupFailures.join(', ')}` : ''}`), ''] : []),
+  '## Offline checks', '', ...report.offline.map(({ id, status, code, optional, tests, killedBy }) =>
+    `- ${id} **${status}**${optional ? ' (optional)' : ''}${code ? ` (${code})` : ''}${killedBy ? `, ended by ${killedBy}` : ''}${testText(tests)}`), '',
+  ...(coverage?.length ? ['## Module coverage', '', ...coverage.map(({ module, scope, status, tests, note }) => `- ${module} **${status}** (${scope})${scope === 'DEDICATED_TESTS' ? testText(tests) : ''}${note ? `. ${note}` : ''}`), ''] : []),
+  ...(parity ? ['## Compared with production', '', `Production was not read. ${parity.same} settings agree with the files that this repository tracks, ${parity.different} differ and ${parity.notVerified} could not be verified. That is no proof of parity.`, '',
+    ...parity.rows.filter(row => row.status === 'DIFFERENT').map(row => `- ${row.setting}: ${row.expected} in the files, ${row.effective ?? 'not set'} here. ${row.reason}`), ''] : [])];
+}
+
 function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }, write = writeFileSync) {
-  const markdown = ['# ARCANOS live validation', '', `PR #${report.prNumber} at \`${report.commitSha}\`.`, '',
-    `Target **${report.target}**. Recommendation **${report.mergeRecommendation}**.`, '',
-    report.planSha256 ? `Plan SHA-256 \`${report.planSha256}\`.` : 'Approval digest withheld.', '',
-    `Aggregate ceiling ${report.envelope.maxSpendMicroUsd} microUSD, ${report.envelope.maxRequests} provider requests, ${report.envelope.maxWorkflows} workflows.`, '',
-    '## Offline checks', '', ...report.offline.map(result => `- ${result.id} **${result.status}**`), '',
-    '## Profile results', '', ...report.executions.flatMap(job => {
+  const markdown = ['# ARCANOS live validation', '', ...reportSummary(report),
+    ...(report.executions.length ? ['## Profile results', ''] : []), ...report.executions.flatMap(job => {
       const receipt = job.receipt;
       const usage = receipt?.actualUsage;
       const metadataFailures = usage?.modelValidation?.filter(({ outcome, code }) =>
@@ -803,7 +799,7 @@ function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }, w
         }),
         ...(receipt?.cleanup ? [`  - Cleanup **${receipt.cleanup.status}**${receipt.cleanup.bindings ? ', bindings ' + receipt.cleanup.bindings : ''}.`] : []),
       ];
-    }), '',
+    }), ...(report.executions.length ? [''] : []),
     '## Remaining acceptance', '', ...report.remaining.map(item => `- ${item}`), ''].join('\n');
   const failedFiles = [];
   for (const [file, fd, content] of [[jsonFile, jsonFd, JSON.stringify(report, null, 2) + '\n'],
@@ -823,16 +819,41 @@ function publishReport(report, { jsonFile, markdownFile, jsonFd, markdownFd }, w
   return { jsonFile, markdownFile };
 }
 
+/**
+ * The one verdict that the JSON report, the Markdown report, the console line and the exit code share. A run that was
+ * stopped, changed or left incomplete never reads like a finished one.
+ */
+function verdictOfRun({ mode, rehearse, integrity, stopCode, offlineVerdict, jobs, cancelled, leftOut }) {
+  const verdict = (status, code) => ({ status, code });
+  if (integrity === 'CHANGED') return verdict('BLOCKED', CANDIDATE_CHANGED);
+  if (stopCode) return verdict(cancelled || stopCode === CANCELLED ? 'CANCELLED' : offlineVerdict.checks.failed ? 'FAILED' : 'BLOCKED', stopCode);
+  if (mode === 'plan') return verdict('PLANNED', 'LIVE_VALIDATION_PLAN_READY');
+  if (offlineVerdict.status !== 'PASS') return verdict(offlineVerdict.status, offlineVerdict.code);
+  if (leftOut) return verdict('INCOMPLETE', 'LIVE_VALIDATION_EXECUTION_INCOMPLETE');
+  if (mode === 'paid' || rehearse) {
+    const open = jobs.filter(job => job.planned && job.status !== (mode === 'paid' ? 'PASS' : 'REHEARSED'));
+    if (open.length) {
+      return verdict(open.some(job => job.status === 'FAILED') ? 'FAILED' : 'BLOCKED',
+        mode === 'paid' ? 'LIVE_VALIDATION_EXECUTION_FAILED' : 'LIVE_VALIDATION_REHEARSAL_FAILED');
+    }
+    // A profile that somebody named and that cannot run here is missing. One that a change merely suggested is only listed.
+    if (jobs.some(job => job.named && job.status === 'NOT_SUPPORTED' && job.reason !== 'PROVIDER_FREE_PROFILE_ONLY')) {
+      return verdict('INCOMPLETE', 'LIVE_VALIDATION_EXECUTION_INCOMPLETE');
+    }
+  }
+  return verdict('PASS', mode === 'paid' ? 'LIVE_VALIDATION_EXECUTION_COMPLETE' : 'LIVE_VALIDATION_OFFLINE_COMPLETE');
+}
+
 export async function runUniversalLiveValidation(argv, dependencies = {}) {
   // Only a registered hosted profile leaves this path. The parser below still blocks every other Railway request.
   const hostedProfile = selectHostedProfile(argv);
   if (hostedProfile) {
     const { runHostedLiveValidation } = await import('./live-validation-hosted-cli.mjs');
     return runHostedLiveValidation(argv, hostedProfile, { assertCandidateHasNoLocalSettings, claimPaidPlan, evidenceDirectory,
-      inspectUniversalPr, prepareCandidate, publicGitHub, ...dependencies });
+      inspectUniversalPr, prepareCandidate, publicGitHub, resolveSubject: (github, args, options) => resolveHostedSubject(github, args, { ...options, inspectUniversalPr }), ...dependencies });
   }
   // Named first, so that a misspelled profile or an option of the hosted path does not hide what is refused here.
-  requireUniversal(!['railway', 'both'].includes(argv[argv.indexOf('--target') + 1]), 'LIVE_VALIDATION_RAILWAY_DEFERRED');
+  requireUniversal(!['railway', 'hybrid', 'both'].includes(argv[argv.indexOf('--target') + 1]), 'LIVE_VALIDATION_RAILWAY_DEFERRED');
   const args = parseUniversalLiveArguments(argv);
   const root = dependencies.repositoryRoot ?? ROOT;
   const environment = dependencies.environment ?? process.env;
@@ -840,9 +861,13 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     'LIVE_VALIDATION_HOSTED_INVOCATION_INVALID');
   const github = dependencies.github ?? (environment.GITHUB_TOKEN
     ? createLiveValidationGitHubApi({ token: environment.GITHUB_TOKEN }) : publicGitHub());
-  const pr = await inspectUniversalPr(github, args, { signal: dependencies.signal });
+  // One commit, wherever it came from. Without a PR its number and base stay empty in every plan and report.
+  const pr = args.source ? await resolveLocalSubject(github, args, { root, signal: dependencies.signal })
+    : { ...await inspectUniversalPr(github, args, { signal: dependencies.signal }), source: 'pr' };
   let currentHead = 'UNVERIFIED';
   const assertCurrentHead = async (requestSignal = dependencies.signal) => {
+    // A commit from --source stays fixed for the whole run, also when main moves on.
+    if (args.source) return requireUniversal(!requestSignal?.aborted, CANCELLED);
     currentHead = 'UNVERIFIED';
     const signal = dependencies.signal && requestSignal !== dependencies.signal
       ? AbortSignal.any([dependencies.signal, requestSignal]) : requestSignal;
@@ -864,24 +889,65 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     assertCandidateHasNoLocalSettings(candidate);
   }
   const directory = (dependencies.evidenceDirectory ?? evidenceDirectory)(args.evidenceDirectory, root, candidate);
-  const select = () => selectUniversalValidation({ ...args, ...pr, checkout: candidate, platform: dependencies.platform ?? process.platform,
-    ...(args.windowsPython && environment.WSL_INTEROP ? { nativeWindows: true } : {}) });
+  if (args.source === 'local') {
+    // A plan only needs the identity of the work. Its copy is removed again, because nothing will be run in it.
+    const copy = path.join(directory, args.offlineOnly ? 'candidate' : 'snapshot');
+    try { pr.snapshot = createLocalSnapshot({ root, candidate: copy }); } catch (error) {
+      if (!args.evidenceDirectory) rmdirSync(directory);
+      throw error;
+    }
+    if (!args.offlineOnly) rmSync(copy, { recursive: true, force: true });
+    Object.assign(pr, { commitSha: pr.snapshot.commitSha, treeSha: pr.snapshot.treeSha, changedFiles: pr.snapshot.changedFiles });
+  }
+  const platform = dependencies.platform ?? process.platform;
+  // Without a selection and without a list of changes, nothing can narrow the check, so it covers every domain.
+  const everything = args.source && !args.domains.length && !args.profiles.length && !pr.changedFiles.length;
+  const select = () => {
+    if (args.suites.length) {
+      const { suites, checks, modules, level } = selectSuites(args.suites, { platform });
+      return { suites: suites.map(suite => suite.id), level, domains: modules, detectedDomains: [], documentationOnly: false, offlineGates: checks, executions: [] };
+    }
+    // Without a PR, a named domain or profile means exactly that one, also when only documentation has changed.
+    const named = args.domains.length > 0 || args.profiles.length > 0;
+    return selectUniversalValidation({ ...args, ...pr, ...(args.source && named ? { changedFiles: [] } : {}),
+      ...(everything ? { domains: UNIVERSAL_DOMAINS } : {}), modules: args.domains, checkout: candidate, platform,
+      ...(args.windowsPython && environment.WSL_INTEROP ? { nativeWindows: true } : {}) });
+  };
+  const needsOf = ({ suites, documentationOnly, offlineGates }) => [...new Set([...(suites || documentationOnly ? [] : ['install', 'build']), ...offlineGates.flatMap(gate => gate.needs ?? [])])];
+  // From the checkout on, every result has to come from exactly this commit. The guard is asked around everything that gives evidence.
+  let guard;
+  const readState = target => ({ ...gitState(target), ...(dependencies.readGitState ? {} : readRevision(target)) });
+  const protect = target => { guard = createRevisionGuard({ directory: target, commitSha: pr.commitSha, readState }); return guard; };
+  const assertCandidateUnchanged = () => requireUniversal(!guard || guard.unchanged(), CANDIDATE_CHANGED);
   const preparation = [];
   let preparationCode;
   if (!candidate && args.offlineOnly) {
     try {
-      const prepared = await (dependencies.prepareCandidate ?? prepareCandidate)({ pr, directory, environment, signal: dependencies.signal,
-        documentationOnly: select().documentationOnly, run: dependencies.runProcess });
+      const first = select();
+      const prepared = await (dependencies.prepareCandidate ?? prepareCandidate)({ pr, directory, environment, signal: dependencies.signal, root,
+        documentationOnly: first.documentationOnly, needs: needsOf(first), protect, run: dependencies.runProcess });
       candidate = prepared.candidate;
-      requireUniversal(gitState(candidate).head === pr.commitSha, 'LIVE_VALIDATION_CANDIDATE_SHA_MISMATCH');
+      assertCandidateUnchanged();
       preparation.push(...prepared.evidence);
     } catch (error) {
       preparationCode = errorCode(error);
-      preparation.push({ id: 'candidate-preparation', status: 'FAILED', code: preparationCode });
+      const outcome = { [CANCELLED]: 'CANCELLED', [CANDIDATE_CHANGED]: 'BLOCKED' }[preparationCode] ?? 'FAILED';
+      preparation.push(...error?.evidence ?? [], { id: 'candidate-preparation', status: outcome, code: preparationCode });
       candidate = undefined;
     }
   }
   const selection = select();
+  if (candidate && !guard) protect(candidate);
+  const createManifest = dependencies.createManifest ?? readLocalArtifact;
+  // Git ignores compiled output, so a prepared checkout has to prove with its build receipt that it was built from this commit.
+  if (args.candidateDirectory && (args.offlineOnly || args.authorization) && needsOf(selection).includes('build')) {
+    try { createManifest(candidate, pr.commitSha); } catch (error) {
+      preparationCode = checkCode(error, 'LIVE_VALIDATION_LOCAL_BUILD_MISMATCH');
+      preparation.push({ id: 'candidate-build-receipt', status: 'BLOCKED', code: preparationCode });
+      candidate = undefined;
+    }
+  }
+  if (guard?.treeSha) pr.treeSha = guard.treeSha;
   const readLocalFile = process.platform === 'win32'
     ? (file, checkout) => {
       const stat = lstatSync(file);
@@ -900,14 +966,13 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   requireUniversal(args.captureGamingFailures === baseTarget?.captureGamingFailures,
     'LIVE_VALIDATION_GAMING_FAILURE_CAPTURE_NOT_AUTHORIZED');
   const offlineRequested = args.offlineOnly || !!args.authorization;
-  const createManifest = dependencies.createManifest ?? readLocalArtifact;
-  const offline = offlineRequested
-    ? await runOfflineGates({ gates: selection.offlineGates, candidate, root, commitSha: pr.commitSha, environment,
-      windowsPython: args.windowsPython,
-      signal: dependencies.signal, run: dependencies.runProcess })
-    : selection.offlineGates.map(gate => ({ id: gate.id, status: 'NOT_RUN', code: 'LIVE_VALIDATION_PLAN_ONLY',
-      requirements: gate.prerequisites }));
+  const { offline, services } = offlineRequested
+    ? await runSelectedChecks({ gates: selection.offlineGates, candidate, root, commitSha: pr.commitSha, environment, guard, args, directory,
+      signal: dependencies.signal, run: dependencies.runProcess, startResources: dependencies.startResources })
+    : { offline: selection.offlineGates.map(gate => ({ id: gate.id, status: 'NOT_RUN', code: 'LIVE_VALIDATION_PLAN_ONLY',
+      requirements: [...new Set([...gate.prerequisites, ...gate.needs ?? []])], ...(gate.optional ? { optional: true } : {}) })) };
   offline.unshift(...preparation);
+  const offlineVerdict = verdictOfChecks(offline);
   const verifiesLocal = candidate && selection.executions.some(job => job.status === 'PLANNED');
   let localArtifact;
   let artifactCode;
@@ -970,8 +1035,14 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     controllerRevision, target: args.target, domains: selection.domains, executions: planned, envelope });
   const claimRoot = dependencies.claimDirectory ?? DEFAULT_CLAIM_DIRECTORY;
   const semanticReceipt = path.join(claimRoot, planSha256 + '.gaming-result');
-  const results = planned.map(job => job.status === 'PLANNED'
-    ? { ...job, status: 'NOT_RUN', code: artifactCode || 'LIVE_VALIDATION_PAID_NOT_AUTHORIZED' } : { ...job });
+  const mode = args.authorization ? 'paid' : args.offlineOnly ? 'provider-free' : 'plan';
+  const isPlanned = planned.map(job => job.status === 'PLANNED');
+  // The plan above keeps what a paid run would need, because its digest covers that. The report says what this run needs.
+  const results = planned.map(({ limits, ...job }) => ({ ...job,
+    requirements: executionRequirements({ profile: job.profile, source: pr.source, mode, rehearse: args.rehearse }),
+    // Without a PR nothing here can be paid, so the limits only bound the synthetic provider of a rehearsal.
+    ...(!limits ? {} : !args.source ? { limits } : args.rehearse ? { rehearsalLimits: limits } : {}),
+    ...(job.status === 'PLANNED' ? { status: 'NOT_RUN', code: artifactCode || 'LIVE_VALIDATION_PAID_NOT_AUTHORIZED' } : {}) }));
   // Reconcile a separately captured hosted turn without starting another
   // runtime, acquiring sources, reading a credential or claiming the plan.
   if (args.gamingDelivery) {
@@ -986,7 +1057,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     const delivery = verifyGamingDelivery({ publicKey: hostKey, signed: JSON.parse(readConfiguration(args.gamingDelivery, root)),
       report, suite: readLiveValidationProfiles(root, LIVE_VALIDATION_SEMANTIC_PROFILE), planSha256, commitSha: pr.commitSha });
     await assertCurrentHead();
-    const reconciled = { ...report, code: 'LIVE_VALIDATION_DELIVERY_VERIFIED',
+    const reconciled = { ...report, status: 'PASS', code: 'LIVE_VALIDATION_DELIVERY_VERIFIED',
       executions: report.executions.map(job => job.profile !== LIVE_VALIDATION_SEMANTIC_PROFILE ? job
         : { ...job, receipt: { ...job.receipt, checks: [...job.receipt.checks.slice(0, 7), delivery] } }),
       remaining: report.remaining.filter(item => !item.startsWith('Check 8 ') && !item.startsWith('Installed-plugin ')
@@ -995,7 +1066,8 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     return { report: reconciled, ...publishReport(reconciled, reserveReport(directory), dependencies.writeReportFile) };
   }
   const rehearsalSupported = !args.rehearse || planned.some(job => job.status === 'PLANNED');
-  let code = 'LIVE_VALIDATION_PLAN_READY';
+  let stopCode; // Why the run ended early, if it did.
+  let authorized = false;
   let credential;
   let rehearsed = false;
   let allocationConsumed = false;
@@ -1009,11 +1081,9 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
       requireUniversal(!existsSync(path.join(claimRoot, 'gaming-' + pr.prNumber + '-active')), 'LIVE_VALIDATION_CONCURRENCY_LIMIT');
       checkGamingAllocation(claimRoot, pr.prNumber, args.gamingCase, semanticJob.supplement);
     }
-    if (offlineRequested) code = offline.length > 0 && offline.some(gate => gate.status === 'PASS')
-      ? 'LIVE_VALIDATION_OFFLINE_COMPLETE' : 'LIVE_VALIDATION_OFFLINE_GATE_FAILED';
+    assertCandidateUnchanged();
     if (coordinated) {
-      requireUniversal(offline.some(gate => gate.status === 'PASS') && offline.every(gate => gate.status === 'PASS'
-        || gate.status === 'NOT_RUN' && gate.optional), 'LIVE_VALIDATION_OFFLINE_GATE_FAILED');
+      requireUniversal(offlineVerdict.status === 'PASS', offlineVerdict.code);
       // A permanent claim prevents another authorization. Permit diagnostics
       // only under the explicit offline flags, without issuing a spend digest.
       try { checkGamingAllocation(claimRoot, pr.prNumber, coordinatedClaim); }
@@ -1031,12 +1101,15 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
         requireUniversal(target && localArtifact, 'LIVE_VALIDATION_REHEARSAL_PREREQUISITE_REQUIRED');
         const jobDirectory = path.join(directory, job.target + '-' + job.profile + (coordinated ? '-rehearsal' : ''));
         mkdirSync(jobDirectory, { mode: 0o700 });
+        assertCandidateUnchanged();
         const local = dependencies.runLocal ?? (await import('./live-validation-local.mjs')).runLocalLiveValidation;
         const receipt = await local({ repositoryRoot: candidate, controllerRoot: root, commitSha: pr.commitSha,
           prNumber: pr.prNumber, target, profile: job.profile, gamingCase: job.gamingCase, artifact: localArtifact, profileHash: job.profileHash,
           ...(job.captureGamingFailures ? { captureGamingFailures: true, confirmEncryptedCleanup: job.confirmEncryptedCleanup } : {}),
           evidenceDirectory: jobDirectory, windowsPython: args.windowsPython, rehearse: true, signal: dependencies.signal });
         results[index] = { ...results[index], status: receipt.status === 'PASS' ? 'REHEARSED' : receipt.status, code: receipt.code, receipt };
+        if (guard && !guard.unchanged()) Object.assign(results[index], { status: 'INVALIDATED', code: CANDIDATE_CHANGED });
+        assertCandidateUnchanged();
         if (coordinated) {
           requireUniversal(receipt.status === 'PASS' && receipt.cleanup?.status === 'PASS'
             && receipt.scope === 'LOCAL_PROVIDER_FREE_REHEARSAL' && receipt.unauthenticatedAdmissionDenied === true
@@ -1057,8 +1130,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
       requireUniversal(planned.some(job => job.status === 'PLANNED') && args.authorization === planSha256
         && args.maxSpendMicroUsd >= envelope.maxSpendMicroUsd && args.maxRequests >= envelope.maxRequests,
       'LIVE_VALIDATION_AGGREGATE_AUTHORIZATION_REQUIRED');
-      requireUniversal(offline.some(gate => gate.status === 'PASS') && offline.every(gate => gate.status === 'PASS'
-        || gate.status === 'NOT_RUN' && gate.optional), 'LIVE_VALIDATION_OFFLINE_GATE_FAILED');
+      requireUniversal(offlineVerdict.status === 'PASS', offlineVerdict.code);
       const trusted = gitState(root);
       requireUniversal(trusted.clean === true && trusted.head === controllerRevision && SHA.test(trusted.head ?? ''),
         'LIVE_VALIDATION_TRUSTED_CHECKOUT_INVALID');
@@ -1076,8 +1148,10 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
         const local = dependencies.runLocal ?? (await import('./live-validation-local.mjs')).runLocalLiveValidation;
         jobs.push({
           index,
-          assertArtifact: () => requireUniversal(validationHash(createManifest(candidate, pr.commitSha)) === job.artifactSha256,
-            'LIVE_VALIDATION_ARTIFACT_DIGEST_MISMATCH'),
+          assertArtifact: () => {
+            assertCandidateUnchanged();
+            requireUniversal(validationHash(createManifest(candidate, pr.commitSha)) === job.artifactSha256, 'LIVE_VALIDATION_ARTIFACT_DIGEST_MISMATCH');
+          },
           run: () => local({ repositoryRoot: candidate, controllerRoot: root, commitSha: pr.commitSha,
             prNumber: pr.prNumber, target, profile: job.profile, gamingCase: job.gamingCase, artifact: localArtifact, profileHash: job.profileHash,
             ...(job.captureGamingFailures ? { captureGamingFailures: true, confirmEncryptedCleanup: job.confirmEncryptedCleanup } : {}),
@@ -1086,6 +1160,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
             readCredential: () => Buffer.isBuffer(credential) ? Buffer.from(credential) : credential }),
         });
       }
+      authorized = true;
       credential = await (dependencies.readCredential ?? readLiveValidationCredential)({
         signal: dependencies.signal, maximumBytes: 512, allowTrailingNewline: true,
       });
@@ -1106,21 +1181,28 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
         } catch (error) {
           receipt = { status: 'BLOCKED', code: errorCode(error) };
         }
-        const outcome = (semantic || coordinated) && receipt.accountingFailures?.length
-          ? { status: 'BLOCKED', code: receipt.accountingFailures[0] } : receipt;
+        // The receipt stays, because it shows what was spent. It just proves nothing about the selected commit any more.
+        const outcome = guard && !guard.unchanged() ? { status: 'INVALIDATED', code: CANDIDATE_CHANGED }
+          : (semantic || coordinated) && receipt.accountingFailures?.length
+            ? { status: 'BLOCKED', code: receipt.accountingFailures[0] } : receipt;
         results[index] = { ...results[index], status: outcome.status, code: outcome.code, receipt };
         if (coordinated && outcome.status !== 'PASS' || semantic && outcome.status === 'BLOCKED') requireUniversal(false, outcome.code);
         if (outcome.status !== 'PASS') break;
       }
-      code = 'LIVE_VALIDATION_EXECUTION_COMPLETE';
     }
     await assertCurrentHead();
   } catch (error) {
-    code = errorCode(error);
+    stopCode = errorCode(error);
     if (dependencies.signal?.aborted) currentHead = 'UNVERIFIED';
   } finally { if (Buffer.isBuffer(credential)) credential.fill(0); }
-  const offlinePassed = offlineRequested && offline.some(gate => gate.status === 'PASS')
-    && offline.every(gate => gate.status === 'PASS' || gate.status === 'NOT_RUN' && gate.optional);
+  // The last question to the guard. Everything that the report says is about the commit that it names.
+  const integrity = !guard ? 'NOT_CHECKED_OUT' : guard.unchanged() ? 'UNCHANGED' : 'CHANGED';
+  const chosen = results.map((job, index) => ({ status: job.status, reason: job.reason, planned: isPlanned[index],
+    named: args.profiles.includes(job.profile) || args.domains.includes(job.domain) }));
+  // A PR that changes documentation only gets the checks for that, also if somebody has named a module.
+  const leftOut = selection.documentationOnly && args.domains.length + args.profiles.length > 0;
+  const { status, code } = verdictOfRun({ mode, rehearse: args.rehearse, integrity, stopCode, offlineVerdict, jobs: chosen, cancelled: dependencies.signal?.aborted, leftOut });
+  const offlinePassed = offlineRequested && offlineVerdict.status === 'PASS' && integrity !== 'CHANGED';
   const paidPassed = results.some(job => job.receipt) && results.every(job => job.status === 'PASS'
     || job.status === 'NOT_SUPPORTED' && job.reason === 'PROVIDER_FREE_PROFILE_ONLY');
   const remaining = ['Installed-plugin acceptance requires separate host evidence.', 'Production integration requires separate authorization and evidence.'];
@@ -1130,7 +1212,7 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
   if (offline.some(gate => gate.evaluation?.acceptance === 'incomplete')) {
     remaining.unshift('The provider-free backend evaluation reports incomplete acceptance beyond its observed assertions.');
   }
-  if (offline.some(gate => gate.status === 'NOT_RUN' && gate.optional)) remaining.unshift('Some offline checks require a different host.');
+  if (offlineVerdict.checks.optionalNotRun.length && offlineRequested) remaining.unshift('Some offline checks require a different host. They are optional here, and they did not run.');
   if (results.some(job => job.status === 'PASS' && /stateless/u.test(job.receipt?.executionPath ?? ''))) {
     remaining.unshift('Durable-worker execution and MCP delivery require independent evidence.');
   }
@@ -1139,16 +1221,43 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
     ? 'The SWTOR Ventures allocation has been consumed. This rehearsal cannot authorize another run.'
     : 'The six-workflow allocation has been consumed. This rehearsal cannot authorize another run.');
   if (!offlinePassed) remaining.unshift('Complete the applicable offline checks.');
-  if (!selection.documentationOnly && !paidPassed) remaining.unshift('Review failed, pending or unsupported profile and target coverage.');
-  if (currentHead !== 'CURRENT') remaining.unshift('Revalidate acceptance against the current PR head.');
-  const report = { version: 'arcanos-universal-live-validation/v1', prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha,
-    controllerRevision, target: args.target, currentHead, code, domains: selection.domains, documentationOnly: selection.documentationOnly,
+  if (leftOut) {
+    remaining.unshift('This PR changes documentation only, so the named domains and profiles did not run. Name a suite to run one anyway.');
+  }
+  if (selection.suites) remaining.unshift('Only the named suites ran. They are provider-free, so they are not live acceptance of any AI module.');
+  else if (!selection.documentationOnly && !paidPassed) remaining.unshift('Review failed, pending or unsupported profile and target coverage.');
+  if (args.source) remaining.unshift('No PR was involved. This result cannot authorize a paid run or support a merge.');
+  else if (currentHead !== 'CURRENT') remaining.unshift('Revalidate acceptance against the current PR head.');
+  const toolchain = readToolchain(root);
+  if (toolchain.expectedNode && toolchain.expectedNode !== toolchain.node) {
+    remaining.unshift(`Repeat the run with Node ${toolchain.expectedNode}. This one used ${toolchain.node}, and its results can differ.`);
+  }
+  if (integrity === 'CHANGED') remaining.unshift('Repeat the run. The checked-out code changed, so this run proves nothing about the selected commit.');
+  const withheld = args.source || selection.suites || integrity === 'CHANGED'
+    || coordinated && (allocationConsumed || !rehearsed || currentHead !== 'CURRENT');
+  const paid = authorized && mode === 'paid';
+  const parity = compareStartup(candidate, offline);
+  const report = { version: 'arcanos-universal-live-validation/v1', status, ...(args.source ? { source: args.source } : {}),
+    prNumber: pr.prNumber, commitSha: pr.commitSha, baseSha: pr.baseSha,
+    candidate: { treeSha: pr.treeSha ?? null, integrity },
+    ...(pr.snapshot ? { snapshot: { baseCommitSha: pr.snapshot.baseCommitSha, changed: pr.snapshot.changed, excluded: pr.snapshot.excluded } } : {}),
+    controllerRevision, toolchain, target: args.target, currentHead: args.source ? 'NO_PR' : currentHead, code,
+    ...(selection.suites ? { suites: selection.suites, level: selection.level } : {}),
+    domains: selection.domains, documentationOnly: selection.documentationOnly,
     ...(allocationConsumed ? { allocationConsumed: true } : {}),
-    planSha256: coordinated && (allocationConsumed || !rehearsed || currentHead !== 'CURRENT') ? null : planSha256,
-    envelope, offline, executions: results, remaining,
-    mergeRecommendation: currentHead !== 'CURRENT' ? 'WITHHOLD_CURRENT_HEAD_ACCEPTANCE'
-      : rehearsalSupported && offlinePassed && (selection.documentationOnly || paidPassed && !semantic && !swtorOnly)
-        ? 'READY_FOR_REQUIRED_REVIEW' : 'ACCEPTANCE_INCOMPLETE' };
+    planSha256: withheld ? null : planSha256,
+    // What this run may spend is one thing. What a later paid run would be limited to is another, and only information.
+    spending: { mode: paid ? 'PAID' : 'PROVIDER_FREE', authorizedMicroUsd: paid ? envelope.maxSpendMicroUsd : 0, authorizedRequests: paid ? envelope.maxRequests : 0 },
+    futurePaidRun: mode === 'paid' || withheld || !isPlanned.includes(true) ? null : { authorized: false, ceiling: envelope,
+      requirements: [...new Set(planned.filter(job => job.status === 'PLANNED').flatMap(job => job.requirements))] },
+    envelope: args.source || selection.suites ? null : envelope,
+    checks: offlineVerdict.checks, offline, ...(services?.length ? { services } : {}),
+    ...(offlineRequested && selection.domains.length ? { coverage: moduleCoverage(selection.domains, offline) } : {}), ...(parity ? { parity } : {}),
+    executions: results, remaining,
+    mergeRecommendation: args.source ? 'NOT_APPLICABLE_NO_PR' : currentHead !== 'CURRENT' ? 'WITHHOLD_CURRENT_HEAD_ACCEPTANCE'
+      : selection.suites ? 'NOT_APPLICABLE_SUITES_ONLY'
+        : rehearsalSupported && offlinePassed && !leftOut && (selection.documentationOnly || paidPassed && !semantic && !swtorOnly)
+          ? 'READY_FOR_REQUIRED_REVIEW' : 'ACCEPTANCE_INCOMPLETE' };
   const files = publishReport(report, reportFiles, dependencies.writeReportFile);
   if (semantic && hostKeyDigest && paidPassed && offlinePassed && currentHead === 'CURRENT' && code === 'LIVE_VALIDATION_EXECUTION_COMPLETE') {
     // Keep the permanent replay marker unchanged, including on write failure.
@@ -1159,32 +1268,36 @@ export async function runUniversalLiveValidation(argv, dependencies = {}) {
 
 /** Whether the command has to end with an error code. */
 export function isFailedUniversalReport(report) {
-  return !['LIVE_VALIDATION_PLAN_READY', 'LIVE_VALIDATION_OFFLINE_COMPLETE', 'LIVE_VALIDATION_EXECUTION_COMPLETE', 'LIVE_VALIDATION_DELIVERY_VERIFIED',
-    'LIVE_VALIDATION_HOSTED_CLEANUP_COMPLETE', 'LIVE_VALIDATION_HOSTED_ENVIRONMENT_READY'].includes(report.code)
-    || report.offline.some(gate => ['FAILED', 'BLOCKED'].includes(gate.status))
-    || report.executions.some(job => job.receipt && !['PASS', 'REHEARSED',
-      // Hosted runs only: a person still has to read the answers, or an incomplete answer was reported correctly.
-      'REVIEW_REQUIRED', 'PASS_WITH_REPORTED_INCOMPLETE'].includes(job.status));
+  // The last two are for hosted runs: a person still has to read the answers, or an incomplete one was reported correctly.
+  return !['PASS', 'PLANNED', 'REVIEW_REQUIRED', 'PASS_WITH_REPORTED_INCOMPLETE'].includes(report.status);
+}
+
+/** The console line. It says the same as the report files and the exit code, because all of them come from the report. */
+export function universalSummary({ report, jsonFile, markdownFile, candidateDirectory }) {
+  return { status: report.status, code: report.code, message: isFailedUniversalReport(report) ? explainValidationCode(report.code, undefined, HOSTED_EXPLANATIONS) : undefined,
+    source: report.source, commitSha: report.commitSha, baseSha: report.baseSha, checks: report.checks, planSha256: report.planSha256,
+    spending: report.spending, futurePaidRun: report.futurePaidRun, envelope: report.spending ? undefined : report.envelope,
+    jsonFile, markdownFile, candidateDirectory, plans: report.plans, missing: report.missing, inspection: report.inspection, cleanup: report.cleanup,
+    runs: report.plans && report.executions.map(({ mode, rehearsal, status, code, directory }) => ({ mode, rehearsal, status, code, directory })) };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const abort = new AbortController();
   const cancel = () => abort.abort();
-  process.once('SIGINT', cancel);
-  process.once('SIGTERM', cancel);
+  // The last one is a closed terminal window. Windows then leaves a few seconds, which is enough to stop the services.
+  // Each signal is caught every time, because an impatient second one would otherwise end the cleanup.
+  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, cancel);
   try {
-    const { report, jsonFile, markdownFile, candidateDirectory } = await runUniversalLiveValidation(process.argv.slice(2), { signal: abort.signal });
-    console.log(JSON.stringify({ code: report.code, commitSha: report.commitSha, baseSha: report.baseSha, planSha256: report.planSha256,
-      envelope: report.envelope, jsonFile, markdownFile, candidateDirectory, plans: report.plans, missing: report.missing, inspection: report.inspection, cleanup: report.cleanup,
-      runs: report.plans && report.executions.map(({ mode, rehearsal, status, code, directory }) => ({ mode, rehearsal, status, code, directory })) }));
-    if (isFailedUniversalReport(report)) process.exitCode = 1;
+    const result = await runUniversalLiveValidation(process.argv.slice(2), { signal: abort.signal });
+    console.log(JSON.stringify(universalSummary(result)));
+    if (isFailedUniversalReport(result.report)) process.exitCode = 1;
   } catch (error) {
     const code = errorCode(error);
     if (code === 'LIVE_VALIDATION_REPORT_WRITE_FAILED') {
       console.error(JSON.stringify({ status: 'BLOCKED', code, jsonFile: error.jsonFile, markdownFile: error.markdownFile,
         failedFiles: error.failedFiles }));
       if (error.recoveryReport) console.log(JSON.stringify({ status: 'BLOCKED', code, recoveryReport: error.recoveryReport }));
-    } else console.error(JSON.stringify({ status: 'BLOCKED', code }));
+    } else console.error(JSON.stringify({ status: code === CANCELLED ? 'CANCELLED' : 'BLOCKED', code, message: explainValidationCode(code, error?.detail, HOSTED_EXPLANATIONS) }));
     process.exitCode = 1;
   }
 }

@@ -11,7 +11,11 @@ import {
 } from './live-validation-core-policy.mjs';
 import { coordinatedLimits, COORDINATED_LIMITS, COORDINATED_PROFILE,
   LIVE_VALIDATION_SEMANTIC_LIMITS, LIVE_VALIDATION_SEMANTIC_PROFILE } from './live-validation-budget.mjs';
+import { summarizeChecks, verdictOfChecks } from './live-validation-checks.mjs';
+import { selectSuites, SUITES } from './live-validation-suites.mjs';
 import { LIVE_VALIDATION_HARD_LIMITS } from './live-validation-target.mjs';
+
+export { universalOfflineEnvironment } from './live-validation-checks.mjs';
 
 const RAILWAY = Object.freeze(['railway']);
 const LOCAL = Object.freeze(['local']);
@@ -113,16 +117,9 @@ const offlineGate = (id, runner, args, prerequisites = [], extras = {}) => (
   { id, runner, args, prerequisites, cwd: 'candidate', ...extras }
 );
 
-const WINDOWS_RUNTIME_SUITES = [
-  'budget', 'gaming-budget', 'gaming-delivery', 'gaming-coordinated', 'gaming-profiles', 'gaming-semantic', 'core-authority-comparison', 'core-budget', 'core-profiles', 'core-runtime', 'credential',
-  'daemon-relay', 'daemon', 'egress', 'local', 'provider', 'replacement-controller', 'replacement-policy',
-  'services', 'target', 'universal-policy', 'universal'
-];
+// These need POSIX file permissions. Every other suite of the candidate runs on both systems, so none has to be listed.
 const POSIX_RUNTIME_SUITES = ['bootstrap', 'contract', 'controller', 'workflow'];
-
-function runtimeSuiteArgs(suites) {
-  return ['--test', ...suites.map(suite => 'scripts/live-validation-' + suite + '.test.mjs')];
-}
+const runtimeSuiteArgs = names => ['--test', `scripts/live-validation-${names}.test.mjs`];
 
 function offlineGates(domains, checkout, platform, gamingInstructionsChanged) {
   const gates = [];
@@ -134,11 +131,11 @@ function offlineGates(domains, checkout, platform, gamingInstructionsChanged) {
   }
   if (domains.some(domain => ['core', 'gaming', 'daemon', 'shared-backend', 'cross-domain'].includes(domain))) {
     if (platform === 'win32') {
-      gates.push(offlineGate('live-runtime-regressions', 'node', runtimeSuiteArgs(WINDOWS_RUNTIME_SUITES)));
-      gates.push(offlineGate('live-validation-posix-regressions', 'node', runtimeSuiteArgs(POSIX_RUNTIME_SUITES),
-        [], { optional: true, skipReason: 'LIVE_VALIDATION_POSIX_RUNNER_REQUIRED' }));
+      gates.push(offlineGate('live-runtime-regressions', 'node', runtimeSuiteArgs(`!(${POSIX_RUNTIME_SUITES.join('|')})`), [], { tests: 'node' }));
+      gates.push(offlineGate('live-validation-posix-regressions', 'node', runtimeSuiteArgs(`@(${POSIX_RUNTIME_SUITES.join('|')})`),
+        [], { optional: true, skipReason: 'LIVE_VALIDATION_POSIX_RUNNER_REQUIRED', tests: 'node' }));
     } else {
-      gates.push(offlineGate('live-runtime-regressions', 'node', ['--test', 'scripts/live-validation-*.test.mjs']));
+      gates.push(offlineGate('live-runtime-regressions', 'node', runtimeSuiteArgs('*'), [], { tests: 'node' }));
     }
   }
   if (gamingInstructionsChanged || domains.includes('gaming') || domains.includes('cross-domain')) {
@@ -146,7 +143,7 @@ function offlineGates(domains, checkout, platform, gamingInstructionsChanged) {
       'scripts/run-jest.mjs', '--runInBand', '--runTestsByPath',
       'tests/live-validation-gaming-adapter.test.ts', 'tests/trinity-gaming-intake.test.ts',
       'tests/chatgpt-gaming-contract.test.ts', 'tests/gaming-skill-composition.test.ts', '--coverage=false'
-    ], ['shared-packages']));
+    ], ['shared-packages'], { covers: ['gaming'], tests: 'jest' }));
   }
   if (domains.includes('trinity') || domains.includes('clear') || domains.includes('cross-domain')) {
     gates.push(offlineGate('trinity-clear-regressions', 'node', [
@@ -154,17 +151,17 @@ function offlineGates(domains, checkout, platform, gamingInstructionsChanged) {
       'tests/trinity-cancellation.test.ts', 'tests/trinity-model-policy.e2e.test.ts',
       'tests/trinity-final-output-integrity.test.ts', 'tests/clear-audit-routing.test.ts',
       'tests/clear-audit-provider-routing.test.ts', '--coverage=false'
-    ], ['shared-packages']));
+    ], ['shared-packages'], { covers: ['trinity', 'clear'], tests: 'jest' }));
   }
   if (domains.includes('daemon') || domains.includes('cross-domain')) {
     gates.push(offlineGate('daemon-driver-regressions', 'python', [
       '-m', 'pytest', 'daemon-python/tests/test_windows_daemon_live_validation_driver.py',
       'daemon-python/tests/test_backend_client_chat.py', '-q'
-    ], ['daemon-python']));
+    ], ['daemon-python'], { covers: ['daemon'], tests: 'pytest', needs: ['python-daemon'] }));
     gates.push(offlineGate('native-windows-acceptance', 'python', [
       '-m', 'pytest', 'daemon-python/tests/test_automatic_conversation_recovery.py',
       'daemon-python/tests/test_native_acceptance_observers.py', '-q'
-    ], ['daemon-python'], { nativeWindows: true, optional: true }));
+    ], ['daemon-python'], { nativeWindows: true, optional: true, covers: ['daemon'], tests: 'pytest', needs: ['python-daemon'] }));
   }
   return gates;
 }
@@ -189,8 +186,38 @@ function execution(name, target, prNumber, platform, nativeWindows, gamingCase) 
   };
 }
 
+/**
+ * What one job needs in the mode in which it is really used. Only a paid run needs a provider credential and an
+ * authorization, and only a pull request has a head that can move.
+ */
+export function executionRequirements({ profile, source, mode, rehearse = false }) {
+  const { nativeWindows, historicalPrNumber } = UNIVERSAL_PROFILES[profile];
+  const paid = mode === 'paid';
+  return [historicalPrNumber !== undefined || source === 'pr' ? 'exact-pr-head' : source === 'local' ? 'exact-local-snapshot' : 'exact-commit',
+    'reviewed-profile', ...(paid || rehearse ? ['verified-artifact', 'clean-candidate-build'] : []),
+    ...(nativeWindows && (paid || rehearse) ? ['native-windows-driver'] : []),
+    ...(paid ? ['dedicated-validation-provider-credential', 'aggregate-paid-authorization', 'dedicated-key-stdin'] : [])];
+}
+
+/**
+ * What was really tested of each selected module. Shared checks run for every module, so they are never reported as
+ * acceptance of one of them.
+ */
+export function moduleCoverage(modules, checks) {
+  return modules.filter(module => !['shared-backend', 'cross-domain'].includes(module)).map(module => {
+    const dedicated = checks.filter(check => check.covers?.includes(module));
+    const ran = dedicated.filter(check => check.tests);
+    const sum = key => ran.reduce((total, check) => total + (check.tests[key] ?? 0), 0);
+    return { module, scope: dedicated.length ? 'DEDICATED_TESTS' : 'SHARED_CHECKS_ONLY',
+      status: dedicated.length ? verdictOfChecks(dedicated).status : 'NOT_COVERED',
+      checks: dedicated.map(check => check.id), tests: { passed: sum('passed'), failed: sum('failed'), skipped: sum('skipped') },
+      ...(dedicated.length ? {} : { note: `Only shared backend checks ran. Dedicated tests: --suite ${module} or --domain ${module}.` }),
+      ...(summarizeChecks(dedicated).optionalNotRun.length ? { optionalNotRun: summarizeChecks(dedicated).optionalNotRun } : {}) };
+  });
+}
+
 export function selectUniversalValidation({
-  changedFiles, domains = [], profiles = [], target, prNumber, gamingCase, checkout = '.',
+  changedFiles, domains = [], modules = domains, profiles = [], target, prNumber, gamingCase, checkout = '.',
   platform = process.platform, nativeWindows = platform === 'win32'
 }) {
   if (!Array.isArray(changedFiles) || !changedFiles.every(file => typeof file === 'string' && file.length > 0)
@@ -230,18 +257,13 @@ export function selectUniversalValidation({
 
   const chosen = UNIVERSAL_DOMAINS.filter(domain => selected.has(domain));
   const gamingInstructionsChanged = changedFiles.some(file => GAMING_SKILL_INSTRUCTION_PATH.test(file.toLowerCase()));
+  const gates = offlineGates(chosen, checkout, platform, gamingInstructionsChanged);
+  // Whoever names a module gets its own tests, too. A module that a shared change merely reaches keeps the shared checks.
+  const named = modules.filter(module => Object.hasOwn(SUITES, module));
+  if (named.length) gates.push(...selectSuites(named, { platform }).checks.filter(check => gates.every(gate => gate.id !== check.id)));
   return {
     domains: chosen, detectedDomains, documentationOnly: false,
-    offlineGates: offlineGates(chosen, checkout, platform, gamingInstructionsChanged),
+    offlineGates: gates,
     executions: [...names].map(name => execution(name, target, prNumber, platform, nativeWindows, gamingCase))
   };
-}
-
-const OFFLINE_ENV_NAMES = new Set([
-  'PATH', 'PATHEXT', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'PROGRAMFILES', 'PROGRAMFILES(X86)',
-  'PROGRAMW6432', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL', 'TZ', 'NUMBER_OF_PROCESSORS'
-]);
-
-export function universalOfflineEnvironment(source = process.env) {
-  return { ...Object.fromEntries(Object.entries(source).filter(([key]) => OFFLINE_ENV_NAMES.has(key.toUpperCase()))), CI: 'true' };
 }

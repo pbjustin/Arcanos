@@ -44,10 +44,11 @@ function replyText(profile, { stage, unit, body, maximum }) {
 /**
  * In an interrupted rehearsal the later replies wait almost as long as a request may take. The guard is replaced
  * from the middle question on, and a platform can need seconds for that. The call has to be in flight until then.
+ * Of two questions it is the second one, so that an answer exists that the interruption must not touch.
  */
 function replyDelay(profile, { stage, unit, variant }) {
   const { fixture, provider, synthetic: { delayMs } } = profile;
-  const held = variant === 'interrupted' && fixture.units.findIndex(item => item.id === unit) + 1 >= Math.ceil(fixture.units.length / 2);
+  const held = variant === 'interrupted' && fixture.units.findIndex(item => item.id === unit) >= Math.floor(fixture.units.length / 2);
   return held ? Math.floor(provider.requestTimeoutMs * 0.9) : delayMs[`${stage.id}/${unit}`] ?? delayMs[stage.id] ?? 0;
 }
 

@@ -45,9 +45,14 @@ const SWIFT_MEMBER_REFERENCE_PATTERN = /^(?:[A-Za-z_][A-Za-z0-9_]*\.)+[A-Za-z_][
 
 const SECRET_LITERAL_PATTERNS = [
   { label: 'OpenAI key', regex: /\bsk-[a-zA-Z0-9]{20,}\b/ },
+  // Current keys name their kind first, such as sk-proj- or sk-ant-api03-, and may contain more dashes.
+  { label: 'provider key', regex: /\bsk-(?:proj|svcacct|admin|ant)-[a-zA-Z0-9_-]{20,}/ },
+  // The address of a service with its password. Hosts that only one computer or one private network knows are left out.
+  { label: 'address with a password', regex: /\b(?:postgres(?:ql)?|rediss?|mysql|mariadb|mongodb(?:\+srv)?|amqps?):\/\/[^\s:@/'"`$<{]*:[^\s@/'"`$<{]{8,}@(?!localhost|127\.|10\.|\[|[^\s:/'"`]*\.(?:internal|invalid|example|test|local|localhost)\b)[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/i },
+  { label: 'private key', regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
   { label: 'Bearer token', regex: /\bBearer\s+[a-zA-Z0-9._-]{20,}\b/i },
   { label: 'JWT token', regex: /\beyJ[a-zA-Z0-9_-]{8,}\.[a-zA-Z0-9_-]{8,}\.[a-zA-Z0-9_-]{8,}\b/ },
-  { label: 'GitHub token', regex: /\bgh[pousr]_[a-zA-Z0-9]{20,}\b/i },
+  { label: 'GitHub token', regex: /\b(?:gh[pousr]_[a-zA-Z0-9]{20,}\b|github_pat_[a-zA-Z0-9_]{20,})/i },
   { label: 'AWS access key', regex: /\bAKIA[0-9A-Z]{16}\b/ },
 ];
 
@@ -94,7 +99,16 @@ function getStagedFiles() {
  * @returns {Array<{file: string, line: number, text: string}>}
  */
 function getStagedAddedLines() {
-  const diff = runGitCommand('git diff --cached --unified=0 --no-color');
+  return parseAddedLines(runGitCommand('git diff --cached --unified=0 --no-color'));
+}
+
+/**
+ * Resolve the added lines of one zero-context diff. A validation snapshot uses the same rules as a commit.
+ *
+ * @param {string} diff
+ * @returns {Array<{file: string, line: number, text: string}>}
+ */
+export function parseAddedLines(diff) {
   if (!diff.trim()) {
     return [];
   }
@@ -177,7 +191,7 @@ function isRuntimeReference(value) {
  * @param {{file: string, line: number, text: string}} lineEntry
  * @returns {string[]}
  */
-function scanLineForSecretLeaks(lineEntry) {
+export function scanLineForSecretLeaks(lineEntry) {
   const findings = [];
   const candidateText = lineEntry.text.trim();
 
@@ -265,4 +279,6 @@ function main() {
   console.log('guard:commit passed');
 }
 
-main();
+if (import.meta.main) {
+  main();
+}
