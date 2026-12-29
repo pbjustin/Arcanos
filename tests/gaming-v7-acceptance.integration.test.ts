@@ -280,6 +280,8 @@ describe('gaming-v7 reading of a delivered answer', () => {
     ['an open part that is not named', page, { unnamedOpenParts: 1, incompleteAsComplete: true }],
     ['an open part that is named', page + '\n\nThe accepted pages do not state who built it.', { unnamedOpenParts: 0 }],
     ['advice with its label and premise', 'ARCANOS recommends: Heron Door\n\n' + page, { seen: { go: 'recommended' } }],
+    ['a quotation with the number of its page', 'ARCANOS recommends: Heron Door\n\nWhat decides it:\n- “The Heron Door opens at low tide.” [1]\n- “The Heron Door asks for 4 brass seals.” [2]', { citationFailures: [] }],
+    ['a quotation with the number of another page', 'ARCANOS recommends: Heron Door\n\nWhat decides it:\n- “The Heron Door opens at low tide.” [2]\n- “The Heron Door asks for 4 brass seals.” [2]\n\n' + page, { citationFailures: ['number 2 under a quotation of another page'] }],
     ['advice without its premise', 'ARCANOS recommends: Heron Door', { seen: { go: 'unfounded!' } }],
     ['advice without its label', 'I would start with the Heron Door.\n\n' + page, { seen: { go: 'unlabelled!' } }],
     ['advice in the wrong direction', 'ARCANOS advises against: Heron Door\n\n' + page, { seen: { go: 'withheld!' } }],

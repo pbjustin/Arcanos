@@ -531,6 +531,9 @@ export function readDelivery(row: StatementCase, pages: readonly CasePage[], del
     // A list or table can be printed in several blocks, so one word of a passage is enough.
     offTopicBlocks: cited.filter(block => !topics.some(({ words, said }) => words.some(word => holds(block.text, [word])) || (said ?? []).some(option => holds(block.text, option)))).length,
     citationFailures: [...citedNumbers.filter(number => !known.has(sources[number - 1] ?? '')).map(number => 'number ' + number),
+      // A quotation belongs to the page of its own number, whatever else the block cites. A row of a table is quoted with the names of its columns.
+      ...[...response.matchAll(/“([^”\n]+)”(?: \(under “[^”\n]*”\))? \[(\d+)\]/gu)].filter(([, quote, number]) => !pages.some(page => page.url === sources[Number(number) - 1]
+        && holds(visiblePassages(page, true).join(' '), /^[^:;]+: [^;]+;/u.test(quote) ? quote.split(/;\s*/u).map(field => field.slice(field.indexOf(':') + 1)) : [quote]))).map(([, , number]) => 'number ' + number + ' under a quotation of another page'),
       ...statements.filter(item => ['misattributed', 'uncited', 'unfounded'].includes(item.seen) && !modelKnowledge).map(({ id }) => id)],
     unnamedOpenParts: (row.open ?? []).filter(open => response ? !uncovered.some(text => open.words.some(word => holds(text, [word])))
       : delivery.coverageSatisfied === true || !delivery.missingCoverage.length).length,

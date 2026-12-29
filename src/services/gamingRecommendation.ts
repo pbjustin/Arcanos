@@ -205,15 +205,16 @@ function limitsOf<Passage>(choice: string, deciding: ReadonlyArray<GamingGround<
  */
 export function printGamingRecommendation<Passage>({ stance, choice, over, player, aim, deciding, limits, against, dated, contested }: GamingRecommendation<Passage>,
   { show, cite, isShown }: { show: (passages: readonly Passage[]) => { printed: string[]; repeated: readonly Passage[] }; cite: (passage: Passage) => string; isShown: (passage: Passage) => boolean }): string[] {
-  const quote = ({ text, under, passage }: GamingGround<Passage>) => '“' + text.replace(/[.\s]+$/u, '') + '”' + (under ? ' (under “' + under + '”)' : '') + ' ' + cite(passage);
+  // Each citation ends its line, because the final answer numbers its sources by that.
+  const quote = ({ text, under, passage }: GamingGround<Passage>) => '- “' + text + '”' + (under ? ' (under “' + under + '”)' : '') + ' ' + cite(passage);
   const rests = show([...new Set(deciding.map(({ passage }) => passage))]);
-  const weighed = [...show(against).printed, ...limits.filter(({ passage }) => !isShown(passage)).map(ground => quote(ground) + '.')];
+  const weighed = [...show(against).printed, ...limits.filter(({ passage }) => !isShown(passage)).map(quote)];
   return [STANCES[stance] + choice + (over ? ' over ' + over : ''),
-    [player ? 'You said “' + player + '”.' : '', aim === 'none' ? '' : 'ARCANOS puts ' + AIMS[aim] + ' first here.', 'What decides it: ' + deciding.map(quote).join(' and ') + '.', "This is ARCANOS's own judgement, not a statement of a source.",
+    [player ? 'You said “' + player + '”.' : '', aim === 'none' ? '' : 'ARCANOS puts ' + AIMS[aim] + ' first here.', "This is ARCANOS's own judgement, not a statement of a source.",
       contested ? 'Accepted passages disagree about a part of what it rests on.' : '', dated ? 'A part of what it rests on is old, and ARCANOS could not establish that it still applies.' : '',
-      rests.printed.length ? '' : 'It rests on the passages above.'].filter(Boolean).join(' '),
+      'What decides it:'].filter(Boolean).join(' ') + '\n' + deciding.map(quote).join('\n'),
     ...(weighed.length ? [['Consider this too:', ...weighed].join('\n')] : []),
-    ...(rests.printed.length ? ['The judgement rests on ' + (rests.repeated.length ? 'the passages above and on this:' : 'this:'), ...rests.printed] : [])];
+    ...rests.printed];
 }
 
 /** The server's sentence where it gives no recommendation. It never repeats what was proposed. */
