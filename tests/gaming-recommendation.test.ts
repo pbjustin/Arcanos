@@ -237,6 +237,22 @@ describe('a judgement that arrives', () => {
     expect([limits('none', 'guide'), limits('full', 'guide')]).toEqual([[true, false], [true, true]]);
   });
 
+  // Nothing is left of a passage whose other sentences a judgement has just quoted.
+  it('brings back no part of the story and no replaced amount behind a judgement', () => {
+    const [offer, reveal] = ['The Cinder Court sells you fire spells at half price.', 'The Cinder Court murders your sister in the last act.'];
+    const court = select('Should I join the Cinder Court or the Ash Court?', [`<h1>Courts</h1><h2>Cinder Court</h2><p>${offer} ${reveal}</p><h2>Ash Court</h2><p>The Ash Court sells nothing.</p>`], { mode: 'guide', spoilerMode: 'none' });
+    const joined = court.say({ part_1: { evidenceIds: [court.id(offer)], answered: 'fully' }, reveals: [{ evidenceId: court.id(offer), sentence: reveal }],
+      advice: [advise({ choice: 'Cinder Court', over: 'Ash Court', deciding: [court.quote(offer), court.quote('The Ash Court sells nothing.')] })] });
+    expect([given(joined), joined.split(offer).length, joined.includes('murders')]).toEqual([['recommends: Cinder Court over Ash Court'], 2, false]);
+
+    const [warm, dry, old] = ['The Reed Cloak keeps you warm.', 'The Bark Cloak keeps you dry.', 'The Reed Cloak reduces poison damage by 50%.'];
+    const cloaks = select('Should I wear the Reed Cloak or the Bark Cloak?', [`<h1>Reed Cloak</h1><p>${warm} ${old}</p>`, `<h1>Bark Cloak</h1><p>${dry}</p>`, '<h1>Patch notes</h1><p>In the July update the poison reduction of the Reed Cloak was lowered from 50% to 30%.</p>']);
+    const worn = cloaks.render([advise({ choice: 'Reed Cloak', over: 'Bark Cloak', deciding: [cloaks.quote(warm), cloaks.quote(dry)] })], [cloaks.id(warm), cloaks.id(dry)]);
+    expect(given(worn)).toEqual(['recommends: Reed Cloak over Bark Cloak']);
+    expect(worn.split(old)).toHaveLength(2);
+    expect(worn).toMatch(/still describes the earlier state: \(…\) The Reed Cloak reduces poison damage by 50%\. \[1\]/u);
+  });
+
   it('qualifies what accepted pages do not agree on, and what is old', () => {
     const pages = [2, 3].map(hits => `<h1>Tower Ward</h1><p>The Tower Ward blocks ${hits} hits.</p>`);
     const answer = (asked: ReturnType<typeof select>) => asked.render([advise({ deciding: [asked.quote('The Tower Ward blocks 2 hits.')] })]);

@@ -421,9 +421,9 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
     return { answers, earlier, pairs, cut, past, chosen: [...new Set(answers.flat())].filter(item => kept.has(item)) };
   };
 
-  /** Print chosen passages of one page in page order. What lies between two of them was not chosen, and leaves a mark. */
   /** Headings that the reply calls reveals. */
   let revealed: ReadonlySet<string> = new Set();
+  /** Print chosen passages of one page in page order. What lies between two of them was not chosen, and leaves a mark. */
   const print = (page: Page, chosen: readonly GamingReadingPassage[]) => {
     const section = (at: number) => page.blocks[at].path.map(([title]) => title).join('\n');
     const ranges: GamingReadingPassage[] = [];
@@ -432,15 +432,17 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       if (last && (start < last.end || start === last.end && section(start) === section(last.start))) last.end = Math.max(last.end, end);
       else ranges.push({ start, end });
     }
-    const shown = hideGamingSentences(page.blocks, [...hidden.filter(({ item }) => item.page === page).flatMap(({ places }) => places), ...shortened.filter(entry => entry.page === page).map(({ place }) => place)]);
+    const cut = shortened.filter(entry => entry.page === page).map(({ place }) => place);
+    const shown = hideGamingSentences(page.blocks, [...hidden.filter(({ item }) => item.page === page).flatMap(({ places }) => places), ...cut]);
     return ranges.map((range, index) => {
       const whole = printGamingPassage(page.blocks, range);
       const rest = printGamingPassage(shown, range).replace(/((?:- )?\(…\))(?:\s+(?:- )?\(…\))+/gu, '$1');
-      // A passage of which nothing would remain was chosen for what it tells.
-      const body = /[\p{L}\p{N}]/u.test(rest) ? rest : whole;
+      // A passage of which nothing would remain was chosen for what it tells, or it is told: a judgement has quoted it, or a later change has replaced it.
+      const isEmpty = !/[\p{L}\p{N}]/u.test(rest);
+      const body = isEmpty ? whole : rest;
       const continued = index > 0 && section(range.start) === section(ranges[index - 1].start);
       const label = continued ? undefined : gamingPassageLabel(revealed.size ? page.blocks.map((block, at) => at === range.start ? { ...block, path: block.path.filter(([title]) => !revealed.has(title)) } : block) : page.blocks, range);
-      return { ...range, text: (continued && !/^(?:- )?\(…\)/u.test(body) ? '(…) ' : '') + (label ? label + (label.endsWith('?') ? '' : ':') + (/\n|^- /u.test(body) ? '\n' : ' ') : '') + body + ' [' + page.source + ']' };
+      return { ...range, isTold: isEmpty && cut.some(({ block }) => block >= range.start && block < range.end), text: (continued && !/^(?:- )?\(…\)/u.test(body) ? '(…) ' : '') + (label ? label + (label.endsWith('?') ? '' : ':') + (/\n|^- /u.test(body) ? '\n' : ' ') : '') + body + ' [' + page.source + ']' };
     });
   };
 
@@ -742,7 +744,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       const show = (items: readonly Passage[]) => {
         const fresh = items.filter(item => !shown.has(item));
         fresh.forEach(item => shown.add(item));
-        return { printed: orderGamingSeries([...new Set(fresh.map(item => item.page))], pageTitle).flatMap(page => print(page, fresh.filter(item => item.page === page)).map(range => {
+        return { printed: orderGamingSeries([...new Set(fresh.map(item => item.page))], pageTitle).flatMap(page => print(page, fresh.filter(item => item.page === page)).filter(({ isTold }) => !isTold).map(range => {
           const old = [...outdated].find(at => at.page === page && at.index >= range.start && at.index < range.end);
           const date = old && standing.dated(old);
           return (date ? 'As of ' + date.day + ', the date of the quoted ' + (date.entry ? 'entry' : 'page') + ': ' : '') + range.text;
