@@ -683,16 +683,16 @@ A wrong correction does more harm than a missing one, so there is no verdict
   same words takes the other side;
 - where the page is old, unless a newer one says the same;
 - where the page asks the sentence, limits it in the next one, or sets it under a title, a
-  heading or a lead that can say when it holds, such as "Skills in PvP", "In the Arena",
-  "Rank 1" or "Removed effects";
+  heading or a lead that can say when it holds, such as "Skills in PvP", "Arena balance",
+  "Rank 1" or "Removed effects", or where the page limits its numbers: "The numbers below
+  hold without upgrades";
 - for a row of a table, because another field can name a level or a mode.
 
 The statement then stands beside the passage that the reply names, and beside the one that
 shares most words with it. So does an error in other words: "my way out of a stun" stands
 beside "does not break stuns", and the player sees both. A passage of more than four
-sentences is quoted only where it decides the statement or shares words with it. A title
-such as "Arena balance", or a remark at the top of a page such as "The numbers hold without
-upgrades", is not seen as a condition.
+sentences is quoted only where it decides the statement or shares words with it. A title or
+a remark that limits a page in other words is not seen as a condition.
 
 After the statements stand the passages that the plan leaves out, with the names that it
 lacks, and the recommendation for the plan. No passage is printed twice: "As quoted

@@ -21,6 +21,8 @@ export interface GamingPageText {
   above: readonly string[];
   /** The titles of its page, without the name of the game. */
   titles?: readonly string[];
+  /** Whether the page says that its numbers hold in one case. */
+  isLimited?: boolean;
 }
 
 // ---------------------------------------------------------------- names
@@ -157,8 +159,10 @@ const OPENS_CASE = new RegExp(`^(?:${WHERE})\\b`, 'iu');
 const SETTING = new RegExp(`\\d|\\b(?:${WHERE})\\b`, 'iu');
 /** What stands under "June 2026 update" holds since then. */
 const UPDATE = /\b(?:patch|update|hotfix)\b/iu;
-/** "Skills in PvP", "Before the update" and "Shields (beta)" as the title of a page. "Shields for beginners", "Guide 2" and "Beta Fish" name no case. */
-const TITLE_SETTING = /\b(?:in|at|on|without|under|during|before|after|against|versus|vs)\b|\((?:\p{L}+ )?(?:alpha|beta|demo)\)|\b(?:alpha|beta|demo) (?:version|build|test)\b/iu;
+/** "The numbers below hold without upgrades." and "All values on this page are for ranked matches." */
+export const gamingLimitsPage = (text: string): boolean => /\b(?:numbers|values|stats|figures|everything)\b.{0,30}\b(?:hold|apply|count|are (?:for|from|taken)|were (?:taken|tested)|assume)\b|\b(?:below|on this page|in this guide)\b.{0,40}\b(?:only|without|unless|assum\p{L}*)\b/iu.test(text);
+/** "Skills in PvP", "Arena balance", "Before the update" and "Shields (beta)" as the title of a page. "Shields for beginners", "Guide 2" and "Beta Fish" name no case. */
+const TITLE_SETTING = /\b(?:in|at|on|without|under|during|before|after|against|versus|vs|arena|ranked|hardcore|nightmare|raids?|dungeons?|tournaments?|multiplayer|co-?op|endgame)\b|\((?:\p{L}+ )?(?:alpha|beta|demo)\)|\b(?:alpha|beta|demo) (?:version|build|test)\b/iu;
 const isTitlePlain = (title: string) => !DOUBTED.test(title) && !TITLE_SETTING.test(title) && (UPDATE.test(title) || !gamingNamesCase(title));
 /** Whether a heading or a lead only names the things and a kind, such as "Tower Ward effects", or an update. Anything more can be a case or a doubt. */
 const isPlain = (text: string, things: readonly string[]) => !SETTING.test(UPDATE.test(text) ? text.replace(/\d/gu, '') : text) && !text.match(CASE) && !denials(text)
@@ -217,7 +221,7 @@ export function compareGamingStatement(plan: string, page: GamingPageText, at: n
   const next = page.sentences[at + 1];
   const lead = leadOf(page, at);
   // The values of a row can belong to a level or a mode that another field names.
-  if (/\?/u.test(statement + sentence) || isRow(sentence) || !(page.titles ?? []).every(isTitlePlain)
+  if (/\?/u.test(statement + sentence) || isRow(sentence) || page.isLimited || !(page.titles ?? []).every(isTitlePlain)
     || [...page.above, ...(lead === undefined ? [] : [page.sentences[lead]])].some(place => DOUBTED.test(place) || !isPlain(place, gamingNamesIn(statement)))) return;
   const isLimited = next !== undefined && gamingBlockDependsOn(sentence, next);
   // "It" can be another thing in the plan and on the page.

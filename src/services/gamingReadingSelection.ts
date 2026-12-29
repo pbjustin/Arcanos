@@ -13,6 +13,7 @@ import { isGamingSeries, orderGamingSeries } from '@shared/gaming/gamingPageSeri
 import { gamingPlayerStanding } from '@shared/gaming/gamingPlayerStatements.js';
 import { buildGamingRequestRequirements, gamingSourceTopicTerms, gamingTermCoverage, type GamingRetrievalPolicyInput } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { gamingWithoutConsequence } from '@shared/gaming/gamingStatedAmounts.js';
+import { gamingLimitsPage } from '@shared/gaming/gamingStatementSupport.js';
 import type { GamingStoredKnowledgeContext } from '@shared/gaming/gamingStoredEvidenceCore.js';
 import type { GamingCitationResolution, GamingClaimCounts, GamingClaimRejectionReason } from '@shared/gaming/liveValidationObservation.js';
 import { isGamingPassagePrintable, isGamingSourcePartiallyExtracted, withoutGamingSourceDates, type GamingEvidenceClaims } from './gamingAnswerIntegrity.js';
@@ -525,7 +526,8 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
   const setAside = (reply: Reply): ReadonlyMap<Sentence, Sentence> => reply.advice.length || draft.length ? replacedBy() : new Map();
   const withoutGame = (title: string) => input.game ? title.replace(new RegExp('(?:\\b(?:in|for|of|from) (?:the )?|[-–—|:(] *)?' + input.game.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&') + '\\)?', 'giu'), ' ').trim() : title;
   // A judgement cannot rest on a sentence that the answer hides, that a report of a change has replaced, or that only tells how it was.
-  const premise = (item: Passage): GamingPremise<Passage> => ({ passage: item, sentences: within(item).map(({ text }) => text), items: within(item).map(isListed), above: headings(item).reverse(),
+  const limited = new Set(sentences.filter(({ text }) => gamingLimitsPage(text)).map(({ page }) => page));
+  const premise = (item: Passage): GamingPremise<Passage> => ({ passage: item, isLimited: limited.has(item.page), sentences: within(item).map(({ text }) => text), items: within(item).map(isListed), above: headings(item).reverse(),
     titles: [pageTitle(item.page), ...item.page.blocks[item.start].path.filter(([, level]) => level === 1).map(([title]) => title)].map(withoutGame).filter(Boolean),
     lost: place => { const at = within(item)[place]; return replacedBy().has(at) || standing.past(at) ? 'superseded' : isHidden({ item, at }) ? 'hidden' : undefined; } });
   const statementsOf = ({ passage, from, to }: GamingGround<Passage>) => within(passage).slice(from, to + 1);
