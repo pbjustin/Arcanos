@@ -35,7 +35,12 @@ const HELD = /(?:(?<! (?:lost|sold|traded)) (?:my|our)| (?:with|us(?:e|ed|ing)|t
 /** "Where is the hook?" and "how do I get it?" ask for what the player does not have. "What does it do?" can come from somebody who has it. */
 const LACKS = / (?:where (?:is|are)|get|find|buy|need|sells?) (?:(?:the|an?) )?$/u;
 /** Tells of something that is over: "I took care of the warden", but not "I was killed by the warden" or "a way to beat the warden". */
-const REPORT = new RegExp(`\\btook\\b|(?<! to )\\b(?:${OVER}|after|did|dealt|fell|fallen|(?:got|was|were)(?! (?:to|at|(?:so )?close|beaten|\\S+ed)\\b)|(?<! (?:i|we) (?:\\S+ )?)died(?! to)|(?<! (?:am|is|are|so) )(?!(?:tried|died|failed|skipped)\\b)\\S+[^e]ed)\\b(?! (?:me|us|by)\\b)`, 'u');
+const REPORT = new RegExp(`\\btook\\b|\\bmanaged to (?!(?:get|reach|enter|start|unlock|find|dodge|survive)\\b)|(?<! to )\\b(?:${OVER}|after|did|dealt|fell|fallen|(?:got|was|were)(?! (?:to|at|(?:so )?close|beaten|\\S+ed)\\b)|(?<! (?:i|we) (?:\\S+ )?)died(?! to))\\b(?! (?:me|us|by)\\b)`, 'u');
+/** "I cheesed the warden": any other verb in the past reports it of the thing right after it, unless it only begins or tries something. */
+const FINISHED = /(?<! (?:am|is|are|so|to) )\b(?!(?:tried|attempted|failed|skipped|started|entered|reached|unlocked|dodged|noticed|watched|missed|wanted|needed)\b)\S+[^e]ed (?:(?:the|that|this|my|our) )?$/u;
+/** What stands after the thing: "the warden got destroyed" and "dropped a key" report its end, "kicked my ass" does not. */
+const ENDED = /^ (?:got (?:\S+ )?\S+ed|(?:\S+ )?dropped) /u;
+const ACTS = /^ (?:\S+ )?\S+ed (?:me|us|my|our|the|every\S+) /u;
 const ASKS = begins(`how|what|where|why|which|who|whose|(?:is|are|does|can|could|should|would|will)(?! not)|(?:am|do|did|was|were|must|may|might) (?:${PRONOUN})`);
 const SENTENCE = /(?<=[.!?…]["')\]]*)\s+|\s*\n\s*/u;
 /** A clause begins after a stop, at a word that subordinates it, and where a comma or "and" is followed by a subject. A list stays whole. */
@@ -100,13 +105,14 @@ function standingOf(clauses: readonly Clause[], thing: string, over: boolean): G
     if (before === undefined) {
       // "The warden was hard. I beat him." And "I looked for the key. I found it."
       const again = new RegExp(`^(.*? )(?:it|them${over ? '|he|him|she|her' : ''}) `, 'u').exec(clause.words)?.[1];
-      return named && again && holds(over ? OVER : 'have|' + GAINED).test(clause.words) && standingAfter(again, clause) === 'affirmed' ? ['affirmed'] : [];
+      return named && again && (over ? REPORT : holds('have|' + GAINED)).test(clause.words) && standingAfter(again, clause) === 'affirmed' ? ['affirmed'] : [];
     }
     named = true;
     const standing = standingAfter(before, clause);
     if (!over) return [HELD.test(before) ? 'affirmed' : standing === 'asked' && LACKS.test(before) ? 'planned' : standing];
-    if (isNamed(thing) && !REPORT.test(clause.words)) return [];
-    return [DENIED_AFTER.test(clause.words.slice(before.length + spaced(thing).length - 2)) ? 'denied' : standing];
+    const after = clause.words.slice(before.length + spaced(thing).length - 2);
+    if (isNamed(thing) && !ENDED.test(after) && (ACTS.test(after) || !REPORT.test(clause.words) && !FINISHED.test(before))) return [];
+    return [DENIED_AFTER.test(after) ? 'denied' : standing];
   }));
 }
 
