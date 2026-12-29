@@ -13,7 +13,7 @@ import { GAMING_HYBRID_CONTRACT_VERSION, GAMING_HYBRID_V2_CONTRACT_VERSION, GAMI
   type GamingHybridQuery, type GamingHybridResponse, type GamingSemanticAssistance } from '@shared/gaming/gamingHybridContract.js';
 import { GAMING_CONTEXT_MAX_CHARACTERS, GAMING_CONTEXT_MAX_CONSTRAINTS, GAMING_CONTEXT_MAX_CONSTRAINT_CHARACTERS,
   GAMING_CONTEXT_PUBLIC_FIELDS, normalizeGamingVersionContext,
-  resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput, pickGamingPlayerContext } from '@shared/gaming/gamingPlayerContext.js';
+  resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingApplicabilityScopeRequired } from '@shared/gaming/gamingGuideApplicability.js';
 import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingLexicalTokens, gamingRequestFraming, gamingSemanticTerms, gamingSelectedPreference, gamingReadingIntent, isGamingReadingRequest, resolveGamingCoverageIntent, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { allowsGamingSourceScopedDelivery, GAMING_HISTORICAL_SCOPE, isGamingPatchChangeQuestion, requiresGamingLiveCurrentness } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
@@ -1287,9 +1287,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     if (decision) return clarification(workflow, body, decision);
     const generated = await deps.generate(workflow.pipeline);
     const { response, sources, fallbackReason } = generated.data;
-    // Everything the request states about the player. The answer cannot add to it.
-    const said = JSON.stringify([workflow.input, workflow.pipeline.prompt, pickGamingPlayerContext(workflow.pipeline), workflow.pipeline.conversation]);
-    if (fallbackReason || sources.length || checkGamingConversationalAnswerIntegrity(response, said)) {
+    // The player's words and context fields say what the player has done. The reading of the frontend does not.
+    if (fallbackReason || sources.length || checkGamingConversationalAnswerIntegrity(response, workflow.pipeline)) {
       const reason = fallbackReason && fallbackReason !== 'GAMING_ANSWER_REJECTED'
         ? resolveGamingGenerationFailureReason({ fallbackReason, evidenceSelected: false }) : 'INVALID_GENERATED_ANSWER';
       return { status: 503, body: { ...body, reason, nextAction: 'stop' } };

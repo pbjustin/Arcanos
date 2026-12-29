@@ -17,14 +17,14 @@ describe('general game knowledge in a conversation', () => {
     expect(markGamingModelKnowledge('Try something new for an evening.')).toBe('Try something new for an evening.');
   });
 
-  const said = 'I play a Samurai in Elden Ring at level 40 and I am at the Church of Elleh. What should I do next?';
+  const player = { prompt: 'I play a Samurai in Elden Ring at level 40 and I am at the Church of Elleh. What should I do next?' };
   it.each([
     ['a victory', 'You already beat Margit, so head into the castle.'],
     ['property', 'Since you own Breezehome and 5000 gold, buy the alchemy lab.'],
     ['a statement', 'You said you are a sorcerer, so keep raising Intelligence.'],
     ['another level', 'Because you are level 80, go to the capital.']
   ])('cannot invent %s of the player', (_name, answer) => {
-    expect(checkGamingConversationalAnswerIntegrity(answer, said)).toBe('PLAYER_STATE_NOT_STATED');
+    expect(checkGamingConversationalAnswerIntegrity(answer, player)).toBe('PLAYER_STATE_NOT_STATED');
   });
 
   it.each([
@@ -33,7 +33,7 @@ describe('general game knowledge in a conversation', () => {
     ['its own step', 'Take the Crank from the desk. Now that you have the Crank, lower the water.'],
     ['nothing in particular', 'You already have what you need for this.']
   ])('can refer to %s', (_name, answer) => {
-    expect(checkGamingConversationalAnswerIntegrity(answer, said)).toBeUndefined();
+    expect(checkGamingConversationalAnswerIntegrity(answer, player)).toBeUndefined();
   });
 });
 

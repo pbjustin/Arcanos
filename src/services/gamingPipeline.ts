@@ -1581,7 +1581,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
     const integrity = { prompt: resolvedParams.prompt, knowledge: clearKnowledge, advisory: allowAdvisoryFreshness,
       leadingQualifications: answerQualifications, requireCitation: alreadyBound || semanticReview,
       sourceScopedNotice: allowSourceScopedDelivery ? scopedNotice : undefined };
-    let integrityFailure = conversation ? checkGamingConversationalAnswerIntegrity(trinityResult.result)
+    let integrityFailure = conversation ? checkGamingConversationalAnswerIntegrity(trinityResult.result, resolvedParams)
       : checkGamingAnswerIntegrity({ answer: trinityResult.result, ...integrity, observeCitationResolution });
     if (scopedNotice && !allowSourceScopedDelivery && gamingAnswerClaimsVerifiedCurrentness(trinityResult.result)) {
       integrityFailure = 'UNSUPPORTED_CURRENTNESS_CLAIM';
