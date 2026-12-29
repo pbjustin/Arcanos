@@ -58,7 +58,15 @@ describe('an answer that corrects what the player said about the game', () => {
     ['When I reach level 20 I get the second ring slot. What should I put in?', 'The second ring slot comes at level 30. Until then the Ember Ring is a safe choice.'],
     ['The Amber Lamp burns forever, so I do not take oil with me.', 'The Amber Lamp does not burn forever. Take at least one flask of oil.'],
     ['The merchant buys fish for 2 pearls each. I sell him 50.', 'He pays 1 pearl for each fish, so you get 50 pearls.'],
-    ['Since my armor blocks all poison, I ignore the swamp.', 'Your armor does not block all poison. Take antidotes with you.']
+    ['Since my armor blocks all poison, I ignore the swamp.', 'Your armor does not block all poison. Take antidotes with you.'],
+    ['The boss does not drop the key, right?', 'The boss drops the key every time.'],
+    ['The Marsh King is weak to fire, so I bring the Ember Bow.', 'That is wrong. He resists it.'],
+    ['The Marsh King is weak to fire, so I bring the Ember Bow.', 'The Marsh King is immune to fire.'],
+    ['I think the cooldown of the ring is 20 seconds.', 'The cooldown is 30 seconds.'],
+    ['I pay 9 pearls for the Tide Flask.', 'The Tide Flask costs 14 pearls.'],
+    ['The Tide Flask restores 40 health.', 'No, that was changed long ago.'],
+    ['I wear the Ember Ring because it breaks stuns.', 'The Ember Ring does not break stuns.'],
+    ['The Tide Flask costs 9 pearls.', 'Nice plan. It costs 14 pearls, though.']
   ])('is recognised: %s | %s', (question, answer) => {
     expect(gamingCorrectsPlayer(question, answer)).toBe(true);
   });
@@ -135,7 +143,35 @@ describe('an answer that confirms, advises, judges or adds something', () => {
     ['The Marsh King always starts with the jump, so I roll left.', 'Rolling left is fine. After the jump he needs a moment to turn, and that is your chance for two hits.'],
     ['Which is better for a tank, the Amber Lamp or the Brass Shield? The lamp burns enemies for 10 damage.', 'For a tank the Brass Shield. It keeps you standing, and the lamp only adds a little damage over time.'],
     ['I collected 12 shards. The cork needs 3 shards.', 'Then you can craft four corks. Keep a few shards for the lantern upgrade later.'],
-    ['I never found the third lever in the Brine Vault. There are three, right?', 'Yes, three. The last one hides behind the shelf with the red jars. You do not need a key for that room.']
+    ['I never found the third lever in the Brine Vault. There are three, right?', 'Yes, three. The last one hides behind the shelf with the red jars. You do not need a key for that room.'],
+    ['The Ember Ring costs 40 pearls. Is it worth it?', 'The Frost Ring costs 30 pearls.'],
+    ['The Ember Ring costs 40 pearls. Is it worth it?', 'There a Frost Ring costs 30 pearls.'],
+    ['The Tide Flask restores 40 health. What else can I eat?', 'Fish stew is filling. It restores 60 health.'],
+    ['The Tide Flask costs 9 pearls at the harbor.', 'It costs 14 pearls at the mill.'],
+    ['The vault needs 3 keys.', 'Take the 2 keys from the cellar first.'],
+    ['The vault needs 3 keys and I have 1.', 'Then you need 2 more keys.'],
+    ['The Ember Ring has a cooldown of 20 seconds.', 'It burns for 5 seconds.'],
+    ['Is it true that the smith sells the Storm Bow?', 'The smith does not sell the Storm Bow.'],
+    ['The Tide Flask restores 40 health.', 'With the Coral Cork it restores 60 health.'],
+    ['I use the grapnel to skip the fight.', 'Do not skip the fight, it gives a lot of pearls.'],
+    ['The vault needs 3 keys.', 'You should carry 5 keys, because some of them break.'],
+    ['What tuning do you suggest? Not overdrive, just dew-looping.', 'Use dew-looping and skip overdrive.'],
+    ['No shields for me. What else can I carry?', 'Shields are strong against him, but a second blade works too.'],
+    ['The Tide Flask restores 40 health.', 'No problem, that is plenty for the first boss.'],
+    ['I use the Tide Flask at 50 health.', 'Many players drink it at 80 health.'],
+    ['My plan is to use the Tide Flask at 50 health.', 'Many players drink it at 80 health.'],
+    ['The Storm Bow costs 75 pearls, but does the smith sell it?', 'The smith does not sell it.'],
+    ['Should I buy the lantern for the cave?', 'You do not need the lantern for the cave.'],
+    ['The Tide Flask restores 40 health.', 'At night the Tide Flask restores 60 health.'],
+    ['The Tide Flask restores 40 health.', 'When you drink it at night, it restores 60 health.'],
+    ['The grapnel skips most fights.', 'Do not skip the fights, they give pearls.'],
+    ['The Tide Flask restores 40 health.', 'The Tide Flask restores 40 or 60 health.'],
+    ['The tower opens at level 10.', 'The tower boss is level 14.'],
+    ['The Ember Ring breaks stuns. Should I also buy the Frost Ring?', 'No, the Ember Ring is plenty.'],
+    ['Is the Ember Ring any good?', 'It was nerfed in the last patch.'],
+    ['The Ember Ring costs 40 pearls. What else is there?', 'A good ring for beginners is the Frost Ring. It costs 30 pearls.'],
+    ['How much is 3 times 40 pearls?', 'Three times 40 pearls is 120 pearls.'],
+    ['When I reach level 20, I go to the tower.', 'The second ring slot comes at level 30.']
   ])('corrects nothing: %s | %s', (question, answer) => {
     expect(gamingCorrectsPlayer(question, answer)).toBe(false);
   });
