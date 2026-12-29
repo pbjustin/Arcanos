@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-29T07:37:43.078Z",
+  "generatedAt": "2026-12-29T22:53:50.644Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -2063,7 +2063,13 @@
           "relativePath": "src/services/gamingPublicDispatcher.ts"
         },
         {
+          "relativePath": "src/services/gamingPublicQuery.ts"
+        },
+        {
           "relativePath": "src/services/gamingReadingSelection.ts"
+        },
+        {
+          "relativePath": "src/services/gamingRecommendation.ts"
         },
         {
           "relativePath": "src/services/gamingSourceAccessAuth.ts"
@@ -2876,6 +2882,9 @@
           "relativePath": "src/shared/gaming/gamingAcquiredIdentity.ts"
         },
         {
+          "relativePath": "src/shared/gaming/gamingAnswerFit.ts"
+        },
+        {
           "relativePath": "src/shared/gaming/gamingAnswerPolicy.ts"
         },
         {
@@ -2931,6 +2940,9 @@
         },
         {
           "relativePath": "src/shared/gaming/gamingDurableRagPreviewFixture.ts"
+        },
+        {
+          "relativePath": "src/shared/gaming/gamingEvidenceStanding.ts"
         },
         {
           "relativePath": "src/shared/gaming/gamingEvidenceUnits.ts"
@@ -3002,10 +3014,19 @@
           "relativePath": "src/shared/gaming/gamingMaterialClaims.ts"
         },
         {
+          "relativePath": "src/shared/gaming/gamingPageSeries.ts"
+        },
+        {
           "relativePath": "src/shared/gaming/gamingPlatformIdentity.ts"
         },
         {
           "relativePath": "src/shared/gaming/gamingPlayerContext.ts"
+        },
+        {
+          "relativePath": "src/shared/gaming/gamingPlayerCorrection.ts"
+        },
+        {
+          "relativePath": "src/shared/gaming/gamingPlayerStatements.ts"
         },
         {
           "relativePath": "src/shared/gaming/gamingPreferenceData.ts"
@@ -3038,6 +3059,9 @@
           "relativePath": "src/shared/gaming/gamingRecoveryResponse.ts"
         },
         {
+          "relativePath": "src/shared/gaming/gamingRequestSentences.ts"
+        },
+        {
           "relativePath": "src/shared/gaming/gamingRetrievalPolicy.ts"
         },
         {
@@ -3060,6 +3084,12 @@
         },
         {
           "relativePath": "src/shared/gaming/gamingSourceTransportData.ts"
+        },
+        {
+          "relativePath": "src/shared/gaming/gamingStatedAmounts.ts"
+        },
+        {
+          "relativePath": "src/shared/gaming/gamingStatementSupport.ts"
         },
         {
           "relativePath": "src/shared/gaming/gamingStoredEvidenceCore.ts"
@@ -4606,6 +4636,9 @@
           "relativePath": "tests/gaming-agents.routing.test.ts"
         },
         {
+          "relativePath": "tests/gaming-answer-fit.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-answer-policy.test.ts"
         },
         {
@@ -4805,6 +4838,9 @@
         },
         {
           "relativePath": "tests/gaming-evidence-remediation-safeguards.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-evidence-standing.test.ts"
         },
         {
           "relativePath": "tests/gaming-execution-budget.test.ts"
@@ -5110,6 +5146,9 @@
           "relativePath": "tests/gaming-overview-separator-performance.test.ts"
         },
         {
+          "relativePath": "tests/gaming-page-work.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-partial-guide-admission.test.ts"
         },
         {
@@ -5119,6 +5158,9 @@
           "relativePath": "tests/gaming-plaintext-inspection.test.ts"
         },
         {
+          "relativePath": "tests/gaming-plan-review.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-platform-aliases.test.ts"
         },
         {
@@ -5126,6 +5168,15 @@
         },
         {
           "relativePath": "tests/gaming-player-context.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-player-correction.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-player-request-workflow.integration.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-player-statements.test.ts"
         },
         {
           "relativePath": "tests/gaming-post-generation-coverage.test.ts"
@@ -5182,6 +5233,9 @@
           "relativePath": "tests/gaming-punctuated-scope.test.ts"
         },
         {
+          "relativePath": "tests/gaming-question-parts.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-rag-local-fetch.integration.test.ts"
         },
         {
@@ -5192,6 +5246,12 @@
         },
         {
           "relativePath": "tests/gaming-reading-workflow.integration.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-recommendation-workflow.integration.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-recommendation.test.ts"
         },
         {
           "relativePath": "tests/gaming-request-factual-clauses.test.ts"
@@ -5225,6 +5285,9 @@
         },
         {
           "relativePath": "tests/gaming-search-discovery.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-search-privacy.test.ts"
         },
         {
           "relativePath": "tests/gaming-semantic-held-out.test.ts"
@@ -5291,6 +5354,12 @@
         },
         {
           "relativePath": "tests/gaming-source-use-parser-reuse.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-stated-amounts.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-statement-support.test.ts"
         },
         {
           "relativePath": "tests/gaming-stored-authority-refill.test.ts"
@@ -6625,6 +6694,9 @@
           "relativePath": "tests/testUtils/gamingLifecycleDrain.ts"
         },
         {
+          "relativePath": "tests/testUtils/gamingNamePage.ts"
+        },
+        {
           "relativePath": "tests/testUtils/gamingPresentationFixtures.ts"
         },
         {
@@ -6632,6 +6704,9 @@
         },
         {
           "relativePath": "tests/testUtils/gamingResolvedSourceHarness.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/gamingServedPreviewFixtures.ts"
         },
         {
           "relativePath": "tests/testUtils/gamingStatementAcceptance.ts"
