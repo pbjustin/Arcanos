@@ -225,7 +225,7 @@ export function simulateModelReply(row: StatementCase, pages: readonly CasePage[
 const asks = (question: string, words: readonly string[]) => words.some(word => comparable(question).includes(comparable(word)));
 const long = (value: string) => new Set(comparable(value).match(/[\p{L}\p{N}]{4,}/gu) ?? []);
 /** The part of the question that a statement answers: the one with its words from the question, else the one that shares most with it. */
-function partOf(statement: Statement, questions: readonly string[]): string | undefined {
+export function partOf(statement: Statement, questions: readonly string[]): string | undefined {
   const named = questions.find(question => asks(question, statement.part ?? []));
   if (named) return named;
   const own = long([statement.text, ...(statement.basis ?? []).flatMap(({ words }) => words)].join(' '));
