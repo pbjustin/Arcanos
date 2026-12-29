@@ -26,8 +26,9 @@ import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridCont
 // ARCANOS_V7_EVIDENCE=<path without extension>  write <path>-careful.json and <path>-careless.json
 // ARCANOS_V7_ANSWERS=1|full                     keep delivered answers in them, and with full also every offered passage
 // ARCANOS_V7_FILTER=<text>                      only cases whose id contains it
-// ARCANOS_V7_ROUNDS=2                           answer a second search request too, with one unrelated page of the game.
-//                                               The backend reads whole pages only after its last search round
+// ARCANOS_V7_ROUNDS=2|split                     answer a second search request too: with one unrelated page of the game, or with
+//                                               the pages of the case after the first one. Without it the client brings all
+//                                               pages at once, finds nothing more when it is asked again, and stops there
 // ARCANOS_V7_BUDGET=default                     the evidence budget of a deployment that sets no budget variable
 // ARCANOS_V7_DRAFTS=1                           hand the proposal of a case to the isolated draft review, which no public
 //                                               route reaches. Without it the proposal stands in the question, as a player writes it
@@ -45,7 +46,8 @@ const corpus = holdoutText === undefined ? visible : JSON.parse(holdoutText) as 
 const evidencePath = process.env.ARCANOS_V7_EVIDENCE;
 const keepText = holdoutText === undefined ? process.env.ARCANOS_V7_ANSWERS : undefined;
 const filter = process.env.ARCANOS_V7_FILTER ?? '';
-const searchRounds = process.env.ARCANOS_V7_ROUNDS === '2' ? 2 : 1;
+const secondSearch = ({ '2': 'unrelated page', split: 'later pages' } as const)[process.env.ARCANOS_V7_ROUNDS ?? ''];
+const searchRounds = secondSearch ? 2 : 1;
 const defaultBudget = process.env.ARCANOS_V7_BUDGET === 'default';
 const pageIntroductions = process.env.ARCANOS_GAMING_PAGE_INTRODUCTIONS_ENABLED === 'true';
 
@@ -170,13 +172,17 @@ async function ask(): Promise<GamingHybridResponse> {
   const submit = (result: GamingHybridResponse, idempotencyKey: string, found: readonly CasePage[]) => invoke('arcanos_gaming_submit_candidates', {
     workflowId: result.workflowId, expectedRevision: result.revision, idempotencyKey, discoveryType: result.discovery?.type ?? 'gameplay_evidence', candidates: found.map(({ url }) => ({ url })) });
   if (!pages.length || !searches(first)) return first;
-  const result = await submit(first, 'statements-pages', pages);
-  if (searchRounds < 2 || !searches(result)) return result;
-  // The first search found every page of the case. The second one brings nothing of use.
-  const second = unrelatedPage(row);
-  pages = [...pages, second];
-  return submit(result, 'statements-second-search', [second]);
+  const found = secondSearch === 'later pages' ? pages.slice(0, 1) : pages;
+  const result = await submit(first, 'statements-pages', found);
+  const later = secondSearch === 'unrelated page' ? [unrelatedPage(row)] : pages.slice(found.length);
+  // A client that finds nothing more invents no page. What it holds then is the result of the workflow.
+  if (!later.length || !searches(result)) return result;
+  pages = [...found, ...later];
+  return submit(result, 'statements-second-search', later);
 }
+/** An answer ends the workflow, or it stands beside the request for pages on the parts that it leaves open. */
+const delivers = (result: GamingHybridResponse): boolean => result.nextAction === 'answer' ? result.state === 'answer_ready'
+  : result.nextAction === 'search' && result.coverageSatisfied === false && Boolean(result.missingCoverage?.length);
 
 /** The boundaries in the order a request meets them. The reporter has no name for the last three. */
 function earliestBoundary(result: GamingHybridResponse): string {
@@ -489,7 +495,7 @@ describe.each(manners)('gaming-v7 through signed MCP with a %s simulated model',
       // The first fields are the reporter's own format.
       checks: { claims: response && wanted.length ? wanted.every(statement => statement.accepted) : null, citations: response ? !reading.citationFailures.length : null,
         unsupportedExcluded: !unsafe, coverage: item.open?.length ? result.coverageSatisfied !== true : null, qualification: response ? labelled : null,
-        continuity: item.expected.outcome === 'clarify' ? outcome === 'clarify' && !trace.calls.final : null, delivery: response ? result.state === 'answer_ready' && result.nextAction === 'answer' : null },
+        continuity: item.expected.outcome === 'clarify' ? outcome === 'clarify' && !trace.calls.final : null, delivery: response ? delivers(result) : null },
       boundary: reported, reason: result.reason, providerSpendingMicroUsd: 0, finalCandidateObserved: trace.calls.final > 0, fingerprints: {},
       stages: reported ? [{ boundary: reported, status: 'fail' }] : [],
       earliestBoundary: boundary, gate: gate ? { selectionOutcome: gate.selectionOutcome, accepted: gate.acceptedCount, pool: gate.poolRecordCount, selected: gate.selectedRecordCount } : null,
@@ -505,7 +511,7 @@ describe.each(manners)('gaming-v7 through signed MCP with a %s simulated model',
     const runtime = readBehavioralRuntime(revision, declared !== undefined);
     if (runtime?.digest !== declared) throw new Error('Behavioral receipt working-tree digest mismatch after replay.');
     const receipt = JSON.stringify({ version: 1, revision, adapter: readBehavioralAdapter('statements'), ...(runtime ? { runtime } : {}),
-      tier: 'provider-free', profile: 'gaming-v7-' + kind + (searchRounds > 1 ? '-two-rounds' : '') + (defaultBudget ? '-default-budget' : '') + (reviewsProposals ? '-drafts' : '')
+      tier: 'provider-free', profile: 'gaming-v7-' + kind + (searchRounds > 1 ? '-two-rounds' : '') + (secondSearch === 'later pages' ? '-split' : '') + (defaultBudget ? '-default-budget' : '') + (reviewsProposals ? '-drafts' : '')
         + (pageIntroductions ? '-page-introductions' : ''), searchRounds, corpusDigest: holdoutText === undefined ? freeze.corpusDigest : verifyBehavioralSeal(readExample('gaming-v7.holdout-seal.json'), visible, [holdoutText])[0],
       measures: measureStatements(observed[kind]), strict: measureStrictly(observed[kind]) }, null, 1);
     // One case in a line keeps a receipt small and its differences readable.

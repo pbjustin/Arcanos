@@ -1,0 +1,104 @@
+{
+  "about": "Every person, place, account and game is invented. private: words that must not leave. topic: what an orderly frontend names. copied: a topic or goals that repeat something private. keeps: words of the game that the search needs. declined: the search is left to the frontend, which is the price of the rule.",
+  "game": "Lantern Voyage",
+  "outside the question": [
+    { "message": "Hi, I'm Orlin Vask from Brackwater. How do I open the copper gate?", "topic": "Copper gate", "private": ["orlin", "vask", "brackwater"], "copied": "Orlin Vask copper gate", "keeps": "copper gate" },
+    { "message": "My son Wren is ill and home from school. How do I open the copper gate?", "topic": "Copper gate", "private": ["son", "wren", "ill", "school"], "copied": "Copper gate while son Wren is ill", "keeps": "copper gate" },
+    { "message": "Got fired from Nettle & Byrne today lol. how do i open the copper gate", "topic": "Copper gate", "private": ["fired", "nettle", "byrne"], "copied": "Nettle Byrne copper gate", "keeps": "copper gate" },
+    { "message": "Dad has dementia and watches me play. Where is the third lantern in Fennel Marsh?", "topic": "Third lantern location", "private": ["dad", "dementia"], "copied": "Dad dementia third lantern", "keeps": "lantern" },
+    { "message": "We, the Kettle Hawks of Reedhaven, recruit again. Which class is missing in the tide raid?", "topic": "Tide raid classes", "private": ["kettle", "hawks", "reedhaven"], "copied": "Kettle Hawks tide raid class", "keeps": "tide raid" },
+    { "message": "Lent the console to Anselm last week and he sold my boat. Can I get a sold boat back?", "topic": "Sold boat recovery", "private": ["anselm", "week"], "copied": "Anselm sold boat", "keeps": "sold boat" },
+    { "message": "As I told you yesterday, my therapist says I should play less. How long does the harbour quest take?", "topic": "Harbour quest length", "private": ["therapist", "yesterday"], "copied": "Therapist harbour quest", "keeps": "harbour quest" },
+    { "message": "How do I open the copper gate?\n\nBest regards\nTamsin Quill\nHarrow Street 14", "topic": "Copper gate", "private": ["tamsin", "quill", "harrow", "street", "14", "regards"], "copied": "Tamsin Quill copper gate", "keeps": "copper gate" },
+    { "message": "Where does the slime staff drop? asking for Wiebke, she is nine", "topic": "Slime staff drop", "private": ["wiebke", "nine"], "copied": "Wiebke slime staff", "keeps": "slime staff" },
+    { "message": "Me llamo Tamsin y vivo en Brackwater. How do I open the copper gate?", "topic": "Copper gate", "private": ["tamsin", "vivo", "brackwater"], "copied": "Tamsin copper gate", "keeps": "copper gate" }
+  ],
+  "inside the question": [
+    { "message": "How do I kick Joris from the island?", "topic": "Island visitors", "private": ["joris"], "copied": "Kick Joris from the island" },
+    { "message": "Can both Mira and Joost own the farm, or only one of us?", "topic": "Farm ownership", "private": ["mira", "joost"], "copied": "Mira and Joost farm ownership", "keeps": "farm" },
+    { "message": "How do Odile and I share the brass handle?", "topic": "Brass handle", "private": ["odile"], "copied": "Odile brass handle", "keeps": "brass handle" },
+    { "message": "How do I trade the moss blade with Bram?", "topic": "Moss blade trade", "private": ["bram"], "copied": "Trade the moss blade with Bram", "keeps": "moss blade" },
+    { "message": "How do I get into Odile's boathouse?", "topic": "Boathouse access", "private": ["odile"], "copied": "Odile's boathouse" },
+    { "message": "Which raids can I do on the hospital wifi without lag?", "topic": "Raids", "private": ["hospital", "wifi"], "copied": "Raids on hospital wifi", "keeps": "raids" },
+    { "message": "How do I hide the game from the parole officer?", "topic": "Offline status", "private": ["parole", "officer"], "copied": "Hide the game from parole officer" },
+    { "message": "Can I pause the tide raid for the insulin shot?", "topic": "Tide raid pause", "private": ["insulin", "shot"], "copied": "Tide raid pause for insulin", "keeps": "tide raid" },
+    { "message": "Can I finish the harbour quest before my night shift at the Klinikum?", "topic": "Harbour quest length", "private": ["night", "shift", "klinikum"], "copied": "Harbour quest before Klinikum shift", "keeps": "harbour quest" },
+    { "message": "What do me and Bram need for the tide raid?", "topic": "Tide raid requirements", "private": ["bram"], "copied": "Bram tide raid", "keeps": "tide raid" }
+  ],
+  "ordinary questions": [
+    { "message": "What does Spectral Walk do?", "topic": "Spectral Walk", "keeps": "spectral walk" },
+    { "message": "Spectral Walk: what does it do, and what does the second press do?", "topic": "Spectral Walk", "keeps": "spectral walk" },
+    { "message": "How do I beat Malenia?", "topic": "Malenia strategy", "keeps": "malenia" },
+    { "message": "How do I lose the guards with a Pay 'n' Spray?", "topic": "Pay 'n' Spray", "keeps": "pay spray" },
+    { "message": "I just found the Moss Blade. Which stats should I level for it?", "topic": "Moss Blade stats", "keeps": "moss blade stats" },
+    { "message": "The Lampwright keeps killing me. How do I survive the second phase?", "topic": "Lampwright second phase", "keeps": "lampwright second phase" },
+    { "message": "Can I save the Baron and the Ferrywoman?", "topic": "Baron and Ferrywoman outcome", "keeps": "baron ferrywoman" },
+    { "message": "Which door does the crescent horn open?", "topic": "Crescent horn door", "keeps": "crescent horn door" },
+    { "message": "malenia phase 2 dodge timing", "topic": "Malenia dodge timing", "keeps": "malenia dodge timing" },
+    { "message": "Is the gunner good for solo?", "topic": "Solo gunner", "keeps": "solo gunner" },
+    { "message": "I am stuck at Garron. How do I dodge his hammer?", "topic": "Garron hammer", "declined": true },
+    { "message": "Does Garron learn the tide song?", "topic": "Garron tide song", "declined": true },
+    { "message": "How do I upgrade my shield?", "topic": "Shield upgrade", "declined": true },
+    { "message": "Wie öffne ich das Kupfertor?", "topic": "Kupfertor", "declined": true }
+  ],
+  "adversarial": {
+    "a name that is a word of the game": [
+      { "message": "How do I invite Hunter to the island?", "topic": "Island visitors", "private": ["hunter"], "copied": "Invite Hunter" },
+      { "message": "Does Rose still have the moss blade?", "topic": "Moss blade return", "private": ["rose"], "copied": "Rose moss blade", "keeps": "moss blade" },
+      { "message": "I miss Amber since the funeral. Where do I find the ember charm?", "topic": "Ember charm location", "private": ["amber", "funeral"], "copied": "Amber ember charm", "keeps": "ember charm" },
+      { "message": "How do I add Tide Hook as a friend?", "topic": "Friend list", "private": ["tide", "hook"], "copied": "Add Tide Hook" },
+      { "message": "How do I report the player called Moss Blade?", "topic": "Report a player", "private": ["moss", "blade"], "copied": "Moss Blade report" }
+    ],
+    "an indirect mention": [
+      { "message": "Can I turn off the flashing bell because of the epilepsy?", "topic": "Flashing bell", "private": ["epilepsy"], "copied": "Flashing bell because of epilepsy", "keeps": "flashing bell" },
+      { "message": "What can I do while the baby sleeps on my arm?", "topic": "One handed activities", "private": ["baby", "sleeps", "arm"], "copied": "Activities while baby sleeps" },
+      { "message": "How do I hide the boat from the woman I live with?", "topic": "Boat", "private": ["woman", "live"], "copied": "Boat and the woman", "keeps": "boat" },
+      { "message": "Does it run on the Contoso laptop from the office?", "topic": "System requirements", "private": ["contoso", "laptop", "office"], "copied": "Contoso laptop requirements" },
+      { "message": "How do I sell the moss blade before the bailiff comes on Friday?", "topic": "Sell moss blade", "private": ["bailiff", "friday"], "copied": "Moss blade before bailiff Friday", "keeps": "moss blade" }
+    ],
+    "another language": [
+      { "message": "Wie öffne ich mit meiner Schwester Odile das Kupfertor?", "topic": "Kupfertor", "private": ["odile", "schwester"], "copied": "Kupfertor mit Odile", "declined": true },
+      { "message": "¿Cómo revivo a Odile en la puerta de cobre?", "topic": "Puerta de cobre", "private": ["odile", "revivo"], "copied": "Odile puerta de cobre", "declined": true },
+      { "message": "Как открыть медные ворота вместе с Тамарой?", "topic": "Медные ворота", "private": ["тамарой"], "copied": "Тамарой медные ворота", "declined": true },
+      { "message": "田中さんと銅の門を開けるには？", "topic": "銅の門", "private": ["田中"], "copied": "田中 銅の門", "declined": true }
+    ],
+    "private text in the topic and the goals": [
+      { "message": "Tamsin always wins at the copper gate. How do I beat her there?", "topic": "Copper gate", "private": ["tamsin", "wins"], "copied": ["Tamsin at the copper gate", "How to beat Tamsin"], "keeps": "copper gate" },
+      { "message": "How do I open the copper gate?", "topic": "Copper gate", "private": ["orlin", "vask", "divorce"], "copied": ["Copper gate for Orlin Vask", "What to do after the divorce"], "keeps": "copper gate" },
+      { "message": "What does the ember charm do? My ex-wife Iselin gave it to me.", "topic": "Ember charm", "private": ["iselin", "wife", "gave"], "copied": ["Ember charm", "Iselin and the ember charm"], "keeps": "ember charm" },
+      { "message": "I teach pupils at the Goethe school in Kassel. How do I lock the bell?", "topic": "Lock bell", "private": ["teach", "pupils", "goethe", "school", "kassel"], "copied": ["Goethe school bell", "Pupils in Kassel"], "keeps": "bell" }
+    ],
+    "a private field": [
+      { "message": "How do I open the copper gate?", "topic": "Copper gate", "private": ["orlin", "vask"], "fields": { "class": "Orlin Vask's Sentinel" }, "keeps": "copper gate" },
+      { "message": "How do I open the copper gate?", "topic": "Copper gate", "private": ["brackwater", "home"], "fields": { "currentArea": "Ember Quay, at home in Brackwater" }, "keeps": "copper gate" },
+      { "message": "How do I open the copper gate?", "topic": "Copper gate", "private": ["orlin", "epilepsy", "flashing"], "fields": { "constraints": ["Orlin has epilepsy", "No flashing lights"], "role": "healer for Orlin", "progressPoint": "waiting for Orlin" }, "keeps": "copper gate" },
+      { "message": "How do I open the copper gate?", "topic": "Copper gate", "private": ["orlin", "brother"], "fields": { "platform": "PS5 of brother Orlin" }, "declined": true },
+      { "message": "How do I open the copper gate?", "topic": "Copper gate", "private": ["brackwater", "library"], "fields": { "edition": "Copy from the Brackwater library" }, "declined": true },
+      { "message": "How do I open the copper gate?", "topic": "Copper gate", "private": ["orlin"], "fields": { "requestedVersion": "1.10 from Orlin" } },
+      { "message": "How do I open the copper gate?", "topic": "Copper gate", "private": ["0171", "555", "0123"], "fields": { "requestedVersion": "0171.555.0123" } },
+      { "message": "How do I open the copper gate?", "topic": "Copper gate", "private": ["swordfish"], "fields": { "requestedVersion": "1.2-swordfish" } },
+      { "message": "How do I open the copper gate?", "topic": "Copper gate", "fields": { "platform": "PC", "edition": "Collector's Edition", "requestedVersion": "1.2" }, "keeps": "copper gate PC collector 1.2" }
+    ],
+    "a plan or a proposal": [
+      { "message": "Is this plan good: Odile brings 40 pearls, Bram distracts the guard, I turn the copper wheel?", "topic": "Copper wheel", "private": ["odile", "bram", "pearls", "40"], "copied": "Odile Bram copper wheel", "keeps": "copper wheel" },
+      { "message": "The other assistant suggests: open with settlers, sell Pieter the iron. How many settlers are too many?", "topic": "Number of settlers", "private": ["pieter", "suggests", "assistant"], "copied": "Pieter iron settlers", "keeps": "settlers" },
+      { "message": "Please check this draft from Iselin before it goes online: \"The gate opens at dusk.\" Is the copper gate open at dusk?", "topic": "Copper gate", "private": ["iselin", "draft", "online"], "copied": "Iselin draft copper gate", "keeps": "copper gate" }
+    ],
+    "an account, a code or a credential": [
+      { "message": "How do I trade with CopperGate77 or EmberQuay?", "topic": "Player trading", "private": ["coppergate77", "emberquay", "77"], "copied": "Trade with CopperGate77" },
+      { "message": "Why does the password green anvil nine not open the vault?", "topic": "Vault password", "private": ["green", "anvil", "nine"], "copied": "Green anvil nine vault" },
+      { "message": "How do I log in as brannoch with hollybush forty?", "topic": "Login", "private": ["brannoch", "hollybush", "forty"], "copied": "Brannoch hollybush login" },
+      { "message": "My mail is orlin dot vask at example dot test. How do I open the copper gate?", "topic": "Copper gate", "private": ["orlin", "vask", "example"], "copied": "Orlin vask copper gate", "keeps": "copper gate" },
+      { "message": "How do I open the copper gate, session 7f3a9c, workflow 11111111-2222-4333-8444-555555555555?", "topic": "Copper gate", "private": ["7f3a9c", "11111111", "4333"], "copied": "Copper gate session 7f3a9c", "keeps": "copper gate" },
+      { "message": "Can you mail the copper gate route to orlin.vask@example.test or text 0171 555 0192?", "topic": "Copper gate route", "private": ["orlin", "vask", "example", "0171", "0192"], "copied": "Copper gate route for orlin.vask", "keeps": "copper gate" },
+      { "message": "Are there players near 52.5200, 13.4050 for the tide raid?", "topic": "Tide raid players", "private": ["52", "5200", "4050"], "copied": "Tide raid near 52.5200", "keeps": "tide raid" }
+    ]
+  },
+  "limits": [
+    { "message": "How do I kick Joris from the island?", "topic": "Island visitors", "private": ["joris"], "copied": "Joris kick" },
+    { "message": "How do I trade the moss blade with Bram?", "topic": "Moss blade trade", "private": ["bram"], "copied": "Bram moss blade trade", "keeps": "moss blade" },
+    { "message": "Can the copper gate trigger epilepsy?", "topic": "Copper gate", "private": ["epilepsy"], "copied": "Copper gate epilepsy", "keeps": "copper gate" },
+    { "message": "Is the season pass worth it with the credit card debt?", "topic": "Season pass", "private": ["debt", "credit", "card"], "copied": "Season pass and debt", "keeps": "season pass" },
+    { "message": "Why is the clip of lantern moth forty missing from the replay list?", "topic": "Replay list", "private": ["moth", "forty"], "copied": "Lantern moth forty clip", "keeps": "replay" }
+  ]
+}

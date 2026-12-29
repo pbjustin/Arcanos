@@ -97,10 +97,12 @@ type Workflow = {
   candidateSubmission?: CandidateSubmission;
   /** The final stage was asked in this round. */
   generated?: boolean;
-  /** Pages that the final stage has read without finding any part of the question. */
-  unanswered?: { pages: string; parts: string[] };
   /** A plan that is set beside the accepted passages. It is no part of the question. */
   proposal?: GamingProposal;
+  /** The pages that the final stage has read, and the parts of the question that they leave open. */
+  read?: { pages: string; parts: string[] };
+  /** An answer that leaves a part open. It stands until a later round brings one that leaves no more open. */
+  partial?: { body: GamingHybridResponse; knowledge?: GamingStoredKnowledgeContext; expiresAt?: number };
   candidateDecisions?: NonNullable<GamingHybridResponse['candidates']>;
   currentnessOperationKey?: string;
   currentnessSubmission?: CandidateSubmission;
@@ -443,7 +445,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         outcome: result.body.nextAction,
         // Tell a stop at the coverage rules from pages that were read and do not state the answer.
         finalStageAsked: workflow.generated === true, openPartCount: result.body.missingCoverage?.length,
-        reading: result.body.answer && isGamingReadingRequest(workflow.pipeline) ? 'answered' : workflow.unanswered ? 'nothing_stated' : 'not_used',
+        reading: !workflow.read ? 'not_used' : result.body.answer ? 'answered' : 'nothing_stated',
         acquisitionWorkMs: workflow.acquisitionWorkMs, submittedCandidateUrlCount: workflow.submittedUrls.size,
         elapsedMs: Math.max(0, deps.now() - workflow.createdAt) });
       return result;
@@ -497,6 +499,9 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     }
     return gameplayQueries;
   }
+  /** Reasons that speak against the accepted evidence itself. No search round and no earlier answer outlives them. */
+  const EVIDENCE_REFUSED = new Set(['CONFLICTING_CURRENTNESS', 'CONTRADICTORY_EVIDENCE', 'APPLICABILITY_CONFLICT', 'SOURCE_USE_RESTRICTED',
+    'STRUCTURAL_CONFLICT_ASSESSMENT_UNVERIFIED']);
   function discovery(context: GamingHybridCallContext, workflow: Workflow, body: GamingHybridResponse,
     hasGameplayEvidence = false): GamingHybridResult {
     const classification = classifyGamingQuestionFreshness(workflow.pipeline);
@@ -517,9 +522,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     const maxRounds = type === 'currentness_verification' ? LIMITS.currentnessRounds : limits.discoveryRounds;
     const acquisitionRemaining = v2 ? Math.max(0, GAMING_HYBRID_V2_LIMITS.totalCandidateTimeoutMs - workflow.acquisitionWorkMs) : LIMITS.candidateTimeoutMs;
     const urlsRemaining = v2 ? Math.max(0, GAMING_HYBRID_V2_LIMITS.totalCandidateUrls - workflow.submittedUrls.size) : LIMITS.candidates;
-    const blocked = v2 && (workflow.closed || body.coverageSatisfied === true && type === 'gameplay_evidence'
-      || ['CONFLICTING_CURRENTNESS', 'CONTRADICTORY_EVIDENCE', 'APPLICABILITY_CONFLICT', 'SOURCE_USE_RESTRICTED',
-        'STRUCTURAL_CONFLICT_ASSESSMENT_UNVERIFIED'].includes(body.reason));
+    const blocked = v2 && (workflow.closed || body.coverageSatisfied === true && type === 'gameplay_evidence' || EVIDENCE_REFUSED.has(body.reason));
     const queries = searchQueries(workflow, type, body.missingCoverage, body.gapAssessmentStatus);
     const permitted = queries.length > 0 && !blocked && (type === 'currentness_verification' || acquisitionRemaining > 0 && urlsRemaining > 0) && round < maxRounds && (type === 'currentness_verification' ? currentness : v2 || workflow.currentnessRound === 0);
     workflow.pendingDiscovery = permitted ? type : undefined;
@@ -1224,12 +1227,12 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
   /**
    * Let the final selection read the accepted pages whole. It chooses passages
    * to quote and names the parts of the question they do not state. The strict
-   * rules compare words. They decide whether to search again, but they cannot
-   * show that an accepted page lacks the answer, and the sentences that share
-   * the question's words are not always the ones that answer it.
+   * rules compare words. They cannot show that an accepted page lacks the
+   * answer, and the sentences that share the question's words are not always
+   * the ones that answer it.
    *
    * Returns nothing when the question keeps a strict route or no page can be
-   * read, and then nothing was generated. Pages are never read twice.
+   * read, and then nothing was generated. The same pages are never read twice.
    */
   async function readAcceptedPages(context: GamingHybridCallContext, workflow: Workflow, freshness: GamingFreshnessEvidence[],
     artifacts: readonly GamingHybridAcceptedCandidate[], body: GamingHybridResponse): Promise<GamingHybridResult | undefined> {
@@ -1237,21 +1240,51 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     const reading = workflow.generated || !artifacts.length ? undefined : gamingReadingIntent(strict);
     if (!reading) return;
     const pagesRead = gamingClearHash(artifacts.map(item => item.contentHash));
-    if (workflow.unanswered?.pages === pagesRead) return discovery(context, workflow, { ...body, coverageSatisfied: false,
-      missingCoverage: workflow.unanswered.parts, gapAssessmentStatus: 'assessed', reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+    if (workflow.read?.pages === pagesRead) return discovery(context, workflow, { ...body, coverageSatisfied: false,
+      missingCoverage: workflow.read.parts, gapAssessmentStatus: 'assessed', reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
     const pipeline = { ...strict, coverageIntent: reading };
     const pages = selectGamingHybridAcceptedEvidence({ ...pipeline, game: workflow.input.game }, artifacts,
       { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
     if (!pages.evidence?.length) return;
     workflow.pipeline = pipeline;
-    const result = await answer(context, workflow, { ...pages, sourceKnown: body.sourceKnown }, freshness, artifacts);
-    if (!result.body.answer) {
-      workflow.pipeline = strict;
-      if (workflow.generated && result.body.reason === 'QUESTION_COVERAGE_INSUFFICIENT')
-        workflow.unanswered = { pages: pagesRead, parts: result.body.missingCoverage ?? [] };
-    }
+    // A later round is judged by the strict rules first, whatever this reading finds.
+    const result = await answer(context, workflow, { ...pages, sourceKnown: body.sourceKnown }, freshness, artifacts)
+      .finally(() => { workflow.pipeline = strict; });
+    if (workflow.generated && (result.body.answer || result.body.reason === 'QUESTION_COVERAGE_INSUFFICIENT'))
+      workflow.read = { pages: pagesRead, parts: result.body.missingCoverage ?? [] };
     // The pages can be read once their version is confirmed. That is the next step then, not another gameplay search.
     return workflow.generated || result.body.nextAction === 'verify_currentness' ? result : undefined;
+  }
+  /**
+   * Answer from the accepted pages as soon as there are some: by the strict
+   * rules, and by reading the pages where those rules see a gap.
+   *
+   * An answer that leaves a part open stands beside the request for pages on
+   * that part while another round is allowed. A client that finds nothing more
+   * holds it already, and a round that brings nothing better does not take it back.
+   */
+  async function answerFromPages(context: GamingHybridCallContext, workflow: Workflow, knowledge: GamingStoredKnowledgeContext,
+    freshness: GamingFreshnessEvidence[] | undefined, artifacts: readonly GamingHybridAcceptedCandidate[], mayContinue = true): Promise<GamingHybridResult> {
+    let result = await answer(context, workflow, knowledge, freshness, artifacts);
+    if (workflow.input.contractVersion !== GAMING_HYBRID_V2_CONTRACT_VERSION) return result;
+    if (result.status === 200 && result.body.reason === 'QUESTION_COVERAGE_INSUFFICIENT')
+      result = await readAcceptedPages(context, workflow, freshness ?? [], artifacts, result.body) ?? result;
+    const open = (body: GamingHybridResponse) => body.missingCoverage?.length ?? 0;
+    const kept = workflow.partial;
+    const ends = result.status === 503 || result.status === 200 && ['search', 'stop', 'answer'].includes(result.body.nextAction);
+    if (kept && ends && !EVIDENCE_REFUSED.has(result.body.reason) && !(result.body.answer && open(result.body) <= open(kept.body))) {
+      // The client sees the answer that stands. Why the round added nothing to it stands in the log.
+      logger.info('gaming.hybrid.partial_answer_kept', { requestId: context.requestId, workflowId: workflow.id, round: workflow.round,
+        status: result.status, reason: result.body.reason, openPartCount: open(kept.body) });
+      workflow.answerKnowledge = kept.knowledge; workflow.evidenceExpiresAt = kept.expiresAt;
+      result = { status: 200, body: { ...kept.body, requestId: result.body.requestId } };
+    }
+    if (result.body.reason !== 'ACCEPTED_PARTIAL_EVIDENCE') return result;
+    workflow.partial = { body: result.body, knowledge: workflow.answerKnowledge, expiresAt: workflow.evidenceExpiresAt };
+    const next = mayContinue ? discovery(context, workflow, result.body) : undefined;
+    if (next?.body.nextAction === 'search') return next;
+    workflow.pendingDiscovery = undefined;
+    return result;
   }
   function conversationDecision(input: GamingPipelineInput, prompt = gamingUnquotedText(input.prompt)): string | undefined {
     return resolveGamingUserDecisionGap({ ...input, prompt,
@@ -1389,28 +1422,12 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       const intent = typeof workflow.researchInterpretation === 'object' ? workflow.researchInterpretation : undefined;
       const search = { game: workflow.input.game, prompt: redactString(workflow.pipeline.prompt),
         mode: workflow.pipeline.mode, edition: workflow.pipeline.edition, platform: workflow.pipeline.platform,
-        // The topic and the goals can let a word of the player out. The free interpretation may repeat private ones.
-        semanticTerms: gamingSemanticTerms([intent?.topic ?? '', ...(intent?.evidenceRequirements ?? [])]),
+        // The topic and the goals can name a word of the player as public. The free interpretation may repeat private ones.
+        semanticTerms: [intent?.topic, ...(intent?.evidenceRequirements ?? [])].filter((hint): hint is string => Boolean(hint)),
         currentArea: workflow.pipeline.currentArea, class: workflow.pipeline.class, constraints: workflow.pipeline.constraints,
         requestedVersion: workflow.input.requestedVersion,
         patchSensitive: classifyGamingQuestionFreshness(workflow.pipeline) !== 'stable'
           && !(workflow.input.requestedVersion && GAMING_HISTORICAL_SCOPE.test(workflow.pipeline.prompt)) };
-      // The own search has ended. What it accepted is read before the host is asked to go on searching.
-      const readFound = async (): Promise<GamingHybridResult | undefined> => {
-        const found = workflow.candidateSubmission;
-        const remainingMs = getRequestRemainingMs();
-        if (!found || result.body.nextAction !== 'search' || result.body.reason !== 'QUESTION_COVERAGE_INSUFFICIENT'
-          || remainingMs !== null && remainingMs < generationReserveMs) return;
-        const key = `backend-reading:${workflow.revision}`;
-        workflow.activeOperationKey ??= key;
-        try {
-          const read = await readAcceptedPages(context, workflow, found.freshness, workflow.accepted, result.body);
-          if (read) read.body.candidates = found.decisions;
-          return read;
-        } finally {
-          if (workflow.activeOperationKey === key) workflow.activeOperationKey = undefined;
-        }
-      };
       // Each iteration uses a grant already issued by answer(), and submits through
       // the same actor/revision/idempotency/accounting gate as host URL hints.
       for (let round = 0; round < GAMING_HYBRID_V2_LIMITS.discoveryRounds; round += 1) {
@@ -1452,11 +1469,10 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         context.signal?.throwIfAborted();
         if (expired) return failure(context, 'WORKFLOW_EXPIRED', 409, workflow);
         if (discovered.discoveryFailureReason) {
-          const read = await readFound();
-          if (read) return read;
           // Host search remains available. A provider failure grants no acquisition
           // attempt and is never reported as a completed discovery or missing fact.
-          return discovered.discoveryFailureReason === 'DISCOVERY_DISABLED' ? result
+          // Where pages were read, what they leave open says more than the failed search.
+          return discovered.discoveryFailureReason === 'DISCOVERY_DISABLED' || workflow.read ? result
             : { ...result, body: { ...result.body, reason: discovered.discoveryFailureReason } };
         }
         const seen = new Set([...workflow.submittedUrls, ...workflow.attemptedAcquisitionUrls].map(candidateSubmissionUrl));
@@ -1481,7 +1497,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
             discoveryType: 'gameplay_evidence', candidates }, context);
         } finally { workflow.backendAcquisitionAllowanceMs = undefined; }
       }
-      return await readFound() ?? result;
+      return result;
     });
   }
   const api = {
@@ -1645,7 +1661,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
               sources: [...selected.sources, ...knowledge.sources.filter(source => !acceptedIds.has(source.sourceId))],
               evidence: [...(selected.evidence ?? []), ...(knowledge.evidence ?? []).filter(chunk => !acceptedIds.has(chunk.sourceId))] };
           }
-          const result = await answer(context, workflow, knowledge, retained?.freshness);
+          const result = await answerFromPages(context, workflow, knowledge, retained?.freshness, workflow.accepted);
           result.body.candidates ??= workflow.candidateDecisions ?? workflow.last?.candidates;
           return result;
         }).finally(() => { if (workflow.activeOperationKey === operationKey) workflow.activeOperationKey = undefined; })
@@ -1893,12 +1909,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
         if (currentness) workflow.currentnessSubmission = nextSubmission;
         else workflow.candidateSubmission = nextSubmission;
         workflow.generated = false;
-        let result = await answer(context, workflow, combined, candidateFreshness, artifacts);
-        // Read before the workflow ends without an answer, and at once where the player named the source to use.
-        const mandatory = workflow.pipeline.guideUrls ?? [];
-        if (v2 && !currentness && result.status === 200 && result.body.reason === 'QUESTION_COVERAGE_INSUFFICIENT'
-          && (result.body.nextAction === 'stop' || mandatory.length > 0 && mandatory.every(url => artifacts.some(item => item.document.requestedUrl === url))))
-          result = await readAcceptedPages(context, workflow, candidateFreshness, artifacts, result.body) ?? result;
+        const result = await answerFromPages(context, workflow, combined, candidateFreshness, artifacts, retainArtifacts);
         result.body.candidates = publicDecisions;
         if (v2 && !retainArtifacts && result.body.discovery && result.body.nextAction !== 'stop') {
           workflow.pendingDiscovery = undefined;

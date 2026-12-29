@@ -43,7 +43,8 @@ const logContext = { module: 'ARCANOS:GAMING' as const, route: 'gaming' as const
 
 /** Use the production RAG entry without stored data, provider inference or durable effects. */
 function retrieve(signal?: AbortSignal) {
-  return buildGamingRagContext({ mode: 'guide', game, prompt, guideUrl: first, guideUrls: [] }, logContext, signal);
+  // The direct route has no topic. A search needs a field that names what the question speaks of.
+  return buildGamingRagContext({ mode: 'guide', game, prompt, currentArea: 'Amber gate', guideUrl: first, guideUrls: [] }, logContext, signal);
 }
 
 /** Provide a disposable response with the same raw headers the protected stream inspects. */

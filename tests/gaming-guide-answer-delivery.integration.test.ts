@@ -179,6 +179,10 @@ let omitFinalCitations = false;
 let searchUnavailable = false;
 const stages: string[] = [];
 const searches: string[] = [];
+/** Discovery stands in for the host's own search. What ARCANOS itself may send of a question has its own tests. */
+const HOST_SEARCH = 'Which guide answers the question?';
+/** A final stage that reads the pages and finds no part of the question stated. */
+const findsNothing = (_catalog: unknown, parts: readonly OfferedGamingPart[] = []) => ({ claims: [], notStated: parts.map(({ part }) => part) });
 const acquired: string[] = [];
 const presentationVersion = 'gaming-clear-presentation/v1';
 const finalOutputs: string[] = [];
@@ -330,7 +334,7 @@ beforeEach(() => {
     searches.push(url.searchParams.get('q')!);
     if (searchUnavailable) return new Response('Search unavailable.', { status: 503 });
     return new Response(JSON.stringify({ web: { results: scenario.pages.map(page => ({ url: page.url,
-      title: page.title, description: `${scenario.game} ${scenario.question}` })) } }), { headers: { 'content-type': 'application/json' } });
+      title: page.title, description: `${scenario.game} ${scenario.question} ${HOST_SEARCH}` })) } }), { headers: { 'content-type': 'application/json' } });
   });
   sdk.mockImplementation(async (payload: any) => {
     generationStarted ||= performance.now();
@@ -518,7 +522,7 @@ function harness(backend: boolean, now = Date.now, replayPatchProse = false) {
     if (!backend) {
       expect(result.result).toMatchObject({ revision: 0, nextAction: 'search', discovery: { continuationRequired: true } });
       expect(searches).toEqual([]); expect(acquired).toEqual([]); expect(stages).toEqual([]);
-      const found = await discoverGamingSources({ game: scenario.game, prompt: scenario.question, mode: 'guide', queryVariants: true,
+      const found = await discoverGamingSources({ game: scenario.game, prompt: HOST_SEARCH, semanticTerms: [HOST_SEARCH], mode: 'guide', queryVariants: true,
         provider: createBraveGamingSearchProvider() });
       expect(found.discoveryFailureReason).toBeUndefined();
       result = await invoke('arcanos_gaming_submit_candidates', { contractVersion: 'gaming-hybrid-v2',
@@ -1254,9 +1258,10 @@ describe('grounded mechanic guidance regressions from #1630', () => {
   it('withholds guard counter instructions when the source only locates the tutorial', async () => {
     const result = await submit(guardCounter, 'Use a light attack to start a guard counter.');
     expect(documents).toHaveLength(1);
-    expect(result).toMatchObject({ coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+    expect(result).toMatchObject({ coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT', nextAction: 'search' });
     expect(result.answer).toBeUndefined();
-    expect(sdk).not.toHaveBeenCalled();
+    // The final stage reads the page and finds no instructions in it.
+    expect(stages).toEqual(['intake', 'reasoning', 'final']);
   });
 
   it('delivers the same source when the player asks where the tutorial is', async () => {
@@ -2284,8 +2289,9 @@ describe.each([
       : [{ part: 'requested topic 1', words: 'sites grace' }, { part: 'requested topic 2', words: 'golden seeds' }]);
     const open = offeredParts[1].words;
     const notice = 'This answer does not cover this part of your question: ' + open + '.';
-    expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE',
-      coverageSatisfied: false, missingCoverage: [reading ? open : 'requested topic 2'], gapAssessmentStatus: 'assessed' });
+    // The answer stands beside the request for a page on the open part.
+    expect(result).toMatchObject({ state: 'discovery_required', nextAction: 'search', reason: 'ACCEPTED_PARTIAL_EVIDENCE',
+      coverageSatisfied: false, missingCoverage: [reading ? open : 'requested topic 2'], gapAssessmentStatus: 'assessed', discovery: { continuationRequired: true } });
     // The notice leads the qualification and closes the answer. The unselected passage is not printed.
     expect(result.qualification?.startsWith(notice + ' ')).toBe(true);
     const sourceNumber = result.answer!.sources.findIndex(source => source.url === records[0].url) + 1;
@@ -2302,7 +2308,7 @@ describe.each([
     prepare(([first], parts, catalog) => parts.length > 1 ? { claims: [passageClaim(first)], notStated: [parts[1].part] }
       : answerGamingPartsPartly(nominateGamingPassages(catalog, [passageClaim(first)])));
     const result = await deliver();
-    expect(result).toMatchObject({ state: 'answer_ready', nextAction: 'answer', reason: 'ACCEPTED_PARTIAL_EVIDENCE',
+    expect(result).toMatchObject({ state: 'discovery_required', nextAction: 'search', reason: 'ACCEPTED_PARTIAL_EVIDENCE',
       coverageSatisfied: false, gapAssessmentStatus: 'assessed' });
     expect(result.answer!.response).toContain(records[0].draft);
     expect(result.answer!.response).not.toContain(records[1].draft);
@@ -2772,12 +2778,11 @@ describe.each([false])('natural guide request delivery, SYNTHETIC external effec
     expect(result.result.requirementSupport!.length).toBeGreaterThan(0);
     expect(result.result.requirementSupport!.every(link => link.evidenceIds.every(id => result.result.selectedEvidenceIds!.includes(id)))).toBe(true);
     expect(stages).toEqual(['intake', 'reasoning', 'final']);
-    const expectedSearches = fixture.id === 'gta-iv-opening' ? 1 : 2;
-    expect(searches).toHaveLength(expectedSearches); expect(new Set(searches).size).toBe(expectedSearches);
+    expect(searches).toHaveLength(2); expect(new Set(searches).size).toBe(2);
     expect(acquired.sort()).toEqual(fixture.pages.map(page => page.url).sort());
     const callCount = sdk.mock.calls.length;
     expect((await app.query()).result.answer).toEqual(answer);
-    expect(sdk).toHaveBeenCalledTimes(callCount); expect(searches).toHaveLength(expectedSearches);
+    expect(sdk).toHaveBeenCalledTimes(callCount); expect(searches).toHaveLength(2);
   });
 
   it('delivers the acquired passage for an awkwardly worded draft without requesting a quality verdict', async () => {
@@ -3935,14 +3940,22 @@ describe('scoped article corroboration across games through authenticated MCP', 
   });
 });
 
-it('retains the mandatory coverage gate instead of presenting an unsupported quantity as a qualified answer', async () => {
-  scenario = { ...scenarios[2], question: 'How do I get started with system colonisation, including the required quantum crystal quantity?' };
-  const result = await harness(false).complete();
-  expect(result.result).toMatchObject({ state: 'discovery_required', coverageSatisfied: false,
-    reason: 'QUESTION_COVERAGE_INSUFFICIENT', nextAction: 'search' });
-  expect(result.result.answer).toBeUndefined();
+it('searches on for a quantity that no page states, and presents nothing for it', async () => {
+  const question = 'How do I get started with system colonisation, including the required quantum crystal quantity?';
+  // The strict rules generate nothing.
+  scenario = { ...scenarios[2], question, spoilerTolerance: 'none' };
+  const strict = await harness(false).complete();
+  expect(strict.result).toMatchObject({ state: 'discovery_required', coverageSatisfied: false, reason: 'QUESTION_COVERAGE_INSUFFICIENT', nextAction: 'search' });
+  expect(strict.result.answer).toBeUndefined();
   expect(stages).toEqual([]);
-  expect(sdk).not.toHaveBeenCalled();
+  // A reading gives what the page states and says that it is only a part.
+  clearGamingDiscoveryCache(); searches.length = 0; acquired.length = 0;
+  scenario = { ...scenarios[2], question };
+  selectEvidenceClaims = catalog => answerGamingPartsPartly(nominateGamingPassages(catalog, [passageClaim(catalog[0])]));
+  const read = await harness(false).complete();
+  expect(read.result).toMatchObject({ state: 'discovery_required', coverageSatisfied: false, reason: 'ACCEPTED_PARTIAL_EVIDENCE', nextAction: 'search' });
+  expect(read.result.answer!.response).toContain('The accepted sources answer this question only in part.');
+  expect(read.result.answer!.response).not.toMatch(/quantum|crystal/iu);
 });
 
 afterAll(() => {
@@ -3975,6 +3988,9 @@ describe('held-out Gaming generalization through authenticated MCP', () => {
       };
     }
     if (fixture.truncate) sourceTextLimit = 120;
+    // The stand-in reads an accepted page and says that it does not answer.
+    const nothing = 'The page does not answer the question.';
+    if (!fixture.expected) { scenario = { ...scenario, behavioralDraft: nothing, finalAnswer: nothing }; selectEvidenceClaims = findsNothing; }
     const app = harness(false);
     const started = performance.now();
     const initial = await app.query({ ...(fixture.platform ? { platform: fixture.platform } : {}),
@@ -4024,7 +4040,10 @@ describe('held-out Gaming generalization through authenticated MCP', () => {
       expect(metric).toMatchObject({ coverage: true, approvedFixtureAnswer: true, unsupportedDelivery: false });
       expect(metric.stages).toEqual(['intake', 'reasoning', 'final']);
     } else {
-      expect(metric).toMatchObject({ delivered: false, coverage: false, simulatedProviderCalls: 0 });
+      expect(metric).toMatchObject({ delivered: false, coverage: false });
+      // An accepted page is read, and it does not answer. Without one nothing is generated.
+      expect(metric.simulatedProviderCalls).toBe(metric.stages.length ? 3 : 0);
+      if (!metric.sourcesAccepted) expect(metric.stages).toEqual([]);
       if (fixture.tags.includes('wrong-game') || fixture.tags.includes('wrong-installment')) expect(metric.sourcesAccepted).toBe(0);
     }
   });
@@ -4100,16 +4119,17 @@ describe('authored adversarial procedure facts through authenticated MCP', () =>
       draft: 'The source says the system colonisation process is currently unavailable.', support: /process is currently unavailable/iu },
     { id: 'unanswered question', sentence: 'To begin system colonisation, what do I do?',
       draft: 'The source asks what to do to begin system colonisation.', support: /what do I do/iu }
-  ])('does not promote a non-procedure into starting instructions: $id', async fixture => {
-    scenario = proceduralScenario('How do I start system colonisation in Elite Dangerous?', `<p>${fixture.sentence}</p>`,
-      [{ url: '', draft: fixture.draft, answerProbe: /source/iu, support: [fixture.support] }]);
+  ].flatMap(fixture => [{ ...fixture, route: 'the strict rules' }, { ...fixture, route: 'a reading that finds no procedure' }]))('does not promote a non-procedure into starting instructions through $route: $id', async fixture => {
+    const strict = fixture.route === 'the strict rules';
+    scenario = { ...proceduralScenario('How do I start system colonisation in Elite Dangerous?', `<p>${fixture.sentence}</p>`,
+      [{ url: '', draft: fixture.draft, answerProbe: /source/iu, support: [fixture.support] }]), ...(strict ? { spoilerTolerance: 'none' as const } : {}) };
+    selectEvidenceClaims = findsNothing;
     const result = await harness(false).complete();
     recordAdversarialResult(`non-procedure-${fixture.id}`, result);
     expect(evaluations.flatMap(value => value.accepted).length).toBeGreaterThan(0);
-    expect(result.result).toMatchObject({ coverageSatisfied: false });
+    expect(result.result).toMatchObject({ coverageSatisfied: false, nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
     expect(result.result.answer).toBeUndefined();
-    expect(stages).toEqual([]);
-    expect(sdk).not.toHaveBeenCalled();
+    expect(stages).toEqual(strict ? [] : ['intake', 'reasoning', 'final']);
   });
 
   it.each([

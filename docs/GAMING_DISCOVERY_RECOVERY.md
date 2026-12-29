@@ -67,10 +67,28 @@ A page that both name is reported as `DUPLICATE_URL` and is not acquired twice. 
 round counts, and the workflow goes on with the pages it has. A frontend that repeats
 its own page still receives `CANDIDATE_URL_ALREADY_SUBMITTED`.
 
-When its search names no further page or fails, the backend
-[reads the accepted pages](GAMING_GUIDE_ASSISTANCE.md#reading-accepted-pages-whole)
-at once, if a generation still fits into the request. It answers completely or in part.
-The host receives the search grant only when the pages state nothing.
+### An answer beside the next search
+
+The backend [reads the accepted pages](GAMING_GUIDE_ASSISTANCE.md#reading-accepted-pages-whole)
+after every submission, whoever found them. If the question needs the current version,
+the version is verified first and the pages are read right after.
+
+- An answer to every part ends the workflow at once.
+- An answer that leaves a part open stands in `answer` beside `nextAction: search`, with
+  `reason: ACCEPTED_PARTIAL_EVIDENCE` and `coverageSatisfied: false`. `missingCoverage`
+  names the open parts, and `searchQueries` ask for them. The backend's own search goes on
+  with the open parts by itself, as far as its allowance and the request time reach.
+- A client that finds no other page has its answer. It submits nothing and ends there.
+- A second submission ends the workflow. It replaces the answer only by one that leaves no
+  more open. A page that is refused, a page without use and a failed generation leave the
+  answer as it is, and `gaming.hybrid.partial_answer_kept` in the log says why. Pages that
+  contradict each other, a withdrawn source, expiry and cancellation leave no answer.
+
+The same pages are never read twice. One submission leads to one generation at most, so a
+workflow has at most four: for stored evidence, for two gameplay submissions and for the
+official verification. Without stored evidence and verification there are at most two, and
+there is one where the first pages answer every part or no other page follows. A generation
+is three model requests (intake, reasoning, final), and a fourth with the evidence judge.
 
 For guide requests with an explicit version and historical/as-of wording, backend
 discovery allows older dated hints through the recency filter. Acquired evidence
@@ -109,34 +127,40 @@ Tavily receives `POST https://api.tavily.com/search` with `query`, `max_results`
 score is not read. A title and an excerpt only rank a URL. ARCANOS then acquires the
 page, and a statement that only the excerpt makes cannot be delivered.
 
-A query holds the game, edition, platform, requested version, class and current area,
-and words of the player from two places only:
+A query holds the game, edition, platform and requested version, and those words that the
+player and the frontend both use:
 
-- The question itself, from the word where it starts to ask.
-- Other words of the message that the frontend names in `topic` or
-  `evidenceRequirements`. The free `interpretation` cannot name a word, because it may
-  repeat private ones.
+- The frontend names a word in `topic`, `evidenceRequirements`, `class` or
+  `currentArea`. Only the beginning of such a text counts, up to its first preposition or
+  condition: "Raids on the hospital wifi" names the raids. The free `interpretation`
+  names nothing, because it may repeat private text.
+- The player uses the word for a thing: with an article, as what the question asks about,
+  or as what the player does something with ("How do I beat ..."). A word after "my", in a
+  condition, beside a password, an account or a title such as "Dr.", and a name that acts
+  or stands in a statement without an article may be private.
 
-No other statement is sent, and neither are player constraints, role, progress or the
-conversation. The question itself also loses names given as "my friend ...",
-signatures, handles, e-mail addresses, passwords, account, session and workflow
-identifiers, file paths and network addresses.
+If the frontend names one word that may be private, it is not believed in the others and
+nothing is sent. Edition, platform and version must consist of terms of their kind.
+Numbers, addresses, handles, codes and links never become a word of a query. Nothing else
+of the message is sent, and neither are player constraints, role, progress or the
+conversation.
 
-This filter has limits:
+Where nothing is left, ARCANOS sends nothing and reports `DISCOVERY_NO_RESULTS`. The
+workflow is as it was, and host search continues. This is the price of the rule:
 
-- Any other private word inside the question cannot be told from a word of the game.
-- The scope fields are sent as the frontend filled them.
-- Without a named topic, a subject that only an earlier sentence holds is not searched.
-  "I am stuck at (a boss). How do I dodge her?" and "I play with (a friend). How do I
-  revive him?" have the same form, so neither name is sent. The direct Gaming route
-  never names a topic.
-- Without a named topic, a message of several sentences in which none asks, such as
-  "I need ... Thanks!", names no subject either. If only the name of the game would be
-  left, nothing is sent and host search continues.
-- Without a named topic, an introduction such as "The copper gate, how do I ..." is
-  sent if it says nothing about the player, and so is a message of one sentence.
-- Questions, introductions and names are recognised by English wording. In another
-  language only the question mark and the named topic help.
+- Without a topic nothing is searched. The direct Gaming route has none, so it searches
+  only for a class or an area that the message names too, and for the latest patch if the
+  question is about a release.
+- The rule reads the function words of English. In another language nothing is searched.
+- "Does (a character) learn ...?" and "I am stuck at (a boss)" have the form of a sentence
+  about a friend. "When I reach the gate, what do I do?" has the form of a sentence about
+  the player's day. The host searches for these.
+
+The rule has two limits. A private word is sent if the player asks about it like a thing
+of the game and the frontend makes it the subject of its topic, as in "copper gate
+epilepsy". The title of the game is sent as the frontend filled it. The
+[instructions for the frontend](gpt/arcanos-gaming-semantic-assistance.instructions.md)
+keep private information out of these fields.
 
 | Limit | Value |
 | --- | --- |

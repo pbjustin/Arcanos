@@ -10,7 +10,8 @@ import { createHash } from "node:crypto";
 import { logger } from "@platform/logging/structuredLogging.js";
 import { getEnv } from "@platform/runtime/env.js";
 import { GAMING_BUILD_RESOURCE_HARD_LIMITS } from "@services/gamingBuildResourceSchema.js";
-import { buildGamingRetrievalTerms, gamingLexicalTokens, prioritizeGamingTerms } from "@shared/gaming/gamingRetrievalPolicy.js";
+import { isPublicGamingScope, publicGamingWords } from "@services/gamingPublicQuery.js";
+import { buildGamingRetrievalTerms, gamingSemanticTerms, prioritizeGamingTerms } from "@shared/gaming/gamingRetrievalPolicy.js";
 import { gamingRegistryLiteralPattern } from "@shared/gaming/gamingGameRegistry.js";
 import type { GamingPlayerContext } from "@shared/gaming/gamingPlayerContext.js";
 import {
@@ -81,6 +82,7 @@ export interface GamingDiscoveredCandidate extends GamingSearchResult {
 
 export interface GamingDiscoveryInput extends Pick<GamingPlayerContext, "class" | "currentArea" | "constraints" | "edition" | "platform"> {
   prompt: string;
+  /** The topic and the goals, as the frontend wrote them. */
   semanticTerms?: readonly string[];
   game?: string;
   mode: GamingMode;
@@ -278,57 +280,25 @@ export function buildGamingDiscoveryQueries(input: GamingDiscoveryInput): string
   return [...new Set([primary, secondary].filter(Boolean))];
 }
 
-const AUXILIARY = "(?:am|is|are|was|were|do|does|did|can|could|will|would|should|has|have)";
-const PRONOUN = "(?:i|you|we|he|she|it|they|there|this|that|these|those)";
-const INTRODUCED = String.raw`(?:^|[,:;–—-]\s+)\W*(?:please\s+)?`;
-/** Where a sentence starts to ask: at the word order of a question ("how do I"), or at a request at its beginning or after
- * an introduction. A statement that only holds "how to ..." or "what she did that night" asks nothing. */
-const QUESTION = new RegExp(String.raw`\b(?=(?:how|what|which|who|whose|where|when|why)\s+(?:\p{L}+\s+){0,3}${AUXILIARY}\s+(?:i|you|we|he|she|it|they)\b)|^\W*(?=(?:what|where|how|who)['’]s\s+the\b)`
-  + String.raw`|${INTRODUCED}(?=${AUXILIARY}\s+${PRONOUN}\b|(?:tell\s+(?:me|us)|explain|show|describe|list|give|compare|recommend|suggest|find|plan|include|cover)\b)`, "iu");
-/** Before a question mark, the first word is enough: "can the game run offline?". Not so in "What a day", "Can't sleep" or "Where I live". */
-const ASKED = new RegExp(String.raw`${INTRODUCED}(?=(?:how|what|which|who|whose|where|why)\b(?!['’]|\s+(?:an?|my|our|${PRONOUN})\b)|when\s+(?:exactly\s+)?${AUXILIARY}\b`
-  + String.raw`|(?:can|could|should|would|will|do|does|is|are|has)\b(?!['’]|\s+(?:not|be|been|have|never|love|like)\b))`, "iu");
-/** "I weigh ..." is about the player. "When I reach the gate" belongs to the question. */
-const ABOUT_THE_PLAYER = /\b(?:im|my|me|mine|we|us|our|here|it['’]?s|this\s+is)\b|\bi(?:['’]m|\s+(?:am|was|had))\b|^(?!\W*(?:when|if|after|before|once|while|until)\b).*\bi\b/iu;
-const CAPITALIZED_NAME = String.raw`\p{Lu}[\p{L}\p{N}_'’-]*(?:\s+\p{Lu}[\p{L}'’-]*)*`;
-/** Private details that a question itself can hold: names of people and signatures, handles and
- * identifiers, account data and passwords, file paths and network addresses. */
-const PRIVATE_DETAILS = [
-  new RegExp(String.raw`(?<=\b(?:[Ii]['’]m|[Ii]\s+am|(?:[Mm]y|[Oo]ur)\s+(?:[\p{Ll}\d-]+\s+){0,3}(?:ex-)?(?:(?:girl|boy)?friend|partner|wife|husband|son|daughter|brother|sister|mother|father|mum|mom|dad|cousin|nephew|niece|uncle|aunt|roommate|colleague|character|guild|clan|team)(?:\s+is)?(?:\s+(?:called|named))?)\s+)${CAPITALIZED_NAME}`, "gu"),
-  new RegExp(String.raw`\s[-–—]\s*${CAPITALIZED_NAME}\s*$`, "gmu"),
-  /\b(?:my\s+name(?:\s+is|['’]s)|call\s+me)\s+[\p{L}'’-]+|[\w.-]{1,40}#\d+|(?<!\S)@\S+|\b(?=[a-z-]*\d)[\da-z]{2,}(?:-[\da-z]{4,}){2,}\b|\b(?=[a-z_]*\d)(?=\d*[a-z_])\w{12,}\b/giu,
-  /(?<=\b(?:account|session|workflow)\s+(?:(?:id|key|number)\s+)?(?:is\s+)?)(?=\S*\d)\S+|(?<=\b(?:(?:with\s+the|my|our)\s+pass(?:word|code)|pass(?:word|code)\s+is)\s+)\S+/giu,
-  // A command such as "/sit" and a list such as "str/dex/faith" belong to the game.
-  /\S*\\\S*|(?<!\S)(?:(?:~|[a-z]:)\/|\/[^\s/]+\/)\S*|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/giu
-];
-
-/** The only request that a search provider receives: the public scope, the question itself, and those
- * other words of the player that the frontend names as the topic or a goal. Statements stay here. What
- * introduces a question stays here too, unless no topic is named and it says nothing about the player:
- * it may hold the subject then. A private word inside the question cannot be told from a word of the game. */
-function publicSearchRequest(input: GamingDiscoveryInput): GamingDiscoveryInput {
-  const sentences = input.prompt.split(/(?<=[.!?])\s+|[\r\n]+/u).filter(Boolean);
-  const form = (word: string) => word.replace(/(?<=\p{L}{3})s$/u, "");
-  const topic = new Set((input.semanticTerms ?? []).flatMap(gamingLexicalTokens).map(form));
-  const named = [...new Set(gamingLexicalTokens(input.prompt))].filter(word => topic.has(form(word)));
-  const asked = sentences.flatMap(sentence => {
-    const starts = [QUESTION, ...(/\?\W*$/u.test(sentence) ? [ASKED] : [])].flatMap(pattern => { const start = pattern.exec(sentence); return start ? [start.index + start[0].length] : []; });
-    let from = starts.length ? Math.min(...starts) : -1;
-    // A question mark asks as well, and so does a message of a single sentence.
-    if (from < 0 && (sentences.length === 1 || /\?\W*$/u.test(sentence)))
-      from = Math.max(sentence.search(/\b(?:how|what|which|who|whose|where|when|why)\b/iu), named.length ? -1 : 0);
-    if (from < 0) return [];
-    return [named.length || ABOUT_THE_PLAYER.test(sentence.slice(0, from)) ? sentence.slice(from) : sentence];
-  });
-  return { ...input, constraints: undefined,
-    prompt: PRIVATE_DETAILS.reduce((text, detail) => text.replace(detail, " "), [named.join(" "), ...asked].join("\n")) };
+/** The only request that a search provider receives, or nothing where the public part cannot be told from the player's own
+ * affairs. A frontend adds no word to it: its class and area name words of the message, as its topic does. */
+function publicSearchRequest(input: GamingDiscoveryInput): GamingDiscoveryInput | undefined {
+  const hints = [...(input.semanticTerms ?? []), input.class, input.currentArea].filter((hint): hint is string => Boolean(hint));
+  const shown = publicGamingWords(input.prompt, hints, input.game);
+  // A build without its class is another question.
+  if (!isPublicGamingScope({ ...input, class: input.mode === "build" ? input.class : undefined }, shown)) return undefined;
+  const request = { ...input, prompt: shown.join(" "), semanticTerms: gamingSemanticTerms(hints), class: undefined, currentArea: undefined, constraints: undefined };
+  // The name of the game alone cannot answer what was held back. With "latest patch" it answers a question about a release.
+  const named = buildQueryTopicTerms(request).some(term => term !== input.mode);
+  return named || /\b(?:patch(?:es)?|updates?|hotfix(?:es)?)\b/iu.test(input.prompt) && (input.patchSensitive || input.mode === "meta") ? request : undefined;
 }
 
 const sameSearchWords = (query: string): string => query.toLowerCase().split(" ").sort().join(" ");
 
 /** One search, whatever filler words a question has and in which order it names its topic. */
 export function gamingSearchIdentity(input: GamingDiscoveryInput): string {
-  return sameSearchWords(buildGamingDiscoveryQuery(publicSearchRequest(input)));
+  const request = publicSearchRequest(input);
+  return request ? sameSearchWords(buildGamingDiscoveryQuery(request)) : "";
 }
 
 export function sanitizeGamingDiscoveryCandidateUrl(rawUrl: string): GamingSourceAdmissionResult {
@@ -780,16 +750,14 @@ export async function discoverGamingSources(input: GamingDiscoveryInput): Promis
   const patchSensitive = input.patchSensitive === true || input.mode === "meta";
   const freshnessPreference: GamingSearchFreshnessPreference = patchSensitive ? "current" : "stable";
   const request = publicSearchRequest({ ...input, patchSensitive });
-  const query = buildGamingDiscoveryQuery(request);
-  if (!query) {
+  const query = request ? buildGamingDiscoveryQuery(request) : "";
+  if (!request || !query) {
     return emptyDiscoveryResult(startedAt, "DISCOVERY_NO_RESULTS", { searchProvider: providerId });
   }
   const resultLimit = getGamingDiscoverySearchResultLimit();
   // Where the rest is covered, ask for the open part by itself. The whole question
   // stays the first query, which the cache can then answer.
   const allTerms = buildQueryTopicTerms(request);
-  // A query with the name of the game alone cannot answer what was held back.
-  if (!patchSensitive && !allTerms.length && buildQueryTopicTerms(input).length) return emptyDiscoveryResult(startedAt, "DISCOVERY_NO_RESULTS", { searchProvider: providerId });
   const openTerms = allTerms.filter(term => input.openTerms?.includes(term));
   const openQuery = openTerms.length ? buildGamingDiscoveryQuery({ ...request, prompt: openTerms.join(" ") }) : query;
   const asksOpenPart = input.queryVariants === true && resultLimit > 1 && sameSearchWords(openQuery) !== sameSearchWords(query);
