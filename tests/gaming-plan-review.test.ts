@@ -161,6 +161,17 @@ describe('the review of a plan', () => {
     const answer = render({ 'Bone Hound': [id('Fog Step breaks')], 'Fog Step': [id('Fog Step breaks')] });
     expect(answer).toContain('“Put the Bone Hound on the bar, and the Marsh Wolf too.”\nAn accepted source says about this:\nPut these skills on the bar:\n- Bone Hound\n- Marsh Wolf\n- (…) [1]');
     expect(answer).toMatch(/“Fog Step is my way out of a stun\.”\nAn accepted source says about this:\n[^“]*Fog Step breaks a stun\. \[1\]/u);
+    // Without an item of the list, its lead goes too.
+    expect(render({ 'Fog Step': [id('Fog Step breaks')] })).not.toContain('Put these skills on the bar:\n- (…)');
+  });
+
+  it('does not print a passage before the recommendation that quotes it whole', () => {
+    const page = '<h1>Lanternfall notes</h1><h2>War Cry</h2><p>War Cry does not break stuns.</p><h2>Fog Step</h2><p>Fog Step breaks a stun.</p><h2>Ash Veil</h2><p>Ash Veil hides you. You can use it only at night.</p>';
+    const { id, render } = review('War Cry breaks stuns.', undefined, page);
+    const advice = [{ part: 'review', player: '', aim: 'survival', deciding: [{ evidenceId: id('Fog Step breaks'), sentence: 'Fog Step breaks a stun.' }], stance: 'for', choice: 'Fog Step', over: '', drawbacks: [] }];
+    const answer = render({}, { left_out: [id('Fog Step breaks'), id('Ash Veil')], advice });
+    expect(answer.split('Fog Step breaks a stun.')).toHaveLength(2);
+    expect(answer).toContain('Not named in the plan: Fog Step. [1]\nNot named in the plan: Ash Veil.\nAsh Veil hides you. You can use it only at night. [1]');
   });
 
   it('sets no passage beside a statement that shares only one word with it', () => {

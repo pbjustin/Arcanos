@@ -271,13 +271,15 @@ export function reviewGamingProposal<Passage, Statement extends GamingReadingSta
  * the acquired text carries its citations. `notice` is the end of it, which says
  * what was not compared.
  */
-export function printGamingProposalReview<Passage>({ noun, shortened, findings, leftOut }: GamingProposalReview<Passage>, { show, cite, recommend, excerpt }: {
+export function printGamingProposalReview<Passage>({ noun, shortened, findings, leftOut }: GamingProposalReview<Passage>, { show, cite, recommend, excerpt, isQuoted }: {
   /** Print passages that do not stand in the answer yet. */
   show: (passages: readonly Passage[]) => { printed: string[]; repeated: readonly Passage[] };
   /** The citation of a passage. */
   cite: (passage: Passage) => string;
   /** A passage with its citation and only some of its sentences. */
   excerpt: (passage: Passage, places: readonly number[]) => string;
+  /** Whether the recommendation below quotes a whole passage. */
+  isQuoted: (passage: Passage) => boolean;
   recommend: () => string[] }): { lines: string[]; notice: string } {
   if (!findings.length) { const notice = 'The ' + noun + ' was not compared with the accepted sources.'; return { lines: shortened ? [notice] : [], notice }; }
   const rank = ({ verdict, disputed }: typeof findings[number]) => verdict === 'related' && disputed ? Object.keys(VERDICTS).indexOf('both') + 0.5 : Object.keys(VERDICTS).indexOf(verdict);
@@ -285,8 +287,8 @@ export function printGamingProposalReview<Passage>({ noun, shortened, findings, 
   const unchecked = findings.filter(({ verdict }) => verdict === 'unchecked');
   const missing = ({ passage, names }: typeof leftOut[number]): string[] => {
     const lacks = names.length ? 'Not named in the ' + noun + ': ' + names.join(', ') : '';
-    const { printed } = show([passage]);
-    return printed.length ? [lacks && lacks + '.', ...printed].filter(Boolean) : lacks ? [lacks + ' ' + cite(passage)] : [];
+    const { printed } = isQuoted(passage) ? { printed: [] } : show([passage]);
+    return printed.length ? [lacks && lacks + '.', ...printed].filter(Boolean) : lacks ? [lacks + '. ' + cite(passage)] : [];
   };
   const section = (title: string, entries: typeof leftOut) => { const lines = entries.flatMap(missing); return lines.length ? [[title, ...lines].join('\n')] : []; };
   const only = (who: string, names: readonly string[]) => names.length ? 'Only the ' + who + ' names: ' + names.join(', ') + '.' : '';

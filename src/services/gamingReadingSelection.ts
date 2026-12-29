@@ -442,11 +442,18 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
     });
   };
 
-  /** A passage with a mark in the place of the sentences that are not named. */
+  /** A passage with a mark in the place of the sentences that are not named. A lead stands there with an item of its list. */
   const printExcerpt = (item: Passage, places: readonly number[]): string => {
+    const own = within(item);
+    const kept = new Set(places);
+    for (let place = own.length - 1, inList = false, next = false; place >= 0; place--) {
+      if ((inList || next) && ['lead', 'label'].includes(own[place].page.blocks[own[place].index].kind)) kept.add(place);
+      inList = isListed(own[place]) && (inList || kept.has(place));
+      next = kept.has(place) && !isListed(own[place]);
+    }
     const before = shortened;
-    shortened = [...before, ...within(item).filter((at, place) => !places.includes(place) && !['lead', 'label'].includes(at.page.blocks[at.index].kind)).map(at => placeOf(at))];
-    const text = print(item.page, [item]).map(range => range.text).join(' ');
+    shortened = [...before, ...own.filter((_at, place) => !kept.has(place)).map(at => placeOf(at))];
+    const text = print(item.page, [item]).map(range => range.text).join(' ').replace(/\(…\)\n(?!- )/gu, '(…) ');
     shortened = before;
     return text;
   };
@@ -737,16 +744,17 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       };
       const undecidedReview = advice.accepted.some(({ part }) => part === GAMING_REVIEW_PART) ? undefined : advice.refused.find(({ part }) => part === GAMING_REVIEW_PART);
       const cite = (passage: Passage) => '[' + passage.page.source + ']';
+      const quotations = advice.accepted.flatMap(({ deciding }) => deciding);
+      /** Whether the judgements quote every sentence of a passage. */
+      const isQuoted = (passage: Passage) => within(passage).every((_at, place) => quotations.some(ground => ground.passage === passage && ground.from <= place && ground.to >= place));
       /** Keep a passage out that would only repeat the quotations of a judgement. One that the reply chose as a fact stays, as long as it says more. */
-      const settle = (quoted: ReadonlyArray<GamingGround<Passage>>) => quoted.forEach(({ passage }) => {
-        if (!stated.chosen.includes(passage) || within(passage).every((_at, place) => quoted.some(ground => ground.passage === passage && ground.from <= place && ground.to >= place))) shown.add(passage);
-      });
+      const settle = (passages: readonly Passage[]) => passages.forEach(passage => { if (!stated.chosen.includes(passage) || isQuoted(passage)) shown.add(passage); });
       const recommend = () => [...advice.accepted.flatMap(item => printGamingRecommendation(item, { show, settle, cite, isShown: passage => shown.has(passage) })), ...(undecidedReview ? [refusedGamingAdvice(undecidedReview.why, proposal!.noun === 'plan' ? 'the plan' : 'the draft')] : [])];
       // Who asks for advice reads it first. Who asks for a fact reads the fact first.
       const leads = !draft.length && parts.some((part, index) => advised(index).length > 0 && asksForGamingChoice(part, gamingNamesSideBySide(part, input.game)));
       const answer = [...(leads ? recommend() : []), ...show(told).printed];
       const follows = !leads && !draft.length ? recommend() : [];
-      const reviewed = review && printGamingProposalReview(review, { show, recommend, cite, excerpt: printExcerpt });
+      const reviewed = review && printGamingProposalReview(review, { show, recommend, cite, excerpt: printExcerpt, isQuoted });
       answer.push(...printEarlier(earlier), ...follows);
       // A request for a review alone begins with the review.
       if (reviewed && !parts.length) answer.push(...reviewed.lines);

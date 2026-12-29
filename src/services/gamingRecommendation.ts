@@ -214,13 +214,13 @@ function limitsOf<Passage>(choice: string, deciding: ReadonlyArray<GamingGround<
  * `settle` keeps one that would only repeat the quotations out of the rest of the answer.
  */
 export function printGamingRecommendation<Passage>({ stance, choice, over, player, aim, deciding, whole, limits, against, dated, contested }: GamingRecommendation<Passage>,
-  { show, settle, cite, isShown }: { show: (passages: readonly Passage[]) => { printed: string[] }; settle: (grounds: ReadonlyArray<GamingGround<Passage>>) => void; cite: (passage: Passage) => string; isShown: (passage: Passage) => boolean }): string[] {
+  { show, settle, cite, isShown }: { show: (passages: readonly Passage[]) => { printed: string[] }; settle: (passages: readonly Passage[]) => void; cite: (passage: Passage) => string; isShown: (passage: Passage) => boolean }): string[] {
   const [favoured, passed] = stance === 'for' ? [choice, over] : [over, choice];
   const side = ({ about }: GamingGround<Passage>) => favoured && about.includes(favoured) ? 'For ' + favoured + ': ' : passed && about.includes(passed) ? 'Against ' + passed + ': ' : '';
   // Each citation ends its line, because the final answer numbers its sources by that. A heading is named where it says more than the label.
   const quote = (ground: GamingGround<Passage>, label = '') => '- ' + label + '“' + ground.text + '”' + (ground.under && !ground.about.some(name => plain(name).toLowerCase() === plain(ground.under!).toLowerCase()) ? ' (under “' + ground.under + '”)' : '') + ' ' + cite(ground.passage);
   const rests = show(whole);
-  settle(deciding);
+  settle(deciding.map(({ passage }) => passage));
   const weighed = [...show(against).printed, ...limits.filter(({ passage }) => !isShown(passage)).map(ground => quote(ground))];
   return [STANCES[stance] + choice + (over ? ' over ' + over : ''),
     [player ? 'You said “' + player + '”.' : '', aim === 'none' ? '' : 'ARCANOS puts ' + AIMS[aim] + ' first here.', "This is ARCANOS's own judgement, not a statement of a source.",
