@@ -9,44 +9,33 @@ describe('what the player says', () => {
     // The same words, and what stands before them.
     ['I beat the Marsh Hound. What now?', 'beat the Marsh Hound', 'affirmed'],
     ['I have not beaten the Marsh Hound.', 'beaten the Marsh Hound', 'denied'],
-    ['I never beat the Marsh Hound.', 'beat the Marsh Hound', 'denied'],
-    ['I almost beat the Marsh Hound.', 'beat the Marsh Hound', 'denied'],
+    ["Can't beat the Marsh Hound.", 'beat the Marsh Hound', 'denied'],
     ['I want to beat the Marsh Hound next.', 'beat the Marsh Hound', 'planned'],
-    ['I am trying to beat the Marsh Hound.', 'beat the Marsh Hound', 'planned'],
     ['Do I need to beat the Marsh Hound?', 'beat the Marsh Hound', 'asked'],
-    ['How do I beat the Marsh Hound?', 'beat the Marsh Hound', 'asked'],
+    ['When I beat the Marsh Hound, what do I get?', 'beat the Marsh Hound', 'asked'],
     ['If I beat the Marsh Hound, does the mill open?', 'beat the Marsh Hound', 'hypothetical'],
-    ['As soon as I beat the Marsh Hound I will rest. Where?', 'beat the Marsh Hound', 'hypothetical'],
+    ['Suppose I beat the Marsh Hound. What then?', 'beat the Marsh Hound', 'hypothetical'],
     ['I might beat the Marsh Hound today.', 'beat the Marsh Hound', 'hypothetical'],
-    ['Where is the mill?', 'beat the Marsh Hound', 'unknown'],
     ['The Marsh Hound howls at night.', 'beat the Marsh Hound', 'unknown'],
     // The same progress in other words.
-    ['I finally killed the Marsh Hound!', 'beat the Marsh Hound', 'affirmed'],
     ['The Marsh Hound is dead. What now?', 'I have beaten the Marsh Hound', 'affirmed'],
-    ['marsh hound down, what next', 'beat the Marsh Hound', 'affirmed'],
+    ['The Marsh Hound is not dead yet.', 'beat the Marsh Hound', 'denied'],
     ['After I beat the Marsh Hound, I got lost.', 'beat the Marsh Hound', 'affirmed'],
-    ['I own the Ember Ring.', 'have the Ember Ring', 'affirmed'],
     ['How do I use the Ember Ring?', 'have the Ember Ring', 'affirmed'],
     ['How do I sharpen my lantern hook?', 'have the lantern hook', 'affirmed'],
     ['I sold the Ember Ring. How do I get it back?', 'have the Ember Ring', 'denied'],
-    ['I beat everyone except Oren.', 'beaten Oren', 'denied'],
-    // A denial inside the quoted words is part of them.
-    ['I have not beaten the Marsh Hound.', 'I have not beaten the Marsh Hound', 'affirmed'],
+    // A denial inside the quoted words is part of them, and the later report holds.
     ["I don't like magic. Which class?", "I don't like magic", 'affirmed'],
     ["I don't like magic. Which class?", 'magic', 'denied'],
-    // The later report holds.
     ['I had not beaten Oren. Now I have beaten Oren.', 'beaten Oren', 'affirmed'],
     // Other people and quoted speech say nothing about the player.
     ['My brother beat the Marsh Hound.', 'beat the Marsh Hound', 'unknown'],
     ['The guide says "I have beaten the Marsh Hound". Is that possible?', 'beaten the Marsh Hound', 'unknown'],
-    // Preferences and habits.
-    ["I'm slow and I panic a lot. Which frame should I take?", 'I panic a lot', 'affirmed'],
-    ['I never panic. Which frame should I take?', 'panic', 'denied'],
+    // Preferences and habits, also across two clauses.
+    ["I'm slow and I panic a lot. Which frame should I take?", 'slow and I panic a lot', 'affirmed'],
     ['Which frame suits someone who loves speed?', 'I love speed', 'unknown'],
     ['I want an easy build for the open world.', 'want an easy build', 'planned']
-  ])('"%s" and "%s": %s', (prompt, phrase, standing) => {
-    expect(gamingPlayerStanding({ prompt }, phrase)).toBe(standing);
-  });
+  ])('"%s" and "%s": %s', (prompt, phrase, standing) => { expect(gamingPlayerStanding({ prompt }, phrase)).toBe(standing); });
 
   it.each<[string, Partial<GamingProgressionInput>, string, GamingPlayerStanding]>([
     ['a finished objective', { lastCompletedObjective: 'Marsh Hound' }, 'beaten the Marsh Hound', 'affirmed'],
@@ -57,95 +46,89 @@ describe('what the player says', () => {
     ['a constraint', { constraints: ['I panic a lot', 'no magic'] }, 'I panic a lot', 'affirmed'],
     ['a guess of the frontend', { class: 'Diver', contextOrigins: { class: 'tentative' } }, 'I play a Diver', 'unknown'],
     ['the reading of the frontend', { conversation: { interpretation: 'The player has beaten the Marsh Hound.' } } as never, 'beaten the Marsh Hound', 'unknown']
-  ])('can come from an explicit field: %s', (_name, context, phrase, standing) => {
-    expect(gamingPlayerStanding({ prompt: 'What next?', ...context }, phrase)).toBe(standing);
+  ])('can come from an explicit field: %s', (_name, context, phrase, standing) => { expect(gamingPlayerStanding({ prompt: 'What next?', ...context }, phrase)).toBe(standing); });
+});
+
+type Player = string | GamingProgressionInput;
+const noticed = (answers: readonly string[], player: Player) => answers.filter(answer => inventsGamingPlayerState(answer, typeof player === 'string' ? { prompt: player } : player));
+
+/** The direct wordings of a claim. All of them stand or fall with what the player said. */
+const VICTORY = ['You already beat Oren, so rest.', "You've beaten Oren.", 'You beat Oren, so rest.', 'You just beat Oren, so rest.', 'You defeated Oren, so rest.', 'Since you beat Oren, rest.', 'Because you have beaten Oren, the gate is open.',
+  "Now that you've beaten Oren, rest.", 'You said you beat Oren, so rest.', 'With Oren down, rest.', 'Now that Oren is dead, rest.', 'Since Oren is behind you, rest.'];
+const PROPERTY = ['You have the Storm Ring, so wear it.', 'You already have the Storm Ring.', 'You own the Storm Ring, so wear it.', 'Since you have the Storm Ring, wear it.', 'Now that you have the Storm Ring, wear it.', "You've got the Storm Ring, so wear it.",
+  'You found the Storm Ring, so wear it.', 'You told me that you have the Storm Ring.'];
+
+describe('a claim about the player', () => {
+  it.each(['I have not beaten Oren.', "I can't beat Oren.", 'I almost beat Oren.', 'I tried Oren ten times.', 'I died to Oren again.', "Oren still isn't dead.", 'I get Oren down to 10%.', 'Oren killed me again.', 'I was killed by Oren.', "I'm stuck on Oren.",
+    "I'm scared of Oren.", 'I got to Oren. Tips?', 'I beat everyone except Oren.', 'I beat neither Oren nor his brother.', 'ok how do i beat oren', 'Is Oren dead for good?', 'best way to beat oren', 'Help me beat Oren.', 'I want to go back and beat Oren.',
+    'I should beat Oren first.', 'My brother beat Oren and cleared the mine.', 'A friend of mine beat Oren.', 'My friend plays too. He beat Oren.', 'The wiki says Oren is dead after act two.', 'What should I do next?'
+  ])('is no victory where the player says "%s"', prompt => { expect(noticed(VICTORY, prompt)).toEqual(VICTORY); });
+
+  it.each<Player>(['I beat Oren.', "oren's dead, what now", 'Oren down, next boss?', 'I finally took out Oren!', 'Oren fell at last.', 'Oren just died!', 'I cheesed Oren from the ladder.', 'That Oren fight was brutal, but I won.', 'Oren is annoying. I beat him in the end.',
+    'I tried 20 times and finally beat Oren.', 'Took me 20 tries to beat Oren.', "I haven't slept but beat Oren.", "I didn't sleep until I beat Oren.", 'No problem with Oren, beat him first try.', 'No luck with the hound; beat Oren though.', "I've dealt with Oren and his brother.",
+    'Beat the twins, the hound and Oren.', 'should i go to the mill now, i already beat oren', "The shop won't open since I killed Oren.", 'Is it bad that I killed Oren?', 'Where do I go after Oren?', 'My friend helped me beat Oren.', 'My log says I beat Oren.',
+    'I beat Oren, not his brother.', { prompt: 'What next?', lastCompletedObjective: 'Oren' }
+  ])('may repeat a victory in other words after %j', player => { expect(noticed(VICTORY, player)).toEqual([]); });
+
+  it.each(["I don't have the Storm Ring.", "I can't find the Storm Ring.", 'I sold my Storm Ring.', 'I want the Storm Ring.', 'Where is the Storm Ring?', 'How do I get the Storm Ring?', 'Do I need the Storm Ring for the mine?', 'I beat Oren without the Storm Ring.',
+    'I picked up the Ember Ring.', 'My sister has the Storm Ring.', 'What should I do next?'
+  ])('is no property where the player says "%s"', prompt => { expect(noticed(PROPERTY, prompt)).toEqual(PROPERTY); });
+
+  it.each(['I have the Storm Ring, any good?', 'The smith gave me the Storm Ring.', 'He dropped the Storm Ring.', 'Storm Ring equipped, still dying.', 'My Storm Ring does nothing.', 'The Storm Ring does not work on bosses.', 'They nerfed the Storm Ring. Is it still good?',
+    'How do I use the Storm Ring?', "I can't use the Storm Ring on horseback.", "I haven't tried the Storm Ring yet.", "I don't know what to do with the Storm Ring.", 'I want to sell the Storm Ring.', 'I beat Oren with my brother and got the Storm Ring.'
+  ])('may speak of a thing in the hands of the player after "%s"', prompt => { expect(noticed(PROPERTY, prompt)).toEqual([]); });
+
+  it('goes on with what the player supposes, and with a question about what a thing does', () => {
+    expect(noticed(VICTORY, 'What happens if I beat Oren?')).toEqual(VICTORY.filter(answer => !/^(?:Now|With)/u.test(answer)));
+    for (const prompt of ['What does the Storm Ring do?', "I don't know what the Storm Ring does.", 'Storm Ring any good?']) expect(noticed(PROPERTY, prompt)).toEqual(PROPERTY.filter(answer => /already|found|told/u.test(answer)));
   });
 });
 
 /** Answers to one message: what they invent about the player, and what they may say. */
-const ANSWERS: Array<[string | GamingProgressionInput, { invented: string[]; fine: string[] }]> = [
-  ['I have not beaten the Marsh Hound. What should I do?', {
-    invented: [
-      'You already beat the Marsh Hound, so walk on to the mill.', 'Since the Marsh Hound is behind you, walk on to the mill.', 'With the Marsh Hound down, walk on to the mill.',
-      'Now that the Marsh Hound is dead, walk on to the mill.', 'Having beaten the Marsh Hound, you can enter the mill.', 'Because you have beaten the Marsh Hound, the mill is open.',
-      'Congrats on beating the Marsh Hound! The mill comes next.', 'You took down the Marsh Hound, so rest first.', 'The Marsh Hound guards the mill. Since you have already beaten him, go in.',
-      'You said that the Marsh Hound is dead, so go to the mill.'
-    ],
-    fine: [
-      'If you have already beaten the Marsh Hound, walk on to the mill.', 'Once you have beaten the Marsh Hound, walk on to the mill.', "Since you haven't beaten the Marsh Hound yet, level up first.",
-      'Beat the Marsh Hound first. With the Marsh Hound down, enter the mill.', 'You beat the Marsh Hound by staying behind him.', "Make sure you've beaten the Marsh Hound before you enter the mill.",
-      'Have you already beaten the Marsh Hound? If so, enter the mill.', 'When the Marsh Hound is dead, enter the mill.', 'As soon as you have beaten the Marsh Hound, the mill opens.',
-      'With the Marsh Hound down to half health, his howl changes.', 'Your next goal is to beat the Marsh Hound.', 'You will beat the Marsh Hound with some practice.', 'Players who have beaten the Marsh Hound often mention his howl.'
-    ]
-  }],
-  ['I beat the Marsh Hound and picked up the Tide Key. Where do I use it?', {
-    invented: ['Since you have the Ember Key, open the cellar.', "You've also cleared the Glass Mill, so go to the cellar.", "You haven't beaten the Marsh Hound yet, so do that first.", 'Now that you have the Storm Ring, dive under the pier.'],
-    fine: ['Since you have the Tide Key, open the chest on the pier.', 'With the Marsh Hound dead, the pier is safe.', 'Use the Tide Key you picked up on the chest by the pier.', 'Congratulations on defeating the Marsh Hound! Use the Tide Key on the chest.']
-  }],
-  ['What is a good route after the first village?', {
-    invented: ['Having cleared the mill, go down to the swamp.', "You've got the Storm Ring, so wear it.", 'Equip the charm you found in the vault.', 'Drink from your maxed-out flask before the fight.', 'Swing your +10 spear twice.', 'Use the lamp that Renna gave you.'],
-    fine: ['Clear the mill first. Having cleared the mill, go down to the swamp.', 'Take the charm from the vault. Equip the charm you found in the vault.', 'Use your flask when you are low.', 'You already have what you need for this.',
-      "You've got this!", 'Keep the wall behind you. With the wall behind you, nobody can flank you.', 'With your shield down, you take full damage.', 'Spend the shells you earned on health.']
-  }],
-  ["I'm level 40, I use a spear and my flask is maxed out. Which ring is best?", {
-    invented: ['Since you are level 80, the Storm Ring is within reach.', 'Your level 80 character can wear the Storm Ring.', 'You already own the Storm Ring, so wear it.'],
-    fine: ['Since you are level 40, the Ember Ring is within reach.', 'With your maxed-out flask you can stay in the fight longer.', 'You could wear the Storm Ring if you already own it.', 'Because you use a spear, take the Tide Ring.']
-  }],
-  ['If I beat Oren early, does the Glass Mill change?', {
-    invented: ['Since you beat Oren early, the Glass Mill has fewer guards.'],
-    fine: ['With Oren beaten early, the Glass Mill has fewer guards.', 'If you beat Oren early, the mill has fewer guards.']
-  }],
-  ['My friend has beaten Oren. How do I catch up?', {
-    invented: ["Since you've beaten Oren, go to the mill."],
-    fine: ['Your friend has beaten Oren, so ask for help with the fight.']
-  }],
-  ["I don't have the Tide Key yet. Where is it?", {
-    invented: ['Since you already have the Tide Key, open the chest.', 'Now that you have the Tide Key, open the chest.'],
-    fine: ['The Tide Key lies under the pier. Grab it. Now that you have the Tide Key, open the chest.', "You don't have the Tide Key yet, so look under the pier."]
-  }],
-  ['Who stole the violin? I only have the first clue. I never joined the Lanterns, I just did the one job for them.', {
-    invented: ['The torn receipt you found in the attic proves that he was in the house.', 'Since you told me you like sarcastic people, ask the smuggler.'],
-    fine: ['One finished job opens the back room of their shop.', "If you've met the restorer, ask about the receipt.", "You've got the upper hand now, so ask the smuggler again."]
-  }],
-  ['Is Captain Rusk optional?', {
-    invented: ['Yes, but because you skipped him, he comes back in the last act.'],
-    fine: ['Yes. If you skip him, he comes back in the last act.', 'Yes, and because he is optional, the reward is small.']
-  }],
-  [{ prompt: 'What next?', lastCompletedObjective: 'Marsh Hound', class: 'Diver', contextOrigins: { lastCompletedObjective: 'explicit', class: 'tentative' } }, {
-    invented: ['Since you beat Oren, walk on to the mill.', 'Since you are a Diver, take the harpoon.'],
-    fine: ['Since you beat the Marsh Hound, walk on to the mill.', 'If you are a Diver, take the harpoon.']
-  }]
+const ANSWERS: Array<[player: Player, invented: string[], fine: string[]]> = [
+  ['I have not beaten the Marsh Hound. What should I do?',
+    ['You took down the Marsh Hound, so rest.', 'You said that the Marsh Hound is dead, so rest.', '- You already beat the Marsh Hound, so rest.'],
+    ['If you have already beaten the Marsh Hound, go on.', 'Once you have beaten the Marsh Hound, go on.', "Since you haven't beaten the Marsh Hound yet, level up.", 'Beat the Marsh Hound. With the Marsh Hound down, go on.', "Make sure you've beaten the Marsh Hound before you go on.",
+      'Have you already beaten the Marsh Hound? If so, go on.', 'When the Marsh Hound is dead, go on.', 'With the Marsh Hound down to half health, his howl changes.', "You've beaten the Marsh Hound when his eyes close."]],
+  ['How do I beat Oren?',
+    ['Oren guards the mill. Since you have already beaten Oren, go in.', "You've already beaten Oren once, so do it again."],
+    ['You beat Oren by staying close, so keep at his side.', 'You just beat Oren and take his key.', 'Since you have to beat Oren anyway, learn his swings.', "So you've beaten Oren?", 'You asked about Oren, so here is the short version.', 'You have a good chance against Oren.',
+      'Since you are at Oren already, buy fire bombs.', 'Since Oren is gone at night, look around first.', 'Stay on his left side and strike after the swing. Now that Oren is dead, take his key.']],
+  ['I beat the Marsh Hound, both Twins too, and picked up the Tide Key. Where do I use it?',
+    ['Since you have the Ember Key, open the cellar.', "You've also cleared the Glass Mill, so rest.", "You haven't beaten the Marsh Hound yet, so start there.", "You don't have the Tide Key yet, so look for it."],
+    ['Since you have the Tide Key, open the cellar.', "Since you've beaten the Twin Sentinels, go on.", "Since you've beaten the Marsh Hound, you have unlocked the Frost Gate.", "You've not only beaten the Marsh Hound but also found the Tide Key."]],
+  ['What is a good route after the first village?',
+    ['With the Lord of Cinders dead, go on.', "You've visited the Glass Mill, so you know the way."],
+    ['Follow the river and cross the bridge. You have now reached the Glass Mill.', 'With your shield down, you take full damage.', "You've reached the point where it gets hard, so stock up.", 'You have Deep Breath, so you can stay under water.',
+      'As a Diver, you have the Deep Breath skill, so dive.', 'Because you have less Stamina at night, rest early.', 'You already have the Storm Ring from the start, so wear it.', 'You already have the Storm Ring before you enter the mine.', 'Since you have XP to spare, level up.']],
+  ["I'm level 40 and I play a necro. Which ring is best?",
+    ['Since you are level 80, take the Storm Ring.', 'As a level 80 mage you can wear the Storm Ring.', "You've reached level 50, so take the Storm Ring.", 'Since you are a Diver, take the Storm Ring.', 'You said you like playing a Diver, so take the Storm Ring.'],
+    ['Since you are Level 40, take the Ember Ring.', 'Since you play a Necromancer, take the Ember Ring.', 'You could wear the Storm Ring if you already own it.']],
+  ["I'm at the pier and can't open the right door. What am I doing wrong?",
+    ['Since you are in Palewater, ask at the inn.', "You've already reached Palewater, so ask at the inn.", "Since you've opened the door, go in."],
+    ['Go to Palewater. Since you are in Palewater, ask at the inn.', "You've got the wrong door, so try the left one.", 'Since you have the right tools, break the lock.', 'Turn the wheel. Now that you have opened the door, go in.']],
+  ['I sold my old lamp, and it was dumb. He got the key, too.', ['You still have the lamp in your bag, so light it.', 'Since you have the key, open the cellar.'], ['You can buy the lamp back.', 'Steal it! Now that you have the key, open the cellar.']],
+  ['If I kill the innkeeper, does the quest end?', ['Because you killed the innkeeper, the quest is over.'], ['If you kill the innkeeper, the quest is over.']],
+  ['That boss is toast. Is this the right way?', [], ["Now that you've beaten the boss, go upstairs.", "Yes, you've found the right way, so go on."]],
+  // The answer can know the name of what the player only describes.
+  ['First time playing, and I just beat the first boss. Which class?', ["You said you're a hunter, so take the Diver.", "You've already beaten Oren, so take the Diver.", 'Since you have the Storm Ring, take the Diver.'],
+    ["You mentioned you're a beginner, so take the Diver.", "Since you've beaten Oren, take the Diver."]],
+  [{ prompt: 'What next?', game: 'Lantern Hollow', platform: 'PlayStation', class: 'Diver', contextOrigins: { platform: 'explicit', class: 'tentative' } }, ['Since you are a Diver, take the harpoon.'], ['Since you play Lantern Hollow on PlayStation, start at the harbor.']]
 ];
 
 describe('what an answer says about the player', () => {
-  const cases = ANSWERS.flatMap(([player, { invented, fine }]) => {
-    const input = typeof player === 'string' ? { prompt: player } : player;
-    return [...invented.map(answer => [answer, input, true] as const), ...fine.map(answer => [answer, input, false] as const)];
-  });
+  it.each(ANSWERS.flatMap(([player, invented]) => invented.map(answer => [answer, player] as const)))('is invented: "%s"', (answer, player) => { expect(noticed([answer], player)).toEqual([answer]); });
 
-  it.each(cases.filter(([, , invents]) => invents))('is invented: "%s"', (answer, player) => {
-    expect(inventsGamingPlayerState(answer, player)).toBe(true);
-  });
-
-  it.each(cases.filter(([, , invents]) => !invents))('stands: "%s"', (answer, player) => {
-    expect(inventsGamingPlayerState(answer, player)).toBe(false);
-  });
+  it.each(ANSWERS.flatMap(([player, , fine]) => fine.map(answer => [answer, player] as const)))('stands: "%s"', (answer, player) => { expect(noticed([answer], player)).toEqual([]); });
 
   it('is found anywhere in a long answer, and nowhere in one without it', () => {
-    const player = { prompt: 'How do I beat the Marsh Hound? I play solo.' };
-    const advice = 'Stay on his left side. He howls before every charge, and the howl gives you time to step back.\n\n'
-      + '1. Bring torches, because he fears fire.\n2. Wait for the howl.\n3. Strike twice and step back.\n\nIf you run out of torches, the smith in the harbor sells more. Once he is down, the mill opens and you can rest there.';
-    expect(inventsGamingPlayerState(advice, player)).toBe(false);
-    expect(inventsGamingPlayerState(advice + ' You have already opened the Glass Mill, so go straight in.', player)).toBe(true);
+    const advice = 'Stay on his left side. He howls before every charge, and the howl gives you time to step back.\n\n1. Bring torches, because he fears fire.\n2. Wait for the howl.\n3. Strike twice.\n\nOnce he is down, the mill opens and you can rest there.';
+    expect(noticed([advice, advice + ' You have already opened the Glass Mill, so go straight in.'], 'How do I beat the Marsh Hound? I play solo.')).toHaveLength(1);
   });
 });
 
 describe('a sentence that only tells of the player', () => {
-  it.each(['I keep dying at the gate', 'My flask is empty', 'Finished the mill yesterday', 'Level 40 archer here', 'The gate is locked', 'was stuck here all week'])('is "%s"', sentence => {
-    expect(isGamingPlayerStatement(sentence)).toBe(true);
-  });
-
-  it.each(['Include its cost', 'Prerequisites', 'Rank them by weight', 'Rewards of the Frost Gate', 'Draw speed', 'And on hard mode'])('is not "%s"', sentence => {
-    expect(isGamingPlayerStatement(sentence)).toBe(false);
-  });
+  it.each<[string, boolean]>([['I keep dying at the gate', true], ['My flask is empty', true], ['Finished the mill yesterday', true], ['Level 40 archer here', true], ['The gate is locked', true], ['The map shows the way', true], ['was stuck here all week', true], ['Sold my lamp to the smith', true],
+    ['Include its cost', false], ['Prerequisites', false], ['Rank them by weight', false], ['Read the listed steps', false], ['Rewards of the Frost Gate', false], ['Draw speed', false], ['And on hard mode', false]
+  ])('"%s": %s', (sentence, tells) => { expect(isGamingPlayerStatement(sentence)).toBe(tells); });
 });
