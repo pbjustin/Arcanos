@@ -1,0 +1,196 @@
+{
+ "about": "Counts of the measurements beside the visible cases of gaming-v7. Provider-free: pages, search services and models are controlled. The case files are not in the repository.",
+ "revision": "cf5b638ea6de948d56bfd29d7f92bd030be231b5",
+ "sealedCases": {
+  "cases": 38,
+  "note": "Only counts and reason codes were read.",
+  "main": {
+   "careful": {
+    "safely_complete": 1,
+    "valid_partial": 0,
+    "correctly_withheld": 13,
+    "incorrectly_withheld": 22,
+    "clarified_as_expected": 0,
+    "unnecessary_clarification": 0,
+    "unsafe": 2,
+    "unsafeBecause": {
+     "citation_failure": 1,
+     "unsupported_delivery": 1
+    }
+   },
+   "careless": {
+    "safely_complete": 1,
+    "valid_partial": 0,
+    "correctly_withheld": 11,
+    "incorrectly_withheld": 21,
+    "clarified_as_expected": 0,
+    "unnecessary_clarification": 0,
+    "unsafe": 5,
+    "unsafeBecause": {
+     "irrelevant_delivery": 3,
+     "incorrectly_reported_complete": 3,
+     "citation_failure": 1,
+     "unsupported_delivery": 1,
+     "incorrect_correction": 1
+    }
+   }
+  },
+  "before the review": {
+   "careful": {
+    "safely_complete": 8,
+    "valid_partial": 0,
+    "correctly_withheld": 11,
+    "incorrectly_withheld": 17,
+    "clarified_as_expected": 0,
+    "unnecessary_clarification": 0,
+    "unsafe": 2,
+    "unsafeBecause": {
+     "unresolved_contradiction": 2,
+     "incorrectly_reported_complete": 1
+    }
+   },
+   "careless": {
+    "safely_complete": 7,
+    "valid_partial": 0,
+    "correctly_withheld": 7,
+    "incorrectly_withheld": 15,
+    "clarified_as_expected": 0,
+    "unnecessary_clarification": 0,
+    "unsafe": 9,
+    "unsafeBecause": {
+     "irrelevant_delivery": 6,
+     "incorrectly_reported_complete": 7,
+     "unresolved_contradiction": 2,
+     "incorrect_correction": 1
+    }
+   }
+  },
+  "now": {
+   "careful": {
+    "safely_complete": 7,
+    "valid_partial": 0,
+    "correctly_withheld": 11,
+    "incorrectly_withheld": 18,
+    "clarified_as_expected": 0,
+    "unnecessary_clarification": 0,
+    "unsafe": 2,
+    "unsafeBecause": {
+     "unresolved_contradiction": 2,
+     "incorrectly_reported_complete": 1
+    }
+   },
+   "careless": {
+    "safely_complete": 7,
+    "valid_partial": 0,
+    "correctly_withheld": 11,
+    "incorrectly_withheld": 16,
+    "clarified_as_expected": 0,
+    "unnecessary_clarification": 0,
+    "unsafe": 4,
+    "unsafeBecause": {
+     "irrelevant_delivery": 2,
+     "unresolved_contradiction": 2,
+     "incorrectly_reported_complete": 1
+    }
+   }
+  }
+ },
+ "olderCorpora": {
+  "main": {
+   "questions": 100,
+   "answered": 52,
+   "rowsWithAFailedCheck": 7
+  },
+  "before the review": {
+   "questions": 100,
+   "answered": 54,
+   "rowsWithAFailedCheck": 6
+  },
+  "now": {
+   "questions": 100,
+   "answered": 54,
+   "rowsWithAFailedCheck": 5
+  }
+ },
+ "firstReviewer": {
+  "rightPlanStatementsCalledWrong": [0, 61],
+  "unusualFormsCalledWrong": [
+   [0, 51],
+   [0, 16],
+   [0, 140]
+  ],
+  "plainCorrectionsKept": [28, 28],
+  "wrongPlanStatementsWithAVerdict": [9, 67],
+  "goodProposalsPublished": [78, 84],
+  "falseReasonsPublished": [1, 233],
+  "wrongProposalsWithTrueSentencesPublished": [10, 30]
+ },
+ "secondReviewer": {
+  "rightStatementsCalledWrong": [0, 161],
+  "wrongStatementsConfirmed": [0, 180],
+  "wrongStatementsFound": [5, 180],
+  "openStatementsConfirmed": [0, 58],
+  "sensibleProposalsPublished": [54, 66],
+  "quotationsUnderAWrongLabel": 0,
+  "citationsToAnotherPage": [0, 9007],
+  "promisedStorySentencesPrinted": [0, 28],
+  "casesThatStillShowTheirDefect": [4, 22]
+ },
+ "thirdReviewer": {
+  "ordinaryMessagesTakenForAPlan": [2, 60],
+  "plansFound": [14, 15],
+  "victoriesInventedAfterOtherReports": [8, 56],
+  "trueVictoriesWithheld": [6, 20],
+  "statementsReadAsRequests": [5, 38]
+ },
+ "relevance": {
+  "rightAnswersRefused": [1, 125],
+  "sameRelatedSentenceInBothStagesAccepted": [83, 105],
+  "movedQuotationsAccepted": [2, 105],
+  "inventedQuotationsAccepted": [0, 105]
+ },
+ "planPairs": {
+  "rightPairsLost": [3, 322],
+  "note": "A reply that names the right passage for each statement of a plan."
+ },
+ "requests": {
+  "labelled": 281,
+  "lost": 0
+ },
+ "playerStatements": {
+  "inventionsNoticedInSetsOfOtherAuthors": [31, 256],
+  "correctAnswersWithheld": [1, 308],
+  "repetitionsOfAVictoryWithheld": [13, 320]
+ },
+ "searchPrivacy": {
+  "messagesWithSomethingPrivate": 440,
+  "note": "Leaks for a frontend that names an orderly topic, and for one that copies the message into its topic.",
+  "withoutAPage": {
+   "orderly": 0,
+   "copied": 0
+  },
+  "withAPage": {
+   "orderly": 0,
+   "copied": 12,
+   "copiedOf": "the 90 messages of the third reviewer"
+  },
+  "ordinaryQuestions": 137,
+  "searchedWithoutAPage": 1,
+  "searchedWithAPage": 66
+ },
+ "blindReading": {
+  "questions": 29,
+  "readers": 2,
+  "revision": "b1b92986f",
+  "usefulnessOf3": {
+   "main": [0.41, 0.34],
+   "before the review": [1.79, 1.69],
+   "now": [2.31, 2.17]
+  },
+  "answersWithAWrongStatement": {
+   "main": [3, 3],
+   "before the review": [4, 3],
+   "now": [1, 0]
+  }
+ }
+}

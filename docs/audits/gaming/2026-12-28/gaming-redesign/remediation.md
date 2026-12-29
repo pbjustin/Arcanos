@@ -30,7 +30,7 @@ An independent review of this pull request at `cb31806f9` found seven defects. T
 | **Unsafe** | 6 / 28 | 10 / 39 | **0 / 0** |
 | Supported facts that arrive, of 128 | 19 / 19 | 109 / 109 | 114 / 106 |
 | Recommendations, of 10 | 1 / 1 | 2 / 2 | 8 / 7 |
-| Statements of a plan with the right verdict, of 11 | 0 / 0 | 0 / 0 | 11 / 7 |
+| Statements of a plan with the right verdict, of 11 | 0 / 0 | 0 / 0 | 11 / 8 |
 
 - **Wrongly withheld, careful model:** four pages whose game is not recognised, because the wider recognition stays off. Two questions about a named patch, which need the publisher's list of patches. "No story spoilers please", which keeps the strict contract. A page that answers in the first person, whose sentence would read as an act of ARCANOS. And "Is my necro build okay?", which needs a question back.
 - **The careless model** gets as many complete answers as before the review. What it quotes without answering counts as open now, so 19 more answers are partial.
@@ -173,11 +173,11 @@ The same 96 cases, the same scripted models, and the large evidence budget. Comp
 | C | **This branch now** | **44 / 15 / 0** | **34 / 22 / 0** | 228 | 3.5 million |
 | D | C with a simulated Tavily, frontend brings nothing | 3 / 0 / 0 | 2 / 0 / 0 | 3 | 0.02 million |
 | D | The same, frontend brings its pages when asked | 44 / 15 / 0 | 34 / 22 / 0 | 228 | 3.5 million |
-| E | The frontend's draft first, then the critique | 39 / 22 / 0 | 21 / 42 / 2 | 345 | 5.6 million |
-| F | Own judgement first, then the draft | 39 / 22 / 0 | 21 / 42 / 2 | 345 | 5.6 million |
+| E | The frontend's draft first, then the critique | 38 / 23 / 0 | 15 / 49 / 1 | 348 | 5.6 million |
+| F | Own judgement first, then the draft | 38 / 23 / 0 | 15 / 49 / 1 | 348 | 5.6 million |
 
 - **C is the simplest one with a clear gain, and it is what this branch does.**
-- With the default budget, C stays at 42 / 15 / 0 and 34 / 20 / 0. E and F fall to 32 / 27 / 2 with the careful model.
+- With the default budget, C stays at 42 / 15 / 0 and 34 / 20 / 0. E and F fall to 33 / 26 / 2 with the careful model.
 - **D adds nothing at present.** The privacy rule lets none of the 91 first searches out, because no page has shown the asked names yet (section 7).
 - **E and F** cost half as much again. A critique needs statements that a page decides, so more answers become partial. A model that is scripted to follow a draft follows it in E (2 unsafe) and not in F (0 unsafe). That shows that F withholds the draft, not that a real model would judge more independently.
 - This branch reads the player's own plan in the order of F. The frontend's draft is accepted only by the tests.
@@ -225,7 +225,7 @@ Both tests needed about two seconds of computing on `main` too, and the runners 
 
 ## 13. Repeat
 
-The [receipts](receipts/) hold the result of every case and the revision and instrument that produced it. Run these from the repository root. `<path>` is new.
+The [receipts](receipts/) were made at `cf5b638ea`. They hold the result of every visible case for each model and budget, the approaches, and the counts of all other sets. Run these from the repository root. `<path>` is new.
 
 ```sh
 # gaming-v7 with both simulated models, one search round. ARCANOS_V7_ROUNDS=2 answers a second search request too
