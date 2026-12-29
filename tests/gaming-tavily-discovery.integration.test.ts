@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { gamingNamePage } from './testUtils/gamingNamePage.js';
 import { quoteGamingEvidence, readOfferedGamingParts, readOfferedGamingPassages, selectDraftedGamingPassages } from './testUtils/gamingEvidenceSelectionModel.js';
 
 // Authored synthetic material: neither the game nor its pages exist. The workflow, discovery, the Tavily
@@ -110,8 +111,9 @@ afterEach(() => {
   }
   jest.restoreAllMocks(); resetSafetyRuntimeStateForTests(); clearGamingDiscoveryCache();
 });
-const start = () => createGamingHybridWorkflow({ ingest: write as never,
-  retrieve: async () => ({ context: '', sources: [], evidence: [], sourceKnown: false }) });
+// Without the stored page nobody could tell that the names are public, and nothing would be searched.
+const names = gamingNamePage(game, ['Copper Gate', 'Brass Handle']);
+const start = () => createGamingHybridWorkflow({ ingest: write as never, retrieve: async () => names });
 const ask = (question: string, more: Record<string, unknown> = {}, workflow = start()) => workflow
   .query({ contractVersion: 'gaming-hybrid-v2', idempotencyKey: 'tavily-fixture-idempotency-key', game, question,
     semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', topic: 'Copper gate and brass handle' }, ...more }, context);
@@ -308,7 +310,9 @@ describe('Tavily names pages, and only an acquired page can answer', () => {
     // The first page is gone, so the granted recovery asks again and finds the guide.
     tavily = () => ({ results: [result(searches.length <= 2 ? { url: 'https://gone.example.org/samurai', title } : guide, 'Elden Ring Samurai katana keybindings.')] });
     const workflow = start();
-    const request = { game: 'Elden Ring', mode: 'build', class: 'Samurai', progressPoint: 'just exited the tutorial' };
+    // The registry knows the game, and the topic holds general words only. This search needs no page.
+    const request = { game: 'Elden Ring', mode: 'build', class: 'Samurai', progressPoint: 'just exited the tutorial',
+      semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', topic: 'Early game Samurai katana build' } };
     const question = 'Recommend an early-game Samurai katana build. Include keybindings. I am undecided between bleed and pure Dexterity.';
     const reply = (previous: Awaited<ReturnType<typeof ask>>, idempotencyKey: string, more: Record<string, unknown>) => ask(question, { ...request, ...more,
       idempotencyKey, workflowId: previous.body.workflowId, expectedRevision: previous.body.revision }, workflow);

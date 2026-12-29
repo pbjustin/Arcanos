@@ -3123,7 +3123,6 @@ export async function buildGamingRagContext(
       ...documents.map(document => document.candidate.fetchUrl), ...attemptedAcquisitionUrls]));
     const discoveryResult = await discoverGamingSources({
       prompt: input.prompt,
-      currentArea: input.currentArea, class: input.class, constraints: input.constraints,
       edition: input.edition, platform: input.platform, requestedVersion: input.requestedVersion,
       game,
       mode: input.mode,
@@ -3205,7 +3204,8 @@ export async function buildGamingRagContext(
         discoveryCacheHit,
         discoveryElapsedMs,
         candidateRankingElapsedMs,
-        ...(discoveryFailureReason ? { discoveryFailureReason } : {})
+        ...(discoveryFailureReason ? { discoveryFailureReason } : {}),
+        ...(discoveryResult.declined ? { discoveryDeclined: discoveryResult.declined } : {})
       });
     }
   }

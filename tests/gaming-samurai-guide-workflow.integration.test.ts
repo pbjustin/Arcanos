@@ -273,8 +273,10 @@ describe('ordinary gameplay requests through the served Gaming workflow', () => 
       class: fixture.class, currentArea: fixture.currentArea,
       progressPoint: undefined, spoilerTolerance: 'none' });
     expect(initial.result).toMatchObject({ nextAction: 'search', state: 'discovery_required' });
+    // This frontend names no topic. It gets the title and adds the subject itself.
+    expect(initial.result.discovery!.searchQueries.join(' ')).toContain('Elden Ring');
     for (const term of fixture.searchTerms) {
-      expect(initial.result.discovery!.searchQueries.join(' ').toLowerCase()).toContain(term);
+      expect(initial.result.discovery!.searchQueries.join(' ').toLowerCase()).not.toContain(term);
     }
     expect(mockTrinity).not.toHaveBeenCalled();
     const final = await run.submit(initial.result, url);

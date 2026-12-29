@@ -10,6 +10,7 @@ import { extractLivePreviewNumericCitations } from '../scripts/live-pr-preview-v
 import { readBehavioralAdapter, readBehavioralRuntime, verifyBehavioralCorpus } from '../scripts/evaluation/behavioral.mjs';
 import { digest } from '../scripts/evaluation/evaluation.mjs';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
+import { gamingNameList } from './testUtils/gamingNamePage.js';
 import { gamingGeneralizationCases } from './testUtils/gamingGeneralizationFixtures.js';
 import { answerGamingPartsPartly, checkPrintedGamingPassages, forgeGamingSelection, isGamingPassageSelection, isGamingReading, nominateGamingPassages, readOfferedGamingParts, readOfferedGamingPassages,
   quoteGamingEvidence, selectDraftedGamingPassages, unstatedDraftedGamingParts, type OfferedGamingPart, type OfferedGamingPassage } from './testUtils/gamingEvidenceSelectionModel.js';
@@ -180,7 +181,7 @@ let searchUnavailable = false;
 const stages: string[] = [];
 const searches: string[] = [];
 /** Discovery stands in for the host's own search. What ARCANOS itself may send of a question has its own tests. */
-const HOST_SEARCH = 'Which guide answers the question?';
+const HOST_SEARCH = 'Which map shows the location?';
 /** A final stage that reads the pages and finds no part of the question stated. */
 const findsNothing = (_catalog: unknown, parts: readonly OfferedGamingPart[] = []) => ({ claims: [], notStated: parts.map(({ part }) => part) });
 const acquired: string[] = [];
@@ -522,7 +523,7 @@ function harness(backend: boolean, now = Date.now, replayPatchProse = false) {
     if (!backend) {
       expect(result.result).toMatchObject({ revision: 0, nextAction: 'search', discovery: { continuationRequired: true } });
       expect(searches).toEqual([]); expect(acquired).toEqual([]); expect(stages).toEqual([]);
-      const found = await discoverGamingSources({ game: scenario.game, prompt: HOST_SEARCH, semanticTerms: [HOST_SEARCH], mode: 'guide', queryVariants: true,
+      const found = await discoverGamingSources({ game: scenario.game, prompt: HOST_SEARCH, semanticTerms: ['Map of the location'], publicPages: [gamingNameList(scenario.game, ['Map'])], mode: 'guide', queryVariants: true,
         provider: createBraveGamingSearchProvider() });
       expect(found.discoveryFailureReason).toBeUndefined();
       result = await invoke('arcanos_gaming_submit_candidates', { contractVersion: 'gaming-hybrid-v2',

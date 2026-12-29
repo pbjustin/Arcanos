@@ -10,8 +10,8 @@ import { createHash } from "node:crypto";
 import { logger } from "@platform/logging/structuredLogging.js";
 import { getEnv } from "@platform/runtime/env.js";
 import { GAMING_BUILD_RESOURCE_HARD_LIMITS } from "@services/gamingBuildResourceSchema.js";
-import { isPublicGamingScope, publicGamingWords } from "@services/gamingPublicQuery.js";
-import { buildGamingRetrievalTerms, gamingSemanticTerms, prioritizeGamingTerms } from "@shared/gaming/gamingRetrievalPolicy.js";
+import { readPublicGamingRequest, type GamingQueryDecline, type PublicGamingPage } from "@services/gamingPublicQuery.js";
+import { buildGamingRetrievalTerms, prioritizeGamingTerms } from "@shared/gaming/gamingRetrievalPolicy.js";
 import { gamingRegistryLiteralPattern } from "@shared/gaming/gamingGameRegistry.js";
 import { GAMING_STALE_AFTER_MS } from "@shared/gaming/gamingEvidenceStanding.js";
 import type { GamingPlayerContext } from "@shared/gaming/gamingPlayerContext.js";
@@ -81,10 +81,12 @@ export interface GamingDiscoveredCandidate extends GamingSearchResult {
   };
 }
 
-export interface GamingDiscoveryInput extends Pick<GamingPlayerContext, "class" | "currentArea" | "constraints" | "edition" | "platform"> {
+export interface GamingDiscoveryInput extends Pick<GamingPlayerContext, "edition" | "platform"> {
   prompt: string;
   /** The topic and the goals, as the frontend wrote them. */
   semanticTerms?: readonly string[];
+  /** Accepted and stored pages about this game. They show which names are public. */
+  publicPages?: readonly PublicGamingPage[];
   game?: string;
   mode: GamingMode;
   patchSensitive?: boolean;
@@ -122,6 +124,8 @@ export interface GamingDiscoveryResult {
   discoveryElapsedMs: number;
   candidateRankingElapsedMs: number;
   discoveryFailureReason?: GamingDiscoveryFailureReason;
+  /** Why nothing was asked, for the log. The failure reason is a public list and only says that there are no results. */
+  declined?: GamingQueryDecline;
 }
 
 type GamingDiscoveryCacheEntry = {
@@ -158,7 +162,7 @@ const SOURCE_INSTRUCTION_PATTERN = /(?:\b(?:(?:ignore|disregard|override)\s+(?:a
 const QUERY_STOP_WORDS = new Set([
   "about", "access", "and", "api", "are", "auth", "bearer", "best", "can", "cookie", "could", "credential", "find", "for", "from", "game", "give", "help",
   "how", "into", "look", "looking", "me", "need", "please", "show", "that", "the", "this", "through",
-  "key", "password", "secret", "session", "token", "use", "using", "want", "what", "when", "where", "which", "with", "would", "you", "your"
+  "password", "secret", "session", "token", "use", "using", "want", "what", "when", "where", "which", "with", "would", "you", "your"
 ]);
 
 const discoveryCache = new Map<string, GamingDiscoveryCacheEntry>();
@@ -211,9 +215,7 @@ function buildQueryTopicTerms(input: GamingDiscoveryInput): string[] {
   const clean = (value: string | undefined) => value ? stripUntrustedInstructions(value).slice(0, 1_000) : undefined;
   const terms = buildGamingRetrievalTerms({
     game: clean(input.game), prompt: clean(input.prompt) ?? "", mode: input.mode,
-    requestedVersion: clean(input.requestedVersion),
-    class: clean(input.class), currentArea: clean(input.currentArea),
-    constraints: input.constraints?.map(value => clean(value) ?? "").filter(Boolean)
+    requestedVersion: clean(input.requestedVersion)
   });
   return Array.from(new Set([...prioritizeGamingTerms(terms.focusTerms, input.semanticTerms), ...terms.contextTerms]))
     .filter(term => !QUERY_STOP_WORDS.has(term)).slice(0, MAX_QUERY_TOPIC_TERMS);
@@ -281,17 +283,15 @@ export function buildGamingDiscoveryQueries(input: GamingDiscoveryInput): string
   return [...new Set([primary, secondary].filter(Boolean))];
 }
 
-/** The only request that a search provider receives, or nothing where the public part cannot be told from the player's own
- * affairs. A frontend adds no word to it: its class and area name words of the message, as its topic does. */
-function publicSearchRequest(input: GamingDiscoveryInput): GamingDiscoveryInput | undefined {
-  const hints = [...(input.semanticTerms ?? []), input.class, input.currentArea].filter((hint): hint is string => Boolean(hint));
-  const shown = publicGamingWords(input.prompt, hints, input.game);
-  // A build without its class is another question.
-  if (!isPublicGamingScope({ ...input, class: input.mode === "build" ? input.class : undefined }, shown)) return undefined;
-  const request = { ...input, prompt: shown.join(" "), semanticTerms: gamingSemanticTerms(hints), class: undefined, currentArea: undefined, constraints: undefined };
-  // The name of the game alone cannot answer what was held back. With "latest patch" it answers a question about a release.
+/** The only request that a search provider receives, or why none is sent. The title and the words of its query come from the
+ * registry, the closed lists or a page. */
+function publicSearchRequest(input: GamingDiscoveryInput): GamingDiscoveryInput | GamingQueryDecline {
+  const shown = readPublicGamingRequest({ ...input, game: input.game ?? "", question: input.prompt, hints: input.semanticTerms ?? [], pages: input.publicPages ?? [] });
+  if (typeof shown === "string") return shown;
+  const request = { ...input, game: shown.game, prompt: shown.words.join(" "), semanticTerms: shown.words };
+  // The name of the game alone answers no question. With "latest patch" it answers one about a release.
   const named = buildQueryTopicTerms(request).some(term => term !== input.mode);
-  return named || /\b(?:patch(?:es)?|updates?|hotfix(?:es)?)\b/iu.test(input.prompt) && (input.patchSensitive || input.mode === "meta") ? request : undefined;
+  return named || /\b(?:patch(?:es)?|updates?|hotfix(?:es)?)\b/iu.test(input.prompt) && (input.patchSensitive || input.mode === "meta") ? request : "TOPIC_NOT_SHARED";
 }
 
 const sameSearchWords = (query: string): string => query.toLowerCase().split(" ").sort().join(" ");
@@ -299,7 +299,7 @@ const sameSearchWords = (query: string): string => query.toLowerCase().split(" "
 /** One search, whatever filler words a question has and in which order it names its topic. */
 export function gamingSearchIdentity(input: GamingDiscoveryInput): string {
   const request = publicSearchRequest(input);
-  return request ? sameSearchWords(buildGamingDiscoveryQuery(request)) : "";
+  return typeof request === "string" ? "" : sameSearchWords(buildGamingDiscoveryQuery(request));
 }
 
 export function sanitizeGamingDiscoveryCandidateUrl(rawUrl: string): GamingSourceAdmissionResult {
@@ -751,9 +751,9 @@ export async function discoverGamingSources(input: GamingDiscoveryInput): Promis
   const patchSensitive = input.patchSensitive === true || input.mode === "meta";
   const freshnessPreference: GamingSearchFreshnessPreference = patchSensitive ? "current" : "stable";
   const request = publicSearchRequest({ ...input, patchSensitive });
-  const query = request ? buildGamingDiscoveryQuery(request) : "";
-  if (!request || !query) {
-    return emptyDiscoveryResult(startedAt, "DISCOVERY_NO_RESULTS", { searchProvider: providerId });
+  const query = typeof request === "string" ? "" : buildGamingDiscoveryQuery(request);
+  if (typeof request === "string" || !query) {
+    return emptyDiscoveryResult(startedAt, "DISCOVERY_NO_RESULTS", { searchProvider: providerId, declined: typeof request === "string" ? request : "SCOPE_NOT_PUBLIC" });
   }
   const resultLimit = getGamingDiscoverySearchResultLimit();
   // Where the rest is covered, ask for the open part by itself. The whole question
@@ -780,7 +780,7 @@ export async function discoverGamingSources(input: GamingDiscoveryInput): Promis
     const cacheKey = createHash("sha256").update(JSON.stringify({
       provider: providerId,
       version: provider.version,
-      game: input.game?.trim().toLowerCase() ?? "",
+      game: request.game,
       mode: input.mode,
       query: sameSearchWords(plannedQuery),
       limit,
@@ -811,7 +811,7 @@ export async function discoverGamingSources(input: GamingDiscoveryInput): Promis
       if (provider.creditsPerRequest !== undefined) querySummary.credits = querySummary.providerRequests * provider.creditsPerRequest;
       const providerResults = await Promise.all(open.map(plan => runProviderSearchWithAbort(provider, {
         query: plan.query,
-        ...(input.game ? { game: input.game } : {}),
+        game: request.game,
         mode: input.mode,
         freshnessPreference,
         resultLimit: plan.limit,
@@ -896,7 +896,7 @@ export async function discoverGamingSources(input: GamingDiscoveryInput): Promis
   }
 
   const scoredCandidates = Array.from(deduped.values()).flatMap((result): GamingDiscoveredCandidate[] => {
-    const candidate = scoreDiscoveredCandidate(result, { ...input, patchSensitive }, topicTerms);
+    const candidate = scoreDiscoveredCandidate(result, { ...request, patchSensitive }, topicTerms);
     if (!candidate || candidate.score < getGamingDiscoveryMinCandidateScore()) {
       rejectedCandidateCount += 1;
       return [];
