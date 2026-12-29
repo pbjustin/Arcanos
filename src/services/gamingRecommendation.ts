@@ -62,7 +62,7 @@ export function gamingAdviceSchema(parts: readonly string[], idList: { items: Re
 
 export const GAMING_ADVICE_INSTRUCTIONS = ' Where the player asks what to take, do or change, add your own judgement under advice, if the passages give grounds for one, and only one for each part. Otherwise leave advice empty. '
   + 'Review the judgement of the analysis, where it holds one, and keep what the passages support. No passage has to recommend the same. player holds the sentence of the request that it answers, copied exactly, or nothing. aim is what counts most for this player. '
-  + 'deciding holds the one to four sentences that decide it, each copied exactly from the passage with that id: what speaks for the choice, and for a comparison also what the other one does, costs or lacks. '
+  + 'deciding holds the one to three sentences that decide it, each copied exactly from the passage with that id: what speaks for the choice, and for a comparison also what the other one does, costs or lacks. '
   + 'choice is what you advise for or against, and over is what you prefer it to, or nothing. Write both names as a passage writes them. drawbacks lists the passages with something to weigh against the choice. '
   + 'Give no advice for a part whose facts the passages do not state, and none that a condition or a requirement in the passages rules out for this player.';
 

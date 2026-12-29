@@ -518,7 +518,10 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
       const state = standing.passage(statementsOf(ground));
       return state !== 'superseded' && (reply.disagreeing.includes(ground.passage.id) || disputes(ground, { choice, over }).length) ? 'contested' : state;
     },
-    playerSaid: quote => ['denied', 'unknown'].includes(gamingPlayerStanding(input, quote)) ? undefined : findGamingPlayerWords(quote, input.prompt, explicitGamingContext(input)),
+    playerSaid: quote => {
+      const said = ['denied', 'unknown'].includes(gamingPlayerStanding(input, quote)) ? undefined : findGamingPlayerWords(quote, input.prompt, explicitGamingContext(input));
+      return said && !quotable(said) ? '' : said;
+    },
     unstated: new Set(reply.parts.flatMap((part, index) => part.answered === 'not_stated' ? [adviceParts[index]] : [])),
     named: part => gamingNamesSideBySide(parts[adviceParts.indexOf(part)] ?? '', input.game), request: [input.prompt, input.game ?? ''].join(' ') });
 

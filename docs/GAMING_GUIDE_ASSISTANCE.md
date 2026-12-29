@@ -443,7 +443,7 @@ judgement and returns up to three in `advice`:
 | --- | --- |
 | `part` | The part of the question, or `review` for a plan |
 | `player`, `aim` | The exact words of the player that it answers, and what counts most: staying alive, simple play, damage, speed, a low price, flexibility, getting ahead or nothing |
-| `deciding` | One to four sentences that decide it, each copied exactly from a passage |
+| `deciding` | The sentences that decide it, at most four, each copied exactly from a passage |
 | `stance`, `choice`, `over` | For or against what, and what that is preferred to |
 | `drawbacks` | Passages with something to weigh against the choice |
 
