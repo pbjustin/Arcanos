@@ -19,6 +19,8 @@ import { assessGamingRequestCoverage, type GamingRequestCoverageAssessment } fro
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
 import type { GamingHybridAcceptedCandidate } from './gamingHybridCandidates.js';
 import { gamingPlatformEvidenceMatchesRequest } from '@shared/gaming/gamingPlatformIdentity.js';
+import { inventsGamingPlayerState } from '@shared/gaming/gamingPlayerStatements.js';
+import type { GamingProgressionInput } from '@shared/gaming/gamingProgressionPolicy.js';
 import { gamingApplicabilityAssertionContext, gamingRegistryLiteralPattern, normalizeGamingRegistryIdentity, resolveGamingRegistryGame } from '@shared/gaming/gamingGameRegistry.js';
 import { gamingSubjectRowValue, matchingGamingLocationReportRows, readGamingEvidenceUnits } from '@shared/gaming/gamingStructuralEvidence.js';
 import { buildGamingSourceEditionQualification } from '@shared/gaming/gamingGameIdentity.js';
@@ -344,26 +346,9 @@ function contradictsActionLimit(answer: string, evidence: GamingStoredKnowledgeC
   });
 }
 
-const PLAYER_STATE = /(^|[.!?;:]\s+|[^.!?;:]*?)\b(you (?:said|told me|mentioned|wrote)(?: that)? you|(?:since|because|as) you(?:['’](?:ve|re)| have| are| own)|now that you(?:['’]ve| have)?|you(?:['’]ve| have)? already)\b([^.,!?;\n]{1,160})/giu;
-
-/** What the player owns, has done or has said can only come from the player.
- * A condition ("if you already own the bow") claims nothing. */
-function inventsPlayerState(answer: string, said: string): boolean {
-  const known = new Set(gamingLexicalTokens(said));
-  return [...answer.matchAll(PLAYER_STATE)].some(match => {
-    const [, before, cue, claim] = match;
-    if (/\b(?:if|when|once|unless|assuming|whether|until|suppose)\b/iu.test(before)) return false;
-    // A name that the answer has introduced itself can be the result of its own step.
-    const introduced = /^(?:you|as|since|because)/iu.test(cue) ? known : new Set([...known, ...gamingLexicalTokens(answer.slice(0, match.index))]);
-    const words = /^you (?:said|told|mentioned|wrote)/iu.test(cue) ? gamingSourceTopicTerms(claim)
-      : [...claim.matchAll(/\b(?:\p{Lu}[\p{L}'’-]+|\d[\d.,]*\d|\d)/gu)].map(([word]) => word);
-    return words.some(word => gamingLexicalTokens(word).some(token => !introduced.has(token)));
-  });
-}
-
 /** In conversation there are no selected sources to cite or claim to have verified.
  * The player's words, where given, are the only source for what the player has done. */
-export function checkGamingConversationalAnswerIntegrity(answer: string, said?: string): string | undefined {
+export function checkGamingConversationalAnswerIntegrity(answer: string, player?: GamingProgressionInput): string | undefined {
   if (!answer.trim() || answer.length > MAX_GAMING_ANSWER_CHARS) return 'INVALID_ANSWER_LENGTH';
   if ([...answer.matchAll(NUMERIC_CITATION)].length || MARKDOWN_REFERENCE_DEFINITION.test(answer)
     || /\b(?:https?:\/\/|www\.)|<\s*a\b[^>]*\bhref\s*=/iu.test(answer)) return 'CITATION_PROVENANCE_MISSING';
@@ -376,7 +361,7 @@ export function checkGamingConversationalAnswerIntegrity(answer: string, said?: 
     return 'UNSUPPORTED_VERIFICATION_CLAIM';
   }
   if (contradictsActionLimit(answer)) return 'CONTRADICTORY_ACTION';
-  if (said !== undefined && inventsPlayerState(answer, said)) return 'PLAYER_STATE_NOT_STATED';
+  if (player && inventsGamingPlayerState(answer, player)) return 'PLAYER_STATE_NOT_STATED';
 }
 
 const CHECKABLE_STATEMENT = new RegExp(String.raw`\d|%|\b(?:two|three|four|five|six|seven|eight|nine|ten|dozen|hundred|thousand|half|twice|double|triple|percent`

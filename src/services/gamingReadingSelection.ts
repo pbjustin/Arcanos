@@ -161,7 +161,7 @@ export function createGamingReadingSelection(input: GamingRetrievalPolicyInput, 
   // The answer repeats the statements of a draft. One that a page may not say is not compared either.
   const draft = proposal?.items.filter(item => quotable(item.text)) ?? [];
   const draftIds = draft.length ? [...draft.map(({ id }) => id), 'left_out'] : [];
-  const parts = gamingQuestionParts(input.prompt).map(partWords).filter(part => part && !(draft.length && asksOnlyForGamingReview(part)));
+  const parts = gamingQuestionParts(input.prompt, input.game).map(partWords).filter(part => part && !(draft.length && asksOnlyForGamingReview(part)));
   if (!parts.length && !draft.length) return;
   const adviceParts = [...parts.map((_, index) => 'part_' + (index + 1)), ...(draft.length ? [GAMING_REVIEW_PART] : [])];
   const asked = readGamingAskedParts(parts, input.game ?? '');

@@ -13,7 +13,7 @@ import { GAMING_HYBRID_CONTRACT_VERSION, GAMING_HYBRID_V2_CONTRACT_VERSION, GAMI
   type GamingHybridQuery, type GamingHybridResponse, type GamingSemanticAssistance } from '@shared/gaming/gamingHybridContract.js';
 import { GAMING_CONTEXT_MAX_CHARACTERS, GAMING_CONTEXT_MAX_CONSTRAINTS, GAMING_CONTEXT_MAX_CONSTRAINT_CHARACTERS,
   GAMING_CONTEXT_PUBLIC_FIELDS, normalizeGamingVersionContext,
-  resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput, pickGamingPlayerContext } from '@shared/gaming/gamingPlayerContext.js';
+  resolveGamingPlayerContext, resolveGamingQuestionScope, validateGamingPlayerContextInput } from '@shared/gaming/gamingPlayerContext.js';
 import { gamingApplicabilityScopeRequired } from '@shared/gaming/gamingGuideApplicability.js';
 import { buildGamingRequestRequirements, buildGamingRetrievalTerms, gamingLexicalTokens, gamingRequestFraming, gamingSemanticTerms, gamingSelectedPreference, gamingReadingIntent, isGamingReadingRequest, resolveGamingCoverageIntent, resolveGamingUserDecisionGap } from '@shared/gaming/gamingRetrievalPolicy.js';
 import { allowsGamingSourceScopedDelivery, GAMING_HISTORICAL_SCOPE, isGamingPatchChangeQuestion, requiresGamingLiveCurrentness } from '@shared/gaming/gamingQuestionFreshnessPolicy.js';
@@ -245,7 +245,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     const divided = data.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION ? splitGamingPlanRequest(data.question) : undefined;
     if (!divided) return;
     const request = { ...resolveGamingPlayerContext(data, divided.question), game: data.game, mode: data.mode, prompt: divided.question };
-    const others = gamingQuestionParts(divided.question).filter(part => !asksOnlyForGamingReview(part)).join('? ');
+    const others = gamingQuestionParts(divided.question, data.game).filter(part => !asksOnlyForGamingReview(part)).join('? ');
     return gamingReadingIntent(request, '') && (!others || gamingReadingIntent({ ...request, prompt: others })) ? { question: divided.question, plan: readGamingProposal(divided.plan, 'plan') } : undefined;
   }
   // Transient request context only. Jobs/revisions remain in the existing durable pipeline.
@@ -1337,9 +1337,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     if (decision) return clarification(workflow, body, decision);
     const generated = await deps.generate(workflow.pipeline);
     const { response, sources, fallbackReason } = generated.data;
-    // Everything the request states about the player. The answer cannot add to it.
-    const said = JSON.stringify([workflow.input, workflow.pipeline.prompt, pickGamingPlayerContext(workflow.pipeline), workflow.pipeline.conversation]);
-    if (fallbackReason || sources.length || checkGamingConversationalAnswerIntegrity(response, said)) {
+    // The player's words and context fields say what the player has done. The reading of the frontend does not.
+    if (fallbackReason || sources.length || checkGamingConversationalAnswerIntegrity(response, workflow.pipeline)) {
       const reason = fallbackReason && fallbackReason !== 'GAMING_ANSWER_REJECTED'
         ? resolveGamingGenerationFailureReason({ fallbackReason, evidenceSelected: false }) : 'INVALID_GENERATED_ANSWER';
       return { status: 503, body: { ...body, reason, nextAction: 'stop' } };
@@ -1393,11 +1392,14 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     searchSpend.set(key, entry);
     return entry;
   }
-  /** The player's words for the parts that no accepted page covers. A label such as "requested topic 2" holds none. */
+  /** The player's words for the parts that no accepted page covers, beside others that are covered. A label such as "requested topic 2" holds none. */
   function openSearchTerms(workflow: Workflow, body: GamingHybridResponse): string[] {
+    const gaps = body.missingCoverage ?? [];
     if (body.gapAssessmentStatus !== 'assessed') return [];
     const parts = [workflow.pipeline, { ...workflow.pipeline, coverageIntent: undefined }].flatMap(buildGamingRequestRequirements);
-    return (body.missingCoverage ?? []).flatMap(gap => parts.find(part => part.requirement === gap)?.terms ?? gamingLexicalTokens(gap));
+    // Where everything is open, the whole question is the search, and a further one can ask it again.
+    if (parts.length && parts.every(part => gaps.includes(part.requirement))) return [];
+    return gaps.flatMap(gap => parts.find(part => part.requirement === gap)?.terms ?? gamingLexicalTokens(gap));
   }
   /** One record per granted search. It holds codes, counts and a hash, never a question, a query or a URL. */
   function recordSearch(context: GamingHybridCallContext, workflow: Workflow, grant: GamingHybridResponse,

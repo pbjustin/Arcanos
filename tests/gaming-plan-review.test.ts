@@ -202,9 +202,9 @@ describe('the review of a plan', () => {
     const { parts, render, selection, id } = review('The Tide Flask costs 40 shells. The Oak Bow has 12 arrows.', 'Can you check this plan? And how much does the Tide Flask cost?');
     expect(parts).toHaveLength(1);
     const answer = render({ arrows: [id('Oak Bow')] });
-    expect(answer).toMatch(/^This answer does not cover this part of your question: And how much does the Tide Flask cost\./u);
+    expect(answer).toMatch(/^This answer does not cover this part of your question: how much does the Tide Flask cost\./u);
     expect(answer).toMatch(/not checked against a source:\n- “The Tide Flask costs 40 shells\.”$/u);
-    expect(selection.notStated).toEqual(['And how much does the Tide Flask cost']);
+    expect(selection.notStated).toEqual(['how much does the Tide Flask cost']);
   });
 
   it('refuses a judgement for which the plan is the only ground', () => {
