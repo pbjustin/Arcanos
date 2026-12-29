@@ -41,6 +41,8 @@ let choose: (row: Row) => boolean = () => false;
 let open: string | undefined;
 /** What the reasoning stage wrote. Without it, it restates its evidence. */
 let said: string | undefined;
+/** What a conversation answers. */
+let spoken: string | undefined;
 const messageText = (payload: any): string => typeof payload.input === 'string' ? payload.input : payload.input.map((message: any) => typeof message.content === 'string'
   ? message.content : message.content.map((part: any) => part.text ?? '').join('')).join('\n');
 const after = (text: string, prefix: string) => JSON.parse(text.slice(text.indexOf(prefix) + prefix.length).split('\n')[0]);
@@ -48,7 +50,7 @@ const after = (text: string, prefix: string) => JSON.parse(text.slice(text.index
 const environment = { ARCANOS_GAMING_RAG_ENABLED: 'false', ARCANOS_GAMING_DISCOVERY_ENABLED: 'false', ARCANOS_GAMING_CURATED_SOURCES_JSON: '[]' };
 let saved: Record<string, string | undefined>;
 beforeEach(() => {
-  jest.clearAllMocks(); resetSafetyRuntimeStateForTests(); pages.clear(); prompts = []; rows = []; choose = () => false; open = undefined; said = undefined;
+  jest.clearAllMocks(); resetSafetyRuntimeStateForTests(); pages.clear(); prompts = []; rows = []; choose = () => false; open = undefined; said = undefined; spoken = undefined;
   saved = Object.fromEntries(Object.keys(environment).map(name => [name, process.env[name]]));
   Object.assign(process.env, environment);
   for (const log of [logger, aiLogger]) for (const level of ['info', 'warn', 'error', 'debug'] as const) jest.spyOn(log, level).mockImplementation(() => undefined);
@@ -61,10 +63,10 @@ beforeEach(() => {
     const input = messageText(payload);
     const format: string = payload.text?.format?.name ?? '';
     prompts.push(input);
-    let output = 'Use the acquired passages.';
+    let output = spoken ?? 'Use the acquired passages.';
     if (format.startsWith('trinity_structured_reasoning')) output = JSON.stringify({ reasoning_steps: [], assumptions: [], constraints: [], tradeoffs: [], alternatives_considered: [],
       chosen_path_justification: '', response_mode: 'answer', achievable_subtasks: ['answer from the pages'], blocked_subtasks: [], user_visible_caveats: [], claim_tags: [], final_answer: said ?? restateGamingEvidence(payload) });
-    else if (format === 'gaming_intake_card_v1') output = JSON.stringify({ task_card: output });
+    else if (format === 'gaming_intake_card_v1') output = JSON.stringify({ task_card: 'Use the acquired passages.' });
     else if (format === 'gaming_reading_selection_v1') {
       rows = after(input, '\nAccepted passages:\n');
       const evidenceIds = rows.filter(row => row.id && choose(row)).map(row => row.id!);
@@ -246,5 +248,70 @@ describe('what a page said on its day', () => {
     const read = await ask('What does the Tide Flask do?', page, text => text.includes('40 health'));
     expect(read).toMatchObject({ reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false });
     expect(read.answer!.response).toBe('As of 2019-05-04, the date of the quoted page: Effect: The Tide Flask restores 40 health. [1]\n\n' + notice);
+  });
+});
+
+describe('a conversation that would correct the player without a source', () => {
+  const question = 'Wailing Grasp only takes half the health of my Bone Hound, so I can use it often, right?';
+  const page = '<h2>Effect</h2><p>Wailing Grasp takes 30% of the health of the Bone Hound.</p>';
+  const talk = (asked = question, inGame = game) => {
+    const workflow = createGamingHybridWorkflow({ retrieve: async () => ({ context: '', sources: [], evidence: [] }) as any, ingest: write as any });
+    const base = { contractVersion: 'gaming-hybrid-v2' as const };
+    const query = async (key: string, extra: Record<string, unknown> = {}) => (await workflow.query({ ...base, idempotencyKey: key, mode: 'guide', storagePolicy: 'transient_only', game: inGame, question: asked,
+      semanticAssistance: { version: 'gaming-semantic-v2' }, ...extra }, context)).body;
+    const submit = async (state: GamingHybridResponse, paths: string[], key: string) => (await workflow.candidates({ ...base, workflowId: state.workflowId, expectedRevision: state.revision, discoveryType: 'gameplay_evidence',
+      idempotencyKey: key, candidates: paths.map(path => ({ url: site + path })) }, context)).body;
+    return { query, submit };
+  };
+  const guide = (title: string, body: string, of = game) => pages.set(site + title.toLowerCase().replaceAll(' ', '-'), `<html><head><title>${title} - ${of} guide</title></head><body><article><h1>${title}</h1><p>In ${of}, the ${title} is well known.</p>${body}</article></body></html>`);
+
+  it('goes on as research in the same workflow, and answers from a page', async () => {
+    spoken = 'No, be careful: Wailing Grasp takes 100% of the health of the Bone Hound, so you lose it every time.';
+    const { query, submit } = talk();
+    const first = await query('conversation-first');
+    expect(first).toMatchObject({ state: 'discovery_required', nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT', coverageSatisfied: false, revision: 0,
+      qualification: expect.stringContaining('ARCANOS corrects a player only with a source') });
+    expect(first.discovery).toMatchObject({ type: 'gameplay_evidence', round: 0, continuationRequired: true });
+    expect(first.discovery!.searchQueries.join(' ')).toContain('wailing grasp');
+    expect(first.answer).toBeUndefined();
+    // The withheld claim does not leave the server in another field.
+    expect(JSON.stringify(first)).not.toContain('100%');
+    expect(sdk).toHaveBeenCalledTimes(1);
+    // The same question under another key meets the same workflow and costs no second answer.
+    expect(await query('conversation-again')).toMatchObject({ workflowId: first.workflowId, nextAction: 'search' });
+    expect(sdk).toHaveBeenCalledTimes(1);
+
+    guide('Wailing Grasp', page); choose = row => row.text!.includes('30%');
+    const second = await submit(first, ['wailing-grasp'], 'conversation-page');
+    const last = second.nextAction === 'search' ? await submit(second, ['nowhere'], 'conversation-nowhere') : second;
+    expect(last).toMatchObject({ workflowId: first.workflowId, state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE' });
+    expect(last.answer!.response).toBe('Effect: Wailing Grasp takes 30% of the health of the Bone Hound. [1]');
+  });
+
+  it('stays a conversation where the answer confirms the player or only advises', async () => {
+    for (const [index, answer] of ['Right, it takes half of its health. Wait for the cooldown between two casts.', 'I would keep it for an emergency. Stay behind the hound while it bites.'].entries()) {
+      spoken = answer;
+      const result = await talk().query('conversation-ordinary-' + index);
+      expect(result).toMatchObject({ state: 'answer_ready', reason: 'CONVERSATIONAL_ANSWER', answer: { grounding: 'model_knowledge', sources: [] } });
+      expect(result.answer!.response).toContain(answer);
+    }
+  });
+
+  it('is not answered from general knowledge again after a clarification', async () => {
+    spoken = 'No, the Amber Beacon reaches 70 blocks.';
+    const { query, submit } = talk('The Amber Beacon reaches 50 blocks, right?', 'Minecraft');
+    const first = await query('conversation-edition');
+    expect(first).toMatchObject({ nextAction: 'search' });
+    guide('Amber Beacon', '<h2>Range</h2><p>The Amber Beacon reaches 50 blocks. This mechanic is Java-only.</p>', 'Minecraft');
+    const asked = await submit(first, ['amber-beacon'], 'conversation-edition-page');
+    expect(asked).toMatchObject({ nextAction: 'clarify', reason: 'EDITION_REQUIRED' });
+    const chosen = await query('conversation-edition-reply', { workflowId: asked.workflowId, expectedRevision: asked.revision, edition: 'Java' });
+    expect(chosen).toMatchObject({ workflowId: first.workflowId, nextAction: 'search', reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
+    // One conversational answer, and none after the reply.
+    expect(sdk).toHaveBeenCalledTimes(1);
+    guide('Beacon Range', '<h2>Range</h2><p>The Amber Beacon reaches 50 blocks.</p>', 'Minecraft Java Edition'); choose = row => row.text!.includes('50 blocks');
+    const last = await submit(chosen, ['beacon-range'], 'conversation-edition-range');
+    expect(last).toMatchObject({ state: 'answer_ready', reason: 'ACCEPTED_EVIDENCE' });
+    expect(last.answer!.response).toContain('The Amber Beacon reaches 50 blocks.');
   });
 });
