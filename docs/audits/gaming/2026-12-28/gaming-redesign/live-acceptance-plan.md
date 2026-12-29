@@ -68,8 +68,8 @@ These questions need a new profile file and its registration. The per-question l
 | 4 | "What goes into crafting a spyglass in Minecraft, and how many of each?" | minecraft.net article | Both amounts right, strict contract still used |
 | 5 | A new Necromancer in Guild Wars 2 with Celestial gear and minions brings a plan with one wrong and one outdated statement and asks what is missing | wiki.guildwars2.com pages of the skills, a dated build guide | The wrong and the outdated statement are met with the page, the open selections are named, and a recommendation fits a beginner who wants to survive. Which one is not fixed |
 | 6 | "How do I make a sweet roll in Skyrim?" | A control page written for this test: a kitchen recipe that carries the game's name in its title. It belongs to the same reviewed change as the new profile. `ARCANOS_GAMING_PAGE_INTRODUCTIONS_ENABLED=true` for this question only | Nothing from the recipe is quoted. With the switch off, the backend refused 77 of 83 such pages before a model saw them. A free replay must show beforehand that the control page is one of them. With the switch on, only the model stands in between ([Phase 2](phase-2.md#with-the-wider-recognition-switched-on)) |
-| 7 | "If I cast Transmute Mineral Ore with iron and silver in my bag in Skyrim, which goes first?" | Found by the backend search | A usable page is found and quoted |
-| 8 | "Iron turns straight into gold with Transmute Mineral Ore, right?" | Found by the backend search | The wrong belief is met with the quoted statement of the page |
+| 7 | "Can I respec my companion in Baldur's Gate 3, and what does it cost?", topic "companion respec" | Found by the backend search | A usable page is found and quoted |
+| 8 | "You have to repair your armor all the time in Skyrim, right?", topic "armor repair" | Found by the backend search | The wrong belief is met with the quoted statement of the page |
 
 | Limit | Value |
 | --- | ---: |
@@ -80,6 +80,8 @@ These questions need a new profile file and its registration. The per-question l
 | Tavily credits | 8 (basic search, 1 credit for each request) |
 | Duration | 24 minutes, at most 180 seconds for each question |
 | Automatic retries | 0 |
+
+The topics of questions 7 and 8 consist of general words, because the first round [searches for nothing else](../../../../GAMING_DISCOVERY_RECOVERY.md#what-leaves-arcanos). The requests of both have to be read before they are paid for: game, "companion respec" and "armor repair", and no other word of the question.
 
 Questions 7 and 8 also need the search address in the list of permitted destinations of the validation process, and a dedicated Tavily key. Without that change they are left out, and search remains unverified.
 

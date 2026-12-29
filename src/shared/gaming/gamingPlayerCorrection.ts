@@ -37,6 +37,8 @@ function clausesOf(text: string): Clause[] {
 const OWN = /\b(?:i|we|for me)\b|\bmy plan\b/iu;
 const ABOUT_GAME = /\b(?:need|pay|buy|sell|get|upgrade|craft)\b|\buse\b[^.!?]* to\b|\b(?:i|we) (?:think|thought|heard|read|know|believe)\b/iu;
 const DENIAL = /\b(?:not|no|never|cannot|none|immune|disabled)\b|n['’]t\b/iu;
+/** "Does not make you immune" denies nothing any more. */
+const isDenied = (text: string) => (text.match(new RegExp(DENIAL.source, 'giu')) ?? []).length % 2 === 1;
 const ADVICE = new RegExp([String.raw`^(?:(?:and|but|so|then) )?(?:do not|don['’]t|never|always|please|try|let|make sure|be)\b`, String.raw`\b(?:should|would|might|may|want|have to)\b`,
   // A judgement names no fact that a patch changes.
   String.raw`\b(?:better|best|worth|enough|good|fine|easy|hard)\b`].join('|'), 'iu');
@@ -79,7 +81,7 @@ export function gamingCorrectsPlayer(said: string, answer: string): boolean {
     return alike.length > 0 && alike.every(item => item.value !== amount.value);
   }) || shared(fact.words, clause).length > 2 && [...fact.text.matchAll(RANK)].some(([, rank, number]) => [...clause.text.matchAll(RANK)].some(([, other, stated]) => rank.toLowerCase() === other.toLowerCase() && number !== stated));
   const denies = (fact: Clause, clause: Clause) => {
-    const [one, other] = [DENIAL.exec(fact.text), DENIAL.exec(clause.text)];
+    const [one, other] = [fact, clause].map(({ text }) => isDenied(text) ? DENIAL.exec(text) : null);
     if (Boolean(one) === Boolean(other)) return false;
     // What the negation governs begins right after it. "It does not stun" denies no slowing.
     const [denial, denying, denied] = one ? [one, fact, clause] : [other!, clause, fact];

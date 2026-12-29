@@ -27,6 +27,7 @@ describe('an answer that corrects what the player said about the game', () => {
     ['I need the lantern for the cave, right?', 'No, you do not need the lantern for the cave.'],
     ['Is the Ember Ring good? It breaks stuns.', 'It was nerfed in a recent patch and only makes you faster.'],
     ['The Marsh King is weak to fire, so I bring the Ember Bow.', 'That is wrong. The Marsh King is immune to fire.'],
+    ['The Ember Ring makes me immune to fire.', 'The Ember Ring does not make you immune to fire. It only lowers the damage.'],
     ['Two flasks heal me for 80 health, so I skip the armor.', 'Two flasks heal you for 50 health. I would not skip the armor.'],
     ['The Storm Bow is sold in the harbor, so I go there first.', 'The Storm Bow is not sold in the harbor. You find it in the tower.'],
     ['the frost ring gives 20 armor so i always wear it', 'Note that the Frost Ring gives 12 armor. Wear it anyway if you like the slow.'],
