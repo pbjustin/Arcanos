@@ -23,6 +23,8 @@ import path from 'node:path';
 import process from 'node:process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import settings from '../.railway/settings.json' with { type: 'json' };
+import { matchesApplicationManifest } from './railway-deployment-metadata.mjs';
 
 export const PROBE_SCHEMA_VERSION = 1;
 export const PROBE_KIND = 'worker_diagnostics_preview_e2e';
@@ -32,7 +34,7 @@ export const PINNED_RAILWAY_TARGET = Object.freeze({
   workerServiceId: '1765befb-b805-4051-9af9-28634e986886',
   repository: 'pbjustin/Arcanos',
   branch: 'codex/worker-diagnostics-containment',
-  startCommand: 'node scripts/start-railway-service.mjs',
+  startCommand: settings.deploy.startCommand,
 });
 
 export const CREDENTIAL_ENV_NAMES = Object.freeze({
@@ -784,17 +786,12 @@ function attestRailwayService(service, target, expected) {
     'RAILWAY_DEPLOYMENT_ATTESTATION_FAILED',
   );
 
-  const startCommands = [
-    service.startCommand,
-    metadata.serviceManifest?.deploy?.startCommand,
-    metadata.fileServiceManifest?.deploy?.startCommand,
-  ].filter((value) => typeof value === 'string' && value.trim().length > 0);
+  const deploy = metadata.serviceManifest?.deploy;
   requireCondition(
-    startCommands.length > 0
-      && startCommands.every((command) =>
-        command === PINNED_RAILWAY_TARGET.startCommand)
-      && startCommands.every((command) =>
-        !command.includes('--pr-preview-safe')),
+    service.startCommand === PINNED_RAILWAY_TARGET.startCommand
+      && matchesApplicationManifest(metadata, settings)
+      && (deploy.preDeployCommand === null || (Array.isArray(deploy.preDeployCommand) && !deploy.preDeployCommand.length))
+      && deploy.preDeployTimeoutSeconds === null,
     'RAILWAY_START_COMMAND_ATTESTATION_FAILED',
   );
 }

@@ -1735,9 +1735,8 @@ consume the coordinator's cooldown and per-diagnosis attempt budget.
 
 These settings belong only to the existing heavy supervisor's explicit
 `--self-heal-preview-v1` mode and
-[`railway.self-heal-preview.json`](../railway.self-heal-preview.json), or its
-explicit staged service configuration on new Railway services that no longer
-accept Config as Code. The
+the [isolated service options](../infra/railway/isolated-profiles.ts) named
+`selfHealPreview`. Stage them only on the authorized disposable services. The
 [acceptance runbook](RAILWAY_DEPLOYMENT.md#disposable-self-healing-worker-acceptance-profile)
 defines the fresh four-service topology, exact-source deployment, private data,
 process inspection and external cleanup. Their absence leaves normal startup
@@ -1909,7 +1908,7 @@ Authority availability is evaluated independently from that process signal:
 - An invalid authority mapping or missing/unsafe required Notion token is a
   structural startup error and prevents worker readiness.
 
-`railway.json` also sets numeric `deploy.drainingSeconds` to `60`, the
+The [application IaC settings](../.railway/settings.json) set numeric `deploy.drainingSeconds` to `60`, the
 repository-owned outer SIGTERM-to-SIGKILL ceiling. The web process retains its
 shorter 10-second internal graceful-shutdown deadline; the worker cooperatively
 aborts provider work, leaves active claims for lease recovery, and flushes
@@ -1917,9 +1916,9 @@ runtime snapshots before exit. The 60-second platform ceiling prevents
 Railway's zero-second default from bypassing those handlers, but it is not a
 claim that stalled external I/O has been measured in production.
 The local Railway validator rejects
-`RAILWAY_DEPLOYMENT_DRAINING_SECONDS` in `deploy.env` or any tracked
-environment-variable map so the provider-native string setting cannot compete
-with the canonical numeric field. Independently configured live service
+`RAILWAY_DEPLOYMENT_DRAINING_SECONDS` in validation defaults and forbids
+service-variable overrides through the application settings. IaC leaves all
+Railway-managed variables untouched. Independently configured live service
 variables still require effective-setting readback before promotion.
 
 ### GPT access and Trinity async execution

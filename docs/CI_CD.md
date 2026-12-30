@@ -280,7 +280,8 @@ Common secrets referenced in workflows:
   or production environment project token)
 
 Environment separation guidance:
-- Use Railway `production` and `development` variable sets from `railway.json` as baseline.
+- Keep variables in Railway. The [application partial](../.railway/railway.ts) leaves them unmanaged and accepts only the pinned production and PR base environments.
+- Railway Compatibility type-checks the SDK and tests both graphs without credentials. A push, PR or merge never applies IaC. Follow the [review and adoption procedure](RAILWAY_DEPLOYMENT.md#typescript-infrastructure-as-code) before promotion.
 - Keep production and development secrets separate in both Railway and GitHub.
 - Restrict deployment-triggering workflows to protected branches.
 
@@ -478,6 +479,7 @@ npm run build
 npm run docs:check
 npm run docs:links -- --local-only
 npm run validate:railway
+npm run test:railway:iac
 ```
 
 The broad local `npm test` and `npm run test:integration` commands intentionally
@@ -1245,7 +1247,7 @@ deployment behavior.
 - [Documentation link audit](../.github/workflows/documentation-links.yml)
 - [Railway automatic deployment](../.github/workflows/railway-auto-deploy.yml)
 - [Railway worker-diagnostics preview cleanup](../.github/workflows/railway-worker-diagnostics-preview-cleanup.yml)
-- [Railway configuration](../railway.json)
+- [Railway configuration](../.railway/railway.ts)
 - [Railway deployment guide](RAILWAY_DEPLOYMENT.md)
 
 ## Workflow and npm script alignment

@@ -16,7 +16,7 @@ import { fixtureCaseWritesReceipt, requiredFixtureCases } from '../tests/fixture
 const REPOSITORY = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURES = 'tests/fixtures/railway-production-inspection';
 const SOURCES = ['scripts/railway-production-readonly-inspection.mjs', 'scripts/railway-auto-deploy-observer.mjs',
-  'scripts/run-railway-inspection-e2e.mjs'];
+  'scripts/railway-deployment-metadata.mjs', '.railway/settings.json', 'scripts/run-railway-inspection-e2e.mjs'];
 const SHA = /^[0-9a-f]{40}$/u;
 const IMAGE = /^sha256:[0-9a-f]{64}$/u;
 const OWNER_LABEL = 'arcanos.inspection-e2e.owner';

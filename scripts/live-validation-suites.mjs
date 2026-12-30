@@ -49,7 +49,7 @@ const list = items => Object.freeze([...items]);
 const check = (id, runner, args, extras = {}) => [id, Object.freeze({ id, runner, args: list(args), cwd: 'candidate', prerequisites: list([]),
   ...extras, needs: list(extras.needs ?? ['install']), ...(extras.covers ? { covers: list(extras.covers) } : {}) })];
 const npm = (id, script, extras) => check(id, 'npm', ['run', script], extras);
-/** The heap that railway.json gives to a build. By default Node.js takes half of a small container, and the compiler needs more than that. */
+/** The heap used by the validation compiler. By default Node.js takes half of a small container, and the compiler needs more than that. */
 const COMPILER_ENVIRONMENT = Object.freeze({ NODE_OPTIONS: '--max-old-space-size=2048' });
 /** A Jest worker can take more than a gigabyte before it is replaced. So there are as many as fit into the memory that is free now, and never more than four. */
 export const jestWorkers = (memory = process.availableMemory(), processors = availableParallelism()) =>
@@ -73,6 +73,7 @@ export const SUITE_CHECKS = Object.freeze(Object.fromEntries([
   npm('docs-consistency', 'docs:check', { needs: [], timeoutMs: 300_000 }),
   check('docs-local-links', 'npm', ['run', 'docs:links', '--', '--local-only'], { needs: [], timeoutMs: 300_000 }),
   npm('config-railway', 'validate:railway', { needs: [], timeoutMs: 300_000 }),
+  npm('config-iac', 'test:railway:iac', { timeoutMs: 300_000 }),
   npm('config-cli-contract', 'validate:backend-cli:contract', { needs: [], timeoutMs: 300_000 }),
   npm('config-sync', 'sync:check', { needs: [], timeoutMs: 300_000 }),
   check('dependencies-lockfile', 'npm', ['ci', '--dry-run', '--ignore-scripts', '--no-audit', '--no-fund'], { needs: [], network: ['registry.npmjs.org'], timeoutMs: 600_000 }),
@@ -134,7 +135,7 @@ const moduleSuites = (id, title, checks, databaseCheck, extras = {}) => [suite(i
   ...(databaseCheck ? [suite(id + '-database', 2, title + ' with PostgreSQL', [...checks, databaseCheck], { modules: [id], ...extras })] : [])];
 
 const DOCS = ['docs-consistency', 'docs-local-links'];
-const CONFIG = ['config-railway', 'config-cli-contract', 'config-sync', 'config-tests'];
+const CONFIG = ['config-railway', 'config-iac', 'config-cli-contract', 'config-sync', 'config-tests'];
 const STARTUP_FAST = ['startup-app-model-policy', 'startup-app-heartbeat', 'startup-tests'];
 const DATABASE = ['database-migrations', 'database-local-agent', 'database-jobs', 'database-dag', 'database-devices', 'database-self-heal',
   'core-database', 'booker-database', 'gaming-database', 'daemon-database', 'database-sessions'];

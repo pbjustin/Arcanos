@@ -53,6 +53,362 @@ Only `validation-ingress` gets a public domain. Follow the
 [remote transport runbook](LIVE_VALIDATION.md#remote-python-transport) before
 binding sources or launching workloads.
 
+## TypeScript Infrastructure as Code
+
+Railway [ends legacy Config as Code on January 1, 2027](https://docs.railway.com/config-as-code).
+The [application partial](../.railway/railway.ts) uses the official
+[TypeScript SDK](https://docs.railway.com/infrastructure-as-code/reference)
+`railway@3.26.0` and the [config commands](https://docs.railway.com/cli/config)
+in authoring CLI `5.91.2`. Keep the separately verified deployment and
+in-container CLI pins unchanged. Applying infrastructure, deploying code,
+updating the release guard and deleting the transitional file are separate
+operator decisions. **A commit or merge never applies the partial.**
+
+### Parity and ownership
+
+Read-only baseline on 2026-12-30 for project `Arcanos`, production.
+Both successful December 21 deployments reported revision
+`10f9aa6779dd43e1c163f9f5d5d90e5888dd50b2`. Refresh all observations before use.
+
+| Surface | Legacy or saved | Successful deployment and intended result |
+| --- | --- | --- |
+| Build | Root declared Railpack. The instance enum also read Railpack, but the saved build specified Dockerfile. | Both effective manifests and build logs used the root Dockerfile. Keep V3 and the npm build command below. The Dockerfile controls actual image steps. |
+| Web | Saved role launcher without wrapper | Integrity wrapper, web role, workers disabled. Preserve the existing `/data` attachment and 90-second release check. |
+| Worker | Saved role launcher with three inert Notion preloads | Same integrity wrapper, worker role, workers enabled. Preserve the empty pre-deploy list. |
+| Activation | Saved `/healthz`, 300s, unset drain | Both logged `/readyz` and passed. Keep 300s, 60s drain, `ON_FAILURE` with 10 retries, one replica each. Service drain overrides matched 60. |
+| PR base | Health-only launcher, no deployments. Legacy PR overrides selected sealed runtime. | Prepare the pinned base with the sealed application argument, same build, readiness and drain, `NEVER`, no cron or pre-deploy. Only the contained web and passive worker may run in its forks. |
+| Core preview | Separate `core-preview` project environment, file inactive | Preserve its Dockerfile-backed backend and worker, distinct entry settings and fronting image. No application ownership. |
+| Validation | `live-validation` has a dedicated image configuration. Universal Validation is a different project. | Preserve the [isolated options](../infra/railway/isolated-profiles.ts) and separate [hosted graph](../infra/live-validation/hosted/.railway/railway.ts). No adoption by the root partial. |
+
+`arcanos-app` declares exactly `ARCANOS Worker`, `ARCANOS V2` and, only in
+production, the existing `enthusiastic-volume` at `/data`. Omitting this
+attachment would unmount the volume. Refuse any plan that creates, detaches,
+resizes, moves or deletes it. Preserve group membership and the narrow
+ownership boundary. Keep sources, domains, private networking, databases,
+Redis and all other volumes outside the partial. `variables.managed: false`
+leaves variables and sealed secrets on Railway. `validation` in
+[settings.json](../.railway/settings.json) supplies offline comparisons and
+disposable startup defaults only. Never copy its placeholders into Railway.
+The old custom proof, validation and Phase 2E options are inert exports in
+[isolated-profiles.ts](../infra/railway/isolated-profiles.ts). Selecting such
+a profile, especially a migration operation, requires its own target review.
+
+### Pre-cutover snapshot and dry run
+
+Use a new, private operator checkout and a clean shell. Keep terminal capture,
+shell tracing, CI artifacts and transcripts off for private settings. Use a
+separate working directory per environment. The following PowerShell 7
+examples use the production IDs. For the PR base use the same project and
+services with environment ID `8d5594c5-075e-4ad5-8fad-9e6e0866032d` and name
+`pr-preview-base-20260812`. Omit the release-check block for the base.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true  # PowerShell 7.4+
+$project = '7faf44e5-519c-4e73-8d7a-da9f389e6187'
+$environment = 'fb583147-6c39-4343-9267-500f357d25ab'
+$name = 'production'
+$web = 'c4ade025-3f13-4fca-9309-5d0dd81396fe'
+$worker = '1765befb-b805-4051-9af9-28634e986886'
+node --version
+npm --version
+railway --version
+git status --short --branch
+git rev-parse HEAD HEAD:.railway
+git ls-files -- 'railway.toml' 'railway.json' '**/railway.toml' '**/railway.json'
+npm ci --include=dev --no-audit --no-fund
+npm run validate:railway
+npm run test:railway:iac
+```
+
+Stop on any failure, unexpected files, unreviewed revision or version drift.
+Require the exact repository toolchain above. Confirm identity and workspace.
+Only in the authorized operator directory, link the exact environment for
+commands without explicit target flags. Never relink an existing checkout.
+
+```powershell
+railway link --project $project --environment $environment --service $worker
+railway status
+railway config migrate status
+railway config partials list --json
+```
+
+1. Record project, environment, ancestor and fork IDs, service IDs, active and
+   pending deployment IDs, source SHAs, build and image receipts, effective
+   manifests and sanitized readiness evidence. Snapshot saved command and
+   health fields, guard digest and timeout, per-role variable **names** and
+   sealed flags, volume IDs, mounts, region, size, backups, networks, domains,
+   triggers and ownership. Keep protected rollback material in the approved
+   operator store. No raw logs, inline check bodies, values or environment dumps.
+2. Confirm no staged changes, other owners, automatic deployments or overlapping
+   writers. Page through `Environment.deploymentTriggers` to exhaustion for each
+   environment. Check GitHub workflows and retain the coordinated writer hold.
+   Review live source roots, custom paths, both root filenames and
+   `usesConfigAsCode` on every dependent instance. TOML takes precedence.
+   Both production roles and the PR base had null paths with active detection.
+   Inventory the old `Arcanos-pr-1432` and `Arcanos-pr-1433` forks separately.
+   Never deploy them, adopt them or delete them as a side effect of this change.
+3. Use the [migration guide](https://docs.railway.com/infrastructure-as-code#migrating-from-config-as-code).
+   For discovery use `railway config migrate --variables unmanaged | Out-Null`
+   in a non-interactive shell. Decline any write or cutover prompt. A bare
+   interactive migration can offer both. Inspect `railway config pull
+   --variables unmanaged --json` only in memory, selecting non-sensitive
+   fields. The importer can include other resources and inline commands.
+   Never use variable inclusion, decryption, unredacted output, force or file
+   deletion flags. Generation alone omits important restart, drain and PR
+   behavior. Keep the reviewed partial.
+
+The CLI's plan does not establish whether another writer has staged work.
+Query Railway separately before every handoff step. On December 30 both
+environments reported one existing staged record with an empty patch and
+zero changes. Independently review the record ID and its owner in Railway.
+Never commit or discard someone else's record. Stop on a new ID, a missing
+response, hidden contents or any actual work.
+
+```powershell
+function Assert-ArcanosIdle {
+  $q = 'query Idle($env:String!){environmentStagedChanges(environmentId:$env){id environmentId status patch variablesRedacted} environmentPendingWork(environmentId:$env){id kind status changes children{id}}}'
+  $result = railway api $q --raw-var "env=$environment" --compact | ConvertFrom-Json -AsHashtable
+  $stage = $result.data.environmentStagedChanges
+  $ops = $result.data.environmentPendingWork
+  if ($LASTEXITCODE -or $result.errors -or $stage.environmentId -ne $environment -or
+      $stage.status -cne 'STAGED' -or $stage.variablesRedacted -isnot [bool] -or $stage.variablesRedacted -or
+      $stage.patch -isnot [Collections.IDictionary] -or $stage.patch.Count -or $ops -isnot [array]) { throw 'Staged work or missing evidence' }
+  if ($stage.id -ceq '<empty>' -and !$ops.Count) { return }
+  if (!$approvedEmptyId -or $stage.id -cne $approvedEmptyId -or $ops.Count -ne 1 -or
+      $ops[0].id -cne "patch:$($stage.id)" -or $ops[0].kind -cne 'EnvironmentPatch' -or
+      $ops[0].status -cne 'staged' -or $ops[0].changes -isnot [array] -or $ops[0].changes.Count -or
+      $ops[0].children -isnot [array] -or $ops[0].children.Count) { throw 'Unexpected pending work' }
+}
+$approvedEmptyId = Read-Host 'Reviewed empty staged ID, blank if none'
+Assert-ArcanosIdle
+```
+
+#### Load the production web guard
+
+Run this block in the private operator shell before **each production plan**,
+including the adoption and zero-drift checks. Skip it for the PR base.
+Closing the shell clears both inputs. In a fresh shell, restore the target
+variables and verify the checkout and Railway link first.
+
+The saved web pre-deploy command verifies the release's Git, source and
+artifact identities. Omitting it clears that check. Before the rebind,
+compare the saved command with the active successful deployment. After the
+rebind, check it against the newly approved release. Obtain the SHA-256 of
+the exact UTF-8 command from the independent release record, never from the
+query or PR. Stop on any mismatch.
+
+```powershell
+$env:ARCANOS_IAC_WEB_PREDEPLOY = $null
+$env:ARCANOS_IAC_WEB_PREDEPLOY_SHA256 = $null
+$guardQuery = 'query Guard($service:String!,$env:String!){serviceInstance(serviceId:$service,environmentId:$env){serviceId environmentId preDeployCommand preDeployTimeoutSeconds}}'
+$guard = (railway api $guardQuery --raw-var "service=$web" --raw-var "env=$environment" --compact | ConvertFrom-Json).data.serviceInstance
+if ($LASTEXITCODE -or $guard.serviceId -ne $web -or $guard.environmentId -ne $environment -or
+    $guard.preDeployCommand.Count -ne 1 -or $guard.preDeployTimeoutSeconds -ne 90) { throw 'Guard mismatch' }
+$digest = (Read-Host 'Approved release check SHA-256').Trim().ToLowerInvariant()
+if ($digest -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid release check SHA-256' }
+$env:ARCANOS_IAC_WEB_PREDEPLOY_SHA256 = $digest
+$env:ARCANOS_IAC_WEB_PREDEPLOY = $guard.preDeployCommand[0]
+```
+
+#### Inspect the initial plan
+
+Keep all plan output private, including the old commands in the diff.
+Do not save this discovery plan for application.
+
+```powershell
+$review = railway config plan --project $project --environment $environment --json | ConvertFrom-Json
+if ($LASTEXITCODE -or !$review.ok -or $review.variablePolicy.managed -isnot [bool] -or
+    $review.variablePolicy.managed -or $review.stagedPatch -or $review.diagnostics.Count -or
+    $review.currentEnvironment.environmentId -ne $environment -or
+    $review.currentEnvironment.projectId -ne $project) { throw 'Plan not admitted' }
+$review.changeSet.changes | Select-Object kind,severity,summary
+```
+
+The production baseline showed only build command, start command, readiness path
+and drain updates on both roles. The base also needed the Dockerfile builder.
+Even a safe-rated change can redeploy both roles, drop a gate or move a group.
+Reject all unexpected changes, including deletions, database changes, variable
+writes, network changes, new domains, altered mounts, releases of ownership or
+new resources. Resolve drift first. If an explicit legacy path blocks planning,
+record that refusal and repeat the plan immediately after approved path clearance.
+
+### Operator-only handoff
+
+1. Before merging, freeze other changes, new preview forks and deploys.
+   Require no live `pr-676861-*` children. An older child needs its own
+   authorized cleanup using the previous trusted controller. After review and
+   approval, merge at the reviewed SHA with the root file **still present**.
+   Verify merged tree, exact CI, held promotion and unchanged active IDs.
+   Run the preceding checks against that merged revision.
+   Prepare the inert PR base separately before production. Verify base and
+   descendant impact first. Recheck the native preview controller is the
+   trusted merged revision and Railway auto-PR creation remains disabled.
+2. With explicit approval to change saved application settings **without a
+   deploy**, prepare only the differences below for the two service IDs.
+   For a reviewed, direct patch use `environmentPatchCommit(environmentId:
+   $environment, patch: $patch, skipDeploys: true)` with `$patch` restricted
+   to the two service IDs under `services`. For an already staged change,
+   `environmentPatchCommitStaged(environmentId: $environment, skipDeploys:
+   true)` commits the entire environment's staged work. Use it only when
+   every change is the authorized patch, with its owner and digest checked
+   immediately before commit. Choose one route. Never replace whole services.
+   For each role preserve its existing pre-deploy command, timeout and all
+   unrelated settings. Never let IaC deploy the pair together.
+
+   | Field | Production | Isolated PR base |
+   | --- | --- | --- |
+   | Builder, path, command | `DOCKERFILE`, `Dockerfile`, `npm ci --include=dev --no-audit --no-fund && npm run build` | Same |
+   | Start | `node scripts/start-railway-service-with-integrity.mjs` | Append only ` --pr-preview-app-safe-v1` |
+   | Readiness and drain | `/readyz`, 300 seconds, 60 seconds | Same |
+   | Restart | `ON_FAILURE`, 10 | `NEVER`, no effective retry count |
+   | Role | Existing `ARCANOS_PROCESS_KIND` per service | Same role, no credentials or volumes |
+
+3. Re-read saved settings, effective predecessors, pending work and triggers.
+   Require unchanged active IDs and zero deployments on the base. Run
+   `railway config migrate status` again. For any listed service, run
+   `railway config migrate cutover` interactively only when the proposed list
+   matches the authorized pair and inheritance scope. Archive
+   `.railway/.cac-migration.json` privately outside the checkout immediately.
+   Re-read both services after each operation and after any ambiguous response.
+   A partial failure is possible. Never retry a write solely on a lost reply.
+   This operation clears paths without a rollout. Explicit paths must be cleared
+   before deleting files. Although the [guide](https://docs.railway.com/infrastructure-as-code#no-config-file-path-set)
+   describes unlisted auto-detection, [CLI 5.91.2](https://github.com/railwayapp/cli/blob/v5.91.2/src/commands/config/migrate.rs)
+   also lists auto-detected instances. If a target is unlisted, do not invent
+   a path. Keep every deployment frozen until settings are adopted and the
+   root override is absent. Recheck `usesConfigAsCode`, stored path and
+   effective file metadata independently, including on new forks.
+4. Refresh the reviewed plan after saving settings. Only the initial claim of
+   the listed addresses with **zero resource changes** is admissible. In an
+   access-controlled directory outside the repository, choose a fresh filename.
+   Check the exact CLI, clean Git revision, approved private plan, target and
+   tree again before explicitly applying. The script never applies anything.
+
+```powershell
+Assert-ArcanosIdle
+$prior = railway config partials list --json | ConvertFrom-Json -AsHashtable
+if ($LASTEXITCODE -or !$prior.ok -or $prior.environmentId -ne $environment -or
+    $prior.iacPartials -isnot [Collections.IDictionary] -or $prior.iacPartials.Count) { throw 'Check existing owners' }
+$plan = Join-Path (Read-Host 'Private plan directory outside this checkout') ([guid]::NewGuid().ToString() + '.json')
+$adopt = railway config plan --project $project --environment $environment --out $plan --json | ConvertFrom-Json
+if ($LASTEXITCODE -or !$adopt.ok -or $adopt.variablePolicy.managed -isnot [bool] -or
+    $adopt.variablePolicy.managed -or $adopt.stagedPatch -or $adopt.diagnostics.Count -or
+    $adopt.currentEnvironment.environmentId -ne $environment -or
+    $adopt.currentEnvironment.projectId -ne $project -or $adopt.currentEnvironment.environmentName -ne $name) { throw 'Stop' }
+node scripts/verify-railway-iac-plan.mjs $name $plan
+if ($LASTEXITCODE) { throw 'Do not apply' }
+Get-FileHash -LiteralPath $plan -Algorithm SHA256
+```
+
+   The saved plan must say `claim: true`. A zero-change plan without it
+   [does nothing](https://github.com/railwayapp/cli/blob/v5.91.2/src/iac/saved_plan.rs#L257-L269).
+   **Separate approved action only**, after comparing the digest and checking
+   the link a final time. Never allow a destructive flag or unattended apply.
+
+```powershell
+railway status
+if ($LASTEXITCODE) { throw 'Target read failed' }
+$approved = Read-Host 'Approved saved plan SHA-256'
+if ((Get-FileHash -LiteralPath $plan -Algorithm SHA256).Hash -ne $approved) { throw 'Plan changed' }
+node scripts/verify-railway-iac-plan.mjs $name $plan
+if ($LASTEXITCODE) { throw 'Plan rejected' }
+Assert-ArcanosIdle
+railway config apply --project $project --environment $environment --plan $plan
+if ($LASTEXITCODE) { throw 'Apply unconfirmed. Read back before any retry.' }
+$readback = railway config partials list --json | ConvertFrom-Json -AsHashtable
+$owned = $readback.iacPartials
+$expected = @('service.ARCANOS V2', 'service.ARCANOS Worker')
+if ($name -ceq 'production') { $expected += 'volume.enthusiastic-volume' }
+if ($LASTEXITCODE -or !$readback.ok -or $readback.environmentId -ne $environment -or
+    $readback.environmentName -cne $name -or $owned -isnot [Collections.IDictionary] -or
+    $owned.Count -ne $expected.Count) { throw 'Ownership mismatch' }
+foreach ($address in $expected) {
+  if ($owned[$address] -cne 'arcanos-app') { throw 'Missing or unexpected owner' }
+}
+Assert-ArcanosIdle
+railway config migrate status
+if ($LASTEXITCODE) { throw 'Migration status unknown' }
+railway config plan --project $project --environment $environment --detailed-exit-code | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Drift or failed verification' }
+```
+
+   Verify actual ownership, no pending/staged patch, unchanged workloads and
+   continued attachment. Do not treat a CLI acknowledgment as proof. Close
+   the private operator shell and discard private plans per retention policy.
+   Keep recovery material through acceptance.
+5. Once **every** affected environment is accounted for, remove only the frozen
+   root `railway.json` in a reviewed cleanup commit. Remove its optional
+   Docker copy, transitional source entries and freeze test together. Retain
+   the no-TOML check, both IaC inputs and tamper tests. Recheck Docker, Git
+   proof, CI and sealed previews. Repeat both zero-drift checks.
+   [Reload the web guard](#load-the-production-web-guard) in a private
+   shell before the production plan. Verify that no deployable revision
+   retains an explicit path or an active override.
+   Do not assume an empty base path is inherited. A new fork must prove sealed
+   settings, no active file override and the exact source commit before acceptance.
+   During transition Railway may index a file without applying it. Only the
+   observed complete root (11 fields) or PR (13 fields) mapping can qualify,
+   with an explicitly empty file manifest and matching effective settings.
+   After cleanup expect no mappings. Never trust a mapping as deployment proof.
+6. Hold deployment until the web guard has been separately authorized and
+   rebound to the **final** revision, Git proof, artifact and configuration.
+   The prior release guard will reject a new image. Never remove it to make
+   a deploy pass. Commit only the authorized guard rebind with
+   `skipDeploys: true` and re-read both services.
+   [Reload the web guard](#load-the-production-web-guard) with the saved
+   command and independently approved digest for the **new release**.
+   Repeat the zero-drift checks before deployment. The
+   automated observer checks command count, role, timeout, root, region,
+   activation and conflicting source metadata. Verify the command digest
+   and source receipts independently. Preserve the existing writer drain,
+   quiet period, migration and approval requirements below. Use Railway's
+   Git-backed `serviceInstanceDeployV2(environmentId: $environment, serviceId:
+   $service, commitSha: $approvedSha)` for one pinned role at a time. Confirm
+   the repository binding and that no conflicting source pin remains.
+   Record the returned deployment ID. Deploy the exact approved worker first,
+   then verify its sole active deployment, predecessor retirement, protected
+   digest gate, process identity, slot readiness, database and Redis state
+   and `/readyz`. Only then deploy the matching web revision and verify the
+   same evidence plus the web pre-deploy result and disabled worker routing.
+   Confirm `verified_git_source`, matching references and measured artifacts
+   per [Git identity](PRODUCTION_GIT_PROVENANCE.md). An upload message is
+   insufficient. Stop on any missing evidence.
+7. Monitor readiness, errors, restarts, draining, queue claims, lease health and
+   backlog through the agreed observation window. Compare both exact active IDs
+   and manifests again. Check the first subsequent authorized deployment for
+   persistence. Keep provider probes, paid requests and automatic rollout off.
+
+### Recovery and future changes
+
+- On an unexpected plan or staged change stop before apply. Keep the prior
+  healthy pair serving. If settings changed, restore only the approved
+  affected fields from the private snapshot without deployment. Re-verify
+  ownership and attachment. Never delete a partial's resources to undo a claim.
+- Before cutoff only, `railway config migrate undo` can restore saved **explicit**
+  paths while the original files still exist. Check the snapshot's environment
+  and back it up first. Undo consumes the snapshot and skips auto-detected
+  entries. For auto-detection or after cutoff, retain or restore the measured
+  working settings directly. Re-plan from the last approved IaC tree. Do not
+  fall back to the old bare launcher or liveness gate.
+- If new code has started, stop the rollout. Under separate rollback approval
+  restore a compatible known-good pair and its matching guard, respecting
+  writer fencing and schema compatibility. Verify each active deployment,
+  effective settings and readiness again. Never replay migrations or revert
+  data as part of this configuration rollback.
+- **Emergency continuity** if time runs short, freeze deployments and new forks.
+  With explicit operator approval persist the table above without deployment
+  on worker then web. Verify stored settings, check unchanged active IDs and
+  monitor the existing pair. If approval or evidence is missing, leave the
+  running pair alone and keep releases blocked. Complete reviewed IaC adoption
+  before resuming promotions. The cutoff does not authorize a redeploy.
+- For future changes, submit a PR with settings, expected plan, tests and
+  rollback. Update the observer's reviewed input pin when settings change.
+  Keep provider credentials off PR runners. On the trusted merged checkout
+  compare the reviewed scope, current ETag, tree and plan hash. A changed input
+  requires a fresh review. The zero-change checker is for adoption. Any later
+  nonzero plan requires its own operator review and rollout schedule.
+
 ## Prerequisites
 - Approved Railway account and project access.
 - A confirmed project, environment, and service target.
@@ -73,6 +429,7 @@ npm ci --include=dev --no-audit --no-fund
 npm run build
 npm test
 npm run validate:railway
+npm run test:railway:iac
 ```
 
 `npm run validate:railway` validates tracked configuration locally. It does not inspect or validate a live Railway environment.
@@ -118,7 +475,7 @@ per-entry statuses, error codes, and aggregate counts.
 Railway project setup is an operator-only remote configuration change:
 1. Create/select a Railway project.
 2. Connect this GitHub repository.
-3. Confirm Railway detected `railway.json`.
+3. Confirm the approved target and [review the IaC plan](#typescript-infrastructure-as-code). Committing the file does not apply it.
 
 Apply the operational approval gate below before changing project or repository linkage.
 
@@ -150,7 +507,7 @@ integrity proof or the protected-configuration digest gate.
 
 The source inventory includes code/build inputs under `vendor/`, including
 checked-in `vendor/*/dist`, and `arcanos-ai-runtime/src`. It explicitly includes
-`prisma/schema.prisma` and the standalone runtime's `package.json`,
+`prisma/schema.prisma`, the reviewed IaC files and the standalone runtime's `package.json`,
 `package-lock.json`, and `tsconfig.json`. Generated root/workspace `dist` output
 is excluded from the source inventory and measured separately by the emitted
 artifact inventory. The fixed inventories do not traverse runtime volumes;
@@ -186,7 +543,8 @@ service configuration and recent-looking log fields do not establish that
 mapping or a count of commits behind main. Existing canonical start and
 protected-digest gates remain required; this observer does not replace them.
 
-Tracked Railway config (source: `railway.json`):
+[Application IaC](../.railway/railway.ts) consumes [these settings](../.railway/settings.json).
+- Builder: `DOCKERFILE` using `Dockerfile` (build environment V3)
 - Build: `npm ci --include=dev --no-audit --no-fund && npm run build`
 - Start: `node scripts/start-railway-service-with-integrity.mjs`
 - Deploy activation path: `/readyz`
@@ -1169,7 +1527,7 @@ target response wholesale. A remote helper target must serve
 Railway worker health listener exposes only health and readiness.
 
 Environment separation:
-- `railway.json` defines `production` and `development` variable blocks.
+- The application partial opts out of all variable management. Keep production and development variables in their respective Railway environments.
 - Keep secrets per environment in Railway Variables.
 - Configure separate Railway services for web and worker when async GPT jobs must complete in the background.
 - `GPT_ACCESS_*` natural-language dispatch variables do not change or recycle the worker service. Worker recycle/recover dispatch uses registered privileged actions, requires explicit `workers.recover` scope plus confirmation, and reclaims stale queue jobs through the approved recovery runner.
@@ -1269,11 +1627,11 @@ isolated environment named `backstage-heavy-pr-<PR>-e2e`, exactly the services
 `Postgres`, `Redis`, `arcanos-worker-pr<PR>-heavy`, and
 `arcanos-web-pr<PR>-heavy`, and exactly two READY volumes mounted at
 `/var/lib/postgresql/data` and `/data`. Both application services use one
-replica and pin the absolute custom config-as-code path
-`/railway.backstage-heavy-proof.json`. That file intentionally defines only the
-exact start command
+replica. Apply only the `backstageHeavy` start option in the
+[disposable profiles](../infra/railway/isolated-profiles.ts) on these services.
+It specifies the exact start command
 `node scripts/railway-backstage-heavy-proof-supervisor.mjs`; do not let the
-repository's native ephemeral-PR config override the proof supervisor or the
+application or sealed-preview settings override the proof supervisor or the
 role-specific pre-deploy checks below. Set a 60-second drain interval and
 restart policy to `NEVER` with zero retries: the fresh-database preflights
 deliberately make this proof non-restartable. Only the web service receives an
@@ -1582,13 +1940,10 @@ Before attaching source or starting applications:
    the four fresh services, private data references, volumes, one-replica
    limits and all role-specific settings before source attachment. The cleanup
    predicate also permits a partial version of this exact topology.
-4. On existing services that still support Config as Code, pin both application
-   services to `/railway.self-heal-preview.json`. New Railway services cannot
-   opt into that retired setting; stage the equivalent service configuration
-   instead: `build.builder=DOCKERFILE`, `build.dockerfilePath=Dockerfile`, and
+4. Stage the [selfHealPreview service options](../infra/railway/isolated-profiles.ts)
+   on both disposable roles. Require `build.builder=DOCKERFILE`, `build.dockerfilePath=Dockerfile`, and
    `deploy.startCommand=node scripts/railway-backstage-heavy-proof-supervisor.mjs --self-heal-preview-v1`.
-   Verify the effective configuration rather than assuming the repository file
-   is read. See Railway's [IaC versus Config as Code](https://docs.railway.com/infrastructure-as-code#iac-vs-config-as-code).
+   Verify the effective configuration on each deployment.
    Set Railway healthcheck `/readyz`, restart policy `NEVER`, zero retries,
    zero deployment overlap and a 60-second drain interval. This profile uses
    its own ownership preflight: do not inherit the original heavy mode's
@@ -2625,10 +2980,8 @@ A push or manual workflow dispatch can therefore be deployment-affecting. Before
 3. Obtain explicit operator approval.
 4. Before deployment, read the exact web and worker service settings or
    deployment details. Each role must resolve `healthcheckPath=/readyz`,
-   `healthcheckTimeout=300`, and `drainingSeconds=60`. Config-as-code overrides
-   dashboard settings for a deployment without rewriting the dashboard value,
-   so use the effective deployment details rather than assuming an old
-   dashboard value is authoritative.
+   `healthcheckTimeout=300`, and `drainingSeconds=60`. During migration, compare
+   both saved and effective settings with the [adoption matrix](#typescript-infrastructure-as-code).
 5. After deployment, confirm the fresh targeted deployment ID and `SUCCESS`
    status. For a confirmed public web target, make the bounded readiness
    request below. A manual request is read-only but still requires a confirmed
@@ -2667,6 +3020,9 @@ tracked contract do not replace the effective `/readyz`/timeout/drain readback
 required above.
 
 ### Production readiness configuration assessment
+
+The assessment below is historical. See the [deployment-level comparison](#typescript-infrastructure-as-code)
+for the December 30 migration baseline and the required live refresh.
 
 Read-only Railway `get-service-config` observations at 2026-11-01 03:25 UTC
 (October 31 in New York) covered project **Arcanos**
@@ -2837,7 +3193,7 @@ Rollback:
 
 ## References
 - [Trusted Gaming synthetic preview](RAILWAY_GAMING_SCOPED_PREVIEW.md): separately authorized manual lane; frozen Gaming never uses the broad Notion-containing preview as substitute acceptance.
-- `../railway.json`
+- [Railway application IaC](../.railway/railway.ts)
 - `CONFIGURATION.md`
 - `CI_CD.md`
 - `RAILWAY_RATIONALE.md`

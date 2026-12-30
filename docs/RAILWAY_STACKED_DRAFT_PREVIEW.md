@@ -204,7 +204,7 @@ infrastructure lane or final deployed Gaming head.
 | CI tests and lint | Jest/ts-jest, TypeScript ESLint, glob/pattern tools, and workflow tests using js-yaml process candidate files/configuration | Active development-tool execution; malicious-input reachability is assessed separately from a package being installed |
 | Build tools | Madge → dependency-tree → precinct eagerly loads PostCSS/source-map-js/nanoid; tsc-alias imports Chokidar/Globby | Modules are loaded; vulnerable CSS, source-map, generator-size, or glob inputs are conditional sinks, not demonstrated exploitation |
 | Development initializer | ts-jest CLI `config:init` imports Handlebars and compiles a bundled static template | No tracked invocation was found; the normal Jest transformer does not import this CLI |
-| Deployed artifact | Root Dockerfile installs dev tools for build, then prunes; generic `railway.json` selects Railpack without a repository prune step | Actual builder, final image inventory, pruning, and runtime retention require artifact/platform receipts |
+| Stacked preview artifact | The [builder](../scripts/stacked-draft-preview-build.mjs) selects [`scripts/stacked-draft-preview.Dockerfile`](../scripts/stacked-draft-preview.Dockerfile), which installs development dependencies, builds the candidate and runs `npm prune --omit=dev --ignore-scripts` | Actual builder, final image inventory, pruning, and runtime retention require artifact/platform receipts |
 
 The critical package is **Handlebars 4.7.9**, installed through
 `ts-jest@29.4.6` with range `^4.7.8`. The reported critical advisories are
@@ -227,14 +227,14 @@ override if necessary; rerun full/dev and production audits plus required CI.
 Do not run an indiscriminate `npm audit fix`: suggested remediation for part
 of the braces/tsc-alias group includes a major version change.
 
-Artifact pruning remains a required proof. The old lifecycle expects observed
-Dockerfile metadata while generic tracked configuration requests Railpack;
-neither statement proves what a deployed image contains. The separate
+The stacked preview's attestation stage checks the production dependency
+inventory and rejects installed paths marked development-only in the lockfile.
+The final image copies the pruned `node_modules` and the six compiled outputs.
+Verify the contents of the deployed image independently. The separate
 `infra/live-validation/runtime.railway.Dockerfile` installs development
-dependencies and copies the
-whole build directory into its final image without pruning. Do not inherit
-that image as the stacked sealed artifact or treat a production-only audit
-as proof that development tools have been removed. Record the final image
+dependencies and copies the whole build directory into its final image
+without pruning. Do not reuse that image for a stacked preview. A production-only
+audit cannot prove that development tools were removed. Record the final image
 package inventory and digest, production audit, entrypoint/import graph, and
 absence of registry/platform/provider credentials before deployment.
 Development-only installed paths are checked separately from reviewed source

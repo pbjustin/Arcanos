@@ -1,25 +1,12 @@
 #!/usr/bin/env node
-/**
- * Railway compatibility validation script.
- *
- * Purpose:
- * - Validate deploy/build contract in railway.json.
- * - Fail fast in CI when Railway runtime invariants drift.
- *
- * Inputs/Outputs:
- * - Input: repository railway.json.
- * - Output: process exit code 0 on success, 1 on validation failure.
- *
- * Edge cases:
- * - Missing or malformed railway.json is treated as a hard failure.
- */
+/** Dependency-free checks for the application settings and Docker image. CI also evaluates the SDK graph. */
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const PROJECT_ROOT = process.cwd();
-const RAILWAY_CONFIG_PATH = path.join(PROJECT_ROOT, 'railway.json');
+const RAILWAY_CONFIG_PATH = path.join(PROJECT_ROOT, '.railway/settings.json');
 const ENV_TEMPLATE_PATH = path.join(PROJECT_ROOT, '.env.example');
 const DOCKERFILE_PATH = path.join(PROJECT_ROOT, 'Dockerfile');
 const RAILWAYIGNORE_PATH = path.join(PROJECT_ROOT, '.railwayignore');
@@ -102,11 +89,12 @@ async function readProjectFile(filePath) {
 }
 
 /**
- * Read and parse railway.json.
+ * Read data only. This check also runs before npm install on the promotion runner.
  *
  * @returns {Promise<Record<string, unknown>>} Parsed configuration object.
  */
 async function readRailwayConfig() {
+  await fs.access(path.join(PROJECT_ROOT, '.railway/railway.ts'));
   const raw = await readProjectFile(RAILWAY_CONFIG_PATH);
   return JSON.parse(raw);
 }
@@ -165,209 +153,64 @@ export function isProcessKindEnvironmentValue(value) {
 }
 
 /**
- * Validate core Railway deployment settings.
- *
- * @param {Record<string, unknown>} config - Parsed railway config.
- * @returns {string[]} Validation failures.
+ * Check the data read by both railway.ts and the credential-free verifier.
+ * No environment can inject additional SDK fields through the shared data.
  */
 export function validateConfig(config) {
   const errors = [];
-  const build = (config.build ?? {});
-  const deploy = (config.deploy ?? {});
-  const environments = (config.environments ?? {});
-  const productionEnvironment = (environments.production ?? {});
-  const productionVariables = productionEnvironment.variables;
-  const prEnvironment = (environments.pr ?? {});
-  const prDeploy = prEnvironment.deploy;
+  const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const only = (name, value, allowed) => {
+    if (!record(value)) {
+      errors.push(`${name} must be an object`);
+      return;
+    }
+    for (const key of Object.keys(value)) {
+      if (!allowed.includes(key)) errors.push(`${name}.${key} is not a supported setting`);
+    }
+  };
+  const exact = (name, value, required) => {
+    only(name, value, Object.keys(required));
+    for (const [key, expected] of Object.entries(required)) {
+      if (value?.[key] !== expected) errors.push(`${name}.${key} must be ${JSON.stringify(expected)}`);
+    }
+  };
 
-  //audit Assumption: builder must be explicitly declared for deterministic deploys; risk: implicit platform defaults change behavior; invariant: builder is RAILPACK; handling: fail validation when mismatched.
-  if (build.builder !== 'RAILPACK') {
-    errors.push(`Expected build.builder to be "RAILPACK" but found "${String(build.builder ?? '')}"`);
-  }
+  only('settings', config, ['build', 'deploy', 'preview', 'validation']);
+  exact('build', config?.build, {
+    builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile',
+    buildCommand: 'npm ci --include=dev --no-audit --no-fund && npm run build',
+  });
+  exact('deploy', config?.deploy, {
+    startCommand: EXPECTED_START_COMMAND, healthcheckPath: EXPECTED_HEALTHCHECK_PATH,
+    healthcheckTimeout: EXPECTED_HEALTHCHECK_TIMEOUT_SECONDS, drainingSeconds: EXPECTED_DRAINING_SECONDS,
+    restartPolicyType: 'ON_FAILURE', restartPolicyMaxRetries: 10,
+  });
+  // PRs inherit readiness and drain, and cannot gain variables, cron, retries or a pre-deploy command.
+  exact('preview', config?.preview, {
+    startCommand: EXPECTED_PR_START_COMMAND, preDeployCommand: null, cronSchedule: null,
+    restartPolicyType: 'NEVER', restartPolicyMaxRetries: null,
+  });
 
-  //audit Assumption: build command must compile dist before start; risk: runtime missing compiled output; invariant: buildCommand exists and is non-empty; handling: reject empty/missing command.
-  if (typeof build.buildCommand !== 'string' || build.buildCommand.trim().length === 0) {
-    errors.push('build.buildCommand must be a non-empty string');
+  only('validation', config?.validation, ['buildEnv', 'variables']);
+  exact('validation.buildEnv', config?.validation?.buildEnv, {
+    NODE_ENV: 'production', NODE_OPTIONS: '--max_old_space_size=2048',
+  });
+  const variables = config?.validation?.variables;
+  if (!record(variables)) return [...errors, 'validation.variables must be an object'];
+  for (const key of REQUIRED_PRODUCTION_VARIABLES) {
+    if (!Object.hasOwn(variables, key)) errors.push(`validation.variables missing ${key}`);
   }
-
-  //audit Assumption: Railway runtime must have explicit start command; risk: startup ambiguity across environments; invariant: deploy.startCommand is non-empty; handling: fail when absent.
-  if (typeof deploy.startCommand !== 'string' || deploy.startCommand.trim().length === 0) {
-    errors.push('deploy.startCommand must be a non-empty string');
-  }
-
-  //audit Assumption: Railway must boot through the shared launcher so alias repair and worker health behavior stay consistent; risk: runtime drift between web and worker services; invariant: deploy.startCommand matches the shared launcher; handling: fail validation on drift.
-  if (deploy.startCommand !== EXPECTED_START_COMMAND) {
-    errors.push(`Expected deploy.startCommand to be "${EXPECTED_START_COMMAND}" but found "${String(deploy.startCommand ?? '')}"`);
-  }
-
-  //audit Assumption: Railway activation must establish role readiness rather than launcher/process liveness; risk: /health or /healthz can activate a worker before database/dispatcher bootstrap or a web process before critical dependencies are ready; invariant: the deployment gate uses /readyz; handling: fail on drift while preserving liveness endpoints for supervision.
-  if (deploy.healthcheckPath !== EXPECTED_HEALTHCHECK_PATH) {
-    errors.push(`Expected deploy.healthcheckPath to be "${EXPECTED_HEALTHCHECK_PATH}" but found "${String(deploy.healthcheckPath ?? '')}"`);
-  }
-
-  if (deploy.healthcheckTimeout !== EXPECTED_HEALTHCHECK_TIMEOUT_SECONDS) {
-    errors.push(`Expected deploy.healthcheckTimeout to be ${EXPECTED_HEALTHCHECK_TIMEOUT_SECONDS} but found "${String(deploy.healthcheckTimeout ?? '')}"`);
-  }
-
-  //audit Assumption: Railway otherwise defaults the SIGTERM-to-SIGKILL interval to zero; risk: platform teardown can kill web request cancellation or worker claim/snapshot cleanup before cooperative shutdown completes; invariant: config-as-code provides the reviewed shared 60-second outer ceiling as the numeric type required by Railway's live schema; handling: reject missing, zero, string-backed, or drifted values.
-  if (deploy.drainingSeconds !== EXPECTED_DRAINING_SECONDS) {
-    errors.push(`Expected deploy.drainingSeconds to be the number ${EXPECTED_DRAINING_SECONDS} but found "${String(deploy.drainingSeconds ?? '')}"`);
-  }
-
-  //audit Assumption: Railway also accepts a provider-native service variable for the drain interval; risk: a tracked variable silently supersedes or conflicts with the canonical numeric deploy field; invariant: railway.json owns this setting only through deploy.drainingSeconds; handling: reject the provider-native variable in every tracked runtime-variable map, even when its string value appears equivalent.
-  if (
-    deploy.env
-    && typeof deploy.env === 'object'
-    && !Array.isArray(deploy.env)
-    && Object.hasOwn(deploy.env, RAILWAY_DRAINING_SECONDS_VARIABLE)
-  ) {
-    errors.push(
-      `deploy.env.${RAILWAY_DRAINING_SECONDS_VARIABLE} must be omitted; use deploy.drainingSeconds`,
-    );
-  }
-  if (environments && typeof environments === 'object' && !Array.isArray(environments)) {
-    for (const [environmentName, environmentConfig] of Object.entries(environments)) {
-      const variables = (
-        environmentConfig
-        && typeof environmentConfig === 'object'
-        && !Array.isArray(environmentConfig)
-      )
-        ? environmentConfig.variables
-        : undefined;
-      if (
-        variables
-        && typeof variables === 'object'
-        && !Array.isArray(variables)
-        && Object.hasOwn(variables, RAILWAY_DRAINING_SECONDS_VARIABLE)
-      ) {
-        errors.push(
-          `environments.${environmentName}.variables.${RAILWAY_DRAINING_SECONDS_VARIABLE} must be omitted; use deploy.drainingSeconds`,
-        );
-      }
+  for (const [key, value] of Object.entries(variables)) {
+    if (key === RAILWAY_DRAINING_SECONDS_VARIABLE) errors.push(`${key} must be omitted, use deploy.drainingSeconds`);
+    if (typeof value !== 'string' || !value.length || (value.startsWith('$') && value !== '$' + key)
+        || (/(?:_KEY|_SECRET|_TOKEN|_URL|_PASSWORD)$/u.test(key) && value !== '$' + key)) {
+      errors.push(`Invalid validation placeholder for ${key}`);
     }
   }
-
-  //audit Assumption: every exact-named Railway environment takes precedence over root config; risk: a workflow target other than literal production can bypass the integrity wrapper, restore liveness activation, or zero the teardown budget while the root validator remains green; invariant: every non-PR environment inherits the root startup, readiness path, timeout, and drain budget without redeclaring them; handling: reject those fields and the provider-native drain variable in every named environment deploy override.
-  if (environments && typeof environments === 'object' && !Array.isArray(environments)) {
-    for (const [environmentName, environmentConfig] of Object.entries(environments)) {
-      if (environmentName === 'pr') {
-        continue;
-      }
-      const environmentDeploy = (
-        environmentConfig
-        && typeof environmentConfig === 'object'
-        && !Array.isArray(environmentConfig)
-      )
-        ? environmentConfig.deploy
-        : undefined;
-      if (environmentDeploy === undefined) {
-        continue;
-      }
-      if (
-        !environmentDeploy
-        || typeof environmentDeploy !== 'object'
-        || Array.isArray(environmentDeploy)
-      ) {
-        errors.push(`environments.${environmentName}.deploy must be an object when defined`);
-        continue;
-      }
-      for (const field of [
-        'startCommand',
-        'healthcheckPath',
-        'healthcheckTimeout',
-        'drainingSeconds'
-      ]) {
-        if (Object.hasOwn(environmentDeploy, field)) {
-          errors.push(`environments.${environmentName}.deploy.${field} must be omitted so ${environmentName} inherits deploy.${field}`);
-        }
-      }
-      if (
-        environmentDeploy.env
-        && typeof environmentDeploy.env === 'object'
-        && !Array.isArray(environmentDeploy.env)
-        && Object.hasOwn(environmentDeploy.env, RAILWAY_DRAINING_SECONDS_VARIABLE)
-      ) {
-        errors.push(
-          `environments.${environmentName}.deploy.env.${RAILWAY_DRAINING_SECONDS_VARIABLE} must be omitted; use deploy.drainingSeconds`,
-        );
-      }
-    }
+  if (variables[PROCESS_KIND_ENV] !== '$' + PROCESS_KIND_ENV) errors.push('ARCANOS_PROCESS_KIND must be service-specific');
+  if (variables.NODE_ENV !== 'production' || variables.RAILWAY_ENVIRONMENT !== 'production') {
+    errors.push('The production startup check requires production mode');
   }
-
-  //audit Assumption: explicit restart policy is required for stable recovery behavior; risk: unbounded crash loops or no restart; invariant: ON_FAILURE policy present; handling: fail on mismatch.
-  if (deploy.restartPolicyType !== 'ON_FAILURE') {
-    errors.push(`Expected deploy.restartPolicyType to be "ON_FAILURE" but found "${String(deploy.restartPolicyType ?? '')}"`);
-  }
-
-  //audit Assumption: Railway deploy env should declare runtime role explicitly instead of inferring it from service naming; risk: unreviewed config drift boots the wrong process type; invariant: deploy.env.ARCANOS_PROCESS_KIND is present and either explicit or service-level pass-through; handling: fail validation on missing or malformed values.
-  if (!isProcessKindEnvironmentValue(deploy.env?.[PROCESS_KIND_ENV])) {
-    errors.push(
-      `Expected deploy.env.${PROCESS_KIND_ENV} to be "web", "worker", or "$${PROCESS_KIND_ENV}" but found "${String(deploy.env?.[PROCESS_KIND_ENV] ?? '')}"`,
-    );
-  }
-
-  //audit Assumption: production Railway variables must declare the runtime contract consumed by the app; risk: live environment drift leaves features implicitly disabled or model selection ambiguous; invariant: required keys are present under environments.production.variables; handling: fail validation when keys are absent.
-  if (!productionVariables || typeof productionVariables !== 'object' || Array.isArray(productionVariables)) {
-    errors.push('environments.production.variables must be an object');
-  } else {
-    const missingVariables = REQUIRED_PRODUCTION_VARIABLES.filter((key) => !(key in productionVariables));
-    if (missingVariables.length > 0) {
-      errors.push(`environments.production.variables missing required keys: ${missingVariables.join(', ')}`);
-    }
-
-    //audit Assumption: environment-level process role should also remain explicit for operators inspecting Railway variables; risk: silent fallback obscures whether a service should boot web or worker runtime; invariant: ARCANOS_PROCESS_KIND is a valid explicit value or Railway pass-through; handling: fail validation on malformed values.
-    if (!isProcessKindEnvironmentValue(productionVariables[PROCESS_KIND_ENV])) {
-      errors.push(
-        `Expected environments.production.variables.${PROCESS_KIND_ENV} to be "web", "worker", or "$${PROCESS_KIND_ENV}" but found "${String(productionVariables[PROCESS_KIND_ENV] ?? '')}"`,
-      );
-    }
-  }
-
-  //audit Assumption: Railway applies the special `environments.pr` override to every native PR service; risk: inherited production configuration starts providers, workers, bridges, schedulers, or migrations before preview isolation is reviewed, or a direct role-launcher override bypasses protected-digest comparison; invariant: native PR deploys run the integrity wrapper before the sealed preview launcher, with no pre-deploy command, cron, or restart loop; handling: schema-lock the exact gated override.
-  if (!prDeploy || typeof prDeploy !== 'object' || Array.isArray(prDeploy)) {
-    errors.push('environments.pr.deploy must be an object');
-  } else {
-    if (prDeploy.startCommand !== EXPECTED_PR_START_COMMAND) {
-      errors.push(`Expected environments.pr.deploy.startCommand to be "${EXPECTED_PR_START_COMMAND}" but found "${String(prDeploy.startCommand ?? '')}"`);
-    }
-    if (prDeploy.preDeployCommand !== null) {
-      errors.push('environments.pr.deploy.preDeployCommand must be null');
-    }
-    if (prDeploy.healthcheckPath !== EXPECTED_HEALTHCHECK_PATH) {
-      errors.push(`Expected environments.pr.deploy.healthcheckPath to be "${EXPECTED_HEALTHCHECK_PATH}" but found "${String(prDeploy.healthcheckPath ?? '')}"`);
-    }
-    if (prDeploy.healthcheckTimeout !== EXPECTED_HEALTHCHECK_TIMEOUT_SECONDS) {
-      errors.push(`Expected environments.pr.deploy.healthcheckTimeout to be ${EXPECTED_HEALTHCHECK_TIMEOUT_SECONDS} but found "${String(prDeploy.healthcheckTimeout ?? '')}"`);
-    }
-    //audit Assumption: the PR override inherits the reviewed root drain budget; risk: an environment-local zero or string value bypasses cooperative preview teardown while root validation stays green; invariant: environments.pr.deploy never redeclares drainingSeconds; handling: reject the field even when it duplicates the root value.
-    if (Object.hasOwn(prDeploy, 'drainingSeconds')) {
-      errors.push('environments.pr.deploy.drainingSeconds must be omitted so PR deployments inherit deploy.drainingSeconds');
-    }
-    if (
-      prDeploy.env
-      && typeof prDeploy.env === 'object'
-      && !Array.isArray(prDeploy.env)
-      && Object.hasOwn(prDeploy.env, RAILWAY_DRAINING_SECONDS_VARIABLE)
-    ) {
-      errors.push(
-        `environments.pr.deploy.env.${RAILWAY_DRAINING_SECONDS_VARIABLE} must be omitted; use deploy.drainingSeconds`,
-      );
-    }
-    if (prDeploy.cronSchedule !== null) {
-      errors.push('environments.pr.deploy.cronSchedule must be null');
-    }
-    if (prDeploy.restartPolicyType !== 'NEVER') {
-      errors.push(`Expected environments.pr.deploy.restartPolicyType to be "NEVER" but found "${String(prDeploy.restartPolicyType ?? '')}"`);
-    }
-    if (prDeploy.restartPolicyMaxRetries !== null) {
-      errors.push(`Expected environments.pr.deploy.restartPolicyMaxRetries to be null but found "${String(prDeploy.restartPolicyMaxRetries ?? '')}"`);
-    }
-  }
-
-  if ('variables' in prEnvironment) {
-    errors.push('environments.pr.variables is forbidden; Railway PR overrides must remain schema-compatible build/deploy settings only');
-  }
-
   return errors;
 }
 
@@ -425,9 +268,13 @@ export function validateDockerfile(dockerfileRaw) {
     ''
   );
 
-  //audit Assumption: Dockerfile-backed Railway deploys must boot through the same launcher as railway.json; risk: image CMD bypasses service-role logic and starts web instances with worker settings; invariant: Dockerfile CMD points at the shared Railway launcher; handling: fail validation when the launcher command is absent.
+  //audit Assumption: Dockerfile-backed Railway deploys must boot through the same launcher as the IaC graph; risk: image CMD bypasses service-role logic and starts web instances with worker settings; invariant: Dockerfile CMD points at the shared Railway launcher; handling: fail validation when the launcher command is absent.
   if (!dockerfileNonCommentText.includes(EXPECTED_DOCKERFILE_CMD)) {
     errors.push(`Dockerfile must include ${EXPECTED_DOCKERFILE_CMD}`);
+  }
+
+  if (!dockerfileNonCommentText.includes('COPY .railway/railway.ts .railway/settings.json ./.railway/')) {
+    errors.push('Dockerfile must copy both reviewed IaC inputs');
   }
 
   //audit Assumption: the Dockerfile-backed Railway preview must build and run with the same exact toolchain selected by the manifest; risk: a mutable or mistagged base image silently changes Node or bundled npm; invariant: the image fails before dependency installation unless both runtime versions match; handling: reject Dockerfiles without both exact smoke tests.

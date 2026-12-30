@@ -7,6 +7,7 @@
  */
 import { closeSync, existsSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { matchesRootIndex } from './railway-deployment-metadata.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { allowsRemoteClient, HostedContractError, requireHosted } from './live-validation-hosted-contract.mjs';
 import { HOSTED_LEDGER_PATH, HOSTED_SERVICE_BUILDS, HOSTED_SERVICE_IMAGES, HOSTED_SERVICE_NAMES, hostedPinnedServices, hostedResourcesSha256, isHostedImage,
@@ -49,7 +50,6 @@ export const HOSTED_RAILWAY_DOCUMENTS = Object.freeze({
     serviceInstanceLimitOverride(environmentId:$environmentId,serviceId:$serviceId)}`,
   notificationRules: 'query HostedRules($workspaceId:String!,$projectId:String!){notificationRules(workspaceId:$workspaceId,projectId:$projectId){id projectId}}',
   deployment: `query HostedDeployment($id:String!){deployment(id:$id){${DEPLOYMENT}}}`,
-  configFile: 'mutation HostedConfigFile($environmentId:String!,$serviceId:String!,$input:ServiceInstanceUpdateInput!){serviceInstanceUpdate(environmentId:$environmentId,serviceId:$serviceId,input:$input)}',
   connect: `mutation HostedConnect($environmentId:String!,$patch:EnvironmentConfig!,$skipDeploys:Boolean!,$commitMessage:String!){
     environmentPatchCommit(environmentId:$environmentId,patch:$patch,skipDeploys:$skipDeploys,commitMessage:$commitMessage)}`,
   variables: 'mutation HostedVariables($input:VariableCollectionUpsertInput!){variableCollectionUpsert(input:$input)}',
@@ -142,11 +142,7 @@ const domainsOf = item => [...item.domains.serviceDomains, ...item.domains.custo
 const hasOnlyReviewedDomain = (item, target) => { const domains = domainsOf(item); return domains.length === 1 && domains[0] === new URL(target.publicOrigin).hostname; };
 // Railway can index the root file even with railwayConfigFile="" and usesConfigAsCode=false. In that case
 // fileServiceManifest is explicitly empty. Accept only the exact observed index AND the effective overrides.
-const ROOT_FIELDS = ['build.buildCommand', 'build.builder', 'build.cache', 'build.env', 'deploy.drainingSeconds', 'deploy.env',
-  'deploy.healthcheckPath', 'deploy.healthcheckTimeout', 'deploy.restartPolicyMaxRetries', 'deploy.restartPolicyType', 'deploy.startCommand'];
-export function isHostedRootIndex(mapping) {
-  return record(mapping) && Object.keys(mapping).length === ROOT_FIELDS.length && ROOT_FIELDS.every(key => mapping[key] === '$.' + key);
-}
+export const isHostedRootIndex = mapping => matchesRootIndex(mapping);
 const emptyFile = value => record(value) && Object.keys(value).length === 0;
 function inactiveRootIndex(meta, role) {
   const { build, deploy } = meta.serviceManifest ?? {};
@@ -164,7 +160,7 @@ function inactiveRootIndex(meta, role) {
 function assertHostedManifest(meta, role, finished, remote) {
   const check = (condition, code) => requireHosted(condition, code, role); const image = isHostedImage(role);
   check(!meta?.configFile && (meta?.fileServiceManifest == null || emptyFile(meta.fileServiceManifest))
-    && (Object.keys(meta?.propertyFileMapping ?? {}).length === 0 || remote && inactiveRootIndex(meta, role)),
+    && (meta?.propertyFileMapping == null || emptyFile(meta.propertyFileMapping) || remote && inactiveRootIndex(meta, role)),
   'LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE');
   const { source, build, deploy } = meta?.serviceManifest ?? {};
   // Nobody has recorded yet whether Railway shows the image here, so only a different one ends the start. The image that
@@ -178,6 +174,12 @@ function assertHostedManifest(meta, role, finished, remote) {
   check((image || actual.builder === 'DOCKERFILE') && matchesHostedBuild(buildFor(role), actual), 'LIVE_VALIDATION_DEPLOYMENT_BUILD_INVALID');
   const regions = Object.values(actual.multiRegionConfig ?? {}).filter(Boolean); // Railway may count the replicas there only.
   check(matchesHostedPolicy(actual) && (regions.length ? regions.length === 1 && regions[0].numReplicas === 1 : actual.numReplicas === 1), 'LIVE_VALIDATION_RUNTIME_POLICY_INVALID');
+  if (finished) {
+    const path = image || role === 'controller' ? null : '/healthz';
+    const timeout = path === null ? null : role === 'candidate' ? 300 : 120;
+    check(deploy.healthcheckPath === path && deploy.healthcheckTimeout === timeout && deploy.drainingSeconds === 10
+      && deploy.restartPolicyMaxRetries === null && !build?.env && !build?.cache && !deploy.env, 'LIVE_VALIDATION_RUNTIME_POLICY_INVALID');
+  }
   if (role !== 'controller') assertWorkloadLimits(role, deploy?.limitOverride, finished);
 }
 /** A temporary, non-listening controller must prove its own running deployment before it can manage any role. */
@@ -188,7 +190,7 @@ function assertControllerService(instances, target, controller) {
   const deployment = live?.[0]; const meta = deployment?.meta;
   const limits = meta?.serviceManifest?.deploy?.limitOverride?.containers;
   requireHosted(items.length === 1 && item.serviceName === CONTROLLER_NAME && item.environmentId === target.environmentId
-    && item.usesConfigAsCode === false && item.railwayConfigFile === '' && matchesHostedPolicy(item)
+    && item.usesConfigAsCode === false && [null, ''].includes(item.railwayConfigFile) && matchesHostedPolicy(item)
     && matchesHostedBuild(buildFor('controller'), item) && matchesHostedSource(item.source, target, 'controller') && domainsOf(item).length === 0
     && live.length === 1 && deployment.id === deploymentId && deployment.status === 'SUCCESS' && deployment.deploymentStopped === false
     && deployment.projectId === target.projectId && deployment.environmentId === target.environmentId && deployment.serviceId === serviceId
@@ -270,7 +272,7 @@ function assertHostedInventory(data, tcp, { target, required, credential, owned 
   for (const item of instances) {
     const role = roleOf(target, item.serviceId);
     check(matchesHostedPolicy(item), 'LIVE_VALIDATION_RUNTIME_POLICY_INVALID', role);
-    // A railway.json of the repository would replace everything that is compared below. See the runbook.
+    // File overrides must be inactive even when saved service settings are correct.
     check(item.usesConfigAsCode === false, 'LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE', role);
     check(matchesHostedBuild(HOSTED_SERVICE_BUILDS[role], item), 'LIVE_VALIDATION_INVENTORY_BUILD_INVALID', role);
     check(matchesHostedSource(item.source, target, role), 'LIVE_VALIDATION_INVENTORY_SOURCE_INVALID', role);
@@ -520,14 +522,15 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
     async connect() {
       requireHosted(!remote, 'LIVE_VALIDATION_SANDBOX_OPERATION_FORBIDDEN');
       const before = await api.send('inventory', scope); const known = latestOf(before);
-      assertHostedDeployments(assertHostedScope(before, target), target);
+      const instances = assertHostedScope(before, target);
+      assertHostedDeployments(instances, target);
       // With a repository, each pull request would get a copy of this environment.
       requireHosted(before.project.prDeploys === false && before.project.botPrEnvironments === false, 'LIVE_VALIDATION_AUTODEPLOY_FORBIDDEN');
-      // An empty path ends the use of the repository's railway.json, which would replace the build and the start command.
+      // Source binding is not a migration. Reject active overrides without changing service settings.
       const roles = rolesOf(target);
-      for (const role of roles.filter(item => !isHostedImage(item))) {
-        const { serviceInstanceUpdate } = await api.send('configFile', { environmentId: target.environmentId, serviceId: target.services[role], input: { railwayConfigFile: '' } });
-        requireHosted(serviceInstanceUpdate === true, 'LIVE_VALIDATION_BINDING_WRITE_FAILED', role);
+      for (const item of instances) {
+        requireHosted(item.usesConfigAsCode === false && !item.railwayConfigFile,
+          'LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE', roleOf(target, item.serviceId));
       }
       const sourceOf = role => isHostedImage(role) ? { image: HOSTED_SERVICE_IMAGES[role], autoUpdates: { type: 'disabled' } } : { repo: target.repository, branch: null, commitSha: controllerSha };
       await api.send('connect', { environmentId: target.environmentId, skipDeploys: true, commitMessage: `Connect the reviewed sources at ${controllerSha}`,
@@ -536,7 +539,11 @@ function railwayTopology({ api, target, profile, controllerSha, sourceSha256, ca
       for (let seen = 0, deadline = now() + CONNECT_TIMEOUT_MS; seen < 2;) {
         await sleep(5_000);
         const after = await api.send('inventory', scope); const instances = assertHostedScope(after, target);
-        for (const item of instances) requireHosted(item.latestDeployment?.id === known.get(item.serviceId)?.id, 'LIVE_VALIDATION_HOSTED_DEPLOYMENT_UNEXPECTED', roleOf(target, item.serviceId));
+        for (const item of instances) {
+          requireHosted(item.latestDeployment?.id === known.get(item.serviceId)?.id, 'LIVE_VALIDATION_HOSTED_DEPLOYMENT_UNEXPECTED', roleOf(target, item.serviceId));
+          requireHosted(item.usesConfigAsCode === false && !item.railwayConfigFile,
+            'LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE', roleOf(target, item.serviceId));
+        }
         const missing = roles.find(role => !matchesHostedSource(instances.find(item => item.serviceId === target.services[role]).source, target, role));
         seen = missing || nodes(after.environment.deploymentTriggers).length > 0 ? 0 : seen + 1;
         requireHosted(seen > 0 || now() < deadline, missing ? 'LIVE_VALIDATION_INVENTORY_SOURCE_INVALID' : 'LIVE_VALIDATION_AUTODEPLOY_FORBIDDEN', missing);

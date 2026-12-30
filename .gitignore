@@ -260,3 +260,8 @@ governance/evidence_packs/
 memory/safety-runtime-state.json
 memory/self-heal-telemetry.json
 /scripts/self-heal-preview-artifact.json
+
+# Only reviewed IaC inputs belong in Git and build contexts. Exclude plans and cutover snapshots.
+/.railway/*
+!/.railway/railway.ts
+!/.railway/settings.json

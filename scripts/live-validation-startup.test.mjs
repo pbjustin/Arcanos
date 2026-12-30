@@ -29,4 +29,10 @@ test('only a disposable service on loopback is used', t => {
   for (const database of ['postgresql://user:word@db.example.com:5432/live', 'postgresql://user:word@127.0.0.1/no-port', '']) {
     assert.match(refusal(t, { built: true, database }), /ARCANOS_VALIDATION_STARTUP_DATABASE_URL has to name a disposable service on 127\.0\.0\.1/u);
   }
+  assert.match(refusal(t, { built: true, redis: 'redis://db.example.com:6379' }),
+    /ARCANOS_VALIDATION_STARTUP_REDIS_URL has to name a disposable service on 127\.0\.0\.1/u);
+});
+
+test('a candidate missing IaC settings is refused before either disposable service is contacted', t => {
+  assert.match(refusal(t, { built: true }), /Missing candidate IaC settings/u);
 });

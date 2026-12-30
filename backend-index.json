@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-27T23:30:13.843Z",
+  "generatedAt": "2026-12-30T08:49:38.864Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -96,6 +96,14 @@
         },
         {
           "relativePath": "arcanos-ai-runtime/src/worker.ts"
+        }
+      ]
+    },
+    {
+      "scope": "infra",
+      "files": [
+        {
+          "relativePath": "infra/railway/isolated-profiles.ts"
         }
       ]
     },

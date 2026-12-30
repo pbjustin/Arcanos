@@ -48,6 +48,14 @@ you pass the digest of one planned stage. See
 | `--source <SHA>` | Exactly this commit. Unless it is already here, it has to be in `main` or the newest commit of a branch of `pbjustin/Arcanos`, because GitHub also answers for commits of forks | Everywhere, once it is pushed |
 | `--pr <number>` | The current head of an open pull request. `--commit-sha` also requires this exact head | Everywhere |
 
+For `startup`, `recovery` and `integration` the candidate must include the
+tracked IaC settings. The `config` and `maintenance` suites also require its
+`test:railway:iac` command. To reproduce a result from before that boundary,
+use the matching reviewed historical controller in an isolated, provider-free
+local checkout. Missing settings or a missing check cannot establish parity.
+Never load candidate TypeScript into a trusted controller or substitute the
+controller's own settings for missing candidate evidence.
+
 A pull request is needed only for the profiles that were approved for one specific
 PR, and for a paid run on this computer. Reports without a pull request have no
 `prNumber`, `baseSha` and `planSha256`, and they support no merge.
@@ -825,7 +833,7 @@ idle minutes. Put the trusted checkout in `/validation/source`, Node in
 `/validation/node-v24.18.1-linux-x64` and the protected operator directory in
 memory. Use the public resource inventory pinned in the Railway adapter.
 The operator must verify all IDs and that there are no applicable notifications.
-Railway may index the eleven fields of the root `railway.json` even when
+For transitional commits Railway may index the eleven fields of the frozen root `railway.json` even when
 `usesConfigAsCode` is false. For that exact index the sandbox path requires
 an explicitly empty `fileServiceManifest`, no active configuration file,
 the reviewed Dockerfile, no build or start override, no file environment or
@@ -1111,9 +1119,9 @@ project is a change on Railway and needs its own approval.
 
    Create a project token for this environment, and keep it in a password manager.
 7. Run `--connect` from the committed and pushed controller checkout. It changes nothing
-   while anything runs. First it ends the use of this repository's `railway.json`, which
-   Railway reads until 2027-01-01 even for a service that does not name it. Then it
-   connects the reviewed database image and exactly this controller commit, without a
+   while anything runs. It rejects active configuration files before binding and
+   rechecks after binding. It never changes the service's configuration file path.
+   It connects the reviewed database image and exactly this controller commit, without a
    branch, and tells Railway to deploy nothing. A deployment that appears all the same is
    reported. Repeat it for each new controller commit, because the inspection cannot
    show which one is connected.
@@ -1140,9 +1148,8 @@ image in [the target module](../scripts/live-validation-hosted-target.mjs) for t
 database. Hold **Alt** while you click **Deploy**, which commits without a deployment.
 Then click **Disable** for the automatic deployments of the three services. From then on,
 a click on **Deploy** without **Alt** would build the latest commit of that branch. Do not
-run `--connect` again after that, because it removes the branch. If it had not yet ended
-the use of `railway.json`, wait until 2027-01-01. An earlier run would end with
-`LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE`.
+run `--connect` again after that, because it removes the branch. Resolve any
+active configuration override separately on this isolated target before deployment.
 
 A run that ends with `LIVE_VALIDATION_DEPLOYMENT_SHA_MISMATCH`,
 `LIVE_VALIDATION_DEPLOYMENT_BUILD_INVALID` or
@@ -1158,7 +1165,7 @@ wrong. Look at the details of that deployment on Railway before you try again.
 | `LIVE_VALIDATION_AUTODEPLOY_FORBIDDEN` | Turn off PR deployments and bot environments. `--connect` removes a trigger |
 | `LIVE_VALIDATION_RUNTIME_ALREADY_ACTIVE` | A deployment runs or is on its way. Stop it on Railway |
 | `LIVE_VALIDATION_HOSTED_DEPLOYMENT_UNEXPECTED` | A deployment appeared during `--connect`. Stop it on Railway, and find out why |
-| `LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE` | A deployment has read `railway.json`. Run `--connect` |
+| `LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE` | Stop and resolve the active file override on the isolated services. Recheck the effective manifest before continuing |
 | `LIVE_VALIDATION_INVENTORY_BUILD_INVALID` | A start command, build setting or Dockerfile path differs from the infrastructure file. If you apply that file again, Railway can deploy the changed service. Stop that deployment |
 | `LIVE_VALIDATION_RUNTIME_POLICY_INVALID` | A service has a second replica, a restart policy, a schedule or a sleep setting |
 | `LIVE_VALIDATION_HOSTED_WEBHOOK_FORBIDDEN` | This project has a notification rule of its own. Remove it |
@@ -1282,14 +1289,17 @@ suites run existing tests, which say nothing about answers of a real model.
 ### Compared with production
 
 Every hosted report, and a local one with the suite `startup`, compares its settings with what
-this repository tracks about production: `railway.json` and the pinned Node version. It says for each setting whether
+the [shared deployment settings](../.railway/settings.json) and pinned Node version.
+The controller parses data without evaluating candidate TypeScript. Dockerfile paths are
+compared independently of builder type. The validation defaults are comparison inputs
+only and never write Railway variables. It says for each setting whether
 both agree (`SAME`), differ (`DIFFERENT`) or could not be compared (`NOT_VERIFIED`), with
 the reason. Production itself is never read. A value that only Railway knows is therefore
 `NOT_VERIFIED`, and a list without a difference is no proof of parity.
 
 The suite `startup` is closest to production. It starts the web and the worker role with
-the production command, the integrity check, `NODE_ENV=production`, every literal setting of
-`railway.json`, PostgreSQL and Redis. A hosted conversation cannot do that, because
+the production command, the integrity check, `NODE_ENV=production`, the tracked
+validation defaults, PostgreSQL and Redis. A hosted conversation cannot do that, because
 production mode requires a public gateway address, which the contract refuses.
 
 ### Known limits of the evidence
@@ -1367,12 +1377,11 @@ origin. A domain is a transport route; it
 does not grant test access or establish source/deployment identity.
 
 Apply and read back the environment-scoped profile in
-[runtime.railway.json](../infra/live-validation/runtime.railway.json): the
+[`liveValidation` service options](../infra/railway/isolated-profiles.ts) with the
 [Railway runtime Dockerfile](../infra/live-validation/runtime.railway.Dockerfile), dedicated
 `start-live-validation-runtime.mjs` launcher, one replica, `NEVER` restart policy
 and readiness health check. Disable automatic source deployments. Repository
-connection alone does not prove an exact deployed revision. A JSON file in Git
-alone does not prove that a new Railway service applied those settings.
+connection alone does not prove an exact deployed revision. Confirm each setting on the corresponding deployment.
 The controller reads back and requires one replica and `NEVER` restart policy
 before deployment and paid admission, since provider quotas are process-local.
 

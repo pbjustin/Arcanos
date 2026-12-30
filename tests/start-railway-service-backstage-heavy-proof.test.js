@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { backstageHeavy } from '../infra/railway/isolated-profiles.js';
 import process from 'node:process';
 import { PassThrough } from 'node:stream';
 
@@ -178,14 +178,9 @@ afterEach(() => {
 });
 
 describe('one-shot Backstage heavy Railway proof supervisor', () => {
-  it('pins an isolated config-as-code file without overriding role pre-deploy checks', () => {
-    const config = JSON.parse(readFileSync(
-      new URL('../railway.backstage-heavy-proof.json', import.meta.url),
-      'utf8'
-    ));
-
+  it('pins the isolated supervisor without overriding role pre-deploy checks', () => {
+    const config = backstageHeavy;
     expect(config).toEqual({
-      $schema: 'https://railway.app/railway.schema.json',
       deploy: {
         startCommand:
           'node scripts/railway-backstage-heavy-proof-supervisor.mjs',

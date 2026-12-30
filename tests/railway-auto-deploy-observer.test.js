@@ -29,10 +29,19 @@ const ENVIRONMENT_NAME = 'production';
 const target = {
   serviceId: SERVICE_ID,
   environmentName: ENVIRONMENT_NAME,
+  role: 'worker',
+  deployRef: DEPLOY_REF,
 };
 
 function deploymentList(status, deploymentId = DEPLOYMENT_ID) {
-  return JSON.stringify([{ id: deploymentId, status }]);
+  return JSON.stringify([{ id: deploymentId, status, meta: { rootDirectory: null, serviceManifest: {
+    build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile', buildEnvironment: 'V3',
+      buildCommand: 'npm ci --include=dev --no-audit --no-fund && npm run build' },
+    deploy: { startCommand: 'node scripts/start-railway-service-with-integrity.mjs',
+      healthcheckPath: '/readyz', healthcheckTimeout: 300, drainingSeconds: 60,
+      restartPolicyType: 'ON_FAILURE', restartPolicyMaxRetries: 10, cronSchedule: null, numReplicas: 1,
+      multiRegionConfig: { 'us-east4-eqdc4a': { numReplicas: 1 } }, preDeployCommand: [], preDeployTimeoutSeconds: null },
+  } } }]);
 }
 
 function projectStatusFixture() {
@@ -276,6 +285,82 @@ describe('Railway exact-deployment observation', () => {
       );
     },
   );
+
+  it('withholds exact-ID success when the effective post-cutover configuration is missing or unsafe', async () => {
+    for (const drift of [
+      meta => { delete meta.serviceManifest; },
+      meta => { meta.rootDirectory = 'other'; },
+      meta => { meta.repo = 'other/repo'; },
+      meta => { meta.commitHash = 'b'.repeat(40); },
+      meta => { meta.configFile = '/railway.json'; },
+      meta => { meta.fileServiceManifest = { deploy: {} }; },
+      meta => { meta.propertyFileMapping = { 'build.builder': '$.build.builder' }; },
+      meta => { meta.serviceManifest.build.builder = 'RAILPACK'; },
+      meta => { meta.serviceManifest.build.buildCommand = 'npm start'; },
+      meta => { meta.serviceManifest.deploy.startCommand = 'node scripts/start-railway-service.mjs'; },
+      meta => { meta.serviceManifest.deploy.healthcheckPath = '/healthz'; },
+      meta => { meta.serviceManifest.deploy.healthcheckTimeout = 30; },
+      meta => { meta.serviceManifest.deploy.drainingSeconds = null; },
+      meta => { meta.serviceManifest.deploy.restartPolicyMaxRetries = 11; },
+      meta => { meta.serviceManifest.deploy.restartPolicyType = 'NEVER'; },
+      meta => { meta.serviceManifest.deploy.numReplicas = 2; },
+      meta => { meta.serviceManifest.deploy.multiRegionConfig.other = { numReplicas: 1 }; },
+      meta => { meta.serviceManifest.deploy.multiRegionConfig['us-east4-eqdc4a'].numReplicas = 5; },
+      meta => { meta.serviceManifest.deploy.preDeployCommand = ['unexpected']; },
+      meta => { meta.serviceManifest.deploy.preDeployTimeoutSeconds = 90; },
+    ]) {
+      const list = JSON.parse(deploymentList('SUCCESS'));
+      drift(list[0].meta);
+      const onStatus = jest.fn();
+      await expect(waitForDeploymentSuccess({ deploymentId: DEPLOYMENT_ID, ...target },
+        { runCommand: async () => JSON.stringify(list), onStatus })).rejects.toThrow('RAILWAY_EFFECTIVE_DEPLOYMENT_MISMATCH');
+      expect(onStatus).not.toHaveBeenCalled();
+    }
+  });
+
+  it('requires the web release check only on web and never reports private command text', async () => {
+    const list = JSON.parse(deploymentList('SUCCESS'));
+    const deploy = list[0].meta.serviceManifest.deploy;
+    Object.assign(list[0].meta, { repo: 'pbjustin/Arcanos', commitHash: DEPLOY_REF });
+    const observe = role => waitForDeploymentSuccess({ ...target, deploymentId: DEPLOYMENT_ID, role },
+      { runCommand: async () => JSON.stringify(list), onStatus() {} });
+    await expect(observe('web')).rejects.toThrow('RAILWAY_EFFECTIVE_DEPLOYMENT_MISMATCH');
+    deploy.preDeployTimeoutSeconds = 90;
+    for (const command of [null, undefined, [], [' '], ['one', 'two'], 'invalid']) {
+      deploy.preDeployCommand = command;
+      await expect(observe('web')).rejects.toThrow('RAILWAY_EFFECTIVE_DEPLOYMENT_MISMATCH');
+    }
+    deploy.preDeployCommand = ['node approved-release-check.mjs'];
+    await expect(observe('web')).resolves.toBe('SUCCESS');
+    await expect(observe('worker')).rejects.toThrow(/^RAILWAY_EFFECTIVE_DEPLOYMENT_MISMATCH$/u);
+    await expect(observe(undefined)).rejects.toThrow('RAILWAY_EFFECTIVE_DEPLOYMENT_MISMATCH');
+    deploy.preDeployTimeoutSeconds = 1;
+    await expect(observe('web')).rejects.toThrow('RAILWAY_EFFECTIVE_DEPLOYMENT_MISMATCH');
+  });
+
+  it('allows only the observed inert root index alongside exact effective settings', async () => {
+    const fields = ['build.buildCommand', 'build.builder', 'build.cache', 'build.env', 'deploy.drainingSeconds', 'deploy.env',
+      'deploy.healthcheckPath', 'deploy.healthcheckTimeout', 'deploy.restartPolicyMaxRetries', 'deploy.restartPolicyType', 'deploy.startCommand'];
+    const list = JSON.parse(deploymentList('SUCCESS'));
+    Object.assign(list[0].meta, { rootDirectory: null, fileServiceManifest: {},
+      propertyFileMapping: Object.fromEntries(fields.map(key => [key, '$.' + key])) });
+    const observe = value => waitForDeploymentSuccess({ deploymentId: DEPLOYMENT_ID, ...target },
+      { runCommand: async () => JSON.stringify(value), onStatus() {} });
+    await expect(observe(list)).resolves.toBe('SUCCESS');
+    for (const corrupt of [
+      meta => { delete meta.fileServiceManifest; },
+      meta => { meta.fileServiceManifest = { build: {} }; },
+      meta => { delete meta.propertyFileMapping['deploy.env']; },
+      meta => { meta.propertyFileMapping['deploy.startCommand'] = '$.other'; },
+      meta => { meta.serviceManifest.build.cache = {}; },
+      meta => { meta.serviceManifest.deploy.env = {}; },
+      meta => { meta.serviceManifest.deploy.startCommand = 'npm start'; },
+    ]) {
+      const copy = structuredClone(list);
+      corrupt(copy[0].meta);
+      await expect(observe(copy)).rejects.toThrow('RAILWAY_EFFECTIVE_DEPLOYMENT_MISMATCH');
+    }
+  });
 
   it('retries NOT_FOUND and every pending state until exact-ID success', async () => {
     let clockMs = 0;

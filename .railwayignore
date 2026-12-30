@@ -59,3 +59,8 @@ Thumbs.db
 /tests/
 /docs/
 /legacy/
+
+# Only reviewed IaC inputs belong in Git and build contexts. Exclude plans and cutover snapshots.
+/.railway/*
+!/.railway/railway.ts
+!/.railway/settings.json

@@ -93,30 +93,17 @@ function deployment({
     meta: {
       repo: CONTRACT.repository,
       commitHash: commitSha,
-      configFile: '/railway.json',
+      configFile: null,
       buildOnly: false,
       reason: 'deploy',
       rootDirectory: null,
       volumeMounts: [],
-      propertyFileMapping: {
-        'build.buildCommand': '$.build.buildCommand',
-        'build.builder': '$.build.builder',
-        'build.cache': '$.build.cache',
-        'build.env': '$.build.env',
-        'deploy.startCommand': '$.environments.pr.deploy.startCommand',
-        'deploy.healthcheckPath': '$.environments.pr.deploy.healthcheckPath',
-        'deploy.healthcheckTimeout': '$.environments.pr.deploy.healthcheckTimeout',
-        'deploy.restartPolicyType': '$.environments.pr.deploy.restartPolicyType',
-        'deploy.restartPolicyMaxRetries': '$.environments.pr.deploy.restartPolicyMaxRetries',
-        'deploy.preDeployCommand': '$.environments.pr.deploy.preDeployCommand',
-        'deploy.cronSchedule': '$.environments.pr.deploy.cronSchedule',
-        'deploy.drainingSeconds': '$.deploy.drainingSeconds',
-        'deploy.env': '$.deploy.env',
-      },
+      propertyFileMapping: {},
+      fileServiceManifest: {},
       serviceManifest: {
         build: {
           builder: 'DOCKERFILE',
-          dockerfilePath: '/Dockerfile',
+          dockerfilePath: 'Dockerfile',
           buildCommand: CONTRACT.buildCommand,
           buildEnvironment: 'V3',
           watchPatterns: [],
@@ -153,13 +140,17 @@ function serviceNode({ role, activeDeployments = [], latestDeployment = null } =
     environmentId: PREVIEW_ENVIRONMENT_ID,
     deletedAt: null,
     source: { repo: CONTRACT.repository, image: null },
-    railwayConfigFile: '/railway.json',
+    railwayConfigFile: null,
+    usesConfigAsCode: false,
+    buildCommand: CONTRACT.buildCommand,
+    preDeployCommand: null,
+    cronSchedule: null,
     rootDirectory: null,
-    dockerfilePath: null,
-    startCommand: CONTRACT.baseStartCommand,
+    dockerfilePath: 'Dockerfile',
+    startCommand: CONTRACT.previewStartCommand,
     healthcheckPath: '/readyz',
     healthcheckTimeout: 300,
-    drainingSeconds: null,
+    drainingSeconds: 60,
     restartPolicyType: 'NEVER',
     restartPolicyMaxRetries: 10,
     latestDeployment,
@@ -210,8 +201,10 @@ function environment({
       privateNetworkDisabled: false,
       services: {
         [CONTRACT.services.worker.id]: {
-          build: {},
+          build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile', buildCommand: CONTRACT.buildCommand },
           deploy: {
+            startCommand: CONTRACT.previewStartCommand, healthcheckPath: '/readyz', healthcheckTimeout: 300,
+            drainingSeconds: 60, restartPolicyType: 'NEVER',
             multiRegionConfig: {
               [PREVIEW_REGION]: { numReplicas: 1 },
             },
@@ -228,8 +221,10 @@ function environment({
           },
         },
         [CONTRACT.services.web.id]: {
-          build: {},
+          build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile', buildCommand: CONTRACT.buildCommand },
           deploy: {
+            startCommand: CONTRACT.previewStartCommand, healthcheckPath: '/readyz', healthcheckTimeout: 300,
+            drainingSeconds: 60, restartPolicyType: 'NEVER',
             multiRegionConfig: {
               [PREVIEW_REGION]: { numReplicas: 1 },
             },
@@ -281,7 +276,8 @@ function baseEnvironment() {
     ).node;
     node.id = service.baseInstanceId;
     node.environmentId = CONTRACT.baseEnvironmentId;
-    node.railwayConfigFile = null;
+    node.railwayConfigFile = '';
+    serviceConfig.configFile = '';
     node.domains.serviceDomains[0].environmentId = CONTRACT.baseEnvironmentId;
     node.domains.serviceDomains[0].domain = role === 'worker'
       ? 'arcanos-worker-pr-preview-base-20260812.up.railway.app'
@@ -1173,6 +1169,41 @@ describe('Railway PR preview lifecycle policy', () => {
     })).toThrow('RAILWAY_PR_PREVIEW_OWNERSHIP_MISMATCH');
   });
 
+  it.each([
+    ['usesConfigAsCode', true], ['usesConfigAsCode', undefined], ['railwayConfigFile', '/railway.json'],
+    ['startCommand', 'node scripts/start-railway-service-with-integrity.mjs --pr-preview-safe'],
+    ['startCommand', 'node scripts/start-railway-service-with-integrity.mjs'], ['drainingSeconds', null],
+    ['buildCommand', null], ['dockerfilePath', 'other'], ['preDeployCommand', ['unsafe']], ['cronSchedule', '* * * * *'],
+  ])('rejects unsafe or ambiguous %s on both the base and its fork', (key, value) => {
+    const base = baseEnvironment();
+    const child = environment();
+    for (const target of [base, child]) target.serviceInstances.edges[0].node[key] = value;
+    expect(() => validateBasePreviewEnvironment(base)).toThrow('RAILWAY_PR_PREVIEW_BASE_MISMATCH');
+    expect(() => validateOwnedPreviewEnvironment(child, { headRef: HEAD_REF, prNumber: PR_NUMBER }))
+      .toThrow('RAILWAY_PR_PREVIEW_OWNERSHIP_MISMATCH');
+  });
+
+  it('rejects legacy overrides and a changed effective deployment even when the stored service is sealed', () => {
+    const options = { deploymentId: WORKER_DEPLOYMENT_ID, environmentId: PREVIEW_ENVIRONMENT_ID,
+      serviceId: CONTRACT.services.worker.id, commitSha: HEAD_SHA };
+    for (const mutate of [
+      meta => { meta.configFile = '/railway.json'; },
+      meta => { meta.fileServiceManifest = { deploy: { startCommand: CONTRACT.previewStartCommand } }; },
+      meta => { meta.serviceManifest.build.buildCommand = null; },
+      meta => { meta.serviceManifest.build.builder = 'RAILPACK'; },
+      meta => { meta.serviceManifest.deploy.healthcheckPath = '/healthz'; },
+      meta => { meta.serviceManifest.deploy.drainingSeconds = 0; },
+      meta => { meta.serviceManifest.deploy.preDeployCommand = ['unsafe']; },
+      meta => { meta.serviceManifest.deploy.restartPolicyMaxRetries = 10; },
+      meta => { meta.serviceManifest.deploy.restartPolicyType = 'ON_FAILURE'; },
+      meta => { meta.commitHash = 'c'.repeat(40); },
+    ]) {
+      const value = deployment({ id: options.deploymentId, serviceId: options.serviceId });
+      mutate(value.meta);
+      expect(() => validatePreviewDeployment(value, options)).toThrow('RAILWAY_PR_PREVIEW_DEPLOYMENT_MISMATCH');
+    }
+  });
+
   it('attests exact deployment identity and PR-safe manifest', () => {
     expect(() => validatePreviewDeployment(deployment({
       id: WORKER_DEPLOYMENT_ID,
@@ -1195,6 +1226,31 @@ describe('Railway PR preview lifecycle policy', () => {
       serviceId: CONTRACT.services.worker.id,
       commitSha: HEAD_SHA,
     })).toThrow('RAILWAY_PR_PREVIEW_DEPLOYMENT_MISMATCH');
+  });
+
+  it('accepts a complete, inactive PR index only with independently attested sealed settings', () => {
+    const options = { deploymentId: WORKER_DEPLOYMENT_ID, environmentId: PREVIEW_ENVIRONMENT_ID,
+      serviceId: CONTRACT.services.worker.id, commitSha: HEAD_SHA };
+    const good = deployment({ id: options.deploymentId, serviceId: options.serviceId });
+    const base = ['build.buildCommand', 'build.builder', 'build.cache', 'build.env', 'deploy.drainingSeconds', 'deploy.env'];
+    const pr = ['deploy.healthcheckPath', 'deploy.healthcheckTimeout', 'deploy.restartPolicyMaxRetries', 'deploy.restartPolicyType',
+      'deploy.startCommand', 'deploy.preDeployCommand', 'deploy.cronSchedule'];
+    good.meta.propertyFileMapping = Object.fromEntries([
+      ...base.map(key => [key, '$.' + key]), ...pr.map(key => [key, '$.environments.pr.' + key]),
+    ]);
+    expect(validatePreviewDeployment(good, options)).toBe(good);
+    for (const drift of [
+      meta => { delete meta.fileServiceManifest; },
+      meta => { meta.fileServiceManifest = { deploy: {} }; },
+      meta => { delete meta.propertyFileMapping['deploy.cronSchedule']; },
+      meta => { meta.propertyFileMapping['deploy.startCommand'] = '$.deploy.startCommand'; },
+      meta => { meta.serviceManifest.deploy.startCommand = 'npm start'; },
+      meta => { meta.serviceManifest.build.env = {}; },
+    ]) {
+      const copy = structuredClone(good);
+      drift(copy.meta);
+      expect(() => validatePreviewDeployment(copy, options)).toThrow('RAILWAY_PR_PREVIEW_DEPLOYMENT_MISMATCH');
+    }
   });
 
   it('rejects unexpected deployment property mapping keys', () => {
