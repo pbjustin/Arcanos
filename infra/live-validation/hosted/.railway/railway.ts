@@ -2,7 +2,7 @@
  * Infrastructure as Code of the isolated project "Arcanos Universal Validation".
  *
  * This file is not at the repository root on purpose: `railway config` looks for the nearest `.railway`
- * directory, and a file at the root could be applied to the production project. It also refuses to be evaluated
+ * directory. The application and validation graphs reject each other's targets. This file refuses to be evaluated
  * for any other project or environment. Read docs/LIVE_VALIDATION.md before you run `plan` or `apply`.
  *
  * It declares no secret. The provider key is created on Railway by the operator, sealed, for the guard only.

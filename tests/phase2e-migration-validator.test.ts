@@ -3,25 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { phase2e } from '../infra/railway/isolated-profiles.js';
 
 const repositoryRoot = process.cwd();
 const scriptPath = join(repositoryRoot, 'scripts', 'phase2e-migration-validator.mjs');
 const pg18RunnerPath = join(repositoryRoot, 'scripts', 'phase2e-pg18-runner.mjs');
 const dockerfilePath = join(repositoryRoot, 'Dockerfile.phase2e-validator');
 const pg18DockerfilePath = join(repositoryRoot, 'Dockerfile.phase2e-postgres18-integration');
-const railwayConfigPath = join(repositoryRoot, 'railway.phase2e-validator.json');
 const entrypointPath = join(repositoryRoot, 'scripts', 'phase2e-validator-entrypoint.sh');
-const operationConfigPaths = [
-  ['plan', railwayConfigPath],
-  ['apply', join(repositoryRoot, 'railway.phase2e-validator.apply.json')],
-  ['verify', join(repositoryRoot, 'railway.phase2e-validator.verify.json')],
-  ['verify-runtime', join(repositoryRoot, 'railway.phase2e-validator.runtime-verify.json')],
-  ['drain', join(repositoryRoot, 'railway.phase2e-validator.drain.json')],
-] as const;
-const pg18RailwayConfigPath = join(
-  repositoryRoot,
-  'railway.phase2e-validator.pg18-integration.json',
-);
 const credentialSentinel = 'PHASE2E_VALIDATOR_CREDENTIAL_SENTINEL';
 
 interface ValidatorModule {
@@ -374,15 +363,9 @@ describe('Phase 2E inert migration validator boundary', () => {
   it('keeps the committed image and Railway target inert and source-minimal', () => {
     const script = readFileSync(scriptPath, 'utf8');
     const dockerfile = readFileSync(dockerfilePath, 'utf8');
-    const railwayConfigs = operationConfigPaths.map(([operation, configPath]) => [
-      operation,
-      JSON.parse(readFileSync(configPath, 'utf8')) as {
-        $schema: string;
-        build: { builder: string; dockerfilePath: string };
-        deploy: { startCommand: string; restartPolicyType: string };
-      },
-    ] as const);
-    const railwayConfig = railwayConfigs[0][1];
+    const railwayConfigs = Object.entries(phase2e).filter(([name]) => name !== 'pg18-integration');
+    expect(railwayConfigs.map(([name]) => name).sort()).toEqual(['apply', 'drain', 'plan', 'verify', 'verify-runtime']);
+    const railwayConfig = phase2e.plan;
     const staticImports = script.match(/^import .*;$/gmu) ?? [];
 
     expect(staticImports.join('\n')).toBe(
@@ -412,8 +395,7 @@ describe('Phase 2E inert migration validator boundary', () => {
     expect(dockerfile).not.toMatch(/(?:start-railway-service|start-server|start:worker)/u);
     expect(dockerfile).toContain('RUN chmod 0555 /app/scripts/phase2e-validator-entrypoint.sh');
 
-    expect(Object.keys(railwayConfig).sort()).toEqual(['$schema', 'build', 'deploy']);
-    expect(railwayConfig.$schema).toBe('https://railway.com/railway.schema.json');
+    expect(Object.keys(railwayConfig).sort()).toEqual(['build', 'deploy']);
     expect(railwayConfig).toEqual(expect.objectContaining({
       build: {
         builder: 'DOCKERFILE',
@@ -426,8 +408,7 @@ describe('Phase 2E inert migration validator boundary', () => {
     }));
     expect(railwayConfig.deploy).not.toHaveProperty('restartPolicyMaxRetries');
     for (const [operation, config] of railwayConfigs) {
-      expect(Object.keys(config).sort()).toEqual(['$schema', 'build', 'deploy']);
-      expect(config.$schema).toBe('https://railway.com/railway.schema.json');
+      expect(Object.keys(config).sort()).toEqual(['build', 'deploy']);
       expect(config.build).toEqual({
         builder: 'DOCKERFILE',
         dockerfilePath: 'Dockerfile.phase2e-validator',
@@ -441,11 +422,7 @@ describe('Phase 2E inert migration validator boundary', () => {
 
   it('packages the real PostgreSQL 18 suite as a separate inert disposable-schema target', () => {
     const dockerfile = readFileSync(pg18DockerfilePath, 'utf8');
-    const config = JSON.parse(readFileSync(pg18RailwayConfigPath, 'utf8')) as {
-      $schema: string;
-      build: { builder: string; dockerfilePath: string };
-      deploy: { startCommand: string; restartPolicyType: string };
-    };
+    const config = phase2e['pg18-integration'];
     const entrypoint = readFileSync(entrypointPath, 'utf8');
     const jestConfig = readFileSync(
       join(repositoryRoot, 'jest.phase2e-pg18.config.js'),
@@ -474,7 +451,6 @@ describe('Phase 2E inert migration validator boundary', () => {
       'action-plan-execution-migration.pg18.integration.test.ts',
     );
     expect(config).toEqual({
-      $schema: 'https://railway.com/railway.schema.json',
       build: {
         builder: 'DOCKERFILE',
         dockerfilePath: 'Dockerfile.phase2e-postgres18-integration',

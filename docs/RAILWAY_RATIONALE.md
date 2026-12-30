@@ -9,8 +9,8 @@ Railway is the preferred deployment target because it offers a low-friction path
 ## Key Reasons
 
 ### 1) Source-controlled deployment configuration
-- Railway reads `railway.json`, which keeps build, start, and health-check behavior versioned alongside the application.
-- The historical `Procfile` is retained in the repository but bypasses the canonical startup path; Railway deployments should use `node scripts/start-railway-service-with-integrity.mjs` from `railway.json`, which gates the six runtime-owned protected digests before invoking the role launcher.
+- The [Railway TypeScript partial](../.railway/railway.ts) versions build, start and health checks. An operator reviews and applies a pinned plan separately from code promotion.
+- The historical `Procfile` is retained in the repository but bypasses the canonical startup path; Railway deployments should use `node scripts/start-railway-service-with-integrity.mjs` from the [application settings](../.railway/settings.json), which gates the six runtime-owned protected digests before invoking the role launcher.
 - This improves auditability and reduces drift between local, staging, and production environments.
 
 ### 2) Runtime environment consistency

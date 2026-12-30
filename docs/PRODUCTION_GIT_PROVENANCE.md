@@ -9,10 +9,17 @@ a matching artifact digest establishes a Git checkout. These are separate from
 deployment freshness and source-configuration drift.
 
 The Dockerfile declares the argument before the application build, copies the
-remaining measured inputs (`schemas`, `Dockerfile`, `railway.json`), and writes
+remaining measured inputs (`schemas`, `Dockerfile`, `.railway/railway.ts` and
+`.railway/settings.json`), and writes
 the final receipt after dependency pruning. Inputs must be full 40-character
 hexadecimal revisions (normalized to lowercase); malformed build references
 fail without logging their contents.
+
+During [cutover](RAILWAY_DEPLOYMENT.md#typescript-infrastructure-as-code),
+the image also measures the frozen root `railway.json` if present. After its
+removal, the same source inventory and Git proof work without that input.
+Only the two reviewed IaC files enter the image. Local plans and migration
+snapshots must stay out of Git, upload contexts and build receipts.
 
 With a valid supplied reference, the build fetches only that exact revision
 from `https://github.com/pbjustin/Arcanos.git` into a temporary bare repository.

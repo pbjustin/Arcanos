@@ -30,9 +30,9 @@
     "Variable": { "isSealed": "Boolean!", "name": "String!", "serviceId": "String" },
     "TCPProxy": { "deletedAt": "DateTime", "id": "ID!" },
     "NotificationRule": { "id": "ID!", "projectId": "String" },
-    "Mutation": { "deploymentCancel(id:String!)": "Boolean!", "deploymentRestart(id:String!)": "Boolean!", "deploymentStop(id:String!)": "Boolean!", "environmentPatchCommit(commitMessage:String,environmentId:String!,patch:EnvironmentConfig,skipDeploys:Boolean)": "String!", "serviceInstanceDeployV2(commitSha:String,environmentId:String!,serviceId:String!)": "String!", "serviceInstanceUpdate(environmentId:String,input:ServiceInstanceUpdateInput!,serviceId:String!)": "Boolean!", "variableCollectionUpsert(input:VariableCollectionUpsertInput!)": "Boolean!" }
+    "Mutation": { "deploymentCancel(id:String!)": "Boolean!", "deploymentRestart(id:String!)": "Boolean!", "deploymentStop(id:String!)": "Boolean!", "environmentPatchCommit(commitMessage:String,environmentId:String!,patch:EnvironmentConfig,skipDeploys:Boolean)": "String!", "serviceInstanceDeployV2(commitSha:String,environmentId:String!,serviceId:String!)": "String!", "variableCollectionUpsert(input:VariableCollectionUpsertInput!)": "Boolean!" }
   },
   "environmentConfig": {"source":"https://backboard.railway.com/schema/environment.schema.json","services.*.source":{"autoUpdates":{"type":["disabled","patch","minor","vuln"]},"branch":["string","null"],"commitSha":["string","null"],"image":["string","null"],"repo":["string","null"]}},
-  "inputs": {"ServiceInstanceUpdateInput":{"railwayConfigFile":"String"},"VariableCollectionUpsertInput":{"environmentId":"String!","projectId":"String!","replace":"Boolean","serviceId":"String","skipDeploys":"Boolean","variables":"EnvironmentVariables!"}},
+  "inputs": {"VariableCollectionUpsertInput":{"environmentId":"String!","projectId":"String!","replace":"Boolean","serviceId":"String","skipDeploys":"Boolean","variables":"EnvironmentVariables!"}},
   "enums": {"DeploymentStatus":["BUILDING","CRASHED","DEPLOYING","FAILED","INITIALIZING","NEEDS_APPROVAL","QUEUED","REMOVED","REMOVING","SKIPPED","SLEEPING","SUCCESS","WAITING"],"RestartPolicyType":["ALWAYS","NEVER","ON_FAILURE"]}
 }

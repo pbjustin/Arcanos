@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,7 +8,7 @@ import { performance } from 'node:perf_hooks';
 import { runInNewContext } from 'node:vm';
 import yaml from 'js-yaml';
 import {
-  containerArguments, parseOptions, retainProof, runFixtures, validateFixtureProof,
+  containerArguments, parseOptions, prepareBuildContext, retainProof, runFixtures, validateFixtureProof,
 } from '../scripts/run-railway-inspection-e2e.mjs';
 import { fixtureCaseWritesReceipt, requiredFixtureCases } from './fixtures/railway-production-inspection/cases.mjs';
 import { startFixtureClock } from './fixtures/railway-production-inspection/timing.mjs';
@@ -32,6 +33,18 @@ const proof = (postgresMajor = 17) => ({
 describe('inspection E2E fixture safety', () => {
   const directories = [];
   afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
+
+  it('loads the read-only collector in the isolated context with all observer inputs and no IaC program', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'railway-inspection-inputs-'));
+    directories.push(directory);
+    const { files } = await prepareBuildContext(process.cwd(), directory);
+    expect(files.filter(file => file.path.startsWith('.railway/')).map(file => file.path)).toEqual(['.railway/settings.json']);
+    const result = execFileSync(process.execPath, ['--input-type=module', '-e',
+      "await import('./scripts/railway-production-readonly-inspection.mjs')"], {
+      cwd: directory, env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot }, encoding: 'utf8', windowsHide: true,
+    });
+    expect(result).toBe('');
+  });
 
   it.each([14990, 30000])('keeps the timeout duration monotonic when wall time changes to %s', wallEnd => {
     const wall = jest.spyOn(Date, 'now').mockReturnValueOnce(10000).mockReturnValueOnce(wallEnd);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { liveValidation } from '../infra/railway/isolated-profiles.ts';
 import test from 'node:test';
 import {
   assertLiveValidationInventory, validateLiveValidationPublicOrigin, validateLiveValidationTarget,
@@ -265,11 +266,12 @@ test('inventory and phase JSON reject getters and inherited records without eval
 });
 
 test('Railway profile uses one dedicated launcher and replica with health checks and no restart or migrations', () => {
-  const config = JSON.parse(readFileSync(new URL('../infra/live-validation/runtime.railway.json', import.meta.url), 'utf8'));
+  const config = liveValidation;
   assert.equal(config.build.builder, 'DOCKERFILE');
   assert.equal(config.build.dockerfilePath, 'infra/live-validation/runtime.railway.Dockerfile');
   assert.equal(config.deploy.startCommand, 'node /app/scripts/start-live-validation-runtime.mjs');
   assert.equal(config.deploy.healthcheckPath, '/healthz');
+  assert.equal(config.deploy.healthcheckTimeout, 30);
   assert.equal(config.deploy.restartPolicyType, 'NEVER');
   assert.equal(config.deploy.numReplicas, 1);
   assert.equal(config.deploy.preDeployCommand, undefined);

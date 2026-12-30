@@ -907,15 +907,16 @@ test('a named module that a documentation PR leaves out is missing from the resu
 test('the production start is compared with the tracked settings, and a broken file costs only the comparison', async t => {
   const f = fixture(t, undefined, ['--source', head]);
   const candidate = path.join(f.directory, 'candidate');
-  const railway = readFileSync(new URL('../railway.json', import.meta.url), 'utf8');
+  const railway = readFileSync(new URL('../.railway/settings.json', import.meta.url), 'utf8');
   writeFileSync(path.join(candidate, 'package.json'), JSON.stringify({ engines: { node: process.versions.node } }));
-  writeFileSync(path.join(candidate, 'railway.json'), railway);
+  mkdirSync(path.join(candidate, '.railway'), { recursive: true });
+  writeFileSync(path.join(candidate, '.railway/settings.json'), railway);
   const compared = await f.run(['--suite', 'startup']);
   assertOneVerdict(compared, 'PASS', 'OFFLINE_COMPLETE');
   const statusOf = Object.fromEntries(compared.report.parity.rows.map(row => [row.setting, row.status]));
   assert.deepEqual([statusOf['deploy.startCommand'], statusOf.DATABASE_URL, statusOf['build.command'], compared.report.parity.productionRead], ['SAME', 'NOT_VERIFIED', 'NOT_VERIFIED', false]);
   assert.match(readFileSync(compared.markdownFile, 'utf8'), /^## Compared with production$[\s\S]*That is no proof of parity\./mu);
-  writeFileSync(path.join(candidate, 'railway.json'), railway + ',');
+  writeFileSync(path.join(candidate, '.railway/settings.json'), railway + ',');
   const broken = await f.run(['--suite', 'startup']);
   assertOneVerdict(broken, 'PASS', 'OFFLINE_COMPLETE');
   assert.equal(broken.report.parity, undefined);

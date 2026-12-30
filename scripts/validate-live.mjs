@@ -440,7 +440,7 @@ function compareStartup(candidate, offline) {
   const built = passed('candidate-install') && (passed('candidate-build') || passed('build'));
   try {
     return compareWithProduction(readProductionExpectations(read), startupCheckSettings(read, built ? { buildCommand: 'npm ci --include=dev --no-audit --no-fund && npm run build' } : {}));
-  } catch { return undefined; } // The commit has an unreadable railway.json. Its own checks have already said so.
+  } catch { return undefined; } // The commit has unreadable Railway settings. Its own checks have already said so.
 }
 
 /** The Node.js that ran everything here, and the one that the repository asks for. Another version can change a result. */

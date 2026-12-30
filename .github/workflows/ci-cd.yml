@@ -264,6 +264,9 @@ jobs:
       - name: 🚄 Validate Railway compatibility
         run: npm run validate:railway
 
+      - name: Type-check Railway IaC and verify ownership without credentials
+        run: npm run test:railway:iac
+
       - name: 🐳 Test Docker build
         run: |
           docker build -t arcanos-test .

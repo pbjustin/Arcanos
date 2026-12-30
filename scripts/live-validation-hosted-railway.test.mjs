@@ -44,9 +44,10 @@ const limitsOf = role => ({ containers: { cpu: role === 'candidate' ? 2 : 1,
 /** What Railway records about one deployment, in the shape that `validatePreviewDeployment` of the pull request previews has seen. An image has no build. */
 const manifestOf = role => ({ configFile: null, propertyFileMapping: {}, rootDirectory: null, serviceManifest: {
   ...(isHostedImage(role) ? { source: { image: HOSTED_SERVICE_IMAGES[role] } } : { build: { builder: 'DOCKERFILE', dockerfilePath: '/' + HOSTED_SERVICE_BUILDS[role].dockerfilePath, buildCommand: null, buildEnvironment: 'V3', watchPatterns: [] } }),
-  deploy: { startCommand: HOSTED_SERVICE_BUILDS[role].startCommand ?? null, restartPolicyType: 'NEVER', restartPolicyMaxRetries: null, preDeployCommand: null, cronSchedule: null, runtime: 'V2', numReplicas: 1,
+  deploy: { healthcheckPath: isHostedImage(role) ? null : '/healthz', healthcheckTimeout: isHostedImage(role) ? null : role === 'candidate' ? 300 : 120, drainingSeconds: 10,
+    startCommand: HOSTED_SERVICE_BUILDS[role].startCommand ?? null, restartPolicyType: 'NEVER', restartPolicyMaxRetries: null, preDeployCommand: null, cronSchedule: null, runtime: 'V2', numReplicas: 1,
     limitOverride: limitsOf(role), multiRegionConfig: { 'us-west2': { numReplicas: 1 } } } } });
-const MUTATIONS = ['configFile', 'connect', 'variables', 'deploy', 'restart', 'stop', 'cancel'];
+const MUTATIONS = ['connect', 'variables', 'deploy', 'restart', 'stop', 'cancel'];
 /** A Railway environment in memory. It records every document that it receives, and a stopped deployment stays stopped. */
 function createRailway(value, { paid = false } = {}) {
   const list = items => ({ pageInfo: { hasNextPage: false }, edges: items.map(node => ({ node })) });
@@ -77,7 +78,6 @@ function createRailway(value, { paid = false } = {}) {
     servicePolicy: ({ serviceId }) => ({ tcpProxies: state.tcp, serviceInstanceLimitOverride: state.limits[roleOf(serviceId)] }),
     tcpProxies: () => ({ tcpProxies: state.tcp }), notificationRules: () => state.rules === null ? { errors: [{ message: 'Not Authorized' }] } : { notificationRules: state.rules },
     deployment: ({ id }) => { const item = deployments.get(id); if (!item) return { errors: [{ message: 'not found' }] }; if (item.steps.length) item.status = item.steps.shift(); else if (['BUILDING', 'DEPLOYING', 'QUEUED'].includes(item.status)) item.status = state.outcome?.[item.role] ?? 'SUCCESS'; return { deployment: view(item) }; },
-    configFile: ({ serviceId, input }) => { Object.assign(state.services[roleOf(serviceId)], { railwayConfigFile: input.railwayConfigFile, usesConfigAsCode: input.railwayConfigFile !== '' }); return { serviceInstanceUpdate: true }; },
     connect: variables => { state.patch = { ...variables, reads: state.patchReads ?? 1 }; return { environmentPatchCommit: randomUUID() }; },
     variables: () => ({ variableCollectionUpsert: true }), deploy: ({ serviceId, commitSha }) => ({ serviceInstanceDeployV2: deploy(roleOf(serviceId), commitSha) }),
     restart: () => ({ deploymentRestart: true }), stop: ({ id }) => { if (!state.unstoppable) deployments.get(id).deploymentStopped = true; return { deploymentStop: true }; }, cancel: ({ id }) => { Object.assign(deployments.get(id), { status: 'REMOVED', steps: [] }); return { deploymentCancel: true }; }
@@ -152,6 +152,7 @@ async function sandboxFixture(t, rehearsal = 'normal', service = false, { redis 
     const meta = manifestOf('guard');
     Object.assign(meta, { repo: value.repository, commitHash: CONTROLLER_SHA });
     Object.assign(meta.serviceManifest.build, { dockerfilePath });
+    Object.assign(meta.serviceManifest.deploy, { healthcheckPath: null, healthcheckTimeout: null });
     meta.serviceManifest.deploy.limitOverride = { containers: { cpu: 1, memoryBytes: 1_000_000_000 } };
     const deployment = { id: controller.deploymentId, serviceId: controller.serviceId, projectId, environmentId, status: 'SUCCESS', deploymentStopped: false, meta };
     railway.state.extraServices.push({ ...structuredClone(railway.state.services.guard), serviceId: controller.serviceId, serviceName: 'validation-controller',
@@ -773,7 +774,7 @@ test('connecting gives each service its reviewed source and deploys nothing', as
   const { value, railway, topology, directory } = setup(t); const { services, environmentId } = value; emptied(railway);
   await assert.rejects(topology.inspect({}), refused('LIVE_VALIDATION_INVENTORY_SOURCE_INVALID')); await topology.connect();
   const source = { repo: 'pbjustin/Arcanos', branch: null, commitSha: CONTROLLER_SHA };
-  assert.deepEqual(railway.mutations().map(({ name, variables }) => [name, variables]), [...['guard', 'ingress', 'candidate'].map(role => ['configFile', { environmentId, serviceId: services[role], input: { railwayConfigFile: '' } }]),
+  assert.deepEqual(railway.mutations().map(({ name, variables }) => [name, variables]), [
     ['connect', { environmentId, skipDeploys: true, commitMessage: 'Connect the reviewed sources at ' + CONTROLLER_SHA, patch: { services: { [services.guard]: { source }, [services.ingress]: { source }, [services.candidate]: { source }, [services.postgres]: { source: { image: IMAGE, autoUpdates: { type: 'disabled' } } } } } }]]);
   assert.deepEqual([(await topology.inspect({})).everDeployed, railway.deployments.size, readdirSync(directory)], [[], 0, []]);
   // Afterwards the inspection shows which services were ever deployed, also if nothing runs any more.
@@ -818,12 +819,37 @@ test('connecting can be repeated, and each change is sent once', async t => {
   await assert.rejects(topology.connect(), refused('LIVE_VALIDATION_RAILWAY_METADATA_UNAVAILABLE')); assert.equal(railway.calls.filter(call => call.name === 'connect').length, 1);
   // Meanwhile somebody has chosen a branch in the dashboard, and a deployment has read the configuration file of the repository.
   await topology.connect(); railway.state.triggers.push({ id: randomUUID(), serviceId: value.services.guard }); railway.state.services.candidate.usesConfigAsCode = true;
-  const next = '1'.repeat(40); const again = setup(t, { value, railway, controllerSha: next }).topology; await again.connect(); assert.equal((await again.inspect({})).services, 4);
+  const next = '1'.repeat(40); const again = setup(t, { value, railway, controllerSha: next }).topology;
+  await assert.rejects(again.connect(), refused('LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE', 'candidate'));
+  railway.state.services.candidate.usesConfigAsCode = false;
+  await again.connect(); assert.equal((await again.inspect({})).services, 4);
   const sources = Object.values(railway.calls.findLast(call => call.name === 'connect').variables.patch.services).map(({ source }) => source.commitSha);
   assert.deepEqual([sources, railway.state.triggers, railway.deployments.size], [[next, next, next, undefined], [], 0]);
-  // Railway may refuse such a change to a project token. Then nothing follows.
-  const denied = setup(t); const api = { async send(name, variables) { if (name === 'configFile') throw Object.assign(new Error('denied'), { code: 'LIVE_VALIDATION_RAILWAY_ACCESS_DENIED' }); return denied.railway.api.send(name, variables); } };
+  // A failed source binding is terminal. No legacy file-setting mutation is available.
+  const denied = setup(t); const api = { async send(name, variables) { if (name === 'connect') throw Object.assign(new Error('denied'), { code: 'LIVE_VALIDATION_RAILWAY_ACCESS_DENIED' }); return denied.railway.api.send(name, variables); } };
   await assert.rejects(setup(t, { value: denied.value, railway: { ...emptied(denied.railway), api } }).topology.connect(), refused('LIVE_VALIDATION_RAILWAY_ACCESS_DENIED')); assert.deepEqual(denied.railway.mutations(), []);
+});
+
+test('binding never clears or accepts an inherited configuration path', async t => {
+  for (const change of [{ usesConfigAsCode: true }, { railwayConfigFile: '/railway.toml' }]) {
+    const { topology, railway } = setup(t);
+    Object.assign(emptied(railway).state.services.guard, change);
+    await assert.rejects(topology.connect(), refused('LIVE_VALIDATION_HOSTED_CONFIG_FILE_ACTIVE', 'guard'));
+    assert.deepEqual(railway.mutations(), []);
+  }
+});
+
+test('a manifest without file mappings must still prove the hosted readiness and restart settings', async t => {
+  for (const drift of [{ healthcheckPath: '/readyz' }, { healthcheckTimeout: 300 }, { drainingSeconds: 60 }, { restartPolicyMaxRetries: 10 }]) {
+    const { topology, railway } = setup(t);
+    railway.state.manifest = role => {
+      const meta = manifestOf(role);
+      delete meta.propertyFileMapping;
+      if (role === 'guard') Object.assign(meta.serviceManifest.deploy, drift);
+      return meta;
+    };
+    await assert.rejects(topology.start(), refused('LIVE_VALIDATION_RUNTIME_POLICY_INVALID', 'guard'));
+  }
 });
 
 test('the command connects the sources and shows that nothing was ever deployed', async t => {
@@ -1494,7 +1520,7 @@ test("every document matches the recorded schema, and none asks for a variable's
   assert.throws(() => checkDocument('query X{deployment{id}}', schema), /needs id/u);
   assert.match(HOSTED_RAILWAY_DOCUMENTS.inventory, /variables\(first:200\)\{pageInfo\{hasNextPage\} edges\{node\{name serviceId isSealed\}\}\}/u);
   assert.deepEqual(Object.keys(schema.inputs.VariableCollectionUpsertInput).sort(), ['environmentId', 'projectId', 'replace', 'serviceId', 'skipDeploys', 'variables']);
-  assert.equal(schema.inputs.ServiceInstanceUpdateInput.railwayConfigFile, 'String');
+  assert.equal(Object.values(HOSTED_RAILWAY_DOCUMENTS).some(text => text.includes('serviceInstanceUpdate(')), false);
   // Railway's schema of an environment accepts an unknown name, so a misspelled one would have no effect and raise no error.
   const { railway, topology } = setup(t); emptied(railway); await topology.connect(); const recorded = schema.environmentConfig['services.*.source'];
   for (const { source } of Object.values(railway.calls.find(call => call.name === 'connect').variables.patch.services)) for (const [name, value] of Object.entries(source)) {
@@ -1540,6 +1566,8 @@ test('the infrastructure file, the inventory check and the roles agree on every 
     }
     assert.deepEqual([services['provider-guard'].env.ARCANOS_VALIDATION_DATA_DIR, Object.keys(services['provider-guard'].volumeMounts)], [HOSTED_LEDGER_PATH, [HOSTED_LEDGER_PATH]]);
     for (const image of Object.values(HOSTED_SERVICE_IMAGES)) assert.match(image, /@sha256:[a-f0-9]{64}$/u);
-    assert.ok(!existsSync(path.join(ROOT, '.railway')), 'a file at the root could be applied to production');
+    const { default: application } = await import(new URL('../.railway/railway.ts', import.meta.url));
+    assert.throws(() => application(context), /Unrecognized ARCANOS/u);
+    assert.throws(() => application({ ...context, projectId: LIVE_VALIDATION_PROJECT_ID, projectName: 'Arcanos' }), /Unrecognized ARCANOS/u);
   } finally { hooks.deregister(); if (earlier === undefined) delete process.env[name]; else process.env[name] = earlier; }
 });

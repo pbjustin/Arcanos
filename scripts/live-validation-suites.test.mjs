@@ -27,6 +27,12 @@ test('every check is an existing command of the repository, or a file next to th
   for (const { args } of checks.filter(check => check.runner === 'npm' && check.tests === 'jest')) assert.match(scripts[args[1]].split('&&').at(-1), /run-jest\.mjs/u);
 });
 
+test('every configuration and startup suite includes its required IaC checks', () => {
+  for (const name of ['config', 'maintenance']) assert.ok(SUITES[name].checks.includes('config-iac'));
+  assert.deepEqual(SUITE_CHECKS['config-iac'].args, ['run', 'test:railway:iac']);
+  for (const name of ['startup', 'recovery', 'integration']) assert.ok(SUITES[name].checks.includes('startup-production'));
+});
+
 test('every pattern selects tests, and every check belongs to a suite', () => {
   for (const { id } of checks.filter(patternOf)) assert.ok(filesOf(id).length > 0, `${id} selects nothing`);
   assert.deepEqual(checks.map(check => check.id).filter(id => !Object.values(SUITES).some(suite => suite.checks.includes(id))), []);
