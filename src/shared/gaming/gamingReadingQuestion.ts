@@ -62,7 +62,8 @@ const isBare = (part: string, things: readonly string[]) => things.length === 1 
 function standAlone(part: string, things: readonly string[], before: string, game: string): string {
   const [thing, ...others] = thingsOf(before, game);
   // Of "bleed or pure Dexterity" the one with a capital is not what "pick one" is about.
-  const single = thing !== undefined && !others.length && !/\b(?:or|versus|vs|between)\b/iu.test(before);
+  // "They" in "planning to plant melons in the north field. How long do they take" is not the field.
+  const single = thing !== undefined && !others.length && !/\b(?:or|versus|vs|between)\b/iu.test(before) && !(/\b(?:they|them|their|these|those)\b/iu.test(part) && !/s$/iu.test(thing));
   // "Rewards of the Frost Gate" is no other gate.
   const alike = thing !== undefined && !others.length && isBare(part, things) && !things[0].includes(thing) && (/\p{Lu}/u.test(thing) && /\p{Lu}/u.test(things[0])
     || gamingLexicalTokens(thing).some(word => !gamingFunctionWord(word) && gamingLexicalTokens(things[0]).includes(word)));
@@ -105,7 +106,7 @@ function dividedQuestions(sentence: string): Array<{ text: string; joined: boole
  * one part. More than eight requests share parts, so that none is lost.
  */
 export function gamingQuestionParts(prompt: string, game = ''): string[] {
-  const trim = (part: string) => part.replace(/^(?:(?:and|also|but|so|plus|or|please|then(?=\s+\p{L}+\s+\p{L}))\b[ ,]*)+(?=\S)/iu, '').replace(/[\s.?!,;:]+$/u, '').trim();
+  const trim = (part: string) => part.replace(/^(?:(?:and|adn|also|but|so|plus|or|please|oh|btw|anyway|well|ok(?:ay)?|then(?=\s+\p{L}+\s+\p{L}))\b[ ,]*)+(?=\S)/iu, '').replace(/[\s.?!,;:]+$/u, '').trim();
   // What a follow-up refers to: the last request or statement with something in it that can be named.
   const latest = (old: string, text: string) => old && thingsOf(old, game).length && !thingsOf(text, game).length ? old : text;
   const read = readGamingRequest(prompt);

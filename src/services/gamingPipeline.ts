@@ -1960,7 +1960,7 @@ export async function runGameplayPipeline(params: GamingPipelineInput, prepared?
       ...(judgeProof ? { factualIntegrity: 'semantic_evidence_v1' as const, judgeProof } : {}),
       ...(typedCoverageDeferred ? { typedCoverageDeferred: true } : {}) },
     ...(evidenceClaims?.delivery === 'PARTIAL' && evidenceClaims.notStatedNotice
-      ? { unstatedParts: { parts: [...evidenceClaims.notStated], notice: evidenceClaims.notStatedNotice } } : {}),
+      ? { unstatedParts: { parts: [...evidenceClaims.notStated], notice: evidenceClaims.notStatedNotice, ...(evidenceClaims.unconfirmed?.length ? { answered: [...evidenceClaims.unconfirmed] } : {}) } } : {}),
     sources,
     logContext: baseLogContext,
     requestStartedAt,

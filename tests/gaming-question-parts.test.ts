@@ -166,3 +166,13 @@ describe('the requirements of a message', () => {
       expect(requirements('What does the Tide Flask do?' + extra)).toEqual(plain);
   });
 });
+
+// A short request is a request. Each of these was dropped once.
+describe('a request without a word of the game', () => {
+  it.each<[string, string[]]>([
+    ['How do I grow melons? I plan to skip the mill. Is that ok?', ['How do I grow melons', 'Is that ok: I plan to skip the mill']],
+    ['planning to plant melons. how long do they take. also do crows eat them', ['how long do they take: planning to plant melons', 'do crows eat them: planning to plant melons']],
+    ['My flask is empty since the pier. why.', ['why: my flask is empty since the pier']], ['How do I open the crypt? Remind me what the bell does.', ['How do I open the crypt', 'Remind me what the bell does']],
+    ["I'd love to see the Bone Orchard. Point me there.", ['Point me there: Bone Orchard']]
+  ])('stays: %s', (prompt, parts) => { expect(gamingQuestionParts(prompt).map(part => part.toLowerCase())).toEqual(parts.map(part => part.toLowerCase())); });
+});

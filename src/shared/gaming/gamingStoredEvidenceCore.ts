@@ -1,11 +1,12 @@
 import { truncateTextByCharacters } from '@shared/http/clientResponseCommon.js';
+import type { GamingExcludedPage } from './gamingExcludedPages.js';
 import { hasGamingProseConflict } from './gamingMaterialClaims.js';
 import { selectGamingDocumentExcerpt } from '@services/gamingDocumentChunks.js';
 import { filterGamingDocumentInstructionLine, filterGamingDocumentInstructions } from '@services/gamingDocumentExtraction.js';
 import { gamingDocumentFlatProse, normalizeGamingDocumentTextBlocks, restoreGamingDocumentBlocks } from './gamingDocumentTextNormalization.js';
 import type { GamingPlayerContext } from './gamingPlayerContext.js';
-import { keepGamingRecordShare, scopeGamingReadingSections, type GamingReadingStructure, type GamingRecordStructure } from './gamingReadingPassages.js';
-import { buildGamingRetrievalTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingAttributableClaimText, gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingRequirementSupported, gamingTermCoverage, isGamingReadingRequest, preserveGamingSelectionAdjacency, requestsGamingGuideOverview, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt, selectGamingCompletionExcerpt } from './gamingRetrievalPolicy.js';
+import { gamingRestricts, keepGamingRecordShare, scopeGamingReadingSections, type GamingReadingStructure, type GamingRecordStructure } from './gamingReadingPassages.js';
+import { buildGamingRetrievalTerms, prioritizeGamingTerms, hasGamingRelevantGuideContribution, buildGamingRequestRequirements, gamingAttributableClaimText, gamingGuideOverviewFacts, gamingGuideOverviewTerms, gamingRequirementSupported, gamingSourceTopicTerms, gamingTermCoverage, isGamingReadingRequest, preserveGamingSelectionAdjacency, requestsGamingGuideOverview, safeGamingEvidenceMetadata, scopeGamingEvidenceParagraphs, selectGamingStartingExcerpt, selectGamingCompletionExcerpt } from './gamingRetrievalPolicy.js';
 import type { GamingCoverageIntent, GamingRequestRequirement } from './gamingRetrievalPolicy.js';
 import { gamingReadingSectionApplies, scopeGamingGuideBlocks } from './gamingRetrievalPolicy.js';
 import { gamingEditionEvidenceMatchesRequest, normalizeGamingEvidenceGameIdentity, resolveGamingGuideIdentity, resolveGamingRequestEdition } from './gamingGameIdentity.js';
@@ -74,6 +75,10 @@ export interface GamingStoredKnowledgeInput extends GamingPlayerContext {
   coverageIntent?: GamingCoverageIntent;
   /** Server-only v2 requirement-aware selection. Never a public discovery hint. */
   requireRequestCoverage?: boolean;
+  /** Server-only: the statements of a plan that a reading compares with the pages. The question itself does not repeat them. */
+  reviewed?: readonly string[];
+  /** Server-only: leave out the sections that speak of none of them, because the context limit does not hold every section. */
+  reviewedOnly?: boolean;
   /** Server-only switch: a page's own title and opening can prove which game it is about. */
   acceptPageIntroductions?: boolean;
   /** Server-only preservation of explicitly required supplied sources. */
@@ -149,6 +154,10 @@ export interface GamingStoredKnowledgeSource {
   snippet: string;
 }
 
+export interface GamingEvidenceRest { chunks: readonly GamingStoredEvidenceChunk[];
+  /** Nothing else of these pages is missing. */
+  isWhole: boolean }
+
 export interface GamingStoredKnowledgeContext {
   context: string;
   sources: GamingStoredKnowledgeSource[];
@@ -163,8 +172,10 @@ export interface GamingStoredKnowledgeContext {
   materialConflict?: boolean;
   /** Backend-only inability to inspect the complete source pool safely. */
   structuralConflictAssessmentUnavailable?: boolean;
-  /** How many submitted pages were read but not confirmed to be about the game. What they say is not known here. */
-  unconfirmedPages?: number;
+  /** Backend-only: submitted pages that the answer does not rest on. They are compared with it, and never shown or given to a model. */
+  excludedPages?: readonly GamingExcludedPage[];
+  /** Backend-only: what the accepted pages say beyond the context limit. An answer is compared with it, and no model reads it. */
+  rest?: GamingEvidenceRest;
 }
 
 export type GamingStoredPatchResolver<RecordType extends GamingStoredEvidenceRecord = GamingStoredEvidenceRecord> = (record: RecordType) => string | undefined;
@@ -325,7 +336,7 @@ function projectCandidate<RecordType extends GamingStoredEvidenceRecord>(record:
   if (!evidenceUnits.length && (input.mode === 'guide' || reading)) {
     const blocks = scopedBody === documentText ? sourceText : restoreGamingDocumentBlocks(scopedBody, sourceText);
     const sections = reading && structure ? scopeGamingReadingSections(blocks, { text: sourceText, structure }, (title, level) => gamingReadingSectionApplies(title, level, input),
-      input.spoilerMode === 'full' ? undefined : input.coverageIntent?.focusTerms ?? []) : blocks;
+      input.spoilerMode === 'full' ? undefined : input.coverageIntent?.focusTerms ?? [], input.reviewedOnly ? section => { const most = Math.max(0, ...reviewedShares(section, input.reviewed)); return most >= (gamingRestricts(section) ? MIN_LIMIT_SHARE : MIN_SECTION_SHARE); } : undefined) : blocks;
     const eligible = scopeGamingGuideBlocks(sections, input, metadata.headingPath);
     if (!eligible) return null;
     if (eligible !== blocks) {
@@ -515,10 +526,26 @@ export function selectStoredGamingEvidence<RecordType extends GamingStoredEviden
   return selected;
 }
 
+/** A tenth of a statement is one common word. */
+const MIN_REVIEW_GAIN = 0.15;
+/** A section about a statement holds a third of its words. "Minions" and "fight" stand in every section of a guide. */
+const MIN_SECTION_SHARE = 0.34;
+/** One that denies or limits something can take a statement back with fewer of them. */
+const MIN_LIMIT_SHARE = 0.3;
+/** How much of each statement a text speaks of. */
+const reviewedShares = (text: string, reviewed: readonly string[] = []): number[] => reviewed.map(statement => gamingSourceTopicTerms(statement)).filter(terms => terms.length > 0).map(terms => gamingTermCoverage(text, terms));
+const textOf = ({ evidence }: GamingStoredEvidenceCandidate) => [...evidence.headingPath ?? [], evidence.text].join(' ');
+/** How much of a plan the chosen passages speak of, statement by statement. */
+export function gamingReviewCoverage(chosen: readonly GamingStoredEvidenceCandidate[], reviewed: readonly string[]): number {
+  const shares = chosen.map(item => reviewedShares(textOf(item), reviewed));
+  return (shares[0] ?? []).reduce((sum, _share, at) => sum + Math.max(...shares.map(own => own[at])), 0);
+}
 /** Fill the unchanged budget for a question that the final selection reads:
  * the best passage of every accepted source first, then others that share as
- * much with the question, then the passages beside a chosen one, then the rest. */
-function fillGamingReading(pool: readonly GamingStoredEvidenceCandidate[], requiredIds: readonly string[],
+ * much with the question, then the passages beside a chosen one, then the rest.
+ * Beside a plan, a passage that speaks of a statement which no chosen one speaks
+ * of yet comes before all of these. "Check my plan" says nothing about its skills. */
+function fillGamingReading(pool: readonly GamingStoredEvidenceCandidate[], requiredIds: readonly string[], reviewed: readonly string[],
   fits: (selection: GamingStoredEvidenceCandidate[]) => boolean | undefined): GamingStoredEvidenceCandidate[] {
   // Records that share as much keep the order in which their pages were accepted.
   const ranked = [...pool].sort((left, right) => right.evidence.combinedScore - left.evidence.combinedScore
@@ -527,10 +554,20 @@ function fillGamingReading(pool: readonly GamingStoredEvidenceCandidate[], requi
   const add = (candidate: GamingStoredEvidenceCandidate | undefined) => {
     if (candidate && !chosen.includes(candidate) && fits([...chosen, candidate])) chosen.push(candidate);
   };
-  for (const id of requiredIds) add(ranked.find(item => item.source.sourceId === id));
+  const shares = new Map(ranked.map(item => [item, reviewedShares(textOf(item), reviewed)]));
+  /** What a passage says about the plan beside the chosen ones. */
+  const gain = (item: GamingStoredEvidenceCandidate) => shares.get(item)!.reduce((sum, share, at) => sum + Math.max(0, share - Math.max(0, ...chosen.map(other => shares.get(other)![at]))), 0);
+  const best = (items: readonly GamingStoredEvidenceCandidate[]) => [...items].sort((left, right) => gain(right) - gain(left))[0] as GamingStoredEvidenceCandidate | undefined;
+  for (const id of requiredIds) add(best(ranked.filter(item => item.source.sourceId === id)));
   if (requiredIds.some(id => !chosen.some(item => item.source.sourceId === id))) return [];
   for (const id of new Set(ranked.map(item => item.source.sourceId)))
-    if (!chosen.some(item => item.source.sourceId === id)) add(ranked.find(item => item.source.sourceId === id));
+    if (!chosen.some(item => item.source.sourceId === id)) add(best(ranked.filter(item => item.source.sourceId === id)));
+  for (let rest = reviewed.length ? ranked.filter(item => !chosen.includes(item)) : []; rest.length;) {
+    const next = best(rest)!;
+    if (gain(next) < MIN_REVIEW_GAIN) break;
+    add(next);
+    rest = rest.filter(item => item !== next);
+  }
   // A record far down the page can correct the best one. It comes before mere neighbours when it speaks about the same thing.
   for (const item of ranked) if (item.evidence.combinedScore * 2 >= ranked[0].evidence.combinedScore) add(item);
   for (const item of [...chosen]) for (const step of [1, -1]) add(ranked.find(other => other.source.sourceId === item.source.sourceId
@@ -668,7 +705,7 @@ export function selectGamingCoverageEvidence(candidates: readonly GamingStoredEv
   const structuralSupportRequired = !requirements.length && !requiredIds.length && structuredEntries.length > 0
     && structuredEntries.every(entry => entry.unitsValid)
     && structuredEntries.reduce((count, entry) => count + entry.structural.length, 0) <= GAMING_STRUCTURAL_EVIDENCE_LIMITS.units;
-  if (isGamingReadingRequest(input)) return requestAssessable ? fillGamingReading(assessedEntries.map(entry => entry.candidate), requiredIds, selection => {
+  if (isGamingReadingRequest(input)) return requestAssessable ? fillGamingReading(assessedEntries.map(entry => entry.candidate), requiredIds, input.reviewed ?? [], selection => {
     const formatted = selection.length <= limit ? formatStoredGamingEvidence(selection, input, limits) : undefined;
     return formatted?.evidence?.length === selection.length && selection.every(candidate => formatted.evidence!.some(chunk =>
       chunk.recordId === candidate.evidence.recordId && chunk.sourceId === candidate.evidence.sourceId && chunk.text === candidate.evidence.text));

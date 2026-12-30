@@ -243,10 +243,11 @@ describe('Tavily names pages, and only an acquired page can answer', () => {
       open = undefined;
       const workflow = start(); const first = await ask('How do I open the copper gate? No spoilers please.', { idempotencyKey: 'tavily-strict-idempotency-key' }, workflow);
       const { body } = await submit(workflow, first, [gate.url, unclear.url]);
-      expect(body.state).toBe('answer_ready');
       expect(body.answer!.response).toContain('bronze wheel twice');
       expect(body.answer!.response).not.toContain('was not used');
-      expect(body.qualification).toContain('Another submitted page was not used, because ARCANOS could not confirm that it is about this game and edition.');
+      // It says four times instead of twice, and nobody could tell whose page it is. So the answer is not complete.
+      expect(body.qualification).toContain('Another submitted page was not used, because ARCANOS could not confirm that it is about this game and edition. It says something that is not in this answer, so this stays open.');
+      expect(body).toMatchObject({ reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false, missingCoverage: ['How do I open the copper gate'] });
     });
 
     it('takes no page while it reads, and stays open', async () => {

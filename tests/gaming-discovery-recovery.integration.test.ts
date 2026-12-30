@@ -331,7 +331,8 @@ describe('backend-authoritative Gaming discovery recovery through served MCP', (
     const generationPrompt = String((mockTrinity.mock.calls[0][0] as any).input.prompt);
     expect(generationPrompt).toContain(gateText);
     expect(generationPrompt).toContain(bridgeText);
-    expect(String((mockTrinity.mock.calls[0][0] as any).input.prompt).length).toBeLessThan(16_000);
+    // The page itself keeps its limit. The instruction to name the kind of fact that each part asks for adds about 600 characters.
+    expect(String((mockTrinity.mock.calls[0][0] as any).input.prompt).length).toBeLessThan(17_000);
     expect(mockHttp).toHaveBeenCalledTimes(1); expect(mockTrinity).toHaveBeenCalledTimes(1);
     expect(mockIngest).not.toHaveBeenCalled();
   });

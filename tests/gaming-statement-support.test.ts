@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { compareGamingStatement, findGamingQuotation, readGamingSentences } from '../src/shared/gaming/gamingStatementSupport.js';
+import { compareGamingStatement, findGamingQuotation, gamingStatementFit, readGamingSentences } from '../src/shared/gaming/gamingStatementSupport.js';
 
 // Whose a sentence of a page is, and whether it says the same as a statement. The games and pages are invented for this file.
 /** The headings above a section, innermost first, and its sentences. Before each stands what it is about, as far as the page shows it. */
@@ -81,8 +81,11 @@ describe('a quotation', () => {
 
 describe('a statement beside a sentence of a page', () => {
   type Pair = [name: string, statement: string, sentence: string, around?: { above?: string[]; before?: string[]; after?: string[]; items?: boolean[] }];
-  const verdict = (statement: string, sentence: string, { above = ['Bows'], before = [], after = [], items }: NonNullable<Pair[3]> = {}) =>
-    compareGamingStatement(statement, { above, titles: ['Lanternfall guide'], sentences: [...before, sentence, ...after], ...(items ? { items } : {}) }, before.length);
+  /** What the wording shows, and only where both speak of one case for certain. */
+  const verdict = (statement: string, sentence: string, { above = ['Bows'], before = [], after = [], items }: NonNullable<Pair[3]> = {}) => {
+    const page = { above, titles: ['Lanternfall guide'], sentences: [...before, sentence, ...after], ...(items ? { items } : {}) };
+    return gamingStatementFit(statement, page, before.length, { words: ['lanternfall'], limits: [], denied: [] }) === 'same' ? compareGamingStatement(statement, page, before.length) : undefined;
+  };
 
   it.each<Pair>([
     ['in the words of the player', 'My Oak Bow deals 25 damage.', 'The Oak Bow deals 25 damage.'], ['as one of two facts', 'The Oak Bow costs 60 gold.', 'The Oak Bow deals 25 damage and costs 60 gold.'], ['in another unit', 'The Oak Bow reloads in 2 minutes.', 'The Oak Bow reloads in 120 seconds.'],

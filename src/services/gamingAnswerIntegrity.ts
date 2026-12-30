@@ -19,7 +19,7 @@ import { assessGamingRequestCoverage, type GamingRequestCoverageAssessment } fro
 import type { GamingFreshnessEvidence } from '@shared/gaming/gamingFreshnessCore.js';
 import type { GamingHybridAcceptedCandidate } from './gamingHybridCandidates.js';
 import { gamingPlatformEvidenceMatchesRequest } from '@shared/gaming/gamingPlatformIdentity.js';
-import { inventsGamingPlayerState } from '@shared/gaming/gamingPlayerStatements.js';
+import { inventsGamingPlayerState } from '@shared/gaming/gamingPlayerHistory.js';
 import type { GamingProgressionInput } from '@shared/gaming/gamingProgressionPolicy.js';
 import { gamingApplicabilityAssertionContext, gamingRegistryLiteralPattern, normalizeGamingRegistryIdentity, resolveGamingRegistryGame } from '@shared/gaming/gamingGameRegistry.js';
 import { gamingSubjectRowValue, matchingGamingLocationReportRows, readGamingEvidenceUnits } from '@shared/gaming/gamingStructuralEvidence.js';
@@ -1715,6 +1715,8 @@ export interface GamingEvidenceClaims extends GamingEvidenceSelection {
   readonly notStated: readonly string[];
   /** The server's notice naming those parts, present when the remaining parts were delivered. */
   readonly notStatedNotice: string | undefined;
+  /** Those of these parts for which passages were delivered that nothing shows to be the answer. */
+  readonly unconfirmed?: readonly string[];
   /** The player can want advice, so the reasoning stage forms a judgement of its own first. */
   readonly asksForAdvice?: boolean;
 }

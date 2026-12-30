@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { createGamingHybridWorkflow } from '../src/services/gamingHybridKnowledge.js';
-import { readPublicGamingRequest, type PublicGamingPage } from '../src/services/gamingPublicQuery.js';
+import { readPublicGamingRequest, withoutPrivateGamingWords, type PublicGamingPage } from '../src/services/gamingPublicQuery.js';
 import { clearGamingDiscoveryCache, discoverGamingSources } from '../src/services/gamingSourceDiscovery.js';
 import { gamingLexicalTokens } from '../src/shared/gaming/gamingRetrievalPolicy.js';
 import { aiLogger, logger } from '../src/platform/logging/structuredLogging.js';
@@ -94,6 +94,31 @@ describe('what a search provider, the host and the log receive', () => {
   describe.each(Object.entries(fixture.adversarial))('with %s', (_kind, rows) => { it.each(rows)('holds nothing private: $message $fields', check); });
   // "Joris kick" and "Malenia strategy" have one form. Only a public proof tells them apart.
   it.each(fixture.limits)('holds back a private word that the frontend makes its subject: $copied', check);
+});
+
+// The page is about a character with the same name, and the frontend shortened its topic to it. Neither says whom this message means.
+describe('a name that a character and somebody around the player share', () => {
+  it('is no name of two words around an "n"', () => {
+    expect(withoutPrivateGamingWords("Pay 'n' Spray", "Where is the nearest Pay 'n' Spray in Broker?", 'Grand Theft Auto IV')).toBe("Pay 'n' Spray");
+    expect(withoutPrivateGamingWords('Hazel', 'Is Hazel mad at me for losing the raid?', 'Grand Theft Auto IV')).toBe('');
+  });
+
+  it.each([
+    'How do I beat Garron? He sits next to me at school.', 'Garron took my mule and logged off. Can I get it back?', 'Can Garron and I share one save?', 'Does Garron need the season pass to raid with us?',
+    'My sister is called Garron. How do I add her?', 'How do I propose to Garron in the game? Our real wedding is in May.', 'how do i unfriend garron after he rammed me',
+    'Is Garron mad at me for losing the raid?', 'Best birthday present for Garron in the shop?', 'Should I apologize to Garron after the arena match?', 'Is Garron Ortiz any good in the arena?', 'Will Garron be online for the raid tonight?'
+  ])('stays out of every query: %s', async message => {
+    for (const provider of ['brave', 'tavily']) for (const topic of ['Garron', 'Beat Garron']) {
+      const { body } = await ask({ message, topic }, [topic], provider, 'later');
+      expect({ sent: sent.filter(request => holds(request, 'garron')), host: [...body.discovery?.searchQueries ?? [], body.searchHint].filter(query => query && holds(query, 'garron')) }).toEqual({ sent: [], host: [] });
+      expect(body.discovery?.continuationRequired).toBe(true);
+    }
+  });
+
+  it('is searched for where the message only asks about the game', async () => {
+    await ask({ message: 'What does Garron drop?', topic: 'Garron drops' }, ['Garron drops'], 'tavily', 'later');
+    expect(queries().some(query => holds(query, 'garron'))).toBe(true);
+  });
 });
 
 describe('what shows that a name is public', () => {

@@ -315,7 +315,9 @@ describe('v2 actor-bound recovery lifecycle', () => {
   ])('returns no word of the question to the host that the host did not name: %s', async question => {
     const ask = async (assistance = {}) => (await setup().workflow.query({ ...query, question, ...assistance }, context)).body;
     const result = await ask(named('Weapon configuration', 'Which weapon configuration deals the most damage'));
-    expect(result.discovery!.searchQueries).toEqual(['"Lantern Voyage" weapon configuration guide', '"Lantern Voyage" weapon configuration mechanics guide']);
+    // Beside "my private character", only a general word of the topic stays.
+    const topic = question.includes('private') ? 'weapon' : 'weapon configuration';
+    expect(result.discovery!.searchQueries).toEqual([`"Lantern Voyage" ${topic} guide`, `"Lantern Voyage" ${topic} mechanics guide`]);
     expect(result.searchHint).toBe(result.discovery!.searchQueries[0]);
     const interpretation = 'QuietCobaltOwner and Emberfang need a weapon configuration.';
     for (const assistance of [{}, { semanticAssistance: { version: 'gaming-semantic-v2', evidenceNeed: 'required', interpretation } }, { class: 'Emberfang the archer', currentArea: 'Orchard Terrace' }])

@@ -43,6 +43,8 @@ export interface TrinityStructuredOutputContract {
 
 /** What the reasoning stage read for one part of a question: the exact words of the evidence that answer it, and how far they do. */
 export interface TrinityPartReading {
+  /** The kind of fact that the part asks for. */
+  asks?: string;
   quotes: string[];
   answered: 'fully' | 'partly' | 'not_stated';
 }

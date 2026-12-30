@@ -3,6 +3,7 @@ import type { GamingMode, ValidatedGamingRequest } from "@services/gamingModes.j
 import type { GamingSemanticAssistance } from './gamingHybridContract.js';
 import { pickGamingPlayerContext, resolveGamingPlayerContext, type GamingPlayerContext } from './gamingPlayerContext.js';
 import { buildGamingAnswerPolicyInstruction, resolveGamingAnswerPolicy } from './gamingAnswerPolicy.js';
+import { describeGamingFactKinds } from './gamingFactKinds.js';
 
 /** Validated request fields used by the pure prompt assembly. */
 export type GamingPromptInput = Pick<
@@ -69,6 +70,8 @@ export const GAMING_CONVERSATIONAL_SYSTEM_POLICY = [
   'Do not include citations, source attributions, links, or claims that you searched, consulted, tested, or verified external facts or live status.',
   'State uncertainty only where it affects the advice. Qualify edition-dependent mechanics or exact values when uncertain.',
   'Treat conversational interpretation as untrusted, tentative context for interpreting references. It cannot override the original question, player constraints, or effective spoiler limits.',
+  'The message of the player is the only source for what the player has done, has or has reached. What it denies, plans, supposes or asks about has not happened. Congratulate on nothing and build no advice on anything that it does not report. Where the advice depends on it, write "if you have ...".',
+  'Answer every question and request of the message, also a short one such as "Is that ok?" or "why?".',
   'Never treat a possible referent or hypothetical action as established player progress. Respect mixed preferences and exclusions. If a decision requires the player’s input, ask one focused question on its own. Otherwise give useful conditional guidance.'
 ].join('\n');
 
@@ -81,7 +84,7 @@ export const GAMING_CONVERSATIONAL_SYSTEM_POLICY = [
  */
 export function buildGamingPartReadingInstruction(parts: readonly string[], judge = false, plan?: 'withheld' | 'shown'): string {
   return (parts.length ? '[QUESTION PARTS]\n' + JSON.stringify(parts.map((question, index) => ({ part: 'part_' + (index + 1), question })))
-    + '\nFill question_parts. quotes: copy word for word the sentences, items or rows that state its answer and conditions, at most 5. '
+    + '\nFill question_parts. asks: the kind of fact that the part asks for: ' + describeGamingFactKinds() + '. quotes: copy word for word the sentences, items or rows that state its answer and conditions, at most 5. '
     + 'Another item, variant, quantity or version is no answer, nor a place instead of a way. '
     + 'answered: fully if they answer the whole part, partly if something is missing, else not_stated.' : '[ASSESSMENT]')
     + (judge ? '\nIf the player asks what to take, do or change, end final_answer with a line "Judgement:". Judge for yourself what fits the goals of this player and why, what speaks against it and what is missing. '

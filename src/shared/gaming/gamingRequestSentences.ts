@@ -7,7 +7,7 @@ const MEASURE = '(?:many|much|long|often|far|deep|high|big|large|fast|hard|soon|
 // Players also write "whats" and "wheres".
 const DIRECT = `(?:(?:how|when|where|why)\\s+(?:exactly\\s+|${MEASURE}\\b[^,;?]{0,60}?\\s+)?${AUXILIARY}\\b|(?:what|who|whose)\\b|(?:how|what|where|when|who)['’]?s\\b`
   + `|which\\s+(?:[\\p{L}'’-]+\\s+){0,4}?${AUXILIARY}\\b|${AUXILIARY}\\s+${SUBJECT}\\b)`;
-const REQUEST = /^(?:please\s+)?(?:(?:can|could|would|will) you\s+)?(?:please\s+)?(?:(?:tell|explain|show|describe|list|give|walk|help|teach|advise|recommend|suggest|compare|identify|name|pick|choose|outline|summari[sz]e)\b|find\s+(?:me|us|an?|some|out)\b)/iu;
+const REQUEST = /^(?:please\s+)?(?:(?:can|could|would|will) you\s+)?(?:please\s+)?(?:(?:tell|explain|show|describe|list|give|walk|help|teach|advise|recommend|suggest|compare|identify|name|pick|choose|outline|summari[sz]e)\b|find\s+(?:me|us|an?|some|out)\b|(?:point|guide|lead|direct|take|remind)\s+(?:me|us)\b)/iu;
 /** "I'd like to know whether ...", "not sure how ...": the player does not know, or wants to. */
 const NOT = String.raw`(?:not|cannot|(?:ca|do|does|did|could|would)n['’]?t)`;
 const INDIRECT = new RegExp(String.raw`^(?![^.!?]*?\b${NOT}\s+(?:want|need|care)\b)[^.!?]{0,80}?\b(?:(?:want|like|love|need|wish|${NOT}|no|unsure)\b[^.!?,;]{0,40}?\b(?:know|understand|learn|hear|find out|figure out|work out|tell|see|sure|certain|idea|clue)|wonder(?:ing)?|curious|unsure|ask(?:ing)?|question is)\b(?:\s+(?:about|exactly|yet|if you could (?:tell me|explain)))*\s+(?:(?=(?:whether|if|${QUESTION_WORD})\b)|(?<=\b(?:know|understand|learn|hear|find out)\s+)(?:about\s+|(?=(?:the|an?|its|their|more|some)\b)))`, 'iu');
@@ -31,7 +31,7 @@ export const gamingAsksByForm = (text: string): boolean => DIRECT_START.test(tex
 export const gamingAsksAnywhere = (text: string): boolean => gamingAsksByForm(text) || ASKS_LATER.test(text);
 export const GAMING_REQUEST_GRAMMAR = { QUESTION_WORD, AUXILIARY, SUBJECT, MEASURE, DIRECT, DIRECT_START, REQUEST, INDIRECT, ASKED_AFTER, FULL_QUESTION } as const;
 
-const LEAD = /^(?:(?:and|also|but|so|or|plus|then|well|ok(?:ay)?|btw|oh|hi|hey|hello|anyway)\b[ ,:!.]*)+/iu;
+const LEAD = /^(?:(?:and|adn|also|but|so|or|plus|then|well|ok(?:ay)?|btw|oh|hi|hey|hello|anyway)\b[ ,:!.]*)+/iu;
 /** Courtesy and small words. A question of nothing else, such as "Any tips?" or "Is that possible?", names nothing to look up. */
 const COURTEOUS = new Set(('a an and as at be by can could do does for from i if in is it me my of on or so that the this to too us with would you your also just only very much no not without any some anything all everything '
   + 'please pls plz thanks thank thx ty cheers sorry hi hello hey bye greetings appreciate appreciated advance lot right ok okay yes help tips tip ideas idea thoughts advice suggestions suggestion mind possible fine guys everyone folks '
@@ -43,7 +43,7 @@ const FORMAT = new Set(('answer answers reply respond response explanation expla
 /** "Can you keep it short?" is a wish in the form of a question. */
 const TO_ASSISTANT = /^(?:please\s+)?(?:can|could|would|will) you\b/iu;
 /** A restriction limits the answer. It is no further request. */
-const RESTRICTION = /^(?:please\s+)?(?:(?:do\s+not|don['’]?t|no|not|never|without|avoid|skip|ignore|except|nothing)\b|(?:only|just)\s+(?:the|use|include|cite|pve|pvp|solo)\b|(?:ask|remind)\s+me\b)/iu;
+const RESTRICTION = /^(?:please\s+)?(?:(?:do\s+not|don['’]?t|no|not|never|without|avoid|skip|ignore|except|nothing)\b|(?:only|just)\s+(?:the|use|include|cite|pve|pvp|solo)\b|ask\s+me\b|remind\s+me\s+(?:to|of|not)\b)/iu;
 const NO_VERB = '(?:about|above|below|under|over|at|in|on|of|with|for|from|as|through|during|after|before|unless|because|while|where|when|if|that|this|the|an?|and|or|plus|but|its|their|these|those|your|our|my|we|you|they|he|she|it|i|is|are|was|were|has|does)';
 /** "Include its cost", "rank them", "mark the rest stops". */
 const INSTRUCTION = new RegExp(`^(?:please\\s+)?(?!${NO_VERB}\\b|\\p{L}+(?:ed|ing)\\b)\\p{L}+\\s+(?:the|an?|its|it|them|their|this|that|these|those|my|me|both|all|each|every|any|some|${QUESTION_WORD}|whether|if)\\b`, 'iu');
@@ -56,6 +56,17 @@ const SENTENCE = new RegExp(`(?<=${ABBREVIATION}[.!?…])(?<!\\b[Nn]o\\.(?=\\s+\
 export const holdGamingQuotes = (text: string): string => text.replace(/"[^"\n]{1,160}"|“[^”\n]{1,160}”/gu, title => title.replace(/ /gu, '\ue000'));
 export const releaseGamingQuotes = (text: string): string => text.replace(/\ue000/gu, ' ');
 
+/**
+ * What asks only together with something said before: "Is that ok?" after a plan, "For me too?", "why." These hold no word of the game,
+ * and they are requests all the same.
+ */
+const ASKS_BACK = new RegExp(String.raw`^(?:${AUXILIARY}\s+(?:that|this|it|these|those|they)\b|(?:for|with|to|on|as)\s+(?:me|us|mine|ours|that|this)\b).*\?\W*$|^(?:why|how|how\s+come|where|when)\W*$`, 'iu');
+/** "Any way to skip it", "same for the second one", "I'd love some tips for the boss", "need a good route": a request that has no verb of asking. */
+const ASKS_SHORT = /^(?:any\s+(?:way|idea|chance|tips?|tricks?|advice|point|reason|hints?|recommendations?)\b|(?:the\s+)?same\s+(?:question\s+)?(?:for|about|with|on)\b)|^(?:i(?:['’]d|['’]m|\s+am|\s+would)?\s+)?(?:also\s+|still\s+|just\s+)*(?:need|want|like|love|looking\s+for|after)\s+(?:(?:an?|some|any|more|your|the)\s+)(?:\S+\s+){0,3}(?:tips?|advice|hints?|route|build|guide|plan|list|setup|strategy|idea|opinion|recommendation|explanation|suggestions?|help)\b/iu;
+/** A statement says of somebody or something what it does: "the mill burns", "guards keep coming". What has no such beginning, as in "a word on the best way through the marsh", wants something. */
+const HAS_SUBJECT = /^(?:\p{L}+ing\b|(?:the|a|an|my|our|his|her|its|their|this|that|these|those|all|both|some|every|each|no|one|two|three)\s+(?:\S+\s+){1,4}?(?:is|are|was|were|has|have|had|do|does|did|will|would|can|could|should|\p{L}+(?:ed|s))\b|\p{L}+s?\s+(?:is|are|was|were|has|have|had|do|does|did|will|would|can|could|should|keeps?|\p{L}+ed)\b|(?:i|we|you|he|she|it|they|there|here|nobody|everybody|everyone|someone)\b)/iu;
+/** "Do crows eat them" asks without a mark. "Do not spoil it" and "do it like this" do not. */
+const ASKS_WITH_DO = /^(?:do|does|did)\s+(?!(?:not|it|that|this|so|the same|n)\b)\p{L}+\s+\p{L}+/iu;
 /** A heading above a list of requests, and one above a description. */
 const LISTS_REQUESTS = /\b(?:questions?|know|explain|cover|topics?|info|information|tell|looking for|need|want|wondering)\b/iu;
 const DESCRIBED = /^(?:the|this|here|current|my|our|what (?:i|we))\b/iu;
@@ -89,6 +100,8 @@ function readSentences(prompt: string, asks: (sentence: string) => boolean): Gam
     // The number of a listed question ends no sentence.
     .replace(/(^|\n|[.!?] )\s*\(?(?:\d{1,2}|[a-h])[.)] (?=\S)/giu, '$1\n').replace(/ \(?\d{1,2}\) (?=\p{L})/gu, '\n').split(/\n(?=\s*\n)|\n/u);
   const asked: string[] = [];
+  /** Something was said that a short question can ask about. */
+  let told = false;
   // What stands below a heading, up to the next empty line.
   let below: 'tells' | 'asks' | 'open' | undefined;
   const sentences = lines.flatMap(line => {
@@ -97,15 +110,17 @@ function readSentences(prompt: string, asks: (sentence: string) => boolean): Gam
       const sentence = text.replace(LEAD, '');
       // The mark at the end of a quoted title asks nothing.
       const question = /\?["'”’)]*$/u.test(text) && !/[^\s"“].*["“][^"”]+\?["”]$/u.test(text);
-      const strict = question || !RESTRICTION.test(sentence) && asks(sentence);
       const named = gamingNamingWords(sentence);
+      const back = told && ASKS_BACK.test(sentence);
+      const strict = question || back || !RESTRICTION.test(sentence) && (asks(sentence) || ASKS_WITH_DO.test(sentence) || ASKS_SHORT.test(sentence) && named.length > 0);
       // A fragment that only repeats what was asked adds nothing.
-      const idle = !named.length || COURTESY.test(sentence) && !question || !strict && asked.length > 0 && named.every(word => asked.includes(word));
+      const idle = !back && !named.length || COURTESY.test(sentence) && !question || !strict && asked.length > 0 && named.every(word => asked.includes(word));
       const label = /:$/u.test(text);
       const kind = idle ? 'manner' as const : below && !question ? below : strict && !(label && DESCRIBED.test(sentence)) ? 'asks' as const
         : !asked.length || label || RESTRICTION.test(sentence) || isGamingPlayerStatement(sentence) ? 'tells' as const
-          : sentence !== text || /\b(?:too|as well|also)[.! ]*$/iu.test(text) || INSTRUCTION.test(sentence) || text.split(' ').length <= 6 ? 'adds' as const : 'tells' as const;
+          : sentence !== text || /\b(?:too|as well|also)[.! ]*$/iu.test(text) || INSTRUCTION.test(sentence) || text.split(' ').length <= 6 || !HAS_SUBJECT.test(sentence) ? 'adds' as const : 'tells' as const;
       if (kind === 'asks' || kind === 'adds') asked.push(...named);
+      told ||= kind !== 'manner';
       const listed = below !== undefined;
       if (label) below = LISTS_REQUESTS.test(sentence) ? 'asks' : DESCRIBED.test(sentence) || isGamingPlayerStatement(sentence) ? 'tells' : strict ? undefined : 'open';
       return { text, kind, listed };

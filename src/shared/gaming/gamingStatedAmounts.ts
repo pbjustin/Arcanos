@@ -17,7 +17,7 @@ const SINCE = new RegExp(String.raw`\b(?:since|as of) (?!(?:the )?(?:release|lau
   + String.raw`|\b(?:\p{L}+ed|cut|down|up)\b[^.!?]{0,60}\b(?:from \d[\d.,]*\D{0,30}? to \d|to \d[\d.,]*\D{0,30}? from \d)|\b(?:down|up) from \d`, 'iu');
 const BEFORE = new RegExp(String.raw`\b(?:before|until|till|prior to) ${between}${UPDATE}|\b(?:previously|formerly|originally|used to|in the past|back then|at (?:launch|release))\b`, 'iu');
 // "You can now enter" also tells how far a player has come.
-const NOW = /(?<=[\p{L}\p{N},;:)] )(?<!\bfrom )now\b(?! that\b)|\bno longer\b|n['’]t\b[^.!?]{0,60}\bany ?more\b/iu;
+const NOW = /(?<=[\p{L}\p{N},;:)] )(?<!\bfrom )now\b(?! that\b)|\bno longer\b|n['’]t\b[^.!?]{0,60}\bany ?more\b|\d[^.!?;]{0,40}\b(?:instead of|and not|not) \d/iu;
 
 // "Fixed an error where the ring did not break stuns" tells how it was.
 const MENDED = /\bfix(?:ed|es)\b[^.!?]{0,40}\b(?:where|that|which|when|causing|preventing)\b/iu;

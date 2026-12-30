@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { gamingAcquisitionAxios } from './testUtils/gamingAcquisitionFixtures.js';
-import { inventsGamingPlayerState } from '../src/shared/gaming/gamingPlayerStatements.js';
+import { inventsGamingPlayerState } from '../src/shared/gaming/gamingPlayerHistory.js';
 import type { GamingHybridResponse } from '../src/shared/gaming/gamingHybridContract.js';
 
 // Recommendations and the review of a plan, from the query to the delivery. Acquisition, extraction, admission, the hybrid workflow,
@@ -115,7 +115,7 @@ const plain = (text: string) => text.normalize('NFKC').replace(/\s+/gu, ' ').tri
 /** What the server says in its own words. The rest of an answer has to stand on a page or in the request. */
 const SERVER = new RegExp([String.raw`^ARCANOS (?:recommends|advises against): |(?<=^ARCANOS (?:recommends|advises against): .+) over |^About the plan:$|^(?:ARCANOS disagrees with this|Compare this with an accepted source|An accepted source says about this|This matches an accepted source|What the plan leaves out|Also in the accepted sources|Consider this too):$`,
   String.raw`You said (?=“)|ARCANOS puts [a-z ]+ first here\.|What decides it:$|This is ARCANOS's own judgement, not a statement of a source\.|\(under (?=“)`,
-  String.raw`This answer does not cover this part of your question: |ARCANOS gives no recommendation on (?:it|the plan|(?=“))|, because [a-z ]+\.$|^No quoted passage names |^No matching wording was found .*$|As quoted above[.:] |(?:Not named in the plan|Only the (?:plan|source) names): |^(?:Current patch compatibility could not be verified|Only a part of the).*$|\[\d+\]`].join('|'), 'gmu');
+  String.raw`This answer does not cover this part of your question: |ARCANOS gives no recommendation on (?:it|the plan|(?=“))|, because [a-z ]+\.$|^No quoted passage names |^(?:Another|Other) submitted pages? .*$|^No matching wording was found .*$|As quoted above[.:] |(?:Not named in the plan|Only the (?:plan|source) names): |^(?:Current patch compatibility could not be verified|Only a part of the).*$|\[\d+\]`].join('|'), 'gmu');
 
 /**
  * Score an answer without knowing which recommendation is the right one.

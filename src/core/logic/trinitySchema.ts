@@ -10,6 +10,7 @@ import type {
   TrinityVerificationStatus
 } from './trinityHonesty.js';
 import type { TrinityPartReading } from './trinityTypes.js';
+import { GAMING_FACT_KINDS } from '@shared/gaming/gamingFactKinds.js';
 
 export interface TrinityStructuredReasoningClaimTag {
   claim_text: string;
@@ -92,9 +93,13 @@ const COMPACT_REASONING_PROPERTIES = {
 const PART_READING_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  // The quotes come first, so that the verdict rests on them.
-  required: ['quotes', 'answered'],
+  // What is asked comes first, then the quotes, so that the verdict rests on them.
+  required: ['asks', 'quotes', 'answered'],
   properties: {
+    asks: {
+      type: 'string',
+      enum: Object.keys(GAMING_FACT_KINDS)
+    },
     quotes: {
       type: 'array',
       items: { type: 'string', minLength: 1 }

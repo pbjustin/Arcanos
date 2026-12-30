@@ -92,6 +92,106 @@ describe('a judgement that is refused', () => {
     expect(() => say([advise({ deciding: [on(warning)] })], [])).toThrow();
   });
 
+  // Every quotation is authentic. The page rules the choice out for what this player describes, whether the reply quotes that or not.
+  const LANTERNS = '<h1>Lanterns</h1><h2>Kindle</h2><p>Kindle deals 90 damage and lights the whole room.</p><h2>Heron</h2><p>Heron deals 40 damage and hides you for 5 seconds.</p>';
+  it.each<[string, string, string, string]>([
+    ['a ban in the asked mode', 'Which lantern should I take into the Arena?', '<h2>Rules</h2><p>Kindle cannot be used in the Arena.</p>', 'Kindle cannot be used in the Arena.'],
+    ['a list of what is banned there', 'Which lantern should I take into the Arena?', '<h2>Season rules</h2><p>Banned in the Arena:</p><ul><li>Kindle</li><li>Ash Bell</li></ul>', 'Banned in the Arena: Kindle'],
+    ['a table', 'Which lantern should I take into the Arena?', '<h2>Overview</h2><ul><li>Lantern: Kindle; Open world: yes; Arena: no</li></ul>', 'Lantern: Kindle; Open world: yes; Arena: no'],
+    ['another class', 'I play a Ranger. Which lantern should I take?', '<h2>Classes</h2><p>Only Wardens can wield Kindle.</p>', 'Only Wardens can wield Kindle.'],
+    ['a level that the player has not reached', 'I am level 12. Which lantern should I take?', '<h2>Levels</h2><p>Kindle requires level 40.</p>', 'Kindle requires level 40.'],
+    ['what the player does not have', 'I do not have the Iron Key. Which lantern should I take?', '<h2>Shops</h2><p>You need the Iron Key to light Kindle.</p>', 'You need the Iron Key to light Kindle.'],
+    ['its removal from the game', 'Which lantern should I take?', '<h2>News</h2><p>Kindle was taken out of the game.</p>', 'Kindle was taken out of the game.']
+  ])('because an accepted page rules it out: %s', (_name, asked, more, sentence) => {
+    const { selection, quote: on, id: at, render: say } = select(asked, [LANTERNS + more]);
+    const deciding = [on('Kindle deals 90 damage and lights the whole room.')];
+    const silent = say([advise({ choice: 'Kindle', deciding })]);
+    expect(given(silent)).toEqual([]);
+    // The player learns what the page says and what speaks for it, each once, and the answer does not claim to be complete.
+    expect(silent).toContain('ARCANOS weighed Kindle. This rules it out for what you describe:\n- “' + sentence + '”');
+    expect(silent).toContain('\nWhat speaks for it:\n- “Kindle deals 90 damage and lights the whole room.” [1]');
+    expect(silent.split('Kindle deals 90 damage and lights the whole room.')).toHaveLength(2);
+    expect(silent).toContain('ARCANOS gives no recommendation on it, because an accepted passage rules it out for what you describe.');
+    expect(selection.delivery).toBe('PARTIAL');
+    expect(given(say([advise({ choice: 'Kindle', deciding: [...deciding, on(sentence.replace('Banned in the Arena: ', ''), sentence.replace('Banned in the Arena: ', ''))] })]))).toEqual([]);
+    // Another reasonable choice, and the advice against the first one, stand on the same pages.
+    expect(given(say([advise({ choice: 'Heron', deciding: [on('Heron deals 40 damage and hides you for 5 seconds.')] })]))).toEqual(['recommends: Heron']);
+    expect(at('Heron deals')).toBeDefined();
+  });
+
+  it.each<[string, string, string]>([
+    ['a ban in another mode, which stands beside it', 'Which lantern should I take for the open world?', 'Kindle cannot be used in the Arena.'], ['a ban for another class', 'I play a Warden. Which lantern should I take?', 'Rangers cannot equip Kindle.'], ['a level that the player has', 'I am level 60. Which lantern should I take?', 'Kindle requires level 40.'],
+    ['a strength in the words of a denial', 'Which lantern should I take into the Arena?', 'Kindle cannot be blocked.'], ['a drawback', 'Which lantern should I take?', 'Kindle does not hide you.'], ['a ban of the other one', 'Which lantern should I take into the Arena?', 'Heron cannot be used in the Arena.']
+  ])('and not because of %s', (_name, asked, sentence) => {
+    const { quote: on, render: say } = select(asked, [LANTERNS + '<h2>Overview</h2><p>' + sentence + '</p>']);
+    expect(given(say([advise({ choice: 'Kindle', deciding: [on('Kindle deals 90 damage and lights the whole room.')] })]))).toEqual(['recommends: Kindle']);
+  });
+
+  // No rule understands every ban. The page speaks of the choice in the case of the player, and the reply has to say what that means.
+  it.each<[string, string, string]>([['another wording', 'Which lantern should I take into the Arena?', 'No guard lets Kindle through the gate of the Arena.'], ['a denial', 'Which lantern should I take into the Arena?', 'Kindle does nothing in the Arena.'], ['a mode that the player only names', 'I only play ironman. Which lantern should I take?', 'Whoever plays ironman has to get by without Kindle.']])(
+    'because the judgement did not weigh what a page says about it in the case of the player: %s', (_name, asked, sentence) => {
+      const { selection, quote: on, render: say } = select(asked, [LANTERNS + '<h2>Notes</h2><p>' + sentence + '</p>']);
+      const good = on('Kindle deals 90 damage and lights the whole room.');
+      const silent = say([advise({ choice: 'Kindle', deciding: [good] })]);
+      expect(given(silent)).toEqual([]);
+      expect(silent).toContain('ARCANOS weighed Kindle and could not settle what this means for your case:\n- “' + sentence + '” [1]\nWhat speaks for it:');
+      expect(selection.delivery).toBe('PARTIAL');
+      // One that has weighed it stands, and the answer shows what it weighed. One that sees the ban does not.
+      const weighed = (says: 'needs' | 'against' | 'bars') => say([advise({ choice: 'Kindle', deciding: [{ ...good, says: 'for' }, { ...on(sentence), says }] })]);
+      expect([given(weighed('needs')), given(weighed('against')), given(weighed('bars'))]).toEqual([['recommends: Kindle'], ['recommends: Kindle'], []]);
+      expect(weighed('against')).toContain(sentence);
+    });
+
+  // Nothing says that a ban below "Duels" holds for somebody who has not said a word about duels, and "axes" are all axes.
+  it.each([
+    ['a ban below a heading that nobody weighed', 'Which lantern should I take?', '<h2>Duels</h2><p>Kindle cannot be used.</p>', 'Kindle cannot be used.', 'Kindle'],
+    ['a ban of the whole kind', 'Which lantern should I take into the Pearl Cup?', '<h2>Rules</h2><p>Lamps are not permitted in the Pearl Cup.</p><h2>Oil Lamp</h2><p>The Oil Lamp deals 95 damage.</p>', 'Lamps are not permitted in the Pearl Cup.', 'Oil Lamp']
+  ])('because it is not settled: %s', (_name, asked, more, sentence, choice) => {
+    const { quote: on, render: say } = select(asked, [LANTERNS + more]);
+    const answer = say([advise({ choice, deciding: [on(choice === 'Kindle' ? 'Kindle deals 90 damage and lights the whole room.' : 'The Oil Lamp deals 95 damage.')] })]);
+    expect(given(answer)).toEqual([]);
+    expect(answer).toContain('ARCANOS weighed ' + choice + ' and could not settle what this means for your case:');
+    expect(answer).toContain(sentence);
+  });
+
+  it('because the player is below the level in a sentence without "requires"', () => {
+    const { quote: on, render: say } = select('I am level 12. Which lantern should I take?', [LANTERNS + '<h2>Levels</h2><p>You can equip Kindle once you are level 40.</p>']);
+    const answer = say([advise({ choice: 'Kindle', deciding: [on('Kindle deals 90 damage and lights the whole room.')] })]);
+    expect([given(answer), answer.includes('This rules it out for what you describe:')]).toEqual([[], true]);
+  });
+
+  it('because it never looked at a sentence about the case of the player. One that names it stands', () => {
+    const { quote: on, render: say } = select('Which lantern should I take into the Arena?', [LANTERNS + '<h2>Notes</h2><p>Kindle smells of pine. Kindle lights the pillars of the Arena.</p>']);
+    const [good, there] = ['Kindle deals 90 damage and lights the whole room.', 'Kindle lights the pillars of the Arena.'].map(sentence => ({ ...on(sentence), says: 'for' as const }));
+    expect([[good], [good, there]].map(deciding => given(say([advise({ choice: 'Kindle', deciding })])))).toEqual([[], ['recommends: Kindle']]);
+  });
+
+  it('and not because of a ban that was lifted, where the reply quotes that', () => {
+    const { quote: on, render: say } = select('Which lantern should I take into the Arena?', [LANTERNS + '<h2>News</h2><p>The Arena ban on Kindle has been lifted.</p>']);
+    expect(given(say([advise({ choice: 'Kindle', deciding: ['Kindle deals 90 damage and lights the whole room.', 'The Arena ban on Kindle has been lifted.'].map(sentence => ({ ...on(sentence), says: 'for' as const })) })]))).toEqual(['recommends: Kindle']);
+  });
+
+  it('because the reply itself says that a sentence rules the choice out, whatever its words are', () => {
+    const { quote: on, render: say } = select('I have played for two days. Which lantern should I take?', [LANTERNS + '<h2>Notes</h2><p>Newcomers should keep their hands off Kindle.</p>']);
+    const answer = (says: 'for' | 'against' | 'needs' | 'bars') => say([advise({ choice: 'Kindle', deciding: [{ ...on('Kindle deals 90 damage and lights the whole room.'), says: 'for' }, { ...on('Newcomers should keep their hands off Kindle.'), says }] })]);
+    expect(given(answer('bars'))).toEqual([]);
+    expect(answer('bars')).toContain('This rules it out for what you describe:\n- “Newcomers should keep their hands off Kindle.”');
+    expect(given(answer('against'))).toEqual(['recommends: Kindle']);
+  });
+
+  it('because nothing that it rests on speaks for the choice', () => {
+    const { quote: on, render: say } = select('Which lantern should I take?', [LANTERNS + '<h2>Notes</h2><p>Kindle weighs 40 stones.</p>']);
+    const answer = (says: 'for' | 'against' | 'needs') => given(say([advise({ choice: 'Kindle', deciding: [{ ...on('Kindle weighs 40 stones.'), says }] })]));
+    expect([answer('for'), answer('against'), answer('needs')]).toEqual([['recommends: Kindle'], [], []]);
+  });
+
+  it('because its only ground says who can have the choice, and nothing for it', () => {
+    const { quote: on, render: say } = select('Which lantern should I take?', [LANTERNS + '<h2>Overview</h2><p>Kindle requires level 40.</p>']);
+    expect(say([advise({ choice: 'Kindle', deciding: [on('Kindle requires level 40.')] })])).toContain('because none could be tied to what the accepted passages say.');
+    const answer = say([advise({ choice: 'Kindle', deciding: [on('Kindle deals 90 damage and lights the whole room.')] })]);
+    expect([given(answer), answer.includes('Consider this too:\n- “Kindle requires level 40.”')]).toEqual([['recommends: Kindle'], true]);
+  });
+
   it('because the page itself takes the sentence back', () => {
     const { quote: on, render: say } = select('Which perk should I take?', ['<h1>Perks</h1><p>People say that Fast Hands makes you reload faster. That is a myth. Fast Hands only affects melee weapons.</p>']);
     expect(say([advise({ choice: 'Fast Hands', deciding: [on('People say that Fast Hands makes you reload faster.')] })])).toContain('ARCANOS gives no recommendation on it');
@@ -211,7 +311,8 @@ describe('a judgement that arrives', () => {
     expect(answer).toContain(`Consider this too:\nWhere to find them: ${MARKET} [1]`);
     expect(answer.split(MARKET)).toHaveLength(2);
     expect(answer.split(ABOUT_WARD)).toHaveLength(2);
-    expect(render([advise({ deciding: T, drawbacks: [id(WARD)] })])).not.toContain('Consider this too');
+    // What else the pages say about the choice stands there too, because no rule knows which of it is a condition.
+    expect(/Consider this too:\n([^]*?)\n\n/u.exec(render([advise({ deciding: T, drawbacks: [id(WARD)] })]))?.[1]).toBe('- “' + MARKET + '” [1]');
   });
 
   it('finds what accepted pages demand for the choice, also where the reply is silent', () => {
@@ -223,11 +324,14 @@ describe('a judgement that arrives', () => {
     // What is demanded for another thing, or speaks for an advice against it, is not among it.
     expect(weighed(needs.replace('Tower Ward', 'Ash Cloak'))).toBeUndefined();
     expect(weighed(needs, { stance: 'against' })).toBeUndefined();
-    // Neither is what a later change replaced, and what the reply names stands there once.
-    expect(weighed('<h2>Shops</h2><p>You need 40 gold to buy the Tower Ward.</p>', {}, question, '<h1>Patch notes</h1><p>In the July update the price of the Tower Ward was raised from 40 to 60 gold.</p>')).toBeUndefined();
+    // Neither is what a later change replaced. The change is, and what the reply names stands there once.
+    expect(weighed('<h2>Shops</h2><p>You need 40 gold to buy the Tower Ward.</p>', {}, question, '<h1>Patch notes</h1><p>In the July update the price of the Tower Ward was raised from 40 to 60 gold.</p>')).toEqual(['- “In the July update the price of the Tower Ward was raised from 40 to 60 gold.” [2]']);
     expect(weighed(needs, { drawbacks: [select(question, [page + needs]).id('Iron Key')] })).toEqual(['Shops: You need the Iron Key to buy the Tower Ward. [1]']);
-    // What shares a word with the request stands first.
-    expect(weighed(needs + '<h2>Care</h2><p>The Tower Ward never dries in the marsh.</p>', {}, 'I live in the marsh. Which shield should I take?')?.[0]).toBe('- “The Tower Ward never dries in the marsh.” [1]');
+    // A condition whose words no rule knows stands there as well. What limits the choice comes first, then what shares a word with the request.
+    expect(weighed('<h2>Smell</h2><p>The Tower Ward smells of tar.</p><h2>Sound</h2><p>The Tower Ward rings like bells.</p>' + needs + '<h2>Editions</h2><p>The Tower Ward comes with the Far Reach expansion.</p>', {}, 'I collect bells. Which shield should I take?'))
+      .toEqual(['You need the Iron Key to buy the Tower Ward.', 'The Tower Ward rings like bells.', 'The Tower Ward smells of tar.', 'The Tower Ward comes with the Far Reach expansion.'].map(text => '- “' + text + '” [1]'));
+    // An item says little without its heading.
+    expect(weighed('<h2>Only in the Ranger Pass</h2><ul><li>Tower Ward</li><li>A brass horn</li></ul>')).toEqual(['- “Tower Ward” (under “Only in the Ranger Pass”) [1]']);
   });
 
   it('adds no part of the story as a limit where the player allowed no spoilers', () => {
@@ -341,14 +445,14 @@ describe('the place of a judgement in the answer', () => {
     const advice = advise({ deciding: [quote(WARD)] });
     // The analysis found no page that says what to change. A passage alone is no answer then, and a recommendation is.
     const nothing: QuotedGamingPart[] = [{ quotes: [], answered: 'not_stated' }];
-    expect(() => render([], [id(MARKET)], nothing)).toThrow();
-    const answer = render([advice], [id(MARKET)], nothing);
+    expect(() => render([], [id('The smith')], nothing)).toThrow();
+    const answer = render([advice], [id('The smith')], nothing);
     expect(given(answer)).toEqual(['recommends: Tower Ward']);
     expect(answer).toContain(ABOUT_WARD);
-    expect(answer).not.toContain('night market');
+    expect(answer).not.toContain('The smith');
     expect([selection.delivery, selection.notStated]).toEqual(['VERIFIED', []]);
     // A refused one opens no door for the passages that it names.
-    expect(() => render([{ ...advice, choice: 'Mirror Bulwark' }], [id(MARKET)], nothing)).toThrow();
+    expect(() => render([{ ...advice, choice: 'Mirror Bulwark' }], [id('The smith')], nothing)).toThrow();
     expect(selection.notStated).toEqual(['What should I change about how I play']);
   });
 

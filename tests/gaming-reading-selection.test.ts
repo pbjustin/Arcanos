@@ -6,7 +6,7 @@ import { readGamingPageStructure } from '../src/services/gamingPageStructure.js'
 import { resolveGamingPlayerContext } from '../src/shared/gaming/gamingPlayerContext.js';
 import { citedGamingReadingSources, createGamingReadingSelection } from '../src/services/gamingReadingSelection.js';
 import { readGamingProposal } from '../src/services/gamingProposalReview.js';
-import type { QuotedGamingPart } from './testUtils/gamingStatementAcceptance.js';
+import { simulatedGamingFactKind, type QuotedGamingPart } from './testUtils/gamingStatementAcceptance.js';
 
 interface TestPage { title: string; html: string; publishedAt?: string; freshnessMetadata?: Record<string, unknown> }
 type Reply = Record<string, { evidenceIds: string[]; answered: string } | string[]>;
@@ -32,10 +32,12 @@ function select(question: string, pages: TestPage[], input: Partial<GamingRetrie
   /** A reasoning stage that read the same passages and quotes for each part what the reply chooses. */
   const agreeing = (reply: Reply) => questions.map((_words, index): QuotedGamingPart => {
     const { evidenceIds = [] } = (reply['part_' + (index + 1)] ?? {}) as { evidenceIds?: string[] };
-    return { quotes: evidenceIds.flatMap(chosen => catalog.find(row => row.id === chosen)?.text ?? []), answered: 'fully' };
+    return { asks: simulatedGamingFactKind(questions[index]), quotes: evidenceIds.flatMap(chosen => catalog.find(row => row.id === chosen)?.text ?? []), answered: 'fully' };
   });
+  /** Both stages call the passages what the question asks for. */
+  const labelled = (reply: Reply) => Object.fromEntries(Object.entries(reply).map(([key, value]) => { const at = /^part_(\d+)$/u.exec(key)?.[1]; return [key, at && value && typeof value === 'object' && !Array.isArray(value) && questions[Number(at) - 1] ? { states: simulatedGamingFactKind(questions[Number(at) - 1]), ...value } : value]; }));
   const render = (reply: Reply | string, readings = typeof reply === 'string' ? [] : agreeing(reply)) =>
-    selection!.render(typeof reply === 'string' ? reply : JSON.stringify({ disagreeing: [], ...reply }), readings);
+    selection!.render(typeof reply === 'string' ? reply : JSON.stringify({ disagreeing: [], ...labelled(reply) }), readings);
   return { selection: selection!, knowledge, parts: questions, catalog, id, render };
 }
 const part = (...evidenceIds: string[]) => ({ evidenceIds, answered: evidenceIds.length ? 'fully' : 'not_stated' });
@@ -59,11 +61,11 @@ describe('what a chosen passage becomes', () => {
   it('follows the page inside a page, and the reply from page to page', () => {
     const pages = [{ title: 'Second half', html: '<h1>Second half</h1><h2>Roof</h2><p>Ring the bell.</p>' },
       { title: 'First half', html: '<h1>First half</h1><h2>Cellar</h2><p>Drain the water.</p><h2>Stair</h2><p>Climb the stair.</p>' }];
-    const { id, render } = select('How do I finish the mill?', pages);
+    const { id, render } = select('How do I get through the cellar, the stair and the roof?', pages);
     expect(render({ part_1: part(id('Climb'), id('Drain'), id('Ring')) })).toBe('Cellar: Drain the water. [2]\n\nClimb the stair. [2]\n\nRoof: Ring the bell. [1]');
     // The titles say which page comes first, also where the reply does not.
     expect(render({ part_1: part(id('Ring'), id('Drain')) })).toBe('Cellar: Drain the water. [2]\n\nRoof: Ring the bell. [1]');
-    const others = select('How do I finish the mill?', [{ ...pages[0], title: 'Roof', html: '<h1>Roof</h1><ol><li>Ring the bell.</li></ol>' }, { ...pages[1], title: 'Cellar', html: '<h1>Cellar</h1><ol><li>Drain the water.</li></ol>' }]);
+    const others = select('How do I get through the cellar and the roof?', [{ ...pages[0], title: 'Roof', html: '<h1>Roof</h1><ol><li>Ring the bell.</li></ol>' }, { ...pages[1], title: 'Cellar', html: '<h1>Cellar</h1><ol><li>Drain the water.</li></ol>' }]);
     expect(others.render({ part_1: part(others.id('Ring'), others.id('Drain')) })).toBe('Roof:\n- Ring the bell. [1]\n\nCellar:\n- Drain the water. [2]\n\nThe steps come from different pages. None of them states in which order the pages belong together.');
   });
 });
@@ -284,7 +286,8 @@ describe('a sentence that can tell the story', () => {
 
   it('is printed where the passage would say nothing without it', () => {
     const { id, render } = select('Who drowned the keeper?', [{ title: 'Mill', html: '<h1>Mill</h1><h2>Keeper</h2><p>Mira confesses it.</p>' }]);
-    expect(render({ part_1: part(id('Mira')) })).toBe('Keeper: Mira confesses it. [1]');
+    // Nothing shows that confessing it answers who drowned the keeper. The passage stands there, and the answer says so.
+    expect(render({ part_1: part(id('Mira')) })).toBe('Keeper: Mira confesses it. [1]\n\nARCANOS could not confirm that these passages answer your question. They speak about its subject.');
   });
 
   it('is no item of a list that the question asks for', () => {
@@ -295,7 +298,7 @@ describe('a sentence that can tell the story', () => {
   it('is printed where it contradicts something', () => {
     const pages = [{ title: 'Ember Ring', html: '<h1>Ember Ring</h1><p>The Ember Ring heals its wearer.</p><p>Orla betrays the smith.</p>' },
       { title: 'Ember Ring notes', html: '<h1>Ember Ring notes</h1><p>Mira betrays the smith.</p>' }];
-    const { id, render } = select('What is the Ember Ring made of?', pages);
+    const { id, render } = select('What does the Ember Ring do?', pages);
     expect(render({ part_1: part(id('heals its wearer')) })).toBe('The Ember Ring heals its wearer. (…) [1]');
     const answer = render({ part_1: part(id('heals its wearer')), disagreeing: [id('heals its wearer'), id('Mira')] });
     expect(answer).toContain('The Ember Ring heals its wearer. Orla betrays the smith. [1]');
@@ -510,6 +513,31 @@ describe('a statement that no longer holds, or that nobody confirms', () => {
       news('Since the June 2026 update the Coral Flask restores 25 health.')], {}, [], { now });
     expect(render({ part_1: part(id('40 health')) })).toBe('Effect: The Tide Flask restores 40 health, so you should carry three of them. [1]');
     expect(selection.delivery).toBe('VERIFIED');
+  });
+
+  // The newer page is right, and it is about another case than the question.
+  it.each([['in the sentence', 'Since the June 2026 update the Tide Flask restores 25 health in the Arena.'], ['before it', 'In ranked duels, other numbers count. Since the June 2026 update the Tide Flask restores 25 health.'], ['behind it', 'Since the June 2026 update the Tide Flask restores 25 health. This only holds against other players.'],
+    ['for a class', 'Since the June 2026 update the Tide Flask restores 25 health for Wardens.'], ['on a platform', 'Since the June 2026 update the Tide Flask restores 25 health on consoles.']
+  ])('is not replaced by a change that names another case %s', (_name, change) => {
+    const { selection, id, render } = select('How much health does the Tide Flask restore in the campaign?', [flask('<p>The Tide Flask restores 40 health in the campaign.</p>', { publishedAt: '2026-01-20' }), news(change)], {}, [], { now });
+    const answer = render({ part_1: part(id('40 health')) });
+    expect(answer).toMatch(/^Effect: The Tide Flask restores 40 health in the campaign\. \[1\]/u);
+    expect(answer).not.toMatch(/earlier state|did not decide/u);
+    expect(selection.delivery).toBe('VERIFIED');
+  });
+
+  it('stands undecided beside a change below a heading that can be a case, unless the reasoning stage took the change for the answer', () => {
+    const pages = [flask('<p>The Tide Flask restores 40 health.</p>', { publishedAt: '2026-01-20' }), { ...news(''), html: '<h1>Flask news</h1><h2>Arena</h2><p>Since the June 2026 update the Tide Flask restores 25 health.</p>' }];
+    const { selection, id, render } = select(question, pages, {}, [], { now });
+    const both = render({ part_1: part(id('40 health')) });
+    expect([both.includes('restores 40 health'), both.includes('Arena: Since the June 2026 update the Tide Flask restores 25 health.'), both.includes('ARCANOS did not decide which of them applies'), selection.delivery]).toEqual([true, true, true, 'PARTIAL']);
+    expect(render({ part_1: part(id('25 health')) })).toContain('still describes the earlier state');
+  });
+
+  it('holds for the release that the question names, although a later one changed it', () => {
+    const later = news('Since update 2.0 the Tide Flask restores 25 health.');
+    const asked = (requestedVersion?: string) => { const { id, render } = select(question, [flask('<p>The Tide Flask restores 40 health.</p>', { publishedAt: '2026-01-20' }), later], requestedVersion ? { requestedVersion } : {}, [], { now }); return render({ part_1: part(id('40 health')) }).includes('earlier state'); };
+    expect([asked(), asked('1.4'), asked('2.0')]).toEqual([true, false, true]);
   });
 
   it('leaves the rest of its passage in the answer where that still answers', () => {

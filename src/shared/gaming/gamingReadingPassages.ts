@@ -386,7 +386,7 @@ export function readGamingRecords(records: ReadonlyArray<{ text: string; ordinal
  * whose player has not allowed spoilers, a section on something else keeps only
  * its heading. */
 export function scopeGamingReadingSections(text: string, record: { text: string; structure: GamingLineStructure },
-  applies: (heading: string, level: number) => boolean, words?: readonly string[]): string {
+  applies: (heading: string, level: number) => boolean, words?: readonly string[], isNeeded?: (section: string) => boolean): string {
   const { marks, sections } = record.structure;
   const lines = filledLines(text);
   // Other rules can have taken lines out. A line that is not in the record any more belongs to no section.
@@ -397,10 +397,11 @@ export function scopeGamingReadingSections(text: string, record: { text: string;
     const mark = marks[places[index]];
     return mark && allowed[mark.section] ? [{ line, ...mark }] : [];
   });
-  const foreign = new Set(words && sections.flatMap((path, section) => {
-    const own = kept.filter(item => item.section === section);
-    // Without its heading, the section began in the record before.
-    return own[0]?.role === 'heading' && !gamingSectionRelates(path, own.map(({ line }) => line), words) && !own.some(({ line }) => gamingGoverns(line)) ? [section] : [];
+  const foreign = new Set((words || isNeeded) && sections.flatMap((path, section) => {
+    const own = kept.filter(item => item.section === section), lines = own.map(({ line }) => line);
+    // Without its heading, the section began in the record before. What a page says first tells what it is about.
+    if (own[0]?.role !== 'heading') return [];
+    return words && !gamingSectionRelates(path, lines, words) && !lines.some(gamingGoverns) || isNeeded && !gamingSectionRelates(path, [], []) && !isNeeded(lines.join('\n')) ? [section] : [];
   }));
   return kept.filter(({ role, section }) => role === 'heading' || !foreign.has(section)).map(({ line }) => line).join('\n');
 }

@@ -55,7 +55,7 @@ describe('a request for a review and the plan in it', () => {
 });
 
 const extracted = (html: string) => html.replace(/<\/(?:h\d|p|li)>/gu, '\n').replace(/<[^>]*>/gu, '').replace(/\n+/gu, '\n').trim();
-const PAGE = '<h1>Lanternfall hunter</h1><h2>Skill bar</h2><p>Put these skills on the bar:</p><ul><li>Bone Hound</li><li>Marsh Wolf</li><li>Fog Step</li></ul><p>Fog Step breaks a stun.</p>'
+const PAGE = '<h1>Lanternfall guide</h1><h2>Skill bar</h2><p>Put these skills on the bar:</p><ul><li>Bone Hound</li><li>Marsh Wolf</li><li>Fog Step</li></ul><p>Fog Step breaks a stun.</p>'
   + '<h2>Gear</h2><p>Wear leather and carry the Oak Bow. It costs 60 gold.</p><h2>Glass Shroud</h2><p>Wolves cannot be called from inside the Glass Shroud.</p>'
   + '<h2>War Cry</h2><p>War Cry gives you more damage. It does not break stuns.</p>';
 const [WRONG, COMPARE, RIGHT, ABOUT] = ['ARCANOS disagrees with this:', 'Compare this with an accepted source:', 'This matches an accepted source:', 'An accepted source says about this:'];
@@ -64,7 +64,7 @@ const [WRONG, COMPARE, RIGHT, ABOUT] = ['ARCANOS disagrees with this:', 'Compare
 function review(plan: string, question = "I'm new to Lanternfall. Can you check this plan and tell me what is missing or wrong?", html = PAGE, mode = 'build', isCut = false) {
   const text = extracted(html);
   const [structure] = gamingRecordStructures(text, [{ text, startChar: 0, endChar: text.length }], readGamingPageStructure(html, text));
-  const knowledge = { context: '', sources: [{ sourceId: 's0', url: 'https://guides.example/0', title: 'Lanternfall hunter' }],
+  const knowledge = { context: '', sources: [{ sourceId: 's0', url: 'https://guides.example/0', title: /<h1>(.*?)<\/h1>/u.exec(html)?.[1] ?? 'Lanternfall guide' }],
     evidence: [{ sourceId: 's0', publicUrl: 'https://guides.example/0', recordId: 's0:0', revisionId: 'r', ordinal: 0, ...keepGamingRecordShare(text, isCut ? { ...structure, of: 2 } : structure, text)! }] } as unknown as GamingStoredKnowledgeContext;
   const selection = createGamingReadingSelection({ prompt: question, game: 'Lanternfall', mode, spoilerMode: 'full' } as GamingRetrievalPolicyInput, knowledge, [], () => undefined, () => undefined, false, plan ? readGamingProposal(plan, 'plan') : undefined)!;
   const row = (prefix: string) => JSON.parse(selection.sourceCatalog.split(prefix)[1]?.split('\n')[0] ?? '[]') as Array<Record<string, string>>;
@@ -87,7 +87,7 @@ describe('the review of a plan', () => {
 
   it('puts what is wrong first, then what the reply disputes, then what is right, recommends, and names the rest', () => {
     const { selection, id, render } = review(plan);
-    const answer = render({ [CALLING]: [id('inside the Glass')] }, { verdicts: { [CALLING]: 'conflicts' }, advice: [{ part: 'review', player: 'new to Lanternfall', aim: 'survival', deciding: ['Fog Step breaks a stun.', 'It does not break stuns.'].map(sentence => ({ evidenceId: id(sentence), sentence })),
+    const answer = render({ [CALLING]: [id('inside the Glass')] }, { verdicts: { [CALLING]: 'conflicts', [PRICE]: 'agrees' }, advice: [{ part: 'review', player: 'new to Lanternfall', aim: 'survival', deciding: ['Fog Step breaks a stun.', 'It does not break stuns.'].map(sentence => ({ evidenceId: id(sentence), sentence })),
       stance: 'for', choice: 'Fog Step', over: 'War Cry', drawbacks: [] }] });
     expect(verdictsOf(answer)).toEqual([[STUNS, WRONG], [CALLING, COMPARE], [PRICE, RIGHT], [LISTED, ABOUT]]);
     expect(answer).toContain(`“${STUNS}”\n${WRONG}\nWar Cry gives you more damage. It does not break stuns. [1]`);
@@ -97,7 +97,8 @@ describe('the review of a plan', () => {
     expect(selection.delivery).toBe('VERIFIED');
   });
 
-  // The view of the reply orders the statements and asks the reader to compare. It never says that one is wrong or right.
+  // The view of the reply orders the statements and asks the reader to compare. It never says that one is wrong or right. Below a heading
+  // that could be a case of its own, such as "Arena", a verdict also needs a reply that sees the same. "Gear" is none.
   it.each([['agrees', ABOUT], ['conflicts', COMPARE], ['limits', COMPARE], ['none', ABOUT]])('finds its verdicts without the reply, and takes none from it: %s', (view, line) => {
     const { id, render } = review(plan);
     const all = Object.fromEntries([PRICE, CALLING, STUNS].map(statement => [statement, view]));
@@ -122,13 +123,25 @@ describe('the review of a plan', () => {
     ['although another thing changed', 'The Tower Ward has a cooldown of 25 seconds.', "<p>The Tower Ward has a cooldown of 25 seconds.</p><h2>Changes</h2><p>The Ash Cloak's cooldown was reduced from 25 to 18 seconds.</p>", RIGHT],
     ['not of a price beside the money of the player', 'I have 40 gold for the Tower Ward.', '<p>The price of the Tower Ward was raised from 40 to 60 gold.</p>', ABOUT],
     ['not of a price that a page gives for one case', 'The Tide Flask costs 20 shells.', '<p>The Tide Flask costs 40 shells. With a guild card the Tide Flask costs 20 shells.</p>', ABOUT],
-    ['not of a page whose title names a mode', 'The Tower Ward blocks 3 hits.', '<p>The Tower Ward blocks 2 hits.</p>', ABOUT, 'Shields in PvP'], ['not of a page about the arena', 'The Tower Ward blocks 3 hits.', '<p>The Tower Ward blocks 2 hits.</p>', ABOUT, 'Arena balance'],
-    ['not of a page that limits its numbers', 'The Tower Ward blocks 3 hits.', '<p>The numbers below hold without upgrades.</p><h2>Tower Ward</h2><p>The Tower Ward blocks 2 hits.</p>', ABOUT], ['not of a page about a beta', 'The Tower Ward blocks 2 hits.', '<p>The Tower Ward blocks 2 hits.</p>', ABOUT, 'Shields (beta)'], ['of a page about a thing called beta', 'The Beta Fish blocks 2 hits.', '<p>The Beta Fish blocks 2 hits.</p>', RIGHT, 'Beta Fish'], ['of a page for beginners', 'The Tower Ward blocks 3 hits.', '<p>The Tower Ward blocks 2 hits.</p>', WRONG, 'Lanternfall shields for beginners'],
+    ['not of a page whose title names a mode', 'The Tower Ward blocks 3 hits.', '<p>The Tower Ward blocks 2 hits.</p>', ABOUT, 'Shields in PvP'], ['not of a page about the arena', 'The Tower Ward blocks 3 hits.', '<p>The Tower Ward blocks 2 hits.</p>', COMPARE, 'Arena balance'],
+    ['not of a page that limits its numbers', 'The Tower Ward blocks 3 hits.', '<p>The numbers below hold without upgrades.</p><h2>Tower Ward</h2><p>The Tower Ward blocks 2 hits.</p>', ABOUT], ['not of a page about a beta', 'The Tower Ward blocks 2 hits.', '<p>The Tower Ward blocks 2 hits.</p>', ABOUT, 'Shields (beta)'], ['of a page about a thing called beta', 'The Beta Fish blocks 2 hits.', '<p>The Beta Fish blocks 2 hits.</p>', RIGHT, 'Beta Fish'], ['of a page for beginners', 'The Tower Ward blocks 3 hits.', '<p>The Tower Ward blocks 2 hits.</p>', WRONG, 'The Tower Ward for beginners'], ['of a page about shields, which could be the name of a case', 'The Tower Ward blocks 3 hits.', '<p>The Tower Ward blocks 2 hits.</p>', COMPARE, 'Lanternfall shields for beginners'],
     ['not of an older post beside a newer one', 'The Ash Cloak blocks arrows.', '<h2>Dorn, April 2025</h2><p>The Ash Cloak does not block arrows.</p><h2>Ilse, June 2026</h2><p>By now the Ash Cloak blocks arrows, but it breaks after two.</p>', ABOUT],
     ['not of the levels of a thing', 'The Storm Totem has a damage of 45.', '<h2>Storm Totem</h2><ul><li>Level: 1; Damage: 20; Mana: 5</li><li>Level: 2; Damage: 45; Mana: 9</li></ul>', ABOUT]
   ].map(([name, statement, body, line, title = 'Lanternfall notes']) => [name, statement, body, line, title]))('takes notice %s', (_name, statement, body, line, title) => {
     const { render } = review(statement + '\nI will name my first hound Bob the Great.', undefined, '<h1>' + title + '</h1>' + body);
     expect(verdictsOf(render({}))).toEqual([[statement, line]]);
+  });
+
+  // The change is real, newer than the plan, and about another case than the one of the player.
+  const CHANGE = 'Since the June 2026 update, the Tower Ward blocks 2 hits', PLAN = 'The Tower Ward blocks 3 hits.', MINE = 'I play the campaign alone. Can you check this plan and tell me what is missing or wrong?';
+  it.each<[string, string, string, string?, string?]>([
+    ['in the sentence', CHANGE + ' in the Arena.', ABOUT], ['before it', 'In ranked duels, the numbers are different. ' + CHANGE + '.', ABOUT], ['behind it', CHANGE + '. This only holds against other players.', ABOUT], ['for a class', CHANGE + ' for Wardens.', ABOUT],
+    ['as a condition', CHANGE + ' while you ride.', ABOUT], ['on a platform', CHANGE + ' on consoles.', ABOUT], ['in a heading', '<h2>In the Arena</h2><p>' + CHANGE + '.</p>', ABOUT], ['in a heading without a small word', '<h2>Arena</h2><p>' + CHANGE + '.</p>', COMPARE, 'none'],
+    ['that is the case of the player', CHANGE + ' in the Arena.', WRONG, 'none', 'I only play in the Arena. Can you check this plan and tell me what is missing or wrong?'], ['that the player rules out', CHANGE + ' in the Arena.', ABOUT, 'none', 'I never play in the Arena. Can you check this plan and tell me what is missing or wrong?'],
+    ['in no sentence', CHANGE + '.', WRONG], ['that is all cases', CHANGE + ' in all modes.', WRONG]
+  ])('keeps a statement that a change does not touch, because the change names its case %s', (_name, body, line, view = 'conflicts', question = MINE) => {
+    const { render } = review(PLAN + '\nI will name my first hound Bob the Great.', question, '<h1>Lanternfall notes</h1>' + (body.startsWith('<') ? body : '<p>' + body + '</p>'));
+    expect(verdictsOf(render({}, { verdicts: { [PLAN]: view } })).map(([, found]) => found === COMPARE && line === ABOUT ? ABOUT : found)).toEqual([line]);
   });
 
   it('prints no passage twice, and points at the sentence that matters', () => {

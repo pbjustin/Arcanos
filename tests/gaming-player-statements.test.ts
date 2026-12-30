@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
-import { gamingPlayerStanding, inventsGamingPlayerState, isGamingPlayerStatement, type GamingPlayerStanding } from '../src/shared/gaming/gamingPlayerStatements.js';
+import { inventsGamingPlayerState } from '../src/shared/gaming/gamingPlayerHistory.js';
+import { gamingPlayerStanding, isGamingPlayerStatement, type GamingPlayerStanding } from '../src/shared/gaming/gamingPlayerStatements.js';
 import type { GamingProgressionInput } from '../src/shared/gaming/gamingProgressionPolicy.js';
 
 // Every game, person, place and thing here is invented.
@@ -79,7 +80,8 @@ describe('a claim about the player', () => {
   ])('may speak of a thing in the hands of the player after "%s"', prompt => { expect(noticed(PROPERTY, prompt)).toEqual([]); });
 
   it('goes on with what the player supposes, and with a question about what a thing does', () => {
-    expect(noticed(VICTORY, 'What happens if I beat Oren?')).toEqual(VICTORY.filter(answer => !/^(?:Now|With)/u.test(answer)));
+    // "Now that" makes a fact of what the player only supposes.
+    expect(noticed(VICTORY, 'What happens if I beat Oren?')).toEqual(VICTORY.filter(answer => !/^With/u.test(answer)));
     for (const prompt of ['What does the Storm Ring do?', "I don't know what the Storm Ring does.", 'Storm Ring any good?']) expect(noticed(PROPERTY, prompt)).toEqual(PROPERTY.filter(answer => /already|found|told/u.test(answer)));
   });
 });
@@ -110,6 +112,15 @@ const ANSWERS: Array<[player: Player, invented: string[], fine: string[]]> = [
   ['I sold my old lamp, and it was dumb. He got the key, too.', ['You still have the lamp in your bag.', 'Since you have the key, open the cellar.'], ['You can buy the lamp back.', 'Steal it! Now that you have the key, open the cellar.']],
   ['If I kill the innkeeper, does the quest end?', ['Because you killed the innkeeper, the quest is over.'], ['If you kill the innkeeper, the quest is over.']],
   ['That boss is toast. Is this the right way?', [], ["Now that you've beaten the boss, go upstairs.", "Yes, you've found the right way, so go on."]],
+  // An invented past is not always a victory in the words of a list.
+  ["I still can't get past Sister Halloran. Last night it was over in forty seconds. What should I change?", ['Nice work on Sister Halloran. The bell stair is next.', 'The stair has been open since Sister Halloran fell, so climb it.', 'You got her on the last try, so rest at the shrine.', 'Your win against Sister Halloran opens the stair.'],
+    ['Forty seconds means that her first combo caught you. Stay at mid range until she has rung the bell twice.', 'When she finally drops, the bell stair opens.']],
+  ['I sold my jump drive. How do I reach the Halden Ring now?', ['Your jump drive gets you there in one hop.', 'The jump drive in your hold gets you there.'], ['Without the drive you can hitch a ride on an ore barge.']],
+  ["I'm saving up for the grey stag. Which mount is fastest?", ['The grey stag you bought is the fastest.', 'The grey stag is yours, so ride it.'], ['The grey stag is among the fastest. Until it is yours, ride the pony.']],
+  ['Which relic should I take first?', ['The cup. It doubles the Loaded Dice you are holding.', 'Keep the salt crown you won from the clans.'], ['The Loaded Dice, unless they are already yours.']],
+  ['I have not beaten Captain Ferro yet. Why is he so angry?', ['Captain Ferro fell to you, so his crew is angry.'], ['Captain Ferro lost his ship long ago, and he blames the queen.']],
+  ['I keep dying to Captain Ferro. What am I doing wrong?', [], ['Captain Ferro killed you because you rolled too early.', 'Good job sticking with it! Parry when his sword glows.']],
+  ['Made it to the Breakwater! What now?', [], ['Good thing you made it to the Breakwater. Sell something small first.']],
   // The answer can know the name of what the player only describes.
   ['First time playing, and I just beat the first boss. Which class?', ["You said you're a hunter, so take the Diver.", "You mentioned you're using a spear, so take the Diver.", "You've already beaten Oren, so take the Diver.", 'Since you have the Storm Ring, take the Diver.'],
     ["You mentioned you're a beginner, so take the Diver.", "Since you've beaten Oren, take the Diver."]],

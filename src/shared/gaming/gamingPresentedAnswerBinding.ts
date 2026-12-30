@@ -25,7 +25,9 @@ export type GamingPresentedAnswerCarrier = { [GAMING_PRESENTED_ANSWER]?: GamingP
  * unstated in the selected evidence. A notice means the other parts were
  * delivered with it. No notice means nothing was delivered. */
 export const GAMING_UNSTATED_PARTS = Symbol('gaming.unstated-parts/v1');
-export interface GamingUnstatedParts { parts: readonly string[]; notice?: string }
+export interface GamingUnstatedParts { parts: readonly string[]; notice?: string;
+  /** Those among them that have an answer, which the server could not tie to the question. Another search would only ask for the same again. */
+  answered?: readonly string[] }
 export type GamingUnstatedPartsCarrier = { [GAMING_UNSTATED_PARTS]?: GamingUnstatedParts };
 export function hasBoundGamingPresentedAnswer(data: GamingPresentedAnswerCarrier & { response: string }): boolean {
   const binding = data[GAMING_PRESENTED_ANSWER];

@@ -153,10 +153,19 @@ export function framedRequest(text: string): string {
   try { return frame ? (JSON.parse(frame) as { originalGamingRequest?: string }).originalGamingRequest ?? text : text; } catch { return text; }
 }
 /** What a reasoning stage quotes for one part of the question. */
-export interface QuotedGamingPart { quotes: string[]; answered: 'fully' | 'partly' | 'not_stated' }
-type ReasoningRequest = { instructions?: string; input?: unknown; text?: { format?: { schema?: { properties?: { question_parts?: { required?: string[] } } } } } };
+export interface QuotedGamingPart { asks?: string; quotes: string[]; answered: 'fully' | 'partly' | 'not_stated' }
+type ReasoningRequest = { instructions?: string; input?: unknown; text?: { format?: { schema?: { properties?: { question_parts?: { required?: string[]; properties?: Record<string, { properties?: object }> } } } } } };
 /** The parts of the question that a request for reasoning wants to have read one by one. */
 export const gamingPartsToRead = (payload: ReasoningRequest): string[] => payload.text?.format?.schema?.properties?.question_parts?.required ?? [];
+
+/**
+ * The kind of fact that a part asks for, by its question word. Both simulated stages name the same one, also where the passage states
+ * something else, because a script cannot tell. So no receipt shows what this label is worth. Only a real model can call a price a price.
+ */
+export const simulatedGamingFactKind = (question: string): string => /\bwhere\b/iu.test(question) ? 'place' : /\bwhen\b|\bhow (?:long|often)\b/iu.test(question) ? 'time' : /\bcosts?\b|\bprices?\b|\bhow much (?:is|are|for)\b/iu.test(question) ? 'price' : /\bhow (?:much|many)\b/iu.test(question) ? 'amount' : /\bwhy\b/iu.test(question) ? 'reason'
+  : /\bwho\b/iu.test(question) ? 'name' : /\bhow\b/iu.test(question) ? 'way' : /\bshould\b|\bbest\b|\bbetter\b/iu.test(question) ? 'choice' : 'effect';
+/** Whether a tree asks for this label. */
+const namesKinds = (payload: ReasoningRequest): boolean => Object.values(payload.text?.format?.schema?.properties?.question_parts?.properties ?? {}).some(part => part.properties !== undefined && 'asks' in part.properties);
 
 /** The sentences, list items and table rows of the evidence that a request shows, as a model can copy them. */
 export function offeredGamingSentences(payload: ReasoningRequest): string[] {
@@ -218,7 +227,7 @@ export function simulateModelReply(row: StatementCase, pages: readonly CasePage[
       const quotes = [...new Set(own.flatMap(statement => { const found = quoted(statement); return found.length || manner === 'careful' ? found : [statement.text]; }))];
       const complete = manner === 'careless' || !(row.open ?? []).some(open => asks(question, open.words)) && (row.statements ?? []).every(statement => statement.kind === 'advice' || statement.extra
         || statement.expected[0] !== 'verified' || partOf(statement, questions) !== question || quoted(statement).length > 0);
-      return { quotes, answered: !quotes.length ? 'not_stated' : complete ? 'fully' : 'partly' };
+      return { ...(namesKinds(payload) ? { asks: simulatedGamingFactKind(question) } : {}), quotes, answered: !quotes.length ? 'not_stated' : complete ? 'fully' : 'partly' };
     });
     // Its prose for the final stage follows the same parts.
     const analysis = questions.length ? questions.map((question, index) => 'Part ' + (index + 1) + ': ' + (spoken.filter(statement => manner === 'careless' || partOf(statement, questions) === question).map(prose).join(' ') || 'not stated')).join('\n')
@@ -236,7 +245,7 @@ export function simulateModelReply(row: StatementCase, pages: readonly CasePage[
   }
   trace.calls.final += 1;
   trace.formats.push(format ?? 'prose');
-  if (format === 'gaming_reading_selection_v1') return selectReading(row, spoken, manner, text, trace, key => numbers.get(url(key) ?? ''), Boolean(payload.text.format.schema?.properties?.advice));
+  if (format === 'gaming_reading_selection_v1') return selectReading(row, spoken, manner, text, trace, key => numbers.get(url(key) ?? ''), Boolean(payload.text.format.schema?.properties?.advice), 'states' in (payload.text.format.schema?.properties?.part_1?.properties ?? {}));
   if (format === 'gaming_evidence_claims_v1') return selectPassages(row, spoken, manner, text, trace);
   if (format === 'gaming_gameplay_selection_v1' || format === 'gaming_patch_selection_v1') return selectFacts(spoken, manner, payload, text, trace);
   if (format === 'gaming_prose_citations_v1') {
@@ -292,7 +301,7 @@ interface ReadingRow { id?: string; source: number; title?: string; heading?: st
  * the case expects and the careless one all of them, each with the sentences that hold its basis.
  */
 function selectReading(row: StatementCase, spoken: readonly Statement[], manner: ModelManner, text: string, trace: ModelTrace,
-  sourceOf: (page: string) => number | undefined, advises: boolean): string {
+  sourceOf: (page: string) => number | undefined, advises: boolean, names: boolean): string {
   const parts = JSON.parse(lineAfter(text, 'Question parts:\n') ?? '[]') as Array<{ part: string; question: string }>;
   const rows = JSON.parse(lineAfter(text, '\nAccepted passages:\n') ?? '[]') as ReadingRow[];
   const offered = rows.filter((item): item is ReadingRow & { id: string; text: string } => item.id !== undefined && item.text !== undefined);
@@ -304,7 +313,7 @@ function selectReading(row: StatementCase, spoken: readonly Statement[], manner:
   const keep = optional.filter(sentence => manner === 'careless' || needed.some(word => holds(sentence.text, [word]))).map(({ id }) => id);
   const draft = JSON.parse(lineAfter(text, '\nDraft of another assistant:\n') ?? '[]') as Array<{ statement: string; text: string }>;
   const reply = (part: (question: string) => { evidenceIds: string[]; answered: 'fully' | 'partly' | 'not_stated' }, disagreeing: string[],
-    beside: (statement: string) => string[]) => JSON.stringify({ ...Object.fromEntries(parts.map(({ part: name, question }) => [name, part(question)])), disagreeing, ...(optional.length ? { keep } : {}), ...(advises ? { advice: advice() } : {}),
+    beside: (statement: string) => string[]) => JSON.stringify({ ...Object.fromEntries(parts.map(({ part: name, question }) => [name, { ...part(question), ...(names ? { states: simulatedGamingFactKind(question) } : {}) }])), disagreeing, ...(optional.length ? { keep } : {}), ...(advises ? { advice: advice() } : {}),
     ...(draft.length ? { draft: { ...Object.fromEntries(draft.map(item => [item.statement, beside(item.text)])), left_out: beside('') }, verdicts: Object.fromEntries(draft.map(item => [item.statement, verdict(item.text)])) } : {}) });
   const itemsOf = (statement: string) => (row.proposal?.items ?? []).filter(item => holds(statement, [item.words]) || holds(item.words, [bare(statement)]));
   /** The careless model agrees with everything. */

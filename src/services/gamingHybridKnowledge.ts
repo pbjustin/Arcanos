@@ -46,8 +46,10 @@ import type { runGameplayPipeline, GamingPipelineInput } from './gamingPipeline.
 import { filterGamingDocumentInstructionLine } from './gamingDocumentExtraction.js';
 import { createGamingPatchSelection } from './gamingPatchSelection.js';
 import { createGamingGameplaySelection, requiresGamingBoundExecution, requiresGamingGameplaySelection } from './gamingGameplaySelection.js';
+import { readGamingAskedParts } from '@shared/gaming/gamingAnswerFit.js';
+import { reviewGamingExcludedPages, type GamingExcludedPage } from '@shared/gaming/gamingExcludedPages.js';
 import { gamingQuestionParts } from '@shared/gaming/gamingReadingQuestion.js';
-import { citedGamingReadingSources, findUnprovenGamingAmounts, gamingFactNeedsItsPage, gamingUnconfirmedPagesNotice } from './gamingReadingSelection.js';
+import { citedGamingReadingSources, findUnprovenGamingAmounts, gamingFactNeedsItsPage } from './gamingReadingSelection.js';
 import { asksOnlyForGamingReview, readGamingProposal, splitGamingPlanRequest, type GamingProposal } from './gamingProposalReview.js';
 import { extractExplicitGamingVersions } from './gamingVersion.js';
 import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, createGamingPatchClaimReview, GAMING_MODEL_KNOWLEDGE_NOTICE, markGamingModelKnowledge,
@@ -55,10 +57,10 @@ import { assessGamingAnswerCoverage, checkGamingConversationalAnswerIntegrity, c
   requiresGamingEvidenceClaims,
   type GamingAnswerRequirementDecision } from './gamingAnswerIntegrity.js';
 import { getGamingWebContextMaxChars, getGamingConfiguredStageTimeoutMs, getGamingExecutionBudget } from './gamingConfig.js';
-import { isPublicGamingScope, type PublicGamingPage } from './gamingPublicQuery.js';
+import { isPublicGamingScope, withoutOwnerOfGame, withoutPrivateGamingWords, type PublicGamingPage } from './gamingPublicQuery.js';
 import { buildGamingDiscoveryQueries, discoverGamingSources, gamingSearchIdentity, sanitizeGamingDiscoveryCandidateUrl } from './gamingSourceDiscovery.js';
 import { evaluateGamingHybridCandidates, createApprovedGamingHybridIngestion, selectGamingHybridEvidence,
-  selectGamingHybridAcceptedEvidence, assertGamingHybridEvidenceMembership, type GamingHybridAcceptedCandidate,
+  selectGamingHybridAcceptedEvidence, readGamingEvidenceRest, assertGamingHybridEvidenceMembership, type GamingHybridAcceptedCandidate,
   type GamingHybridRetainedCandidate, gamingHybridAuthorityBindings, assertGamingHybridAuthorityCurrent,
   gamingHybridAdmittedSourceIdentity, type GamingHybridAuthorityBinding } from './gamingHybridCandidates.js';
 
@@ -107,6 +109,10 @@ type Workflow = {
   /** An answer that leaves a part open. It stands until a later round brings one that leaves no more open. */
   partial?: { body: GamingHybridResponse; knowledge?: GamingStoredKnowledgeContext; expiresAt?: number };
   candidateDecisions?: NonNullable<GamingHybridResponse['candidates']>;
+  /** Open parts of the last answer that have passages, which nothing shows to be the answer. No further search is made for them. */
+  answeredParts?: readonly string[];
+  /** What the refused pages of all rounds say. It is only compared with an answer. */
+  excludedPages?: GamingExcludedPage[];
   currentnessOperationKey?: string;
   currentnessSubmission?: CandidateSubmission;
   answer?: GamingHybridResponse['answer'];
@@ -474,6 +480,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
       return currentResponse(context, workflow, failed);
     }
   }
+  /** The game as the player named it, and the statements of the plan that the pages have to speak of. The question itself does not repeat them. */
+  const ofRequest = (workflow: Workflow) => ({ game: workflow.input.game, ...(workflow.proposal ? { reviewed: workflow.proposal.items.map(({ text }) => text) } : {}) });
   /** The topic and the goals of the frontend. Its free interpretation may repeat what the player said in private. */
   function frontendSubjects(workflow: Workflow): string[] {
     const intent = typeof workflow.researchInterpretation === 'object' ? workflow.researchInterpretation : undefined;
@@ -489,9 +497,10 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
   function searchQueries(workflow: Workflow, type: DiscoveryType = 'gameplay_evidence'): string[] {
     const clean = (value: string) => redactString(value).replace(/https?:\/\/\S+|\S+@\S+|\b\d{7,}\b|\[[^\]]*REDACT[^\]]*\]/giu, ' ')
       .replace(/[^\p{L}\p{N} .:'-]/gu, ' ').replace(/\s+/gu, ' ').trim();
-    const input = workflow.input, game = resolveGamingRegistryGame(input.game)?.name ?? input.game;
+    const input = workflow.input, game = resolveGamingRegistryGame(input.game)?.name ?? withoutOwnerOfGame(input.game, input.question);
     const v2 = input.contractVersion === GAMING_HYBRID_V2_CONTRACT_VERSION;
-    const [topic = '', ...goals] = frontendSubjects(workflow), asked = new Set(gamingLexicalTokens(workflow.pipeline.prompt));
+    // The topic of the frontend is no proof either. What can mean somebody in the life of the player stays out, and the host adds the subject itself.
+    const [topic = '', ...goals] = frontendSubjects(workflow).map(subject => withoutPrivateGamingWords(subject, input.question, game)), asked = new Set(gamingLexicalTokens(workflow.pipeline.prompt));
     const prompt = [topic, ...goals.map(goal => gamingLexicalTokens(goal).filter(word => asked.has(word)).join(' '))].join(' ');
     const queries = ({ edition, platform, requestedVersion }: Partial<GamingHybridQuery>) => buildGamingDiscoveryQueries({ game, edition, platform, requestedVersion,
       prompt, semanticTerms: gamingLexicalTokens(topic), mode: workflow.pipeline.mode });
@@ -689,7 +698,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     }
     const reading = isGamingReadingRequest(workflow.pipeline) ? workflow.pipeline.coverageIntent : undefined;
     const assertMembership = (selected: GamingStoredKnowledgeContext) => assertGamingHybridEvidenceMembership(selected, acceptedCandidates,
-      { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now(), ...(reading ? { reading } : {}) });
+      { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now(), ...(reading ? { reading, reviewed: ofRequest(workflow).reviewed } : {}) });
     if (v2) assertMembership(knowledge);
     const verificationContextHash = hash([workflow.actor, workflow.id, input.game, input.edition, input.platform, input.region,
       input.requestedVersion, GAMING_HYBRID_CONTRACT_VERSION]);
@@ -1116,11 +1125,12 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     const documentedOverviewCoverage = ordinaryCoverage && usable.sources.length === 1 && documentedPatch
       && isGamingBroadOverview(workflow.pipeline, ordinaryCoverage)
       ? ordinaryCoverage : undefined;
-    // A refused page can contradict the accepted ones. The answer cannot quote it, but it can say that there is one.
+    // A refused page can contradict the accepted ones. The answer cannot quote it, but it can say what stays open because of it.
     // A page that only the backend's own search found was submitted by nobody.
-    const unconfirmedPages = new Set(workflow.candidateDecisions?.filter(({ url, reasonCodes }) => !workflow.backendUrls.has(candidateSubmissionUrl(url ?? ''))
-      && reasonCodes.some(code => ['GAME_IDENTITY_UNVERIFIED', 'EDITION_UNVERIFIED'].includes(code))).map(({ url }) => url)).size;
-    const preparedKnowledge = { knowledge: { ...usable, sourceKnown: body.sourceKnown, ...(unconfirmedPages ? { unconfirmedPages } : {}) },
+    // One that was refused because the player had not named an edition was judged for another request, once there is one.
+    const excludedPages = (workflow.excludedPages ?? []).filter(({ url, reason }) => !workflow.backendUrls.has(candidateSubmissionUrl(url)) && !(reason === 'EDITION_REQUIRED' && workflow.pipeline.edition));
+    const preparedKnowledge = { knowledge: { ...usable, sourceKnown: body.sourceKnown, ...(excludedPages.length ? { excludedPages } : {}),
+        ...(v2 && reading && acceptedCandidates.length ? { rest: readGamingEvidenceRest({ ...workflow.pipeline, ...ofRequest(workflow) }, acceptedCandidates, usable.evidence ?? []) } : {}) },
       ...(evidenceClaimCoverage ? { evidenceClaimCoverage } : {}),
       ...(documentedOverviewCoverage ? { documentedOverviewCoverage } : {}),
       ...(ordinaryCoverage ? { passageSelectionCoverage: ordinaryCoverage } : {}),
@@ -1231,13 +1241,16 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     if (!expired && Number.isFinite(periodEnd)) historicalNoticeDeadlines.set(presentation, periodEnd);
     // A reading says in the answer that an amount is old. A guide that the player named, or a release, comes with a notice of its own.
     const unproven = v2 && !isGamingReadingRequest(workflow.pipeline) && !scopedNotice && !patchReport ? findUnprovenGamingAmounts(workflow.pipeline, response, usable.sources, deps.now()) : undefined;
-    const reason = unproven || v2 && binding?.factualIntegrity === 'evidence_claims_v1' && binding.claimDelivery === 'PARTIAL'
+    // A reading says in the answer what refused pages leave open. The strict contracts print nothing but their facts.
+    const parts = v2 && !isGamingReadingRequest(workflow.pipeline) && excludedPages.length ? gamingQuestionParts(workflow.pipeline.prompt, workflow.pipeline.game) : [];
+    const beside = reviewGamingExcludedPages(parts.length ? excludedPages : excludedPages.filter(({ sentences }) => !sentences?.length), readGamingAskedParts(parts, workflow.pipeline.game ?? '').map((asked, index) => ({ asked, name: parts[index], isCovered: true })), response);
+    if (beside.opening.length + beside.notices.length + beside.unread.length) body.qualification = [...beside.opening, ...beside.notices, ...beside.unread, body.qualification].filter(Boolean).join(' ').slice(0, 1_000);
+    const contested = beside.open.length ? { notice: '', parts: beside.open.map(index => parts[index]) } : undefined;
+    const reason = unproven || contested || v2 && binding?.factualIntegrity === 'evidence_claims_v1' && binding.claimDelivery === 'PARTIAL'
       ? 'ACCEPTED_PARTIAL_EVIDENCE' : 'ACCEPTED_EVIDENCE';
     // A part the selection reported as not stated is named beside the answer.
-    const reported = unproven ?? (reason === 'ACCEPTED_PARTIAL_EVIDENCE' && unstated?.notice && response.includes(unstated.notice) ? unstated : undefined);
-    // A reading says it in the answer. The strict contracts print nothing but their facts.
-    const unused = unconfirmedPages ? gamingUnconfirmedPagesNotice(unconfirmedPages) : '';
-    if (unused && !response.includes(unused)) body.qualification = [unused, body.qualification].filter(Boolean).join(' ').slice(0, 1_000);
+    const reported = unproven ?? (reason === 'ACCEPTED_PARTIAL_EVIDENCE' && unstated?.notice && response.includes(unstated.notice) ? unstated : contested);
+    workflow.answeredParts = reported === unstated ? unstated?.answered : undefined;
     return { status: 200, body: { ...body, ...(reported ? { coverageSatisfied: false, missingCoverage: reported.parts.slice(0, 12),
       gapAssessmentStatus: 'assessed' as const, qualification: [reported.notice, body.qualification].filter(Boolean).join(' ').slice(0, 1_000) } : {}),
       state: 'answer_ready', nextAction: 'answer', reason, answer: presentation } };
@@ -1261,7 +1274,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     if (workflow.read?.pages === pagesRead) return discovery(context, workflow, { ...body, coverageSatisfied: false,
       missingCoverage: workflow.read.parts, gapAssessmentStatus: 'assessed', reason: 'QUESTION_COVERAGE_INSUFFICIENT' });
     const pipeline = { ...strict, coverageIntent: reading };
-    const pages = selectGamingHybridAcceptedEvidence({ ...pipeline, game: workflow.input.game }, artifacts,
+    const pages = selectGamingHybridAcceptedEvidence({ ...pipeline, ...ofRequest(workflow) }, artifacts,
       { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
     if (!pages.evidence?.length) return;
     workflow.pipeline = pipeline;
@@ -1305,7 +1318,8 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
     }
     if (result.body.reason !== 'ACCEPTED_PARTIAL_EVIDENCE') return result;
     workflow.partial = { body: result.body, knowledge: workflow.answerKnowledge, expiresAt: workflow.evidenceExpiresAt };
-    const next = mayContinue ? discovery(context, workflow, result.body) : undefined;
+    const isAnswered = open(result.body) > 0 && result.body.missingCoverage!.every(part => workflow.answeredParts?.includes(part));
+    const next = mayContinue && !isAnswered ? discovery(context, workflow, result.body) : undefined;
     if (next?.body.nextAction === 'search') return next;
     workflow.pendingDiscovery = undefined;
     return result;
@@ -1433,7 +1447,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
   }
   /** The player's words for the parts that no accepted page covers, beside others that are covered. A label such as "requested topic 2" holds none. */
   function openSearchTerms(workflow: Workflow, body: GamingHybridResponse): string[] {
-    const gaps = body.missingCoverage ?? [];
+    const gaps = (body.missingCoverage ?? []).filter(part => !workflow.answeredParts?.includes(part));
     if (body.gapAssessmentStatus !== 'assessed') return [];
     const parts = [workflow.pipeline, { ...workflow.pipeline, coverageIntent: undefined }].flatMap(buildGamingRequestRequirements);
     // Where everything is open, the whole question is the search, and a further one can ask it again.
@@ -1702,7 +1716,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           let knowledge = retained?.knowledge ?? workflow.knowledge;
           if (!knowledge) return failure(context, 'EVIDENCE_REVALIDATION_REQUIRED', 409, workflow);
           if (workflow.accepted.length) {
-            const selected = selectGamingHybridAcceptedEvidence({ ...workflow.pipeline, game: workflow.input.game }, workflow.accepted,
+            const selected = selectGamingHybridAcceptedEvidence({ ...workflow.pipeline, ...ofRequest(workflow) }, workflow.accepted,
               { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
             const acceptedIds = new Set(workflow.accepted.map(candidate => candidate.candidateId));
             knowledge = { ...knowledge, ...selected, sourceKnown: knowledge.sourceKnown,
@@ -1939,7 +1953,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           currentnessEvidence: evaluated.currentnessEvidence
         });
         if (v2) {
-          const retained = selectGamingHybridAcceptedEvidence({ ...workflow.pipeline, game: workflow.input.game }, artifacts,
+          const retained = selectGamingHybridAcceptedEvidence({ ...workflow.pipeline, ...ofRequest(workflow) }, artifacts,
             { actorKey: context.actorKey, workflowId: workflow.id, now: deps.now() });
           // Re-select complete backend artifacts so incomplete accepted documents
           // remain available to complement recovery. Retention capacity never
@@ -1951,6 +1965,7 @@ export function createGamingHybridWorkflow(overrides: Partial<GamingHybridDepend
           combined.evidence = [...(retained.evidence ?? []), ...(combined.evidence ?? []).filter(chunk => !retainedSourceIds.has(chunk.sourceId))];
         }
         if (v2 && !currentness) workflow.candidateDecisions = [...(workflow.candidateDecisions ?? []), ...decisions].slice(0, GAMING_HYBRID_V2_LIMITS.totalCandidateUrls);
+        if (!currentness) workflow.excludedPages = [...(workflow.excludedPages ?? []), ...evaluated.excluded ?? []].filter((page, at, all) => all.findIndex(other => other.url === page.url) === at).slice(0, GAMING_HYBRID_V2_LIMITS.totalCandidateUrls);
         const publicDecisions = v2 && !currentness ? workflow.candidateDecisions! : decisions;
         const nextSubmission = { key: input.idempotencyKey, knowledge: combined, decisions: publicDecisions, freshness: candidateFreshness,
           ...(evaluated.currentnessFailureBlocksAdvisory ? { currentnessFailureBlocksAdvisory: true } : {}) };

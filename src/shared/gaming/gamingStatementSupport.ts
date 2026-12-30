@@ -1,9 +1,9 @@
 import { gamingBeginsWithName, gamingHoldsQuotation } from './gamingAnswerFit.js';
-import { gamingNamesCase } from './gamingEvidenceStanding.js';
-import { gamingBlockDependsOn, gamingReadingSentences, gamingReportsChange, gamingRestricts, gamingSameWord } from './gamingReadingPassages.js';
+import { gamingBlockDependsOn, gamingReadingSentences, gamingReportsChange, gamingSameWord } from './gamingReadingPassages.js';
 import { gamingFunctionWord, gamingStatementsEqual } from './gamingReadingQuestion.js';
 import { gamingLexicalTokens, gamingSourceTopicTerms } from './gamingRetrievalPolicy.js';
 import { gamingSameMeasure, gamingStatedSince, readGamingAmounts, type GamingAmount } from './gamingStatedAmounts.js';
+import { gamingLimitFits, gamingSceneBefore, gamingScopeFit, readGamingLimits, type GamingPlayerCase, type GamingScopeFit } from './gamingStatementScope.js';
 
 /**
  * What a sentence of a page is about, and whether it says the same as a statement.
@@ -21,8 +21,10 @@ export interface GamingPageText {
   above: readonly string[];
   /** The titles of its page, without the name of the game. */
   titles?: readonly string[];
-  /** Whether the page says that its numbers hold in one case. */
-  isLimited?: boolean;
+  /** Sentences in which the page limits all that it says: "The numbers below hold without upgrades." */
+  limits?: readonly string[];
+  /** All of its text. */
+  whole?: string;
 }
 
 // ---------------------------------------------------------------- names
@@ -55,7 +57,7 @@ export function gamingNamesIn(text: string): string[] {
 
 const isSame = (left: string, right: string) => gamingNamesThing(left, right) && gamingNamesThing(right, left);
 /** The names of a text that hold a thing, each as long as it goes: "Greater Tower Ward", "Tower Ward Mk2" and "Tower Ward of Kings" are other things. */
-const namesWith = (text: string, thing: string) => gamingNamesIn(text).flatMap(name => name.split(/ (?:in|to)(?: the)? /u)).filter(name => gamingNamesThing(name, thing));
+const namesWith = (text: string, thing: string) => gamingNamesIn(text).flatMap(name => name.split(/ (?:in|to|the)(?: the)? /u)).filter(name => gamingNamesThing(name, thing));
 /** Whether a sentence names a thing itself. "Take Tower Ward" does, because the first word of a sentence is capitalised whatever it is. */
 function namesItself(text: string, thing: string): boolean {
   const names = namesWith(text, thing);
@@ -152,21 +154,8 @@ export function findGamingQuotation(page: GamingPageText, quotation: string, thi
 
 /** With one of these on one side only, two statements can mean two cases. */
 const CASE = /\b(?:if|when|whenever|while|unless|until|till|once|only|except|during|after|before|against|always|sometimes|usually|can|may|might|first|then|last)\b/giu;
-const WHERE = 'in|at|on|with|without|for|from|under|inside|outside|as|by|since|together|alone|despite|against|versus|vs';
-/** "In co-op, it heals allies", "Together with a second one, it lasts 8 seconds" and "(at rank 5)" speak of one case. */
-const OPENS_CASE = new RegExp(`^(?:${WHERE})\\b`, 'iu');
-/** "In the Arena", "Rank 1" and "Before patch 2.0" as a heading or a lead say when something holds. */
-const SETTING = new RegExp(`\\d|\\b(?:${WHERE})\\b`, 'iu');
-/** What stands under "June 2026 update" holds since then. */
-const UPDATE = /\b(?:patch|update|hotfix)\b/iu;
 /** "The numbers below hold without upgrades." and "All values on this page are for ranked matches." */
 export const gamingLimitsPage = (text: string): boolean => /\b(?:numbers|values|stats|figures|everything)\b.{0,30}\b(?:hold|apply|count|are (?:for|from|taken)|were (?:taken|tested)|assume)\b|\b(?:below|on this page|in this guide)\b.{0,40}\b(?:only|without|unless|assum\p{L}*)\b/iu.test(text);
-/** "Skills in PvP", "Arena balance", "Before the update" and "Shields (beta)" as the title of a page. "Shields for beginners", "Guide 2" and "Beta Fish" name no case. */
-const TITLE_SETTING = /\b(?:in|at|on|without|under|during|before|after|against|versus|vs|arena|ranked|hardcore|nightmare|raids?|dungeons?|tournaments?|multiplayer|co-?op|endgame)\b|\((?:\p{L}+ )?(?:alpha|beta|demo)\)|\b(?:alpha|beta|demo) (?:version|build|test)\b/iu;
-const isTitlePlain = (title: string) => !DOUBTED.test(title) && !TITLE_SETTING.test(title) && (UPDATE.test(title) || !gamingNamesCase(title));
-/** Whether a heading or a lead only names the things and a kind, such as "Tower Ward effects", or an update. Anything more can be a case or a doubt. */
-const isPlain = (text: string, things: readonly string[]) => !SETTING.test(UPDATE.test(text) ? text.replace(/\d/gu, '') : text) && !text.match(CASE) && !denials(text)
-  && (UPDATE.test(text) || !gamingReportsChange(text) && gamingSourceTopicTerms(text).filter(word => !gamingFunctionWord(word) && !things.some(thing => gamingLexicalTokens(thing).some(own => sameForm(own, word)))).length < 2);
 const PERSON = /^(?:i|me|my|mine|we|us|our|you|your|yours|player|players|it|its|they|them|their|he|him|his|she|her)$/u;
 const CLAUSE_END = /[,;:()]\s*|\s+(?=(?:and|but|because|so|while|whereas|which|then)\b)/u;
 
@@ -196,6 +185,10 @@ export function gamingSpeaksOfStatement(statement: string, page: GamingPageText,
   const own = gamingSourceTopicTerms(rest).filter(word => !known.some(name => sameForm(name, word)));
   return sharedThings(statement, page, at).length > 0 && gamingSourceTopicTerms(page.sentences[at]).some(word => own.some(other => sameForm(other, word)));
 }
+/** "However, plate armor stops it." and "Except at night." take a sentence back. "It burns no fuel" does not. */
+const TAKES_BACK = /\b(?:only|unless|except|however|but|though|although|instead|otherwise|not always)\b/iu;
+/** "Unless you upgrade it." */
+const OPENS_EXCEPTION = /^\W*(?:unless|except|however|but|though|although|only (?:if|when|while|with|without|after|for|in|on|at))\b/iu;
 /** "Cannot" and "doesn't" in full. */
 const inFull = (text: string) => text.replace(/\b(?:cannot|can['’]t)\b/giu, 'can not').replace(/n['’]t\b/giu, ' not');
 /** Whether a clause holds all words of a statement of one clause, in whatever case, and says the same of them or the contrary. Another number is the contrary too. */
@@ -210,20 +203,37 @@ export function gamingTakesSide(statement: string, sentence: string): 'same' | '
   return !alike.length ? undefined : alike.some(({ value }) => value === said.amounts[0].value) ? 'same' : 'other';
 }
 
+/** "This only holds against other players." limits the sentence before it. "Only one is left of them in duels" tells of another case. */
+const LIMITS_LAST = /^\W*(?:this|that|these|those|both|it|they|the (?:same|numbers?|values?|effect|bonus))\b[^.!?]{0,30}\b(?:holds?|appl(?:y|ies)|counts?|works?|true|valid|only)\b/iu;
+
+/**
+ * Whether a sentence of a page holds in the case that a statement and its player speak of. `more` holds further words that both share.
+ * A limit that only the statement has leaves it unknown, because the page can speak of all cases or of another one.
+ */
+export function gamingStatementFit(statement: string, page: GamingPageText, at: number, player: GamingPlayerCase, more: readonly string[] = []): GamingScopeFit {
+  const names = gamingNamesIn(statement);
+  const [{ from }, lead, next] = [subjectOf(page, at, names), leadOf(page, at), page.sentences[at + 1]];
+  // "In the Arena, it behaves differently. It deals 60 damage." and "It deals 60 damage. That holds in the Arena only."
+  const text = [...page.sentences.slice(from, at + 1), ...(next !== undefined && LIMITS_LAST.test(next) ? [next] : []), ...page.limits ?? []].join(' ');
+  const above = [...page.above, ...(lead === undefined ? [] : [page.sentences[lead]]), gamingSceneBefore(page.sentences.slice(0, from), page.sentences[from]) ?? []].flat();
+  const fit = gamingScopeFit({ text, above, titles: page.titles, names, page: page.whole }, player, [...gamingSourceTopicTerms(statement), ...more]);
+  const there = gamingSourceTopicTerms([text, ...above, ...page.titles ?? []].join(' '));
+  return fit === 'same' && (page.limits?.some(limit => !readGamingLimits(limit).length) || readGamingLimits(statement, names.flatMap(gamingLexicalTokens)).some(limit => !gamingLimitFits(limit, there))) ? 'unknown' : fit;
+}
+
 /**
  * What a sentence says about a statement: the same, or the same apart from one number or a
- * denial. A condition, an estimate, another name or a word more on either side can mean
- * another case, and any other wording can mean anything. Both stay open, and so does what the
- * page asks, calls wrong, limits in the next sentence, or sets under a heading of its own.
+ * denial. An estimate, another name or a word more on either side can mean another case, and
+ * any other wording can mean anything. Both stay open, and so does what the page asks, calls
+ * wrong or limits in the next sentence. Whether both speak of one case is another question.
  */
 export function compareGamingStatement(plan: string, page: GamingPageText, at: number): 'same' | 'opposite' | undefined {
   const [statement, sentence] = [plan, page.sentences[at]].map(inFull);
   const next = page.sentences[at + 1];
   const lead = leadOf(page, at);
   // The values of a row can belong to a level or a mode that another field names.
-  if (/\?/u.test(statement + sentence) || isRow(sentence) || page.isLimited || !(page.titles ?? []).every(isTitlePlain)
-    || [...page.above, ...(lead === undefined ? [] : [page.sentences[lead]])].some(place => DOUBTED.test(place) || !isPlain(place, gamingNamesIn(statement)))) return;
-  const isLimited = next !== undefined && gamingBlockDependsOn(sentence, next);
+  if (/\?/u.test(statement + sentence) || isRow(sentence) || [...page.titles ?? [], ...page.above, ...(lead === undefined ? [] : [page.sentences[lead]])].some(place => DOUBTED.test(place) || denials(place))) return;
+  const isLimited = next !== undefined && gamingBlockDependsOn(sentence, next) && (!readGamingLimits(next).length || LIMITS_LAST.test(next) || OPENS_EXCEPTION.test(next)) && !/\b(?:in|for) (?:all|every|any)\b/iu.test(next);
   // "It" can be another thing in the plan and on the page.
   if (gamingStatementsEqual(gamingStatedSince(sentence), statement)) return isLimited || PRONOUN.test(statement) ? undefined : 'same';
   const things = sharedThings(statement, page, at);
@@ -232,9 +242,8 @@ export function compareGamingStatement(plan: string, page: GamingPageText, at: n
   if (!things.length || cases(statement) !== cases(sentence)) return;
   const [said, stated] = [clausesOf(statement), clausesOf(sentence)];
   const isAbout = (clause: Clause) => clause.names.some(name => things.some(thing => isSame(name, thing)));
-  const openings = (clauses: readonly Clause[]) => clauses.filter(({ text }) => OPENS_CASE.test(text)).map(({ words }) => words.join(' ')).join('|');
   const isCarried = from < at || under !== undefined;
-  if (openings(said) !== openings(stated) || !isAbout(said[0]) || !isCarried && !isAbout(stated[0]) || [...said, ...stated].some(({ amounts }) => amounts.some(({ loose, role }) => loose || role === 'was'))) return;
+  if (!isAbout(said[0]) || !isCarried && !isAbout(stated[0]) || [...said, ...stated].some(({ amounts }) => amounts.some(({ loose, role }) => loose || role === 'was'))) return;
   // A clause without a name goes on about the thing of the one before it.
   let speaks = isCarried;
   const own = stated.filter(clause => { if (clause.names.length) speaks = isAbout(clause); return speaks; });
@@ -248,5 +257,5 @@ export function compareGamingStatement(plan: string, page: GamingPageText, at: n
   const differs = (clause: Clause) => !agrees(clause) && like(clause).some(other => clause.denied !== other.denied ? sameAmounts(clause, other)
     : clause.amounts.length === 1 && other.amounts.length === 1 && gamingSameMeasure(clause.amounts[0], other.amounts[0]) !== false && !isRounded(clause.amounts[0].value, other.amounts[0].value));
   // "Unless you upgrade it" takes a sentence back. "It weighs 3 stones" does not.
-  return said.some(differs) && !(isLimited && (gamingRestricts(next) || gamingReportsChange(next) || next.match(CASE))) ? 'opposite' : undefined;
+  return said.some(differs) && !(isLimited && (TAKES_BACK.test(next) || gamingReportsChange(next) || next.match(CASE))) ? 'opposite' : undefined;
 }

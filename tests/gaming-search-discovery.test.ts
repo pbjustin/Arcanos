@@ -534,9 +534,8 @@ describe('gaming open-web source discovery', () => {
       semanticTerms: ['Beginner progression', 'Bearer private-token']
     }));
 
-    const providerQuery = (search.mock.calls[0]?.[0] as GamingSearchRequest).query;
-    expect(providerQuery).toContain('Moonring');
-    expect(providerQuery).not.toMatch(/private|bearer|api|secret|sk-/i);
+    // Beside a secret nothing is known to be public, so nothing is sent at all.
+    expect(search).not.toHaveBeenCalled();
   });
 
   it('excludes previously attempted URLs before filling fetch slots, including cached results', async () => {
@@ -1021,7 +1020,7 @@ describe('gaming open-web source discovery', () => {
     });
 
     const result = await discoverGamingSources(guideInput({
-      prompt: `Moonring progression ${privateQueryText}`, semanticTerms: ['Progression'],
+      prompt: `How does the progression work in the ${privateQueryText}?`, semanticTerms: ['Progression'],
       provider
     }));
     const logs = JSON.stringify([
@@ -1297,15 +1296,20 @@ describe('gaming open-web source discovery', () => {
       ['Spectral Walk: what does it do, and what does the second press do?', 'Spectral Walk', 'spectral walk'], ['What does Spectral Walk do?', 'Spectral Walk', 'spectral walk'],
       ['How do I beat Malenia?', 'Malenia strategy', 'malenia'], ["How do I lose the guards with a Pay 'n' Spray?", "Pay 'n' Spray", 'pay spray'],
       ['I like the copper gates. How do I open them?', 'Copper gate', 'copper gate'], ['copper gate walkthrough', 'Copper gate', 'copper gate'], ['When I reach the copper gate, what do I do?', 'Copper gate', 'copper gate'],
-      ['Lampwright. Tips?', 'Lampwright strategy', 'lampwright'], ['My ancient seeds never sprout. What am I doing wrong?', 'Ancient seeds', 'ancient seeds'],
-      ['Does Garron learn the tide song?', 'Garron', 'garron'], ['I am stuck at Garron. How do I dodge his hammer?', 'Garron', 'garron'],
+      ['Lampwright. Tips?', 'Lampwright strategy', 'lampwright'],
+      ['Does Garron learn the tide song?', 'Garron', 'garron'],
       ['Soy Tamsin, ¿cómo abro el copper gate?', 'Copper gate', 'copper gate'], ['Ich bin Tamsin aus Brackwater, wie geht das copper gate auf?', 'Copper gate', 'copper gate']
     ])('keeps the subject that a page names: %s', async (prompt, named, words) => {
       expect((await sent({ prompt, semanticTerms: [named] }))[0]).toBe(`Moonring ${words} guide`);
     });
 
+    // A page shows that the name is public. It does not show that this message means the public one.
+    it.each([['I am stuck at Garron. How do I dodge his hammer?', 'Garron'], ['My ancient seeds never sprout. What am I doing wrong?', 'Ancient seeds']])('sends nothing where the name can belong to the life of the player: %s', async (prompt, named) => {
+      expect(await sent({ prompt, semanticTerms: [named] })).toEqual([]);
+    });
+
     it('needs no page for the title of a registered game and for general words', async () => {
-      const { requests } = await ask({ game: 'WoW', publicPages: undefined, prompt: 'My brother Orlin asks how I upgrade the gear of a companion.', semanticTerms: ['Companion gear upgrade'] });
+      const { requests } = await ask({ game: 'WoW', publicPages: undefined, prompt: 'How do I upgrade the gear of a companion?', semanticTerms: ['Companion gear upgrade'] });
       expect(requests.map(request => [request.game, request.query])).toEqual([['World of Warcraft', '"World of Warcraft" companion gear upgrade guide'],
         ['World of Warcraft', '"World of Warcraft" companion gear upgrade mechanics guide']]);
     });

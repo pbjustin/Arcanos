@@ -174,7 +174,9 @@ describe('a page that the final stage reads whole', () => {
     const result = await ask('How much health does the Tide Flask restore?', { 'Tide Flask': '<h2>Effect</h2><p>The Tide Flask restores 40 health.</p>' }, text => text.includes('40 health'));
     expect(result.candidates!.map(item => item.reasonCodes)).toContainEqual(['GAME_IDENTITY_UNVERIFIED']);
     expect(result.answer!.response).toBe('Effect: The Tide Flask restores 40 health. [1]\n\n'
-      + 'Another submitted page was not used, because ARCANOS could not confirm that it is about this game and edition. It can say something different.');
+      + 'Another submitted page was not used, because ARCANOS could not confirm that it is about this game and edition. It says something that is not in this answer, so this stays open.');
+    // It says 20 instead of 40. An answer beside a contradiction that nobody could settle is not complete.
+    expect(result).toMatchObject({ reason: 'ACCEPTED_PARTIAL_EVIDENCE', coverageSatisfied: false, missingCoverage: ['How much health does the Tide Flask restore'] });
     expect(prompts.join('\n')).not.toContain('20 health');
   });
 

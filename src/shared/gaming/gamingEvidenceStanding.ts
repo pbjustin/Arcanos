@@ -1,7 +1,8 @@
 import { detectGamingRegistryAlias, gamingRegistryLiteralPattern, normalizeGamingRegistryEdition, resolveGamingRegistryGame } from './gamingGameRegistry.js';
-import { GAMING_CHANGE_CAUSE, gamingInstructs, gamingSameWord } from './gamingReadingPassages.js';
+import { gamingBlockDependsOn, GAMING_CHANGE_CAUSE, gamingInstructs, gamingSameWord } from './gamingReadingPassages.js';
 import { gamingAsksForAmount, gamingReportedChange, gamingStatementsDisagree, gamingStatementUnder, type gamingQuestionSubject, type GamingReadingStatement } from './gamingReadingQuestion.js';
 import { gamingLexicalTokens, gamingSourceTopicTerms } from './gamingRetrievalPolicy.js';
+import { GAMING_DOCUMENT_WORDS, gamingKindWords, gamingLimitFits, gamingSceneBefore, gamingScopeFit, readGamingLimits, type GamingPlayerCase, type GamingScopeFit } from './gamingStatementScope.js';
 import { GAMING_MOMENT, GAMING_MONTH, gamingSameMeasure, gamingStatementTense, readGamingAmounts, type GamingAmount } from './gamingStatedAmounts.js';
 
 /**
@@ -75,11 +76,6 @@ const CASES: ReadonlyArray<readonly [kind: string, pattern: RegExp]> = [
   ['mode', /\b([\p{L}\d]+) (?:mode|difficulty)\b|\b(pvp|pve)\b/giu], ['edition', /\b([\p{L}\d]+) edition\b/giu],
   ['platform', /\b(PC|PS ?[1-5]|PlayStation(?: \d)?|Xbox(?: One| 360| Series [XS])?|Nintendo Switch|[Mm]obile)\b/gu],
   ['level', /\b((?:level|tier|rank|phase|stage|act|chapter):? \d+)\b/giu], ['release', /\b((?:patch|update|version|hotfix|season) \d[\d.]*)\b/giu]];
-/** Whether a text names a mode, an edition, a platform, a level or a release. */
-export const gamingNamesCase = (text: string): boolean => CASES.some(([, pattern]) => text.match(pattern) !== null);
-/** Words that name a part of a document. "Overview" and "Details" speak about the same case. */
-const DOCUMENT_WORDS = new Set(('overview summary introduction intro description detail details information info note notes tip tips stat stats statistics attribute attributes property properties effect effects usage use '
-  + 'uses basics fact facts value values price prices cost costs general about table guide').split(' '));
 /** Names in a text, in small letters. The first word of a sentence is only one where another capital follows. A month, a release or a platform names no thing. */
 const NAMES = /(?:(?<=[\p{L}\p{N},'’"“] )\p{Lu}[\p{L}\p{N}'’-]+(?: (?:(?:of|the|and|in|to) ){0,2}\p{Lu}[\p{L}\p{N}'’-]+)*|\p{Lu}[\p{L}\p{N}'’-]+(?: (?:(?:of|the|and|in|to) ){0,2}\p{Lu}[\p{L}\p{N}'’-]+)+)/gu;
 const NO_THING = new RegExp(String.raw`^(?:${GAMING_MONTH}|pc|ps ?\d|playstation|xbox|nintendo|mobile)\b|\b(?:patch|updates?|hotfix|version|release|season|expansion)\b`, 'u');
@@ -110,7 +106,14 @@ export interface GamingReplacement<Statement> {
   now?: Statement;
   /** No change was reported, but an official page says it. */
   official?: true;
+  /** The report stands below a heading that can limit it, such as "Arena". Whether it changed the statement is not known. */
+  unsure?: true;
 }
+
+const compareReleases = (left: string, right: string): number => {
+  const [one, other] = [left, right].map(value => (value.match(/\d+/gu) ?? []).map(Number));
+  return Array.from({ length: Math.max(one.length, other.length) }, (_value, at) => (one[at] ?? 0) - (other[at] ?? 0)).find(difference => difference !== 0) ?? 0;
+};
 
 /** What a passage is worth as a reason: as it is, from an old page, disputed by another statement, or replaced since. */
 export type GamingPassageStanding = 'usable' | 'dated' | 'contested' | 'superseded';
@@ -144,8 +147,12 @@ export interface GamingEvidenceStanding<Statement> {
   day(source: number): string | undefined;
 }
 
-export function createGamingEvidenceStanding<Statement extends GamingPageStatement>({ statements, records, subject, now }: {
-  statements: readonly Statement[]; records: readonly GamingPageRecord[]; subject: ReturnType<typeof gamingQuestionSubject>; now?: number }): GamingEvidenceStanding<Statement> {
+export function createGamingEvidenceStanding<Statement extends GamingPageStatement>({ statements, records, subject, now, player = { words: [...subject.words], limits: [], denied: [] }, release: askedRelease }: {
+  statements: readonly Statement[]; records: readonly GamingPageRecord[]; subject: ReturnType<typeof gamingQuestionSubject>; now?: number;
+  /** What the player says about the own case, such as a mode or a class. */
+  player?: GamingPlayerCase;
+  /** The release that the question is about. */
+  release?: string }): GamingEvidenceStanding<Statement> {
   const remember = <Value>(read: (item: Statement) => Value) => {
     const known = new Map<Statement, Value>();
     return (item: Statement): Value => { if (!known.has(item)) known.set(item, read(item)); return known.get(item)!; };
@@ -177,6 +184,18 @@ export function createGamingEvidenceStanding<Statement extends GamingPageStateme
   const recorded = (item: Statement, kind: string) => {
     const record = records[item.source - 1];
     return kind === 'platform' ? record?.platforms ?? [] : kind === 'edition' && record?.edition ? [record.edition] : kind === 'release' && record?.release ? [record.release] : [];
+  };
+  /** Whether the report of a change is about the case of another statement and of the player. "Arena" above it leaves that open, unless other sentences use the word for the thing itself. */
+  const kinds = remember(item => gamingKindWords(statements.map(({ text }) => text), about(item).length ? about(item) : ownNames(item)));
+  /** The statements that stand under the same headings before and after another one. */
+  const beside = remember(item => { const at = statements.indexOf(item); const own = (other?: Statement) => other?.source === item.source && other.headings.join('\n') === item.headings.join('\n');
+    return { before: statements.slice(Math.max(0, at - 3), at).filter(own).map(({ text }) => text), next: own(statements[at + 1]) && gamingBlockDependsOn(item.text, statements[at + 1].text) ? statements[at + 1].text : '' }; });
+  const wholePage = (source: number) => statements.filter(item => item.source === source).map(({ text }) => text).join('\n');
+  const caseOf = (change: Statement, other: Statement): GamingScopeFit => {
+    const names = [...new Set([...about(change), ...about(other), ...ownNames(change)])];
+    const fit = gamingScopeFit({ text: change.text + ' ' + beside(change).next, above: [...above(change), gamingSceneBefore(beside(change).before, change.text) ?? ''].filter(Boolean), titles: change.title ? [change.title] : [], names, page: wholePage(change.source) }, player, [...gamingSourceTopicTerms(whole(other)), ...kinds(other)]);
+    // "Since the June update it costs 60" says nothing about "In the Arena it costs 100".
+    return fit === 'same' && readGamingLimits(other.text, names.flatMap(gamingLexicalTokens)).some(limit => !gamingLimitFits(limit, [...player.words, ...gamingSourceTopicTerms(whole(change))])) ? 'unknown' : fit;
   };
   const words = (heading: string) => gamingLexicalTokens(heading).filter(word => word.length > 1 || /\d/u.test(word));
   const differentCase = (left: Statement, right: Statement, kinds = CASES.map(([kind]) => kind)) => kinds.some(kind => {
@@ -231,14 +250,16 @@ export function createGamingEvidenceStanding<Statement extends GamingPageStateme
   const isLaterReport = (change: Statement, other: Statement) => tense(change) === 'since' && tense(other) === 'since' && isAfter(ownDate(change), ownDate(other));
   const differs = (change: Statement, other: Statement) => amounts(change).some(amount => amount.role === 'is' && amounts(other).some(said => said.role === 'is' && amount.value !== said.value && gamingSameMeasure(amount, said) !== false))
     && measures(change).some(word => measures(other).some(known => gamingSameWord(word, known)));
+  /** A change of a later release says nothing about the one that the question names. */
+  const isAfterAsked = (change: Statement) => { const [own] = [...cases(change).get('release')!].flatMap(value => /\d[\d.]*/u.exec(value) ?? []); return askedRelease !== undefined && own !== undefined && compareReleases(own, askedRelease) > 0; };
   const replacement = remember((other): GamingReplacement<Statement> | undefined => {
     if (tense(other) === 'before') return;
     const changes = changesOf(other);
-    const found = changes.filter(change => {
+    const reported = changes.filter(change => {
       if (change === other || !sameThing(change, other)) return false;
       const how = gamingReportedChange(change, other, names) ?? (altersAmount(change, other) || isLaterReport(change, other) && differs(change, other) ? 'covered' as const : undefined);
       // A change holds since its release, not only in it.
-      if (!how || differentCase(change, other, ['mode', 'edition', 'platform', 'level'])) return false;
+      if (!how || differentCase(change, other, ['mode', 'edition', 'platform', 'level']) || caseOf(change, other) === 'other' || isAfterAsked(change)) return false;
       // "The gate no longer opens" can also be a part of the story.
       if (tense(change) === 'now' && how === 'covered' && !amounts(change).some(amount => amount.role === 'is')) return false;
       const [then, since] = [timeOf(other), ownDate(change)];
@@ -246,27 +267,30 @@ export function createGamingEvidenceStanding<Statement extends GamingPageStateme
       if (isAfter(then, since ?? pages.get(change.source))) return false;
       return how === 'named' || isAfter(since ?? pages.get(change.source), then);
     }).sort((left, right) => (ownDate(right)?.to ?? 0) - (ownDate(left)?.to ?? 0));
+    const sure = reported.filter(change => caseOf(change, other) === 'same');
+    const found = sure.length ? sure : reported;
     // A later change can have brought the old amount back.
     if (!found.length || changes.some(change => isAfter(ownDate(change), ownDate(found[0])) && sameThing(change, other)
       && amounts(change).some(amount => amount.role === 'is' && amounts(other).some(said => same(amount, said))))) return;
     const present = found.find(change => statesPresent(change, other))
       ?? changes.find(change => change !== other && found.some(({ source }) => source === change.source) && statesPresent(change, other) && amounts(change).some(({ role }) => role === 'is') && sameThing(change, other));
-    if (present) return { by: present, present: true };
+    const unsure = sure.length ? {} : { unsure: true as const };
+    if (present) return { by: present, present: true, ...unsure };
     const since = timeOf(found[0]);
     const [stated] = statements.filter(item => item !== other && tense(item) !== 'before' && isAfter(timeOf(item), since)
       && amounts(item).some(amount => amounts(other).some(said => gamingSameMeasure(amount, said) && amount.value !== said.value)) && sameThing(item, other) && !differentCase(item, other))
       .sort((left, right) => timeOf(right)!.to - timeOf(left)!.to);
-    return { by: found[0], present: stated !== undefined, ...(stated ? { now: stated } : {}) };
+    return { by: found[0], present: stated !== undefined, ...(stated ? { now: stated } : {}), ...unsure };
   });
   /** What a page itself puts into the past: the state before a change, or an entry of its log that a later one replaced. */
-  const history = (item: Statement) => tense(item) === 'before' || tense(item) !== undefined && replacement(item)?.by.source === item.source;
+  const history = (item: Statement) => { const change = tense(item) !== undefined && tense(item) !== 'before' ? replacement(item) : undefined; return tense(item) === 'before' || change !== undefined && !change.unsure && change.by.source === item.source; };
   const since = (item: Statement) => (amounts(item).length ? statements : changesOf(item)).filter(other => !history(other) && sameThing(other, item) && !differentCase(other, item) && (!amounts(item).length
     || amounts(other).some(amount => amounts(item).some(said => gamingSameMeasure(amount, said) && amount.value !== said.value)))).sort((left, right) => (timeOf(right)?.to ?? 0) - (timeOf(left)?.to ?? 0))[0];
 
   // "Has five stages" and "spans seven stages", "costs 40" and "the price is 25" say the same with two amounts.
   const wording = remember(item => gamingLexicalTokens(read(item).rest).filter(word => !/^(?:an?|the|is|are|it|its|of|has|have|for|contains?|spans?|consists?)$/u.test(word))
     .map(word => /^(?:costs?|priced?|prices)$/u.test(word) ? 'cost' : word).sort().join(' '));
-  const neutral = (heading: string) => words(heading).every(word => DOCUMENT_WORDS.has(word) || asked.some(known => gamingSameWord(word, known)));
+  const neutral = (heading: string) => words(heading).every(word => GAMING_DOCUMENT_WORDS.has(word) || asked.some(known => gamingSameWord(word, known)));
   /** Two amounts for one thing on one page. Only equal wording under headings that name no case shows that, or a field whose text the question repeats. */
   const twoAmountsOnPage = (left: Statement, right: Statement): 'opposite' | 'rules_out' | undefined => {
     const [one, other] = [amounts(left), amounts(right)];
@@ -297,7 +321,7 @@ export function createGamingEvidenceStanding<Statement extends GamingPageStateme
     // The first heading of a page tells what "it" is where the wording is the same. A denial in other words needs more than that.
     const found = overridden || gamingStatementsDisagree(titled(left), titled(right), subject) === 'opposite' ? 'opposite' as const
       : gamingStatementsDisagree(recordedTitle(left), recordedTitle(right), subject) ? 'rules_out' as const : undefined;
-    return found && differentCase(left, right) ? 'other_case' as const : found;
+    return found && (differentCase(left, right) || overridden && [[left, right], [right, left]].some(([change, other]) => tense(change) && caseOf(change, other) === 'other')) ? 'other_case' as const : found;
   };
 
   const isOld = (span: Span | undefined) => now !== undefined && span !== undefined && now - span.to > GAMING_STALE_AFTER_MS;
@@ -314,7 +338,7 @@ export function createGamingEvidenceStanding<Statement extends GamingPageStateme
   const sameAmount = (item: Statement, others: readonly Statement[]) => others.some(other => sameThing(item, other) && amounts(item).some(amount => amounts(other).some(said => gamingSameMeasure(amount, said))));
 
   const changeable = (item: Statement) => aged(item) && tuned(item, '').length > 0;
-  const passage = (own: readonly Statement[]): GamingPassageStanding => own.some(item => { const change = replacement(item); return change && !own.includes(change.by); }) ? 'superseded'
+  const passage = (own: readonly Statement[]): GamingPassageStanding => own.some(item => { const change = replacement(item); return change && !change.unsure && !own.includes(change.by); }) ? 'superseded'
     : own.some(item => statements.some(other => !own.includes(other) && !replacement(other) && relation(item, other) === 'opposite')) ? 'contested' : own.some(changeable) ? 'dated' : 'usable';
 
   const dated = (item: Statement) => { const at = writtenAt(item); return at && { day: at.words, entry: at !== pages.get(item.source) }; };
