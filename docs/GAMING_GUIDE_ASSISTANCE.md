@@ -1752,6 +1752,39 @@ retrieval. Complementary guides, patch authorities and currentness indexes can
 contribute different claims, but individually good sources do not establish a
 consistent or sufficient set.
 
+### Experimental Gaming CLEAR advisor (`gaming-clear-advisor/v2`)
+
+This [offline prototype](../src/shared/gaming/gamingClearAdvisor.ts) helps a
+frontend reconsider one gameplay choice. It has no runtime caller or dependency
+on ARCANOS Core. The version identifies the experiment only. The existing
+rubric, approval policy, evidence requirements and public tools stay in place.
+
+1. Prepare the original question, a player priority and the same set of options
+   regardless of the frontend's pick. Keep the draft separate. The five CLEAR
+   dimensions guide an independent reviewer toward a useful trade-off.
+2. The reviewer can select one option ID or abstain. Once that response exists,
+   compare it with the frontend pick. Only the supplied records can contribute
+   benefits. The reviewer cannot add a reason, a citation or a verification flag.
+3. Return a question to the frontend. It can keep its choice, reconsider it,
+   clarify the priority or verify applicability. Agreement never proves a
+   mechanic. The frontend remains responsible for resolving the question.
+
+For example, with synthetic skill records and a stated need to break stuns,
+the frontend proposing Blood Is Power gets this question when the reviewer
+selects Spectral Walk.
+
+> For breaking a stun, would Spectral Walk be a better fit than Blood Is Power?
+> What would that mean for condition damage?
+
+The [offline cases](../tests/gaming-clear-advisor.test.ts) supply the option
+catalog, availability, priority, evidence links and scripted reviewer responses.
+They exercise the comparison only. They cannot establish that a real reviewer
+selects the right skill or that live pages support it. Before any integration,
+bind those inputs to request-scoped player statements and admitted Gaming
+records. Keep unknown, stale or conflicting applicability unresolved. Compare
+a frontend draft, frontend self-review and an independent consultation on the
+same new cases, tracking incorrect advice, useful challenges and false objections.
+
 ### Gaming CLEAR Presentation (`gaming-clear-presentation/v1`)
 
 The backend applies a server-owned instruction to Trinity's final or direct

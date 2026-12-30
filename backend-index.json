@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-27T23:30:13.843Z",
+  "generatedAt": "2026-12-30T08:02:02.087Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -2879,6 +2879,9 @@
           "relativePath": "src/shared/gaming/gamingClaimCorroboration.ts"
         },
         {
+          "relativePath": "src/shared/gaming/gamingClearAdvisor.ts"
+        },
+        {
           "relativePath": "src/shared/gaming/gamingClearAnswerBinding.ts"
         },
         {
@@ -4649,6 +4652,9 @@
         },
         {
           "relativePath": "tests/gaming-clarification-workflow.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-clear-advisor.test.ts"
         },
         {
           "relativePath": "tests/gaming-clear-answer-audit.test.ts"
