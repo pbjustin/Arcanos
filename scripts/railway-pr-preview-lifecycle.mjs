@@ -31,6 +31,7 @@ const DELETE_POLL_ATTEMPTS = 12;
 const TRIGGER_QUIESCENCE_INTERVAL_MS = 2_000;
 const PREVIEW_REGION = 'us-east4-eqdc4a';
 
+const settings = JSON.parse(readFileSync(new URL('../.railway/settings.json', import.meta.url), 'utf8'));
 const services = Object.freeze({
   worker: Object.freeze({
     baseInstanceId: '40b099b2-e883-4fd1-969b-17a5bf5706e5',
@@ -59,11 +60,8 @@ export const RAILWAY_PR_PREVIEW_CONTRACT = Object.freeze({
   productionEnvironmentId: 'fb583147-6c39-4343-9267-500f357d25ab',
   environmentPrefix: 'pr-676861-',
   serviceGroupId: '6f8cef49-8ec0-4e31-8205-c93c266ba439',
-  baseStartCommand:
-    'node scripts/start-railway-service-with-integrity.mjs --pr-preview-safe',
-  previewStartCommand:
-    'node scripts/start-railway-service-with-integrity.mjs --pr-preview-app-safe-v1',
-  buildCommand: 'npm ci --include=dev --no-audit --no-fund && npm run build',
+  previewStartCommand: settings.preview.startCommand,
+  buildCommand: settings.build.buildCommand,
   services,
 });
 
@@ -95,22 +93,6 @@ const FAILED_DEPLOYMENT_STATUSES = new Set([
   'SKIPPED',
   'SLEEPING',
 ]);
-const EXPECTED_PROPERTY_MAPPINGS = Object.freeze({
-  'build.buildCommand': '$.build.buildCommand',
-  'build.builder': '$.build.builder',
-  'build.cache': '$.build.cache',
-  'build.env': '$.build.env',
-  'deploy.startCommand': '$.environments.pr.deploy.startCommand',
-  'deploy.healthcheckPath': '$.environments.pr.deploy.healthcheckPath',
-  'deploy.healthcheckTimeout': '$.environments.pr.deploy.healthcheckTimeout',
-  'deploy.restartPolicyType': '$.environments.pr.deploy.restartPolicyType',
-  'deploy.restartPolicyMaxRetries': '$.environments.pr.deploy.restartPolicyMaxRetries',
-  'deploy.preDeployCommand': '$.environments.pr.deploy.preDeployCommand',
-  'deploy.cronSchedule': '$.environments.pr.deploy.cronSchedule',
-  'deploy.drainingSeconds': '$.deploy.drainingSeconds',
-  'deploy.env': '$.deploy.env',
-});
-
 const TOKEN_TYPE_QUERY = `
   query PreviewLifecycleTokenType {
     me {
@@ -217,6 +199,10 @@ const ENVIRONMENT_QUERY = `
               image
             }
             railwayConfigFile
+            usesConfigAsCode
+            buildCommand
+            preDeployCommand
+            cronSchedule
             rootDirectory
             dockerfilePath
             startCommand
@@ -690,14 +676,23 @@ function validateEnvironmentConfig(config, {
     requireCondition(
       hasExactKeys(serviceConfig, [
         'build',
+        ...(serviceConfig?.configFile === '' ? ['configFile'] : []),
         'deploy',
         'groupId',
         'networking',
         'source',
         'variables',
       ])
-        && isRecord(serviceConfig.build)
-        && isRecord(serviceConfig.deploy)
+        && serviceConfig.build?.builder === 'DOCKERFILE'
+        && serviceConfig.build.dockerfilePath === 'Dockerfile'
+        && serviceConfig.build.buildCommand === CONTRACT.buildCommand
+        && serviceConfig.deploy?.startCommand === CONTRACT.previewStartCommand
+        && serviceConfig.deploy.healthcheckPath === '/readyz'
+        && serviceConfig.deploy.healthcheckTimeout === 300
+        && serviceConfig.deploy.drainingSeconds === 60
+        && serviceConfig.deploy.restartPolicyType === 'NEVER'
+        && serviceConfig.deploy.preDeployCommand == null
+        && serviceConfig.deploy.cronSchedule == null
         && hasExactPreviewRegionConfig(serviceConfig.deploy.multiRegionConfig)
         && serviceConfig.groupId === CONTRACT.serviceGroupId
         && isRecord(serviceConfig.networking)
@@ -761,6 +756,25 @@ function validatePreviewDomain(domain, {
   return hostname;
 }
 
+// The base is prepared once, before admitting new forks. A null stored path on its
+// own is insufficient because Railway can auto-detect a root configuration file.
+function hasSealedServiceSettings(node) {
+  return node.usesConfigAsCode === false
+    && (node.railwayConfigFile === null || node.railwayConfigFile === '')
+    && node.rootDirectory === null
+    && node.dockerfilePath === 'Dockerfile'
+    && node.buildCommand === CONTRACT.buildCommand
+    && node.startCommand === CONTRACT.previewStartCommand
+    && node.healthcheckPath === '/readyz'
+    && node.healthcheckTimeout === 300
+    && node.drainingSeconds === 60
+    && node.restartPolicyType === 'NEVER'
+    // Railway's saved default is 10 even under NEVER. The effective manifest must have null.
+    && node.restartPolicyMaxRetries === 10
+    && node.preDeployCommand === null
+    && node.cronSchedule === null;
+}
+
 function validateServiceNode(node, {
   environmentId,
   prNumber,
@@ -778,13 +792,7 @@ function validateServiceNode(node, {
       && node.deletedAt === null
       && node.source?.repo === CONTRACT.repository
       && node.source?.image === null
-      && node.rootDirectory === null
-      && node.startCommand === CONTRACT.baseStartCommand
-      && node.healthcheckPath === '/readyz'
-      && node.healthcheckTimeout === 300
-      && node.drainingSeconds === null
-      && node.restartPolicyType === 'NEVER'
-      && node.restartPolicyMaxRetries === 10
+      && hasSealedServiceSettings(node)
       && (node.latestDeployment === null || isRecord(node.latestDeployment))
       && Array.isArray(node.activeDeployments)
       && node.activeDeployments.length <= 1
@@ -956,15 +964,7 @@ export function validateBasePreviewEnvironment(environment) {
         && node.deletedAt === null
         && node.source?.repo === CONTRACT.repository
         && node.source?.image === null
-        && node.railwayConfigFile === null
-        && node.rootDirectory === null
-        && node.dockerfilePath === null
-        && node.startCommand === CONTRACT.baseStartCommand
-        && node.healthcheckPath === '/readyz'
-        && node.healthcheckTimeout === 300
-        && node.restartPolicyType === 'NEVER'
-        && node.restartPolicyMaxRetries === 10
-        && node.drainingSeconds === null
+        && hasSealedServiceSettings(node)
         && node.latestDeployment === null
         && Array.isArray(node.activeDeployments)
         && node.activeDeployments.length === 0
@@ -1011,19 +1011,17 @@ export function validatePreviewDeployment(deployment, {
       && isRecord(meta)
       && meta.repo === CONTRACT.repository
       && meta.commitHash?.toLowerCase() === commitSha
-      && meta.configFile === '/railway.json'
+      && meta.configFile == null
       && meta.buildOnly === false
       && meta.reason === 'deploy'
       && meta.rootDirectory === null
       && Array.isArray(meta.volumeMounts)
       && meta.volumeMounts.length === 0
-      && hasExactKeys(mappings, Object.keys(EXPECTED_PROPERTY_MAPPINGS))
-      && Object.entries(EXPECTED_PROPERTY_MAPPINGS).every(
-        ([key, value]) => mappings[key] === value
-      )
+      && (mappings == null || hasExactKeys(mappings, []))
+      && (meta.fileServiceManifest == null || hasExactKeys(meta.fileServiceManifest, []))
       && isRecord(build)
       && build.builder === 'DOCKERFILE'
-      && build.dockerfilePath === '/Dockerfile'
+      && build.dockerfilePath === 'Dockerfile'
       && build.buildCommand === CONTRACT.buildCommand
       && build.buildEnvironment === 'V3'
       && Array.isArray(build.watchPatterns)

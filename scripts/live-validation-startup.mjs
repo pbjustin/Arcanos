@@ -23,7 +23,7 @@ const HOST = '127.0.0.1';
 const START_COMMAND = 'scripts/start-railway-service-with-integrity.mjs';
 const START_LIMIT_MS = 180_000;
 const CHANGE_LIMIT_MS = 120_000;
-/** The deadline that railway.json gives a service to end by itself. */
+/** The deadline that the Railway deployment policy gives a service to end by itself. */
 const DRAIN_LIMIT_MS = 60_000;
 const secret = () => randomBytes(32).toString('hex');
 const accessToken = secret();
@@ -166,9 +166,9 @@ before(async () => {
 
   state = mkdtempSync(path.join(tmpdir(), 'arcanos-startup-'));
   const system = ['PATHEXT', 'SystemRoot', 'WINDIR', 'SYSTEMDRIVE', 'COMSPEC', 'LANG', 'TZ'].filter(name => process.env[name]).map(name => [name, process.env[name]]);
-  // What the reviewed file declares for production. A value with "$" refers to a variable that only Railway knows.
-  const { environments } = JSON.parse(readFileSync(path.join(CANDIDATE, 'railway.json'), 'utf8'));
-  const declared = Object.entries(environments.production.variables).filter(([, value]) => !value.startsWith('$'));
+  // The tracked validation defaults. A value with "$" refers to a variable that only Railway knows.
+  const { validation } = JSON.parse(readFileSync(path.join(CANDIDATE, '.railway/settings.json'), 'utf8'));
+  const declared = Object.entries(validation.variables).filter(([, value]) => !value.startsWith('$'));
   common = { ...Object.fromEntries([...system, ...declared]), PATH: path.dirname(process.execPath) + path.delimiter + (process.env.PATH ?? process.env.Path ?? ''),
     HOME: state, USERPROFILE: state, TEMP: state, TMP: state, TMPDIR: state, ARC_LOG_PATH: path.join(state, 'log'), ARC_MEMORY_PATH: path.join(state, 'memory'),
     HOST, REDIS_URL: redis.url.href, PUBLIC_PROVIDER_RATE_LIMIT_NAMESPACE: 'validation-startup',
@@ -234,7 +234,7 @@ test('the worker role loses readiness without PostgreSQL, and works again after 
   database.worker.open();
   let restarted = false;
   await until('GET /readyz of the worker answers 200 again', async () => {
-    // An idle worker ends itself with a failure. railway.json has it started again then (restartPolicyType ON_FAILURE).
+    // An idle worker ends itself with a failure. the Railway deployment policy has it started again then (restartPolicyType ON_FAILURE).
     if (hasEnded(worker)) {
       assert.notEqual(worker.child.exitCode, 0);
       assert.equal(restarted, false, `The worker ended again after its restart.\n${worker.tail()}`);

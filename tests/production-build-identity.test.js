@@ -71,6 +71,7 @@ describe('production build identity', () => {
   });
 
   it.each([
+    '.railway/railway.ts', '.railway/settings.json',
     'prisma/schema.prisma',
     'vendor/minimatch-9.0.7/package.json',
     'vendor/minimatch-9.0.7/dist/commonjs/index.js',

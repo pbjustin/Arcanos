@@ -27,7 +27,9 @@ const RAILWAY_TOKEN_STEPS = [
 const INSTALL_STEP_RUN_SHA256 =
   '6eab131a43da49cf62f45780558cb138190c5e3566cd430d36a0713abef6c509';
 const DEPLOYMENT_OBSERVER_SOURCE_SHA256 =
-  'f005f506a1e68520558972e99f7014866c35cd0ed057fde8cb1601b01dfbbfbe';
+  '923204f36128e0dfbd1dbc866ad7085b94c770e91edaeeb5153a420df741d951';
+const DEPLOYMENT_SETTINGS_SHA256 =
+  '6b72e2be3bb8d11433a0cc2b4ff331868757780e9919b3acf7a2f33d6c5c9f7d';
 const TIMEOUT_WATCHDOG_SOURCE_SHA256 =
   '717a6cda82721d2eb53d6099f462c8738212785e288fbebc3d6855d222bd11e4';
 const READINESS_VERIFIER_SOURCE_SHA256 =
@@ -197,6 +199,8 @@ describe('Railway auto-deploy supply-chain containment', () => {
     expect(sha256(deploymentObserverSource)).toBe(
       DEPLOYMENT_OBSERVER_SOURCE_SHA256,
     );
+    expect(sha256(readFileSync('.railway/settings.json', 'utf8').replaceAll('\r\n', '\n')))
+      .toBe(DEPLOYMENT_SETTINGS_SHA256);
     expect(sha256(timeoutWatchdogSource)).toBe(
       TIMEOUT_WATCHDOG_SOURCE_SHA256,
     );

@@ -14,7 +14,7 @@ const TRANSITION_SHIMS = [
 describe('legacy Notion startup preload shims', () => {
   it('keeps the tracked Railway start path on the integrity wrapper without preloads', () => {
     const railway = JSON.parse(
-      readFileSync(path.resolve('railway.json'), 'utf8')
+      readFileSync(path.resolve('.railway/settings.json'), 'utf8')
     ) as {
       deploy?: {
         startCommand?: unknown;

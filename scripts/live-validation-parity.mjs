@@ -17,6 +17,7 @@ const NO_BACKEND = 'No backend process runs in this validation.';
 /** Why a known difference exists. A difference without an entry here is reported all the same. */
 const REASONS = Object.freeze({
   'build.builder': 'The validation builds in another way, so the operating system and its libraries can be others than in production.',
+  'build.dockerfilePath': 'The validation image uses its own Dockerfile with a restricted runtime.',
   'build.command': 'The validation did not build the candidate with this command.',
   'deploy.startCommand': 'The validation starts the compiled entry itself, behind a preload that limits its destinations. The integrity gate and the launcher of production do not run.',
   'deploy.healthcheckTimeout': 'The validation waits for another time.',
@@ -30,20 +31,20 @@ const prefixed = (prefix, values = {}) => Object.fromEntries(Object.entries(valu
 
 /** What production is expected to be, as far as tracked files say it. `readText` gets a path from the root of the repository. */
 export function readProductionExpectations(readText) {
-  const { build, deploy, environments } = JSON.parse(readText('railway.json')); const { engines } = JSON.parse(readText('package.json'));
-  return { build: { 'build.builder': build.builder, 'build.command': build.buildCommand, 'build.node': engines.node, ...prefixed('build.env.', build.env) },
+  const { build, deploy, validation } = JSON.parse(readText('.railway/settings.json')); const { engines } = JSON.parse(readText('package.json'));
+  return { build: { 'build.builder': build.builder, 'build.dockerfilePath': build.dockerfilePath, 'build.command': build.buildCommand, 'build.node': engines.node, ...prefixed('build.env.', validation.buildEnv) },
     deploy: { ...prefixed('deploy.', Object.fromEntries(['startCommand', 'healthcheckPath', 'healthcheckTimeout', 'drainingSeconds', 'restartPolicyType', 'restartPolicyMaxRetries'].map(name => [name, deploy[name]]))),
       'deploy.processes': 'web and worker, each in its own service' },
-    variables: { ...environments.production.variables } };
+    variables: { ...validation.variables } };
 }
 
 /** The effective settings of a hosted profile, taken from the files that its image and its services are made of. */
 export function hostedProfileSettings(profile, readText) {
   const image = readText('infra/live-validation/hosted/candidate.Dockerfile').replaceAll('\r\n', '\n');
-  const { buildCommand, env } = JSON.parse(readText('railway.json')).build; const { infrastructure, candidate } = profile;
+  const { build: { buildCommand }, validation: { buildEnv: env } } = JSON.parse(readText('.railway/settings.json')); const { infrastructure, candidate } = profile;
   const stage = /^FROM base AS build$[\s\S]*?(?=^FROM )/mu.exec(image)?.[0] ?? '';
   const given = name => new RegExp(`\\b${name}=["']?([^\\s"']+)`, 'u').exec(stage)?.[1] ?? null;
-  return { build: { ...prefixed('build.env.', Object.fromEntries(Object.keys(env).map(name => [name, given(name)]))), 'build.builder': 'DOCKERFILE', 'build.command': image.replaceAll(/\s*\\\n\s*/gu, ' ').includes(buildCommand) ? buildCommand : null, 'build.node': /^FROM node:(\d+\.\d+\.\d+)-alpine@/mu.exec(image)?.[1] ?? null },
+  return { build: { ...prefixed('build.env.', Object.fromEntries(Object.keys(env).map(name => [name, given(name)]))), 'build.builder': 'DOCKERFILE', 'build.dockerfilePath': 'infra/live-validation/hosted/candidate.Dockerfile', 'build.command': image.replaceAll(/\s*\\\n\s*/gu, ' ').includes(buildCommand) ? buildCommand : null, 'build.node': /^FROM node:(\d+\.\d+\.\d+)-alpine@/mu.exec(image)?.[1] ?? null },
     processes: profile.suite ? [] : ['web', ...(infrastructure.workers ? ['worker'] : [])], separateProcesses: false,
     deploy: { 'deploy.startCommand': 'node ' + candidate.entry, 'deploy.healthcheckPath': candidate.readinessPath, 'deploy.healthcheckTimeout': 180, 'deploy.drainingSeconds': 0, 'deploy.restartPolicyType': 'NEVER', 'deploy.restartPolicyMaxRetries': 0 },
     variables: { ...candidate.environment },
@@ -60,11 +61,11 @@ export function localRunSettings({ node = process.versions.node, buildCommand, s
 
 /**
  * The effective settings of the check that starts both roles as production does. It takes every literal value from
- * railway.json itself, and makes up whatever only Railway knows. A test compares this list with the check.
+ * the validation defaults in the IaC settings, and makes up whatever only Railway knows. A test compares this list with the check.
  */
 export const STARTUP_CHECK = 'startup-production';
 export function startupCheckSettings(readText, build = {}) {
-  const { variables } = JSON.parse(readText('railway.json')).environments.production;
+  const { variables } = JSON.parse(readText('.railway/settings.json')).validation;
   return localRunSettings({ ...build, startCommand: 'node scripts/start-railway-service-with-integrity.mjs', readinessPath: '/readyz', processes: ['web', 'worker'],
     variables: { ...Object.fromEntries(Object.entries(variables).filter(([, value]) => !PLACEHOLDER.test(value))), PUBLIC_PROVIDER_RATE_LIMIT_NAMESPACE: 'validation-startup' },
     generated: ['ARC_LOG_PATH', 'ARC_MEMORY_PATH', 'REDIS_URL', 'DATABASE_URL', 'PORT', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'AI_MODEL', 'ARCANOS_PROCESS_KIND', 'RUN_WORKERS', 'ARCANOS_GPT_ACCESS_BASE_URL', 'ARCANOS_GPT_ACCESS_TOKEN',

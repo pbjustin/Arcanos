@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { execFile } from 'node:child_process';
+import settings from '../.railway/settings.json' with { type: 'json' };
 import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import process from 'node:process';
@@ -237,6 +238,20 @@ function parseExactDeploymentStatus(rawOutput, deploymentId) {
   }
 
   classifyDeploymentStatus(matches[0].status);
+  if (matches[0].status === 'SUCCESS') {
+    const meta = matches[0].meta;
+    const manifest = meta?.serviceManifest;
+    const absent = value => value == null || (typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0);
+    // A successful liveness check cannot substitute for the effective activation contract.
+    // Never log the manifest. It can include environment data and private pre-deploy commands.
+    if (meta?.configFile != null || !absent(meta?.fileServiceManifest) || !absent(meta?.propertyFileMapping)
+        || manifest?.build?.buildEnvironment !== 'V3'
+        || !Object.entries(settings.build).every(([key, expected]) => manifest.build[key] === expected)
+        || !Object.entries(settings.deploy).every(([key, expected]) => manifest.deploy?.[key] === expected)
+        || manifest.deploy.cronSchedule !== null || manifest.deploy.numReplicas !== 1) {
+      throw safeError('RAILWAY_EFFECTIVE_DEPLOYMENT_MISMATCH');
+    }
+  }
   return matches[0].status;
 }
 

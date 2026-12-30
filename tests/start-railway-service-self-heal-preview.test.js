@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { selfHealPreview } from '../infra/railway/isolated-profiles.js';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { PassThrough } from 'node:stream';
@@ -165,8 +166,8 @@ describe('opt-in self-heal profile of the existing heavy preview supervisor', ()
     await expect(resolveSelfHealPreviewFailureCode(error)).resolves.toBe('SELF_HEAL_PREVIEW_FAILED');
   });
   it('keeps the exact opt-in start command outside all existing Railway configuration', () => {
-    expect(JSON.parse(readFileSync(new URL('../railway.self-heal-preview.json', import.meta.url), 'utf8'))).toEqual({
-      $schema: 'https://railway.app/railway.schema.json', build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile' }, deploy: {
+    expect(selfHealPreview).toEqual({
+      build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile' }, deploy: {
         startCommand: 'node scripts/railway-backstage-heavy-proof-supervisor.mjs --self-heal-preview-v1',
       },
     });
@@ -223,9 +224,9 @@ describe('opt-in self-heal profile of the existing heavy preview supervisor', ()
     expect(fixture).not.toHaveProperty('OPENAI_API_KEY'); expect(fixture.ARCANOS_SELF_HEAL_PREVIEW_RUN_ID).toBe('proof-run-1544');
   });
   it('uses the maintained two-consumer configuration and ordinary timing defaults without broad worker identity authority', () => {
-    const configured = JSON.parse(readFileSync(new URL('../railway.json', import.meta.url), 'utf8'));
+    const configured = JSON.parse(readFileSync(new URL('../.railway/settings.json', import.meta.url), 'utf8'));
     const child = buildSelfHealPreviewApplicationEnvironment(profile(), environment());
-    expect(child.JOB_WORKER_CONCURRENCY).toBe(configured.environments.production.variables.JOB_WORKER_CONCURRENCY);
+    expect(child.JOB_WORKER_CONCURRENCY).toBe(configured.validation.variables.JOB_WORKER_CONCURRENCY);
     const actual = buildJobRunnerSlotDefinitions(resolveJobRunnerRuntimeSettings(child)).map(slot => slot.workerId);
     expect(resolveSelfHealPreviewWorkerIds(profile())).toEqual(actual);
     expect(actual).toEqual(['self-heal-preview-proof-run-1544-slot-1', 'self-heal-preview-proof-run-1544-slot-2']);

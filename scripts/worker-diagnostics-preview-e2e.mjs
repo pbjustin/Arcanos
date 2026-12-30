@@ -32,7 +32,7 @@ export const PINNED_RAILWAY_TARGET = Object.freeze({
   workerServiceId: '1765befb-b805-4051-9af9-28634e986886',
   repository: 'pbjustin/Arcanos',
   branch: 'codex/worker-diagnostics-containment',
-  startCommand: 'node scripts/start-railway-service.mjs',
+  startCommand: 'node scripts/start-railway-service-with-integrity.mjs',
 });
 
 export const CREDENTIAL_ENV_NAMES = Object.freeze({
@@ -784,17 +784,11 @@ function attestRailwayService(service, target, expected) {
     'RAILWAY_DEPLOYMENT_ATTESTATION_FAILED',
   );
 
-  const startCommands = [
-    service.startCommand,
-    metadata.serviceManifest?.deploy?.startCommand,
-    metadata.fileServiceManifest?.deploy?.startCommand,
-  ].filter((value) => typeof value === 'string' && value.trim().length > 0);
+  const empty = value => value == null || (isRecord(value) && Object.keys(value).length === 0);
   requireCondition(
-    startCommands.length > 0
-      && startCommands.every((command) =>
-        command === PINNED_RAILWAY_TARGET.startCommand)
-      && startCommands.every((command) =>
-        !command.includes('--pr-preview-safe')),
+    service.startCommand === PINNED_RAILWAY_TARGET.startCommand
+      && metadata.serviceManifest?.deploy?.startCommand === PINNED_RAILWAY_TARGET.startCommand
+      && metadata.configFile == null && empty(metadata.fileServiceManifest) && empty(metadata.propertyFileMapping),
     'RAILWAY_START_COMMAND_ATTESTATION_FAILED',
   );
 }

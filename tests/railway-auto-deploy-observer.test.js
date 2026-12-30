@@ -32,7 +32,13 @@ const target = {
 };
 
 function deploymentList(status, deploymentId = DEPLOYMENT_ID) {
-  return JSON.stringify([{ id: deploymentId, status }]);
+  return JSON.stringify([{ id: deploymentId, status, meta: { serviceManifest: {
+    build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile', buildEnvironment: 'V3',
+      buildCommand: 'npm ci --include=dev --no-audit --no-fund && npm run build' },
+    deploy: { startCommand: 'node scripts/start-railway-service-with-integrity.mjs',
+      healthcheckPath: '/readyz', healthcheckTimeout: 300, drainingSeconds: 60,
+      restartPolicyType: 'ON_FAILURE', restartPolicyMaxRetries: 10, cronSchedule: null, numReplicas: 1 },
+  } } }]);
 }
 
 function projectStatusFixture() {
@@ -276,6 +282,31 @@ describe('Railway exact-deployment observation', () => {
       );
     },
   );
+
+  it('withholds exact-ID success when the effective post-cutover configuration is missing or unsafe', async () => {
+    for (const drift of [
+      meta => { delete meta.serviceManifest; },
+      meta => { meta.configFile = '/railway.json'; },
+      meta => { meta.fileServiceManifest = { deploy: {} }; },
+      meta => { meta.propertyFileMapping = { 'build.builder': '$.build.builder' }; },
+      meta => { meta.serviceManifest.build.builder = 'RAILPACK'; },
+      meta => { meta.serviceManifest.build.buildCommand = 'npm start'; },
+      meta => { meta.serviceManifest.deploy.startCommand = 'node scripts/start-railway-service.mjs'; },
+      meta => { meta.serviceManifest.deploy.healthcheckPath = '/healthz'; },
+      meta => { meta.serviceManifest.deploy.healthcheckTimeout = 30; },
+      meta => { meta.serviceManifest.deploy.drainingSeconds = null; },
+      meta => { meta.serviceManifest.deploy.restartPolicyMaxRetries = 11; },
+      meta => { meta.serviceManifest.deploy.restartPolicyType = 'NEVER'; },
+      meta => { meta.serviceManifest.deploy.numReplicas = 2; },
+    ]) {
+      const list = JSON.parse(deploymentList('SUCCESS'));
+      drift(list[0].meta);
+      const onStatus = jest.fn();
+      await expect(waitForDeploymentSuccess({ deploymentId: DEPLOYMENT_ID, ...target },
+        { runCommand: async () => JSON.stringify(list), onStatus })).rejects.toThrow('RAILWAY_EFFECTIVE_DEPLOYMENT_MISMATCH');
+      expect(onStatus).not.toHaveBeenCalled();
+    }
+  });
 
   it('retries NOT_FOUND and every pending state until exact-ID success', async () => {
     let clockMs = 0;

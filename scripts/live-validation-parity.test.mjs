@@ -16,8 +16,8 @@ const placeholders = Object.entries(expectations.variables).filter(([, value]) =
 test('a hosted profile is compared with every tracked setting, and each difference has a reason', () => {
   const report = compareWithProduction(expectations, hostedProfileSettings(profile, read)); const status = statusOf(report);
   for (const setting of [...Object.keys(expectations.build), ...Object.keys(expectations.deploy), ...Object.keys(expectations.variables)]) assert.ok(status[setting], setting);
-  assert.deepEqual(['build.command', 'build.node', 'deploy.healthcheckPath'].map(name => status[name]), ['SAME', 'SAME', 'SAME']);
-  for (const name of ['build.builder', 'deploy.startCommand', 'deploy.restartPolicyType', 'deploy.drainingSeconds', 'deploy.processes', 'NODE_ENV', 'RAILWAY_ENVIRONMENT']) assert.equal(status[name], 'DIFFERENT', name);
+  assert.deepEqual(['build.builder', 'build.command', 'build.node', 'deploy.healthcheckPath'].map(name => status[name]), ['SAME', 'SAME', 'SAME', 'SAME']);
+  for (const name of ['build.dockerfilePath', 'deploy.startCommand', 'deploy.restartPolicyType', 'deploy.drainingSeconds', 'deploy.processes', 'NODE_ENV', 'RAILWAY_ENVIRONMENT']) assert.equal(status[name], 'DIFFERENT', name);
   assert.ok(report.rows.every(row => row.reason.length > 20));
   // It never sounds like a comparison with production itself.
   assert.deepEqual([report.scope, report.productionRead, report.same + report.different + report.notVerified], [PARITY_SCOPE, false, report.rows.length]);

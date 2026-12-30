@@ -95,11 +95,7 @@ function railwayService({
             startCommand,
           },
         },
-        fileServiceManifest: {
-          deploy: {
-            startCommand,
-          },
-        },
+        fileServiceManifest: {},
       },
     },
   };
@@ -733,6 +729,16 @@ describe('worker diagnostics preview E2E Railway attestation', () => {
         railwayStatusServices(status)[1].latestDeployment.meta.commitHash =
           '0000000000000000000000000000000000000000';
       },
+    },
+    {
+      name: 'missing effective startup evidence',
+      code: 'RAILWAY_START_COMMAND_ATTESTATION_FAILED',
+      mutate(status) { delete railwayStatusServices(status)[0].latestDeployment.meta.serviceManifest; },
+    },
+    {
+      name: 'legacy startup override',
+      code: 'RAILWAY_START_COMMAND_ATTESTATION_FAILED',
+      mutate(status) { railwayStatusServices(status)[0].latestDeployment.meta.configFile = '/railway.json'; },
     },
     {
       name: 'passive PR start command',

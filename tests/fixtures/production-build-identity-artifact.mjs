@@ -37,7 +37,9 @@ const sourceRoots = [
   'daemon-python/arcanos', 'packages', 'vendor', 'arcanos-ai-runtime/src'
 ];
 const sourceFiles = [
-  'package.json', 'package-lock.json', 'tsconfig.json', 'Dockerfile', 'railway.json',
+  'package.json', 'package-lock.json', 'tsconfig.json', 'Dockerfile', '.railway/railway.ts', '.railway/settings.json',
+  // Transitional source measurement only while older deploys still consume the root file.
+  'railway.json',
   'workers/package.json', 'workers/tsconfig.json', 'daemon-python/pyproject.toml',
   'prisma/schema.prisma', 'arcanos-ai-runtime/package.json',
   'arcanos-ai-runtime/package-lock.json', 'arcanos-ai-runtime/tsconfig.json'
@@ -91,6 +93,7 @@ try {
   pass('native_reporter_process_reads_actual_artifact_copy');
 
   for (const path of [
+    '.railway/railway.ts', '.railway/settings.json',
     'prisma/schema.prisma', 'vendor/minimatch-9.0.7/package.json',
     'vendor/minimatch-9.0.7/dist/commonjs/index.js', 'arcanos-ai-runtime/src/worker.ts',
     'arcanos-ai-runtime/package.json', 'arcanos-ai-runtime/package-lock.json', 'arcanos-ai-runtime/tsconfig.json',
