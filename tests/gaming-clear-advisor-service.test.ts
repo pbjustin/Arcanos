@@ -108,7 +108,10 @@ describe('Gaming CLEAR advisor over the shared model request', () => {
       respond(opinion([]));
       expect(await consultGamingAdvisor(client, { game, mode, question: 'How do I open the floodgate?', draft, knowledge: knowledge() }, 1_500)).toMatchObject({ applicability });
     }
-    // A page for an edition that the player did not name may not fit.
+  });
+
+  it('does not know whether a page fits that is about an edition the player did not name', async () => {
+    respond(opinion([]));
     const edition = knowledge(value => { Object.assign(value.sources[1], page({ edition: 'Tide Edition' })); });
     expect(await consultGamingAdvisor(client, { game, question, draft, knowledge: edition }, 1_500)).toMatchObject({ action: 'verify', applicability: 'unknown' });
   });

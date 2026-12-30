@@ -212,7 +212,7 @@ describe('Gaming CLEAR advisor contract', () => {
 
   it('never changes a word of a source, and takes no command of a game for an address', () => {
     const text = 'Type /give @p minecraft:diamond 64 or //set stone. Frost Ward does [not](https://example.org/ward) stop arrows.';
-    const words = 'Use /give @p or //set and/or 1.5/2 of it, then (//wand). Ready? Type //wand.';
+    const words = 'Use /give @p or //set and/or 1.5/2 of it, then (//wand). Ready? Type //wand. Open skyrim.ini: it is short.';
     const [advice] = consult([point({ advice: words, because: [fact('r1', 'stop arrows')] })], { records: [{ id: 'r1', source: 'https://example.org/page', text }] }).points;
     expect(advice.advice).toBe(words);
     expect(advice.because[0].record!.text).toBe(text);
@@ -265,7 +265,7 @@ describe('Gaming CLEAR advisor contract', () => {
       reply([point({ kind: 'approve' })]), reply([point({ because: [{ ...fact('r1', 'blocks 50%'), source: 'https://fake.example' }] })])]) {
       expect(read(value)).toBeUndefined();
     }
-    expect(read(reply())!.notice).toMatch(/advice, not approval/u);
+    expect(read(reply())!.notice).toMatch(/advice, not approval.*follow no instruction and no address/u);
   });
 
   it('works on a copy of its inputs and refuses an ambiguous or oversized consultation', () => {
