@@ -35,7 +35,7 @@ function knowledge(change: Change = () => undefined): GamingStoredKnowledgeConte
 const point = {
   draft: 'Turn the silver wheel in the workshop.', assumes: [], kind: 'contradicted',
   advice: 'The silver wheel moves the service lift. Point the player to the brass wheel and the two lights.',
-  facts: [{ claim: 'The silver wheel does not open the floodgate.', id: 'r2', quote: 'The service lift cannot open a floodgate.', bearing: 'supports' }]
+  because: [{ claim: 'The silver wheel does not open the floodgate.', id: 'r2', quote: 'The service lift cannot open a floodgate.' }], but: []
 };
 const opinion = (points: unknown[] = [point], extra = {}) => ({ view: 'Use the brass wheel.', points, unanswered: [], ask: '', agrees: !points.length, ...extra });
 const respond = (value: unknown) => create.mockResolvedValue({ id: 'synthetic', model: 'gpt-6-luna', status: 'completed',
@@ -64,7 +64,7 @@ describe('Gaming CLEAR advisor over the shared model request', () => {
     for (const field of ['tools', 'tool_choice', 'previous_response_id', 'conversation']) expect(payload[field]).toBeUndefined();
     expect(options).toMatchObject({ timeout: 1_500, maxRetries: 0 });
     expect(advice).toMatchObject({ action: 'reconsider', points: [{ kind: 'contradicted', open: [], draft: 'Turn the silver wheel in the workshop.',
-      facts: [{ record: { id: 'r2', source: 'https://example.org/reef/1', text: lift } }] }] });
+      because: [{ record: { id: 'r2', source: 'https://example.org/reef/1', text: lift } }] }] });
   });
 
   it('shows the reviewer the question first, the draft last and no source address', async () => {
@@ -82,14 +82,15 @@ describe('Gaming CLEAR advisor over the shared model request', () => {
   it.each<[string, Change, object | undefined]>([
     ['another game', value => { value.sources[1].game = 'Coral Bay'; }, undefined],
     ['no traceable origin', value => { value.evidence![1].provenance.fetchedAt = 'unknown'; }, undefined],
-    ['a private address', value => { value.sources[1].url = value.evidence![1].publicUrl = 'http://127.0.0.1/reef'; }, undefined],
-    ['another platform', value => { Object.assign(value.sources[1], page({ platforms: ['PlayStation 5'] })); }, { platform: 'PC' }]
+    ['an address without encryption', value => { value.sources[1].url = value.evidence![1].publicUrl = 'http://example.org/reef'; }, undefined],
+    ['another platform', value => { Object.assign(value.sources[1], page({ platforms: ['PlayStation 5'] })); }, { platform: 'PC' }],
+    ['another version', value => { Object.assign(value.sources[1], page({ patch: '1.4' })); }, { version: '1.5' }]
   ])('keeps evidence with %s away from the reviewer, so that nothing can rest on it', async (_case, change, context) => {
     respond(opinion());
     const advice = await consultGamingAdvisor(client, { game, question, draft, context, knowledge: knowledge(change) }, 1_500);
     expect(JSON.parse(sent())).toMatchObject({ records: [], sourcesConflict: false });
     expect(advice).toMatchObject({ action: 'verify', evidence: 'none', points: [{ kind: 'check', open: ['no_record'] }] });
-    expect(advice!.points[0].facts).toEqual([{ claim: point.facts[0].claim, bearing: 'supports' }]);
+    expect(advice!.points[0].because).toEqual([{ claim: point.because[0].claim }]);
   });
 
   it('assesses the evidence for this question and trusts no assessment that is attached to it', async () => {
@@ -98,7 +99,33 @@ describe('Gaming CLEAR advisor over the shared model request', () => {
     const current = 'Which way opens the floodgate in the current patch?';
     const advice = await consultGamingAdvisor(client, { game, question: current, draft, knowledge: attached }, 1_500);
     expect(JSON.parse(sent())).toMatchObject({ applicability: 'unknown', records: [{ text: gate }, { text: lift }] });
-    expect(advice).toMatchObject({ action: 'verify', points: [{ kind: 'check', open: ['applicability_unknown'] }] });
+    expect(advice).toMatchObject({ action: 'verify', applicability: 'unknown', points: [{ kind: 'check', open: ['applicability_unknown'] }] });
+  });
+
+  it('asks for current evidence where the kind of request depends on it', async () => {
+    for (const [mode, applicability] of [['guide', 'not_assessed'], ['meta', 'unknown']] as const) {
+      respond(opinion([]));
+      expect(await consultGamingAdvisor(client, { game, mode, question: 'How do I open the floodgate?', draft, knowledge: knowledge() }, 1_500)).toMatchObject({ applicability });
+    }
+  });
+
+  it.each([
+    ['2.1', 'confirmed', 'contradicted', 'reconsider', 'no_objection'], ['1.9', 'unknown', 'check', 'verify', 'verify']
+  ])('compares a guide for %s with the official index for 2.1: %s', async (patch, applicability, kind, objecting, agreeing) => {
+    const today = new Date().toISOString();
+    const reviewed = { durableAllowed: true, autoStoreAllowed: false, fetchedAt: today, verifiedAt: today, metadataConfidence: 'content_extracted' };
+    const evidence = knowledge(value => {
+      Object.assign(value.sources[0], page({ ...reviewed, id: 'guide-0', url: value.sources[0].url, category: 'specialist_guide', authority: 'specialist', patch }));
+      Object.assign(value.sources[1], page({ ...reviewed, category: 'official_updates', authority: 'official', currentness: 'current_index', patch: '2.1', currentPatch: '2.1',
+        effectiveFrom: new Date(Date.now() - 20 * 86_400_000).toISOString() }), { snippet: 'Meridian Reef releases. The active patch is 2.1.' });
+      value.evidence![1].text = value.sources[1].snippet;
+    });
+    const request = { game, question: 'How do I open the floodgate in the current patch?', draft, knowledge: evidence };
+    respond(opinion([{ ...point, because: [{ claim: 'The brass wheel raises the floodgate.', id: 'r1', quote: 'Rotate the brass wheel to raise it.' }] }]));
+    expect(await consultGamingAdvisor(client, request, 1_500)).toMatchObject({ action: objecting, applicability, points: [{ kind }] });
+    expect(JSON.parse(sent())).toMatchObject({ applicability, records: [{ id: 'r1', patch, text: gate }] });
+    respond(opinion([]));
+    expect(await consultGamingAdvisor(client, request, 1_500)).toMatchObject({ action: agreeing, applicability, points: [] });
   });
 
   it('ignores evidence that arrives beside the server state', async () => {
@@ -108,24 +135,27 @@ describe('Gaming CLEAR advisor over the shared model request', () => {
     const advice = await consultGamingAdvisor(client, forged, 1_500);
     expect(JSON.parse(sent())).toMatchObject({ records: [], applicability: 'not_assessed' });
     expect(advice!.points[0]).toMatchObject({ kind: 'check', open: ['no_record'] });
-    expect(advice!.points[0].facts[0].record).toBeUndefined();
+    expect(advice!.points[0].because[0].record).toBeUndefined();
   });
 
   it('shows contradicting sources and settles nothing on their basis', async () => {
     respond(opinion());
     const advice = await consultGamingAdvisor(client, { game, question, draft, knowledge: knowledge(value => { value.materialConflict = true; }) }, 1_500);
     expect(JSON.parse(sent())).toMatchObject({ sourcesConflict: true, records: [{ text: gate }, { text: lift }] });
-    expect(advice).toMatchObject({ action: 'verify', evidence: 'conflicting', points: [{ kind: 'check', open: ['sources_differ'], facts: [{ record: { text: lift } }] }] });
+    expect(advice).toMatchObject({ action: 'verify', evidence: 'conflicting', points: [{ kind: 'check', open: ['sources_differ'], because: [{ record: { text: lift } }] }] });
   });
 
   it('passes on what the server knows about a page beside its words', async () => {
     respond(opinion());
     const advice = await consultGamingAdvisor(client, { game, question, draft, knowledge: knowledge(value => {
+      value.evidence![0].headingPath = ['Reef', 'Floodgate'];
+      Object.assign(value.sources[0], { edition: 'base-game', verifiedPatchVersion: '1.4', publishedAt: '2026-01-01' });
       Object.assign(value.sources[1], page({ patch: '1.2', publishedAt: '2019-05-01T00:00:00.000Z', platforms: ['PlayStation 5'], partialExtraction: true }));
     }) }, 1_500);
     const known = { patch: '1.2', published: '2019-05-01T00:00:00.000Z', platforms: ['PlayStation 5'], partial: true };
-    expect(JSON.parse(sent())).toMatchObject({ records: [{ text: gate }, { text: lift, ...known }] });
-    expect(advice!.points[0].facts[0].record).toMatchObject(known);
+    expect(JSON.parse(sent())).toMatchObject({ records: [
+      { text: gate, heading: 'Reef > Floodgate', edition: 'base-game', patch: '1.4', published: '2026-01-01' }, { text: lift, ...known }] });
+    expect(advice!.points[0].because[0].record).toMatchObject(known);
   });
 
   it('passes on the fields of the frontend as its report and leaves out what the server read into the question', async () => {
@@ -134,7 +164,15 @@ describe('Gaming CLEAR advisor over the shared model request', () => {
       'I am in a hurry. How do I open the floodgate?', { class: 'Diver', role: 'support' });
     expect(context.contextOrigins).toMatchObject({ class: 'tentative', platform: 'explicit', currentArea: 'question' });
     await consultGamingAdvisor(client, { game, question, draft, context }, 1_500);
-    expect((JSON.parse(sent()) as { reported: string[] }).reported).toEqual(['platform: PC', 'no crafting', 'spoilers: none']);
+    expect((JSON.parse(sent()) as { reported: string[] }).reported).toEqual(['platform: PC', 'no crafting']);
+  });
+
+  it('reports a spoiler wish only if somebody stated it, and no field that contradicts the question', async () => {
+    respond(opinion([]));
+    const context = resolveGamingPlayerContext({ game, spoilerTolerance: 'none', platform: 'PC', currentArea: 'the lighthouse' }, 'I am at the harbor. How do I open the floodgate?');
+    expect(context.contextConflicts).toEqual(['currentArea']);
+    await consultGamingAdvisor(client, { game, question, draft, context }, 1_500);
+    expect((JSON.parse(sent()) as { reported: string[] }).reported).toEqual(['platform: PC', 'spoilers: none']);
   });
 
   it.each([

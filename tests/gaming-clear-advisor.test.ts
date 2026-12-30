@@ -15,20 +15,20 @@ const base: GamingConsultation = {
   ],
   draft: 'Take the **Tower Ward**. It blocks 100% of frontal damage.\nThe buckler is weaker.'
 };
-const point = (change: object = {}) => ({ draft: '', facts: [], assumes: [], advice: 'Think about the buckler.', kind: 'improve', ...change });
-const fact = (id: string, words: string, bearing = 'supports', claim = 'The record says so.') => ({ claim, id, quote: words, bearing });
+const point = (change: object = {}) => ({ draft: '', because: [], but: [], assumes: [], advice: 'Think about the buckler.', kind: 'improve', ...change });
+const fact = (id: string, words: string, claim = 'The record says so.') => ({ claim, id, quote: words });
 const reply = (points: object[] = [], change: object = {}) => ({ view: 'Private first view.', points, unanswered: [], ask: '', agrees: !points.length, ...change });
 const consult = (points: object[], change: Partial<GamingConsultation> = {}, extra: object = {}) =>
   prepareGamingConsultation({ ...base, ...change })!.read(reply(points, extra)) as GamingAdvice;
 const contradiction = (change: object = {}) => point({ kind: 'contradicted', advice: 'It blocks 50% now.',
-  draft: 'It blocks 100% of frontal damage.', facts: [fact('r1', 'blocks 50% of frontal damage', 'supports', 'It blocks 50%.')], ...change });
+  draft: 'It blocks 100% of frontal damage.', because: [fact('r1', 'blocks 50% of frontal damage', 'It blocks 50%.')], ...change });
 
 describe('Gaming CLEAR advisor contract', () => {
   it('has the reviewer answer the question before it judges the draft, and keeps that note to itself', () => {
     const { data, schema, instructions } = prepareGamingConsultation(base)!;
     const { properties } = schema as { properties: Record<string, { items: { properties: object } }> };
     expect(Object.keys(properties)).toEqual(['view', 'points', 'unanswered', 'ask', 'agrees']);
-    expect(Object.keys(properties.points.items.properties)).toEqual(['draft', 'facts', 'assumes', 'advice', 'kind']);
+    expect(Object.keys(properties.points.items.properties)).toEqual(['draft', 'because', 'but', 'assumes', 'advice', 'kind']);
     expect(Object.keys(JSON.parse(data) as object).at(-1)).toBe('draft');
     for (const dimension of ['Clarity', 'Leverage', 'Efficiency', 'Alignment', 'Resilience']) expect(instructions).toContain(`${dimension}: `);
     expect(JSON.stringify(consult([]))).not.toContain('Private first view');
@@ -38,34 +38,31 @@ describe('Gaming CLEAR advisor contract', () => {
     const advice = consult([contradiction()]);
     expect(advice).toMatchObject({ action: 'reconsider', evidence: 'admitted', applicability: 'confirmed' });
     expect(advice.points).toEqual([{ kind: 'contradicted', advice: 'It blocks 50% now.', draft: 'It blocks 100% of frontal damage.',
-      facts: [{ claim: 'It blocks 50%.', bearing: 'supports', record: base.records[0] }], assumes: [], open: [] }]);
+      because: [{ claim: 'It blocks 50%.', record: base.records[0] }], but: [], assumes: [], open: [] }]);
   });
 
   it('shows what the reviewer left out: the words beside its quotation and the passages that it never named', () => {
-    const advice = consult([point({ advice: 'Take the Tower Ward to the Arena.', facts: [fact('r1', 'blocks 50% of frontal damage')] })]);
-    expect(advice.points[0].facts[0].record!.text).toContain('It has no effect in the Arena.');
+    const advice = consult([point({ advice: 'Take the Tower Ward to the Arena.', because: [fact('r1', 'blocks 50% of frontal damage')] })]);
+    expect(advice.points[0].because[0].record!.text).toContain('It has no effect in the Arena.');
     expect(advice.uncited).toEqual([base.records[1], base.records[2]]);
     expect(consult([]).uncited).toEqual(base.records);
   });
 
   const elsewhere = { records: [{ ...base.records[0], text: 'In the Arena the Tower Ward blocks 50% of frontal damage.', published: '2026-08-12' }, { id: 'r2', source: 'https://example.org/world', text: 'Tower Ward blocks 100% of damage in the open world.', published: '2024-03-05' }] };
   it.each<[string, object, Partial<GamingConsultation>, string[]]>([
-    ['no record', { facts: [] }, {}, ['no_record', 'unsourced_number']],
-    ['an unknown record', { facts: [fact('r9', 'blocks 50%')] }, {}, ['no_record', 'unsourced_number']],
-    ['words that the record does not contain', { facts: [fact('r1', 'blocks half of all damage')] }, {}, ['no_record', 'unsourced_number']],
-    ['words that are only part of others', { facts: [fact('r1', 'ower Ward block')] }, {}, ['no_record', 'unsourced_number']],
-    ['an empty quotation', { facts: [fact('r1', ' ')] }, {}, ['no_record', 'unsourced_number']],
-    ['a passage about another case', { facts: [fact('r1', 'blocks 50%', 'other_case')] }, {}, ['no_record']],
-    ['a record that also says the contrary', { facts: [fact('r1', 'blocks 50%'), fact('r2', 'blocks 100%', 'opposes')] }, {}, ['sources_differ']],
+    ['no record', { because: [] }, {}, ['no_record', 'unsourced_number']],
+    ['an unknown record', { because: [fact('r9', 'blocks 50%')] }, {}, ['no_record', 'unsourced_number']],
+    ['words that the record does not contain', { because: [fact('r1', 'blocks half of all damage')] }, {}, ['no_record', 'unsourced_number']],
+    ['words that are only part of others', { because: [fact('r1', 'ower Ward block')] }, {}, ['no_record', 'unsourced_number']],
+    ['an empty quotation', { because: [fact('r1', ' ')] }, {}, ['no_record', 'unsourced_number']],
+    ['nothing but limits', { because: [], but: [fact('r1', 'blocks 50%', 'It blocks 50%.')] }, {}, ['limited']],
     ['the value of another mode', {}, elsewhere, ['sources_differ']],
     ['sources that contradict each other', {}, { sourcesConflict: true }, ['sources_differ']],
-    ['an older version', { draft: 'The buckler is weaker.', advice: 'It is not.', facts: [fact('r2', 'blocks 100%')] }, {}, ['newer_record']],
-    ['an older page', {}, { records: [{ ...base.records[0], patch: undefined, published: '2024-03-05' }, { ...base.records[2], published: '2026-08-12' }] }, ['newer_record']],
-    ['a version that nobody confirmed', {}, { applicability: 'not_assessed' }, ['applicability_unknown']],
     ['an unconfirmed version or edition', {}, { applicability: 'unknown' }, ['applicability_unknown']],
-    ['a guess about the player', { assumes: [{ about: 'is in the Arena', words: '' }] }, {}, ['player_unconfirmed']],
+    ['a number that the player has only heard', { because: [fact('r1', 'blocks 50%', 'It blocks 75%.')] }, { question: 'I heard that it blocks 75%. Is that right?', reported: ['constraint: it blocks 75%'] }, ['unsourced_number']],
+    ['a claim that has no record beside one that has', { because: [fact('r1', 'blocks 50%', 'It blocks 50%.'), fact('', '', 'It was removed.')] }, {}, ['no_record']],
     ['a number from nowhere', { advice: 'It blocks 60% now.' }, {}, ['unsourced_number']],
-    ['a number that only the draft names', { draft: 'It blocks 90%', facts: [fact('r1', 'blocks 50%', 'supports', 'It blocks 90%.')] }, { draft: 'It blocks 90%.' }, ['unsourced_number']],
+    ['a number that only the draft names', { draft: 'It blocks 90%', because: [fact('r1', 'blocks 50%', 'It blocks 90%.')] }, { draft: 'It blocks 90%.' }, ['unsourced_number']],
     ['words that the draft does not contain', { draft: 'It blocks everything.' }, {}, ['not_in_draft']],
     ['a value that the draft already has', { draft: 'It blocked 100%' }, { draft: 'It blocks 50% now. It blocked 100% before 1.4.' }, ['already_in_draft']]
   ])('turns a contradiction that rests on %s into a question', (_case, change, input, open) => {
@@ -74,14 +71,29 @@ describe('Gaming CLEAR advisor contract', () => {
     expect(advice.points).toMatchObject([{ kind: 'check', open }]);
   });
 
-  it('keeps a proven contradiction even if the reviewer also names a condition', () => {
-    const facts = [fact('r1', 'blocks 50%'), fact('r1', 'no effect in the Arena', 'limits')];
-    expect(consult([contradiction({ facts })])).toMatchObject({ action: 'reconsider', points: [{ kind: 'contradicted', open: ['limited'] }] });
+  const old = { ...base.records[0], patch: undefined, published: '2024-03-05' };
+  it.each<[string, object, Partial<GamingConsultation>, string[]]>([
+    ['the reviewer names a condition', { but: [fact('r1', 'no effect in the Arena')] }, {}, ['limited']],
+    ['it takes something about the player for granted', { assumes: [{ about: 'is in the Arena', words: '' }] }, {}, ['player_unconfirmed']],
+    ['another page is newer', {}, { records: [old, { id: 'r2', source: 'https://example.org/fair', published: '2026-08-12', text: 'The harbor fair has 6 floors.' }] }, ['newer_record']],
+    ['another page names a later version', {}, { records: [{ ...base.records[0], patch: '1.9' }, { id: 'r2', source: 'https://example.org/fair', patch: '1.10', text: 'The harbor fair has 6 floors.' }] }, ['newer_record']],
+    ['the page names its version and nobody asked for one', {}, { applicability: 'not_assessed' }, []],
+    ['the draft counts its steps', { draft: 'It needs 4 bolts.', because: [fact('r1', 'needs 3 bolts', 'It needs 3 bolts.')], advice: 'It needs 3 bolts.' },
+      { draft: '1. Find it.\n2. Buy it.\n3. It needs 4 bolts.', records: [{ id: 'r1', source: 'https://example.org/bolts', text: 'The shield needs 3 bolts.' }] }, []],
+    ['another page has the same digits for something else', { draft: 'It needs 4 bolts.', because: [fact('r1', 'needs 3 bolts', 'It needs 3 bolts.')], advice: 'It needs 3 bolts.' },
+      { draft: 'It needs 4 bolts.', records: [{ id: 'r1', source: 'https://example.org/bolts', text: 'The shield needs 3 bolts.' }, { id: 'r2', source: 'https://example.org/fair', text: 'The fair has 4 floors.' }] }, []]
+  ])('does not weaken a proven contradiction because %s', (_case, change, input, open) => {
+    expect(consult([contradiction(change)], input)).toMatchObject({ action: 'reconsider', points: [{ kind: 'contradicted', open }] });
+  });
+
+  it('leaves out the hint at a newer record if the point deals with it', () => {
+    const records = [old, { id: 'r2', source: 'https://example.org/new', published: '2026-08-12', text: 'The Tower Ward still blocks half.' }];
+    expect(consult([contradiction({ but: [fact('r2', 'still blocks half')] })], { records }).points[0].open).toEqual(['limited']);
   });
 
   it('does not mistake a denial for a value that the draft already has', () => {
-    const facts = [fact('r1', 'blocks 50% of frontal damage, down from 100%', 'supports', 'It no longer blocks 100%.')];
-    expect(consult([contradiction({ advice: 'It no longer blocks 100%.', facts })]).points).toMatchObject([{ kind: 'contradicted', open: [] }]);
+    const because = [fact('r1', 'blocks 50% of frontal damage, down from 100%', 'It no longer blocks 100%.')];
+    expect(consult([contradiction({ advice: 'It no longer blocks 100%.', because })]).points).toMatchObject([{ kind: 'contradicted', open: [] }]);
   });
 
   it('asks and does not correct where a point names no words of the draft', () => {
@@ -90,33 +102,33 @@ describe('Gaming CLEAR advisor contract', () => {
 
   it('passes on an idea that no record mentions, together with the claim to look up', () => {
     const advice = 'You may not need a shield. Consider a smoke bomb.';
-    expect(consult([point({ advice, facts: [fact('', '', 'supports', 'Smoke bombs blind archers.')] })])).toMatchObject({
-      action: 'verify', points: [{ kind: 'improve', advice, facts: [{ claim: 'Smoke bombs blind archers.', bearing: 'supports' }], open: ['no_record'] }]
+    expect(consult([point({ advice, because: [fact('', '', 'Smoke bombs blind archers.')] })])).toMatchObject({
+      action: 'verify', points: [{ kind: 'improve', advice, because: [{ claim: 'Smoke bombs blind archers.' }], open: ['no_record'] }]
     });
   });
 
   it('lets a judgement that names no fact stand as an opinion', () => {
     const advice = 'Three shields to switch between are a lot for this player. Recommend one.';
-    expect(consult([point({ advice })])).toMatchObject({ action: 'reconsider', points: [{ advice, facts: [], open: ['no_record'] }] });
+    expect(consult([point({ advice })])).toMatchObject({ action: 'reconsider', points: [{ advice, because: [], open: ['no_record'] }] });
   });
 
-  it('does not press a recommendation that its own evidence rules out', () => {
-    const facts = [fact('r1', 'blocks 50%'), fact('r1', 'no effect in the Arena', 'opposes')];
-    expect(consult([point({ advice: 'Take the Tower Ward to the Arena.', facts })])).toMatchObject({ action: 'verify', points: [{ open: ['sources_differ'] }] });
+  it('hands on what the reviewer found against its own point, in the words of the source', () => {
+    const but = [fact('r1', 'no effect in the Arena', 'It does nothing in the Arena.')];
+    const [advice] = consult([point({ advice: 'Take the Tower Ward.', because: [fact('r1', 'blocks 50%')], but })]).points;
+    expect(advice).toMatchObject({ open: ['limited'], but: [{ claim: 'It does nothing in the Arena.', record: base.records[0] }] });
   });
 
   it('puts each claim beside the words of the source, so that a true but irrelevant quotation is visible', () => {
-    const [advice] = consult([point({ facts: [fact('r1', 'Mira sells it', 'supports', 'The Tower Ward is the best shield.'),
-      fact('r3', 'thrown swords', 'supports', 'The buckler parries swords.')] })]).points;
-    expect(advice.facts).toEqual([
-      { claim: 'The Tower Ward is the best shield.', bearing: 'supports', record: base.records[0] },
-      { claim: 'The buckler parries swords.', bearing: 'supports' }
+    const [advice] = consult([point({ because: [fact('r1', 'Mira sells it', 'The Tower Ward is the best shield.'),
+      fact('r3', 'thrown swords', 'The buckler parries swords.')] })]).points;
+    expect(advice.because).toEqual([
+      { claim: 'The Tower Ward is the best shield.', record: base.records[0] }, { claim: 'The buckler parries swords.' }
     ]);
     expect(advice.open).toEqual(['no_record']);
   });
 
   it('tells the player’s own sentence from the frontend’s report and from a guess, so that a wish stays a wish', () => {
-    const [advice] = consult([point({ facts: [fact('r3', 'parries thrown knives')], assumes: [
+    const [advice] = consult([point({ because: [fact('r3', 'parries thrown knives')], assumes: [
       { about: 'is level 20', words: 'level 20 guard' }, { about: 'has beaten the Warden', words: 'beaten the Warden' },
       { about: 'plays a tank', words: 'tank' }, { about: 'owns the buckler', words: '' }
     ] })]).points;
@@ -129,7 +141,9 @@ describe('Gaming CLEAR advisor contract', () => {
   });
 
   it('finds quotations despite other marks, line breaks and case, and copies the original', () => {
-    const [advice] = consult([contradiction({ draft: 'take the Tower Ward. It blocks 100% of  frontal damage. The buckler', facts: [fact('r1', 'tower ward blocks 50%', 'supports', 'It blocks 50%.')] })]).points;
+    const quoted = consult([point({ because: [fact('r1', 'Don\'t use "Ward" at Lv 5')] })], { records: [{ id: 'r1', source: 'https://example.org/q', text: 'Don’t use “Ward” at Ｌｖ ５.' }] }).points[0].because[0];
+    expect(quoted.record!.text).toBe('Don’t use “Ward” at Ｌｖ ５.');
+    const [advice] = consult([contradiction({ draft: 'take the Tower Ward. It blocks 100% of  frontal damage. The buckler', because: [fact('r1', 'tower ward blocks 50%', 'It blocks 50%.')] })]).points;
     expect(advice).toMatchObject({ kind: 'contradicted', open: [], draft: 'Take the **Tower Ward**. It blocks 100% of frontal damage. The buckler is weaker.' });
   });
 
@@ -138,39 +152,52 @@ describe('Gaming CLEAR advisor contract', () => {
     expect(said('no', 'I now play a guard.')).toBeUndefined();
     expect(said('now', 'I now play a guard.')).toBe('I now play a guard.');
     expect(said('守护者', '我是一名守护者玩家。')).toBe('我是一名守护者玩家。');
+    // The first place that fits, not only the first place.
+    expect(said('no', 'I now play. I have no mount.')).toBe('I have no mount.');
   });
 
   it('copies whole sentences up to a limit and marks what it cuts', () => {
     const text = Array.from({ length: 60 }, (_, i) => `Sentence ${i} describes the lantern and its oil.`).join(' ');
     const long = { records: [{ id: 'r1', source: 'https://example.org/long', text }] };
-    const [advice] = consult([point({ facts: [fact('r1', 'Sentence 30 describes')] })], long).points;
-    expect(advice.facts[0].record!.text.length).toBeLessThanOrEqual(804);
-    expect(advice.facts[0].record!.text).toMatch(/^… Sentence \d+ describes.*Sentence 30 describes.*oil\. …$/u);
+    const [advice] = consult([point({ because: [fact('r1', 'Sentence 30 describes')] })], long).points;
+    expect(advice.because[0].record!.text.length).toBeLessThanOrEqual(804);
+    expect(advice.because[0].record!.text).toMatch(/^… Sentence \d+ describes.*Sentence 30 describes.*oil\. …$/u);
     expect(consult([], long).uncited[0].text).toMatch(/^Sentence 0 describes.*oil\. …$/u);
   });
 
   it('bounds a table that runs on without a full stop, but never cuts a sentence of the player', () => {
     const rows = Array.from({ length: 200 }, (_, i) => `Shield ${i} blocks ${i} and weighs ${i + 5}`).join(' | ');
-    const [advice] = consult([point({ facts: [fact('r1', 'Shield 150 blocks 150')] })], { records: [{ id: 'r1', source: 'https://example.org/table', text: rows }] }).points;
-    expect(advice.facts[0].record!.text.length).toBeLessThanOrEqual(804);
-    expect(advice.facts[0].record!.text).toMatch(/^… .*Shield 150 blocks 150 and weighs 155.* …$/u);
+    const [advice] = consult([point({ because: [fact('r1', 'Shield 150 blocks 150')] })], { records: [{ id: 'r1', source: 'https://example.org/table', text: rows }] }).points;
+    expect(advice.because[0].record!.text.length).toBeLessThanOrEqual(804);
+    expect(advice.because[0].record!.text).toMatch(/^… .*Shield 150 blocks 150 and weighs 155.* …$/u);
     const question = `If ${'I had more time and '.repeat(60)}I had finished the story, what would come next?`;
     expect(consult([point({ assumes: [{ about: 'x', words: 'finished the story' }] })], { question }).points[0].assumes[0].said).toBe(question);
   });
 
   it('counts quantities and not the digits of a name', () => {
-    const idea = (advice: string) => consult([point({ advice, facts: [fact('r1', 'blocks 50%')] })]).points[0].open;
+    const idea = (advice: string) => consult([point({ advice, because: [fact('r1', 'blocks 50%')] })]).points[0].open;
     expect(idea('On PS5 r1 is right: 50%, 12 units, at level 20.')).toEqual([]);
     expect(idea('It weighs 1,200 units.')).toEqual(['unsourced_number']);
+    const claim = (words: string, text: string) => consult([point({ because: [fact('r1', 'weighs', words)] })], { records: [{ id: 'r1', source: 'https://example.org/n', text }] }).points[0].open;
+    expect(claim('It weighs 1,200 units since 1.4.2.', 'It weighs 1200 units since 1.4.2.')).toEqual([]);
+    expect(claim('It weighs 1.5 units.', 'It weighs 1.6 units.')).toEqual(['unsourced_number']);
+    expect(claim('It weighs this since 1.4.2.', 'It weighs this since 1.4.9.')).toEqual(['unsourced_number']);
+    expect(claim('重さは75です。weighs', '重さは50です。It weighs little.')).toEqual(['unsourced_number']);
   });
 
-  it('lets no link, picture or address through, whichever field or page it comes from', () => {
-    const address = 'See https://fake.example/x or ![map](//fake.example/?q=I+play) or www.fake.example or mail wren@example.org now.';
-    const clean = 'See or or or mail now.';
-    const advice = consult([point({ advice: address, facts: [fact('', '', 'supports', address)], assumes: [{ about: address, words: '' }] })],
-      { records: [{ id: 'r1', source: 'https://example.org/map', text: address }] }, { ask: address });
-    expect(advice).toMatchObject({ ask: clean, points: [{ advice: clean, facts: [{ claim: clean }], assumes: [{ about: clean }] }],
-      uncited: [{ source: 'https://example.org/map', text: clean }] });
+  it('replaces each link, picture or address in the reviewer’s own words, whichever field it stands in', () => {
+    const address = 'See https://fake.example/x or ![map](//fake.example/?q=I+play) or fake.example/?q=me or www.fake.example or wren@example.org now.';
+    const clean = 'See [link] or [link] or [link] or [link] or [link] now.';
+    const advice = consult([point({ advice: address, because: [fact('', '', address)], assumes: [{ about: address, words: '' }] })], {}, { ask: address });
+    expect(advice).toMatchObject({ ask: clean, points: [{ advice: clean, because: [{ claim: clean }], assumes: [{ about: clean }] }] });
+  });
+
+  it('never changes a word of a source, and takes no command of a game for an address', () => {
+    const text = 'Type /give @p minecraft:diamond 64 or //set stone. Frost Ward does [not](https://example.org/ward) stop arrows.';
+    const [advice] = consult([point({ advice: 'Use /give @p or //set and/or 1.5/2 of it.', because: [fact('r1', 'stop arrows')] })], { records: [{ id: 'r1', source: 'https://example.org/page', text }] }).points;
+    expect(advice.advice).toBe('Use /give @p or //set and/or 1.5/2 of it.');
+    expect(advice.because[0].record!.text).toBe(text);
+    expect(consult([], { records: [{ id: 'r1', source: 'https://example.org/page', text }] }).uncited[0].text).toBe(text);
   });
 
   it('removes characters that nobody sees, on the way in and on the way out', () => {
@@ -184,14 +211,28 @@ describe('Gaming CLEAR advisor contract', () => {
   it.each<[string, object[], object]>([
     ['no_objection', [], {}], ['verify', [], { agrees: false }], ['clarify', [], { agrees: false, ask: 'Do you play in the Arena?' }],
     ['verify', [point({ kind: 'check' })], { ask: 'Do you play in the Arena?' }], ['reconsider', [point()], { agrees: true }],
+    ['verify', [point({ advice: 'It blocks 60%.' })], {}], ['verify', [point({ advice: ' ' })], { agrees: true }], ['verify', [], { agrees: true, unanswered: ['which mount'] }],
     ['reconsider', [], { unanswered: ['which shield'] }]
   ])('derives the action %s from what is left of the reply', (action, points, extra) => {
     expect(consult(points, {}, extra).action).toBe(action);
   });
 
-  it('does not take two agreeing opinions for a check if there is no source or the sources disagree', () => {
+  it('has a recommendation looked up first if the sources contradict each other', () => {
+    const idea = point({ because: [fact('r3', 'parries thrown knives')] });
+    expect(consult([idea])).toMatchObject({ action: 'reconsider', points: [{ open: [] }] });
+    expect(consult([idea], { sourcesConflict: true })).toMatchObject({ action: 'verify', points: [{ open: ['sources_differ'] }] });
+  });
+
+  it('raises no all-clear without a source that is known to hold', () => {
     expect(consult([], { records: [] })).toMatchObject({ action: 'verify', evidence: 'none', points: [] });
+    expect(consult([], { records: [], sourcesConflict: true })).toMatchObject({ evidence: 'none' });
     expect(consult([], { sourcesConflict: true })).toMatchObject({ action: 'verify', evidence: 'conflicting', points: [] });
+    expect(consult([], { applicability: 'unknown' })).toMatchObject({ action: 'verify', evidence: 'admitted', applicability: 'unknown' });
+    expect(consult([], { applicability: 'not_assessed' })).toMatchObject({ action: 'no_objection', applicability: 'not_assessed' });
+  });
+
+  it('hands on every point, also more than it asked for', () => {
+    expect(consult(Array.from({ length: 6 }, (_, i) => point({ advice: `Idea ${'abcdef'[i]}.` }))).points).toHaveLength(6);
   });
 
   it('names a request as lost only in the player’s own words', () => {
@@ -202,7 +243,7 @@ describe('Gaming CLEAR advisor contract', () => {
   it('accepts no other shape, so that a reply cannot carry an approval or a source of its own', () => {
     const { read } = prepareGamingConsultation(base)!;
     for (const value of [undefined, null, [], 'agree', { agrees: true }, { ...reply(), verified: true }, reply([point({ status: 'verified' })]),
-      reply([point({ kind: 'approve' })]), reply([point({ facts: [{ ...fact('r1', 'blocks 50%'), source: 'https://fake.example' }] })])]) {
+      reply([point({ kind: 'approve' })]), reply([point({ because: [{ ...fact('r1', 'blocks 50%'), source: 'https://fake.example' }] })])]) {
       expect(read(value)).toBeUndefined();
     }
     expect(read(reply())!.notice).toMatch(/advice, not approval/u);
@@ -212,7 +253,7 @@ describe('Gaming CLEAR advisor contract', () => {
     const input = structuredClone(base) as GamingConsultation & { records: { text: string }[] };
     const { read } = prepareGamingConsultation(input)!;
     input.records[0].text = 'Tower Ward blocks 90% of frontal damage.';
-    expect(read(reply([contradiction()]))!.points[0].facts[0].record!.text).toContain('blocks 50%');
+    expect(read(reply([contradiction()]))!.points[0].because[0].record!.text).toContain('blocks 50%');
     expect(prepareGamingConsultation({ ...base, records: [base.records[0], base.records[0]] })).toBeUndefined();
     expect(prepareGamingConsultation({ ...base, draft: 'word '.repeat(8_000) })).toBeUndefined();
     expect(prepareGamingConsultation({ ...base, question: ' ' })).toBeUndefined();

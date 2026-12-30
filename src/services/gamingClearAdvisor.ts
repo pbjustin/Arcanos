@@ -1,5 +1,4 @@
 import type OpenAI from 'openai';
-import { getRequestAbortSignal } from '@arcanos/runtime';
 import { prepareGamingConsultation, type GamingAdvice, type GamingConsultation } from '@shared/gaming/gamingClearAdvisor.js';
 import { assessGamingClearEvidence } from '@shared/gaming/gamingClearEvidence.js';
 import { buildGamingJudgeEvidence } from '@shared/gaming/gamingJudgeEvidence.js';
@@ -17,11 +16,12 @@ export interface GamingAdvisorRequest {
 }
 
 /**
- * Only passages that the existing CLEAR assessment admits for this very question. It
- * is made here, so that an assessment of another question cannot stand in. A page about
- * another game, platform, edition or period stays out. Sources that contradict each
- * other are shown and announced as such: the advisor approves nothing, and naming a
- * contradiction is one of its tasks.
+ * Passages whose game, origin and safety the existing CLEAR assessment verifies for this
+ * very question. It is made here, so that an assessment of another question cannot stand
+ * in. A page stays out if the request states another platform, edition, region or version,
+ * or if its period is over. Whether a page answers the question is left to the reviewer.
+ * Sources that contradict each other are shown and announced as such: the advisor approves
+ * nothing, and naming a contradiction is one of its tasks.
  */
 function admittedEvidence({ game, mode, question, context, knowledge }: GamingAdvisorRequest):
 Pick<GamingConsultation, 'records' | 'sourcesConflict' | 'applicability'> {
@@ -54,7 +54,7 @@ function reportedStatements(context: GamingPlayerContext = {}): string[] {
     ...(Object.keys(GAMING_CONTEXT_STRING_LIMITS) as (keyof typeof GAMING_CONTEXT_STRING_LIMITS)[])
       .flatMap(field => context[field] && reported(field) ? [`${field}: ${context[field]}`] : []),
     ...(reported('constraints') ? context.constraints ?? [] : []),
-    ...(context.spoilerMode ? [`spoilers: ${context.spoilerMode}`] : [])
+    ...(context.spoilerMode && context.contextOrigins?.spoilerTolerance === 'explicit' ? [`spoilers: ${context.spoilerMode}`] : [])
   ];
 }
 
@@ -69,6 +69,5 @@ export async function consultGamingAdvisor(client: OpenAI, request: GamingAdviso
   const { instructions, data, schema, read } = consultation;
   // Loaded for a real request only, as the evidence judge does.
   const { requestGamingJudge } = await import('./gamingJudgeProvider.js');
-  return read(await requestGamingJudge(client, { name: 'gaming_clear_advisor_v2', instructions, data, schema, timeoutMs,
-    signal: getRequestAbortSignal() }));
+  return read(await requestGamingJudge(client, { name: 'gaming_clear_advisor_v2', instructions, data, schema, timeoutMs }));
 }
