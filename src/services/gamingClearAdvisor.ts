@@ -18,7 +18,7 @@ export interface GamingAdvisorRequest {
 /**
  * Passages whose game, origin and safety the existing CLEAR assessment verifies for this
  * very question. It is made here, so that an assessment of another question cannot stand
- * in. A page stays out if the request states another platform, edition, region or version,
+ * in. A page stays out if a field of the request names another platform, edition or version,
  * or if its period is over. Whether a page answers the question is left to the reviewer.
  * Sources that contradict each other are shown and announced as such: the advisor approves
  * nothing, and naming a contradiction is one of its tasks.

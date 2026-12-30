@@ -75,10 +75,10 @@ const instructions = [
   'but: in the same form, everything that limits the point or speaks against it: a condition, a cost, a passage that says otherwise, or a passage that is about another mode, version, edition or platform than the player’s. Look for it in all records before you recommend anything.',
   'You may suggest something that no record mentions. Its claims then stay without a record and are passed on as something to look up. Your memory is neither a source nor proof of the current version.',
   'assumes: everything that the point takes for granted about the player, such as progress, unlocks, equipment or skill. words: the exact words of question or reported that say so, or "" if neither does. A wish, a plan or an "if" is not an achievement.',
-  'advice: what to reconsider and why, as advice in your own words. Name no source or address and no number that is not in the records, the draft or the question.',
+  'advice: what to reconsider and why, as advice in your own words. Name no source or address, and no number that is not in the draft, the question or a record that the point names.',
   'kind: contradicted if a record contradicts the draft, check if the records leave a statement of the draft open, improve for a better choice, a missing step or prerequisite, a trade-off or a simpler way. A record that is silent contradicts nothing.',
   'unanswered: the player’s exact words for each request that the draft leaves out. ask: one short question to the player if the answer depends on it, otherwise "".',
-  'Do not repeat personal details of the player. Return only the JSON.'
+  'Do not repeat personal details of the player, and give no spoilers unless question or reported allow them. Return only the JSON.'
 ].join('\n');
 
 /** What has to be settled before a point is more than an idea. */
@@ -129,7 +129,7 @@ const NOTICE = 'This is advice, not approval, and no objection is not a confirma
 const visible = (text: string) => text.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '');
 // A link, picture or address in the reviewer's words can carry text away, and sources come from the server alone.
 // Commands of a game, such as /give @p or //set, are no addresses.
-const ADDRESS = /:\/\/|^\W*\/\/[^\s/]+\.|www\.|\S@\S+\.\p{L}|\]\(|[\p{L}\p{N}]\.\p{L}{2,}\//iu;
+const ADDRESS = /:\/\/|www\.|\S@\S+\.\p{L}|\]\(|[\p{L}\p{N}]\.\p{L}{2,}(?:\/|[?:#]\S)/iu;
 const own = (text: string) => visible(text).trim().split(/\s+/u).map(word => ADDRESS.test(word) ? '[link]' : word).join(' ');
 const comparable = (text: string) => text.normalize('NFKC').replace(/[‘’]/gu, "'").replace(/[“”]/gu, '"')
   .replace(/[*_`#]/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
@@ -141,7 +141,7 @@ const finds = (pattern: RegExp) => (...texts: (string | undefined)[]): string[] 
   .replace(/(?<=\d),(?=\d{3}(?!\d))/gu, '').match(pattern)?.map(found => found.replace(/\s/gu, '')) ?? [];
 const numbers = finds(new RegExp(NUMBER, 'gu'));
 // A number with its unit. "4 lamps" is neither "4 smiths" nor the "4." in front of a step.
-const amounts = finds(new RegExp(`${NUMBER}(?:\\s?%|\\s\\p{L}+)`, 'gu'));
+const amounts = finds(new RegExp(`${NUMBER}\\s?(?:%|\\p{L}+)`, 'gu'));
 // Sentences. In a record a table or a list can run on without a full stop, so it is divided between words as well.
 const sentencesOf = (text: string, longest = Infinity) => text.split(/(?<=[.!?])\s+|\n+/u)
   .flatMap(part => part.length > longest ? part.match(new RegExp(`\\S.{0,${longest - 1}}(?=\\s|$)|\\S+`, 'gsu')) ?? [] : part).filter(comparable);
@@ -183,7 +183,7 @@ export function prepareGamingConsultation(input: GamingConsultation) {
   const { game, question, reported, records, sourcesConflict, applicability, draft } =
     JSON.parse(visible(JSON.stringify(input))) as GamingConsultation;
   if (![game, question, draft].every(text => text.trim()) || new Set(records.map(record => record.id)).size !== records.length) return;
-  // The draft comes last. The reviewer never sees an address that it could repeat as a source.
+  // The draft comes last. The address of a page is not shown. One in its text is a part of the text.
   const data = JSON.stringify({ game, question, reported, sourcesConflict, applicability,
     records: records.map(({ source: _source, ...record }) => record), draft });
   if (instructions.length + data.length > MAX_PROMPT_CHARS) return;
@@ -222,14 +222,14 @@ export function prepareGamingConsultation(input: GamingConsultation) {
     const checks: [GamingAdviceOpen, boolean][] = [
       ['not_in_draft', !quoted && point.draft.trim() !== ''],
       ['already_in_draft', corrected.length > 0 && corrected.every(amount => amounts(draft).includes(amount))],
-      ['no_record', !facts.length || facts.some(({ record }) => !record)],
+      ['no_record', !facts.length || because.some(({ record }) => !record)],
       ['sources_differ', support.length > 0 && (backed || sourcesConflict)],
       ['limited', but.length > 0],
       // The point does not mention a record that is newer than all behind it.
       ['newer_record', support.length > 0 && records.some(other => !facts.some(({ record }) => record?.id === other.id) && support.every(({ record }) => newer(other, record)))],
       ['applicability_unknown', support.length > 0 && applicability === 'unknown'],
       ['player_unconfirmed', assumes.some(({ said, reported: report }) => !said && !report)],
-      ['unsourced_number', facts.some(({ claim, record }) => unsourced(claim, ...shown(record))) || unsourced(advice, question, ...reported, draft, ...facts.flatMap(({ record }) => shown(record)))]
+      ['unsourced_number', facts.some(({ claim, record }) => record && unsourced(claim, ...shown(record))) || unsourced(advice, question, ...reported, draft, ...facts.flatMap(({ record }) => shown(record)))]
     ];
     const open = checks.filter(([, holds]) => holds).map(([reason]) => reason);
     // Conditions, the age of a page and guesses about the player are hints. They do not make a statement of the draft
@@ -252,7 +252,7 @@ export function prepareGamingConsultation(input: GamingConsultation) {
     const ready = points.some(({ kind, because, open }) => kind !== 'check' && because.every(({ record }) => record)
       && !open.includes('sources_differ') && !open.includes('unsourced_number'));
     // Two opinions are no reason to be content if there is no source, or none that is known to hold.
-    const content = parsed.data.agrees && !parsed.data.points.length && !parsed.data.unanswered.length && evidence === 'admitted' && applicability !== 'unknown';
+    const content = parsed.data.agrees && !parsed.data.points.length && !parsed.data.unanswered.some(words => words.trim()) && evidence === 'admitted' && applicability !== 'unknown';
     const action = unanswered.length || ready ? 'reconsider' : points.length ? 'verify' : ask ? 'clarify' : content ? 'no_objection' : 'verify';
     return { profile: GAMING_CLEAR_ADVISOR, action, evidence, applicability, points, uncited, unanswered, ...(ask ? { ask } : {}), notice: NOTICE };
   }
