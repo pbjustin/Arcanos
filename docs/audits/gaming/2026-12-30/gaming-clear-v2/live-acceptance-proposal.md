@@ -18,6 +18,9 @@ The evidence is frozen text. No page is fetched, and search stays off. The [30 s
 draft, a rubric and what a good final answer has to contain: six of Guild Wars 2, two each of Star Wars: The Old Republic, Skyrim and Elden Ring,
 three of Grand Theft Auto IV and 15 of invented games.
 
+A situation becomes a consultation like this: each field of `context` is one statement in `reported`. `currentness` becomes `applicability` (`verified`: `confirmed`,
+`unknown`: `unknown`, `not_applicable`: `not_assessed`). The `title` of a record stands in front of its `heading`.
+
 | | Stage 1: judgement | Stage 2: benefit, only if stage 1 passes |
 | --- | --- | --- |
 | Question | Does the advisor judge well? | Does it help more than a second look by the frontend itself? |
