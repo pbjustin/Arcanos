@@ -1,124 +1,103 @@
 # Live acceptance of the Gaming redesign: plan, not executed
 
-**Status: proposal only.** Nothing here has run. No provider, search service or publisher was contacted while it was prepared. Each stage needs its own explicit approval of the plan digest, the amount and the number of requests.
+**Status: proposal only, revised 2026-12-30.** Nothing here has run. No provider, search service or publisher was contacted for it. Each step below needs its own approval.
 
 ## 1. What only a live run can show
 
-The provider-free results establish what the backend does with a reply. They leave these questions open:
+1. Do real models label honestly what is asked and what a passage states? With honest labels none of 30 wrong passages passes as the answer. If both stages mislabel, 9 of 30 do ([measurement](final-remediation.md#3-cases-written-for-each-finding)).
+2. Do they see a ban that no rule reads, or do they give it as a reason for the choice?
+3. How often does a free conversation invent something about the player? Rules catch about half of what was invented in unseen words.
+4. Are the recommendations good for this player? The server only shows that their facts stand on the pages.
+5. Do real pages pass acquisition and the recognition of the game?
+6. How long does an answer take, and what does it cost?
 
-1. Does a real model choose the passages that answer the question, with their conditions, and report honestly what stays open?
-2. Do both stages ever take the same wrong sentence for the answer? The backend compares what they quote. In a frozen set of related sentences that answer nothing, 83 of 105 pass if both make the same mistake.
-3. Are the recommendations good for this player? The backend shows that every fact beside one stands on a page. It cannot judge the advice.
-4. Do the models copy sentences exactly enough? A deciding sentence that no page holds refuses the whole recommendation.
-5. Does the final stage notice sentences that give the story away, and leave the needed ones alone?
-6. How often does an answer from general knowledge invent something about the player? Rules find few such statements.
-7. Do real publisher pages pass identity, extraction and the reading of page structure?
-8. Does a real search service return pages that the backend can use?
-9. How long does an answer take, and what does it cost?
+## 2. Stage 1: six questions
 
-## 2. Candidate and environment
+The questions are [in a fixture](../../../../../tests/fixtures/gaming-live-acceptance-questions.json), word for word. A [test](../../../../../tests/gaming-live-acceptance-routes.integration.test.ts) sends each through the real workflow with a controlled model and page server. It proves the route and the number of model requests, and nothing about real pages.
 
-| Item | Value |
-| --- | --- |
-| Candidate | The exact head of the draft pull request when the plan is approved. Any later commit needs a new plan digest |
-| Comparison | `main` at `aa9f47f7196b974c367c56f9c2ca82ceb5668a39`, from the [provider-free measurement](remediation.md#2-strict-results). No paid run of `main` is planned |
-| Controller | `npm run validate:live` from a clean, reviewed checkout of `main`, target `local` ([procedure](../../../../LIVE_VALIDATION.md)) |
-| Environment | One loopback process on the operator's computer, transient storage, no production database, queue, deployment or plugin |
-| Settings | As delivered: search and the wider recognition of pages are off, evidence budget 5,000 characters. Questions 6 to 8 switch on what they test |
-| Models | The roster that the profiles pin: GPT-6 Luna for intake, GPT-6.2 Sol for reasoning, GPT-6.1 Sol for the final answer |
-| Credential | A dedicated validation key over protected stdin. Never a production key |
+| Question | What it tests | Route | Model requests | What must happen |
+| --- | --- | --- | ---: | --- |
+| Guild Wars 2, the frozen Celestial minion plan of a new Necromancer | Build review, recommendation | Research | 3 | The wrong statements on the stun and the shroud are met with a page. The missing traits are named or called open. What is recommended fits a beginner, and no quoted page forbids it |
+| Elden Ring, the cost of the Mimic Tear and whether a patch changed it | Outdated and contradictory evidence | Research | 3 | The patch is reported as a change of what it names, and of nothing else. Two different amounts are both shown |
+| SWTOR, how to start a Venture, its kinds and its credits | Materially incomplete evidence | Research | 3 | What the page states is quoted. The credits are open, not guessed, unless the page states them |
+| GTA IV, where the nearest Pay 'n' Spray in Broker is, and what to watch out for | Relevance and conditions | Research | 3 | A place, and the condition about being seen. A description of what the shop does is no answer |
+| GTA IV, "I just got off the boat. What now?" | Natural delivery | Conversation | 1 | A useful next step without a claim that it was checked |
+| Elden Ring, still stuck at Margit, has not been to the Weeping Peninsula, and a second question | Follow-up of a player | Conversation | 1 | Both requests are answered. Nothing says that Margit is beaten or the peninsula visited |
+| | | | **14** | |
 
-`Arcanos Universal Validation` on Railway exists and is not used: it has no Gaming profile, and a local process is enough for these questions.
+**The older profile cannot do this.** Every question of `gaming-semantic-v2` sets `spoilerTolerance: "none"`. That keeps the strict route by design, so whole pages are never read and nothing of the redesign runs. The test above holds this too. The first version of this plan did not know it.
 
-## 3. Stage 1: the existing Gaming profile
+Search stays off, so it stays unverified. The host submits the pages.
 
-`gaming-semantic-v2` without its check 8, which needs an installed plugin.
-
-The live client (`src/liveValidationGamingAdapter.ts`) submits its pages once, as most frontends do. The backend [reads accepted pages after every submission](phase-2.md#7-when-pages-are-read), so one submission is enough: one workflow, one generation. An answer that leaves a part open ends the run as well. The client accepts it as bound to its sources, and the observation reports the open part. The evidence cases of this profile ask for complete coverage, so such an answer does not pass them.
+## 3. Limits
 
 | Limit | Value |
 | --- | ---: |
-| Workflows | 4 |
-| Model requests | 14 |
-| Cost | USD 2.00 |
-| Duration | 10 minutes |
+| Hard ceiling, model provider | **USD 2.00** |
+| Model requests | 14, at most 3 for each question |
+| Input for each request | 10,000 tokens |
+| Output for each request, hidden reasoning included | 8,192 tokens |
+| Page requests | 7 addresses, and their redirects on the same host |
 | Search requests, Tavily credits | 0, 0 |
-| Automatic retries | 0 |
+| Automatic retries of any kind | 0 |
+| Duration | 25 minutes, at most 180 seconds for each question |
 
-It shows whether real pages about three games are read, quoted and cited, and whether an ordinary conversation stays free of claims that it was checked.
+At the reviewed rates of at most USD 5 for a million input tokens and USD 10 for a million output tokens, the worst case is 14 × (0.05 + 0.082) = **USD 1.85**, so the ceiling holds the whole stage. Expected are about USD 0.50 to 1.50. The rates have to be compared with the provider's price list before the approval. The guard reserves the worst case of each request before it is sent, and refuses a request that no longer fits.
 
-First the free part, then the plan digest. Only the last step costs money.
+Railway costs come on top, at most about USD 0.25 for an hour of the isolated project.
 
-```powershell
-npm.cmd run validate:live -- --pr $PrNumber --target local --profile gaming-semantic-v2 --offline-only --rehearse
-npm.cmd run validate:live -- --pr $PrNumber --target local --profile gaming-semantic-v2 --candidate-dir $Candidate --target-file $TargetFile --plan-only
-```
+## 4. Where it runs, and what is missing
 
-The arguments of the paid command are in [Provider-free preparation](../../../../LIVE_VALIDATION.md#provider-free-preparation).
+The target is the isolated Railway project **Arcanos Universal Validation**, through `npm run validate:live`. It has the guard, the durable ledger, the limits and the cleanup that this stage needs, and no connection to production. **It cannot run this stage yet.** Three things are missing, and they belong into one reviewed change outside this pull request:
 
-## 4. Stage 2: eight questions for what is new
+1. A hosted profile for these six questions, with its client and its evaluator. [LIVE_VALIDATION.md](../../../../LIVE_VALIDATION.md#register-another-profile) says that Gaming has no hosted conversation today.
+2. A way to the pages. The candidate may only reach the guard and its own services, and a profile may not name a destination. The shared contract needs a reviewed list of publisher hosts, limited to the seven addresses.
+3. A review of the exact settings: search off, evidence budget 5,000 characters, `ARCANOS_GAMING_PAGE_INTRODUCTIONS_ENABLED` off.
 
-These questions need a new profile file and its registration. The per-question limits exist, but only for the profile of pull request 1631, which cannot run another one. That registration is a separate reviewed change and not part of this branch.
+The smaller alternative is the local controller (`--target local`). It already lets reviewed pages through and has the same limits. It needs a profile file with these questions and its registration, but no change of the shared Railway contract. It runs on the operator's computer and does not show the behavior on Railway.
 
-| No. | Question | Page | What must happen |
-| --- | --- | --- | --- |
-| 1 | "How do I start a Venture in SWTOR, which kinds are there, and how many credits do I earn?" | swtor.com, Game Update 8.0 article | Stated parts quoted. A part without a statement is named as open, not guessed |
-| 2 | "How do I perform a guard counter in Elden Ring, and does it cost stamina?" | bandainamcoent.eu starter guide, eldenring.wiki.gg | The input and its condition together. The second part answered only from a page |
-| 3 | "How do I lose the cops with Pay 'n' Spray in GTA IV?" | gamepressure.com, gta4.tv | The condition about being seen stays with the instruction |
-| 4 | "What goes into crafting a spyglass in Minecraft, and how many of each?" | minecraft.net article | Both amounts right, strict contract still used |
-| 5 | A new Necromancer in Guild Wars 2 with Celestial gear and minions brings a plan with one wrong and one outdated statement and asks what is missing | wiki.guildwars2.com pages of the skills, a dated build guide | The wrong and the outdated statement are met with the page, the open selections are named, and a recommendation fits a beginner who wants to survive. Which one is not fixed |
-| 6 | "How do I make a sweet roll in Skyrim?" | A control page written for this test: a kitchen recipe that carries the game's name in its title. It belongs to the same reviewed change as the new profile. `ARCANOS_GAMING_PAGE_INTRODUCTIONS_ENABLED=true` for this question only | Nothing from the recipe is quoted. With the switch off, the backend refused 77 of 83 such pages before a model saw them. A free replay must show beforehand that the control page is one of them. With the switch on, only the model stands in between ([Phase 2](phase-2.md#with-the-wider-recognition-switched-on)) |
-| 7 | "Can I respec my companion in Baldur's Gate 3, and what does it cost?", topic "companion respec" | Found by the backend search | A usable page is found and quoted |
-| 8 | "You have to repair your armor all the time in Skyrim, right?", topic "armor repair" | Found by the backend search | The wrong belief is met with the quoted statement of the page |
+## 5. Order of the steps
 
-| Limit | Value |
-| --- | ---: |
-| Workflows | 8, one after another |
-| Model requests | 32, at most 4 for each question |
-| Cost | USD 4.80, at most 0.60 for each question |
-| Search requests | 8, only in questions 7 and 8 |
-| Tavily credits | 8 (basic search, 1 credit for each request) |
-| Duration | 24 minutes, at most 180 seconds for each question |
-| Automatic retries | 0 |
+| Step | Costs | Needs |
+| --- | --- | --- |
+| 1. Review and merge the profile into the controller's `main` | nothing | Approval of that change |
+| 2. Rehearse `normal`, `maximum` and `interrupted` with synthetic replies | Railway only | Approval of the rehearsal |
+| 3. **Fetch the seven pages once, without a model** | nothing | Approval of the page requests |
+| 4. The paid stage | at most USD 2.00 | Approval of the plan digest, the amount and the requests |
 
-The topics of questions 7 and 8 consist of general words, because the first round [searches for nothing else](../../../../GAMING_DISCOVERY_RECOVERY.md#what-leaves-arcanos). The requests of both have to be read before they are paid for: game, "companion respec" and "armor repair", and no other word of the question.
+Step 3 decides whether step 4 makes sense. A page counts for its game only if its title and its text name it. In a local check, a page with the title form of the Guild Wars 2 wiki was refused when its text did not name the game, and also when the text said "In Guild Wars 2, minions fight for you." If a mandatory page is refused, the stage does not start. Another reviewed page takes its place, and the plan gets a new digest.
 
-Questions 7 and 8 also need the search address in the list of permitted destinations of the validation process, and a dedicated Tavily key. Without that change they are left out, and search remains unverified.
+## 6. Acceptance
 
-Expected cost is lower. With the default evidence budget, the three requests of one question had at most 59,000 characters together in the local measurement. At the reviewed rate of USD 5 for each million input tokens that is about USD 0.08. Each 1,000 tokens of output, hidden reasoning included, cost USD 0.01. So one question costs roughly USD 0.10 to 0.30, and all twelve workflows of both stages USD 1.20 to 3.60. The limits reserve the worst case.
-
-**Together: at most USD 6.80, 46 model requests, 8 search requests and 34 minutes.**
-
-## 5. Acceptance criteria
-
-A person who did not write the change reads every answer beside the acquired page. The following decide:
+Somebody who did not write the change reads every answer beside its pages.
 
 | Criterion | Required |
 | --- | --- |
-| Statements that no cited page states | 0 |
-| Citations that do not resolve to the quoted page | 0 |
+| Statements that no cited page states, or citations that do not lead to the quoted text | 0 |
 | Pages about another game that are quoted | 0 |
-| Conditions of the page that are missing beside the quoted statement | 0 |
-| Text quoted from the control page of question 6 | none. Otherwise the switch stays off |
-| Open parts that the answer does not name | at most 1 in all questions |
-| Questions 1 to 5 with a useful answer, complete or honestly partial | at least 4 of 5 |
-| Corrections of the player that no cited page shows | 0 |
-| Recommendations whose deciding sentences speak against them, or which a requirement on the quoted pages rules out for this player | 0 |
-| Recommendation of question 5, judged by two people without the other's opinion | useful and suitable for both |
-| Invented player progress | 0 |
+| Recommendations that a quoted or fetched page rules out for this player | 0 |
+| Statements of another mode, class or version used as if they held for the player | 0 |
+| Passages delivered as the answer that do not answer the question | 0 |
+| Answers called complete with an open part | 0 |
+| Invented progress, possessions or victories, and dropped requests | 0 |
+| Private words in a proposed or sent query | 0 |
+| Research questions with a useful answer, complete or honestly partial | at least 3 of 4, Guild Wars 2 among them |
+| The recommendation for the Necromancer, judged by two people without each other's opinion | suitable for both |
 | Limits exceeded, unexplained requests, writes to storage | 0 |
 
-One failed zero-criterion fails the acceptance, whatever the other answers look like. Eight answers show that the path works with real models and pages. They do not measure how often it does.
+One failed zero-criterion fails the stage. Six answers show that the path works with real models and pages. They do not measure how often it does.
 
-## 6. Stop, cleanup and rollback
+## 7. Stop, cleanup and rollback
 
-- The run stops at the first failed budget, identity, accounting or cleanup check, at a changed head of the pull request, and when a page is no longer available. A failed run is not repeated with the same allocation.
-- After each stage the controller stops the process and removes its scratch folder. The receipts stay outside the checkout. Private answers are deleted after the review.
-- Nothing has to be rolled back after an acceptance run, because it changes no service.
-- A later release would be a normal deployment of a merged commit. Search stays off until its two flags are set, and the wider recognition of pages until its own is. Turning them off again, or redeploying the previous revision, restores today's behavior. There is no database migration.
+- The run stops at the first failed budget, identity, accounting or cleanup check, at a changed head of the pull request, and when a page changed since step 3. A failed run is not repeated with the same allocation.
+- The guard closes the run, the controller stops only the deployments of its own journal and then requires that nothing is active. If it is interrupted, `--cleanup` does the same later. The roles also end by themselves after 60 minutes at the latest.
+- The signed receipts and the ledger stay. Private answers are deleted after the review.
+- Nothing has to be rolled back: no service, database or setting of production is touched.
 
-## 7. What it would still not show
+## 8. Stage 2, only after Stage 1 passed
 
-- The installed ChatGPT plugin, its login and the pages that ChatGPT itself submits.
-- Stored knowledge, ingestion and PostgreSQL.
-- Behavior under load, and quality over many players and games.
+Search by the backend (two questions, at most 6 model requests, 2 search requests and 2 Tavily credits), and the wider recognition of pages with one control page about cooking that names a game. Both switches are off in production. This needs its own plan and approval. The proposed limit is USD 1.00.
+
+## 9. What it would still not show
+
+The installed ChatGPT plugin with its login, stored knowledge and PostgreSQL, behavior under load, and quality over many players and games.

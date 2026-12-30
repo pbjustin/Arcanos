@@ -13,9 +13,10 @@ Read at `main` `bdf0fda717b10cf7f3965947bfa61cc0e7c597d9`. Its `src/` and `packa
 | [Phases 3 and 4](phase-3-4.md) | Search through Tavily, and the isolated review of a draft | `SYNTHETIC_REPRODUCTION` |
 | [Phase 5](phase-5.md) | Five approaches on the same questions, and the recommended one | `SYNTHETIC_REPRODUCTION` |
 | [Remediation](remediation.md) | Seven findings of an independent review, what holds now, the corrected measurements and what stays open | `SYNTHETIC_REPRODUCTION` |
+| [Final remediation](final-remediation.md) | Six findings of a second review at `ff8f7fbe8`, the measurements and what stays open | `SYNTHETIC_REPRODUCTION` |
 | [Live acceptance](live-acceptance-plan.md) | Plan, limits and criteria. Not executed | none |
 
-The records of Phases 2 to 5 describe the state before that review. Where they disagree with the remediation, the remediation is right.
+The records of Phases 2 to 5 describe the state before that review. Where records disagree, the later one is right.
 
 Production observations and local results are never added together. No provider, search provider, database or production endpoint was used.
 

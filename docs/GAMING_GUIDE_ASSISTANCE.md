@@ -516,7 +516,13 @@ a question for a live evaluation.
 | The same page also says: ... | Another section of the page denies in other words what the quoted one says | no |
 | ARCANOS could not confirm that these passages hold every step. | A walkthrough or the completion of an objective was asked for | yes |
 | Quoted passages describe the game as it was when their pages were written. | A quoted passage speaks of the latest patch, the live servers or "right now", or the question asks how it is today | no |
-| Another submitted page was not used, because ARCANOS could not confirm that it is about this game and edition. It can say something different. | A submitted page was read, but its game or its edition could not be confirmed. The strict contracts say it in `qualification` | no |
+| ARCANOS could not confirm that these passages answer your question. They speak about its subject. | The two stages name different kinds of facts, or the quotation holds neither the asked place, time or number nor a word of the question | yes |
+| ARCANOS weighed ... This rules it out for what you describe: ... | An accepted sentence bars the recommended thing for this player. What speaks for it is shown too | yes |
+| ARCANOS weighed ... and could not settle what this means for your case: ... | An accepted sentence limits something in the player's case, and the reply did not weigh it | yes |
+| Another submitted page was not used, because ARCANOS could not confirm that it is about this game and edition. It says something that is not in this answer, so this stays open. | A page was read and refused, and it says something else on the question. The page is compared inside the server and never quoted. The strict contracts say it in `qualification` | yes |
+| Another submitted page was not used ... It says nothing else on your question. | The refused page says the same or nothing on the question | no |
+| Another submitted page could not be read. This answer does not take it into account. | The page could not be fetched or extracted | no |
+| A part of source ... that was not considered may contradict this. It is not quoted here, because it could give the story away. | The evidence budget left out a part that differs, and the player has not allowed spoilers | yes |
 | Only a part of the quoted page was considered. The rest can hold further conditions. | The evidence budget did not hold every record of a quoted page, or a table or section of it cannot be printed. It names the accepted pages where they hold more passages than the final prompt | no |
 
 The backend sees that pages say different things when two sentences about the same

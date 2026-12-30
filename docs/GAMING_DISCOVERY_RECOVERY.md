@@ -183,10 +183,16 @@ A public word can mean something private: a sister who has the name of a charact
 password that consists of listed words. So where the message speaks of a relative or a
 friend, a name of one word does not count. Beside a password or an account the listed words
 do not count either, and what follows "our guild" or "called" always needs the proof of a
-name. Where the message shows no such sign, the rule cannot see it: "Lydia from accounting"
-beside a page about the character Lydia, or a player called "shield potion" in the question
-itself. That needs a frontend that writes the name into its topic. The query then holds
-public words only and looks like an ordinary one.
+name. The same holds in a message with "he" or "she", with "with me" or "with us", or that
+tells of something that is no part of a game. And a name of one word stays out where its
+sentence holds a word that is neither general nor on a page, as in "Is Lydia mad at me?"
+and "Lydia from accounting". Names of several words and things with an article, such as
+"the copper gate", are not affected. A sentence of public words alone shows no such sign:
+"Where is Lydia?" is searched once a page is about a character Lydia.
+
+The queries that ARCANOS offers to the host follow the same signs. Without a page nothing
+shows that a name is a character's, so a name only stays in them where its sentence shows
+none. What is left out makes the hint poorer, and the host can still write a query itself.
 
 #### What returns to the host
 

@@ -1,5 +1,7 @@
 # Remediation of the independent review, 2026-12-29
 
+A second review found further defects at `ff8f7fbe8`. The [final remediation](final-remediation.md) holds them and the current figures.
+
 An independent review of this pull request at `cb31806f9` found seven defects. This page says what each one was, what holds now, how that was measured, and what stays open. Where an earlier page of this folder disagrees, this page is right.
 
 **Everything here is provider-free.** Pages, page server, search service and models are controlled. The simulated models follow scripts: a careful one picks what the frozen case calls right, and a careless one picks too much and claims that all is answered. They show what the backend does with a reply. They never show how a real model thinks. No test and no measurement sent a request to OpenAI, Anthropic, Tavily, Brave or a game page, and nothing was deployed. One check of the documentation's links did open 148 public pages on 26 hosts, game pages among them, although this work was to open none. Nothing from it was used.
