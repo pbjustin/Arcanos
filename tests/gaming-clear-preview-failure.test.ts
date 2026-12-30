@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import request from 'supertest';
+import { runEarlierPreviewFixturesOnce } from './testUtils/gamingServedPreviewFixtures.js';
 
 const actualSource = await import('../src/shared/gaming/gamingClearSource.js');
 const actualEvidence = await import('../src/shared/gaming/gamingClearEvidence.js');
@@ -13,6 +14,7 @@ jest.unstable_mockModule('../src/shared/gaming/gamingClearSource.js', () => ({ .
 jest.unstable_mockModule('../src/shared/gaming/gamingClearEvidence.js', () => ({ ...actualEvidence, assessGamingClearEvidence: evidence }));
 jest.unstable_mockModule('../src/shared/gaming/gamingClearPolicy.js', () => ({ ...actualPolicy, createGamingClearAssessment: assessment }));
 jest.unstable_mockModule('../src/shared/gaming/gamingClearAnswerBinding.js', () => ({ ...actualBinding, hasBoundGamingClearAnswer: binding }));
+await runEarlierPreviewFixturesOnce('gamingClearPreviewFixture');
 const { createNativePrPreviewApplication, createNativePrPreviewReadinessState } = await import('../src/nativePrPreviewApplication.js');
 const { NATIVE_PR_PREVIEW_GAMING_CONTRACT: contract, NATIVE_PR_PREVIEW_SYNTHETIC_RESPONSE_HEADER } = await import('../src/nativePrPreviewContract.js');
 

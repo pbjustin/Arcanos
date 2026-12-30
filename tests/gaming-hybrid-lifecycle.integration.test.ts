@@ -1351,12 +1351,17 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(mockTrinity).not.toHaveBeenCalled();
   });
 
-  it('retains late rows beyond the diagnostic preview, hashes substantive changes and preserves last-good records on approval failure', lifecycle.track(async () => {
-    // This exercises content preservation, not elapsed acquisition time. Keep
-    // CPU scheduling from spending the mocked source's extraction deadline.
+  // Every acquisition in the next four tests parses the whole page again. The page is therefore just longer than the
+  // 100,000 characters that they check, and each test covers one transition. They exercise content preservation, not
+  // elapsed acquisition time: with a fixed clock a busy CPU cannot spend the mocked source's extraction deadline.
+  const longProse = 'Village traders exchange copper coins for canvas and wood. '.repeat(1_750);
+  const longTable = (pml: string) => useSparseTable(
+    `<tr><td>TEST-ORION-01</td><td>B 2</td><td>${pml}</td><td>Platinum</td></tr>`, `<article>${longProse}</article>`);
+  const activeText = (words: string) => database.records.some(record => record.status === 'active' && record.search_text.includes(words));
+
+  it('retains late rows beyond the diagnostic preview and recognizes unchanged content', lifecycle.track(async () => {
     setClock('2026-01-01T00:00:00Z');
-    const prefix = `<article>${'Village traders exchange copper coins for canvas and wood. '.repeat(2_400)}</article>`;
-    useSparseTable(undefined, prefix);
+    longTable('PML 7');
     const first = await evaluate({ prompt: locationQuestion });
     expect(first.accepted).toHaveLength(1);
     expect(first.accepted[0].document.text.indexOf('TEST-ORION-01')).toBeGreaterThan(100_000);
@@ -1366,19 +1371,27 @@ describe('Gaming hybrid durable lifecycle', () => {
     expect(unchanged.accepted[0].contentHash).toBe(first.accepted[0].contentHash);
     expect(unchanged.accepted[0].document.text).toBe(first.accepted[0].document.text);
     expect((await complete(((await store(unchanged.accepted, 'structured-refresh-1')).payload as any).ingestionId)).sources[0].status).toBe('unchanged');
-    const queued = await store(unchanged.accepted, 'structured-refresh-2');
-    useSparseTable('<tr><td>TEST-ORION-01</td><td>B 2</td><td>PML 8</td><td>Platinum</td></tr>', prefix);
+  }));
+
+  it('hashes substantive changes of late rows and preserves last-good records on approval failure', lifecycle.track(async () => {
+    setClock('2026-01-01T00:00:00Z');
+    longTable('PML 7');
+    const first = await evaluate({ prompt: locationQuestion });
+    expect((await complete(((await store(first.accepted)).payload as any).ingestionId)).sources[0].status).toBe('stored');
+    const queued = await store(first.accepted, 'structured-refresh-2');
+    longTable('PML 8');
     expect((await complete((queued.payload as any).ingestionId)).sources[0].error.code).toBe('APPROVED_CONTENT_CHANGED');
-    expect(database.records.some(record => record.status === 'active' && record.search_text.includes('PML 7'))).toBe(true);
+    expect(activeText('PML 7')).toBe(true);
     const changed = await evaluate({ prompt: locationQuestion });
     expect(changed.accepted[0].contentHash).not.toBe(first.accepted[0].contentHash);
     expect((await complete(((await store(changed.accepted, 'structured-refresh-3')).payload as any).ingestionId)).sources[0].status).toBe('updated');
-    expect(database.records.some(record => record.status === 'active' && record.search_text.includes('PML 8'))).toBe(true);
-    expect(database.records.some(record => record.status === 'active' && record.search_text.includes('PML 7'))).toBe(false);
+    expect(activeText('PML 8')).toBe(true);
+    expect(activeText('PML 7')).toBe(false);
   }));
 
-  it('selects late content beyond 100K, hashes the full artifact, and rejects changed late content before storage', lifecycle.track(async () => {
-    documentText = `${'Village traders exchange copper coins for canvas and wood. '.repeat(2_400)}\n\n${PASSAGE}`;
+  it('selects late content beyond 100K and rejects changed late content before storage', lifecycle.track(async () => {
+    setClock('2026-01-01T00:00:00Z');
+    documentText = `${longProse}\n\n${PASSAGE}`;
     expect(documentText.indexOf(PASSAGE)).toBeGreaterThan(100_000);
     const first = await evaluate();
     expect(first.knowledge.context).toContain('silver telescope');
@@ -1392,11 +1405,19 @@ describe('Gaming hybrid durable lifecycle', () => {
     const failed = await complete((refresh.payload as { ingestionId: string }).ingestionId);
     expect(failed.sources[0]).toMatchObject({ status: 'rejected', error: { code: 'APPROVED_CONTENT_CHANGED' } });
     expect(database.revisions).toHaveLength(1);
-    expect(database.records.some(record => record.status === 'active' && record.search_text.includes('eastern beacon'))).toBe(true);
-    const third = await evaluate();
-    expect(third.accepted[0].contentHash).not.toBe(first.accepted[0].contentHash);
-    const newRefresh = await store(third.accepted, 'new-logical-refresh-3');
-    expect((await complete((newRefresh.payload as { ingestionId: string }).ingestionId)).sources[0].status).toBe('updated');
+    expect(activeText('eastern beacon')).toBe(true);
+  }));
+
+  it('hashes the full artifact of late content and stores a change under its own approval', lifecycle.track(async () => {
+    setClock('2026-01-01T00:00:00Z');
+    documentText = `${longProse}\n\n${PASSAGE}`;
+    const first = await evaluate();
+    expect((await complete(((await store(first.accepted)).payload as { ingestionId: string }).ingestionId)).sources[0].status).toBe('stored');
+    documentText = documentText.replace('eastern beacon', 'western beacon');
+    const changed = await evaluate();
+    expect(changed.accepted[0].contentHash).not.toBe(first.accepted[0].contentHash);
+    const refresh = await store(changed.accepted, 'new-logical-refresh-3');
+    expect((await complete((refresh.payload as { ingestionId: string }).ingestionId)).sources[0].status).toBe('updated');
     expect(database.revisions).toHaveLength(2);
   }));
 
