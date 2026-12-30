@@ -146,11 +146,12 @@ async function end(service) {
 
 before(async () => {
   assert.ok(existsSync(path.join(CANDIDATE, 'dist', 'start-server.js')), 'This checkout is not built. Run npm run build first.');
+  const databaseServer = disposable('ARCANOS_VALIDATION_STARTUP_DATABASE_URL');
+  const redisServer = disposable('ARCANOS_VALIDATION_STARTUP_REDIS_URL');
   const settings = path.join(CANDIDATE, '.railway/settings.json');
   assert.ok(existsSync(settings), 'Missing candidate IaC settings. Use a matching historical controller for older commits.');
   const { validation } = JSON.parse(readFileSync(settings, 'utf8'));
   const declared = Object.entries(validation.variables).filter(([, value]) => !value.startsWith('$'));
-  const databaseServer = disposable('ARCANOS_VALIDATION_STARTUP_DATABASE_URL');
   const { Client } = createRequire(path.join(CANDIDATE, 'package.json'))('pg');
   connectTo = async url => { const client = new Client({ connectionString: url.href, connectionTimeoutMillis: 10_000 }); await client.connect(); return client; };
   administrator = await connectTo(databaseServer);
@@ -158,7 +159,7 @@ before(async () => {
   await administrator.query(`CREATE DATABASE "${databaseName}"`);
   const target = new URL(databaseServer.href); target.pathname = '/' + databaseName;
   for (const kind of ['web', 'worker']) doors.push(database[kind] = await openDoor(target));
-  redis = await openDoor(disposable('ARCANOS_VALIDATION_STARTUP_REDIS_URL')); doors.push(redis);
+  redis = await openDoor(redisServer); doors.push(redis);
 
   const requests = [];
   const server = createHttpServer((request, response) => {

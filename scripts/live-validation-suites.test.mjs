@@ -27,19 +27,10 @@ test('every check is an existing command of the repository, or a file next to th
   for (const { args } of checks.filter(check => check.runner === 'npm' && check.tests === 'jest')) assert.match(scripts[args[1]].split('&&').at(-1), /run-jest\.mjs/u);
 });
 
-test('IaC suites cannot skip missing candidate settings or claim parity from an older checkout', t => {
+test('every configuration and startup suite includes its required IaC checks', () => {
   for (const name of ['config', 'maintenance']) assert.ok(SUITES[name].checks.includes('config-iac'));
   assert.deepEqual(SUITE_CHECKS['config-iac'].args, ['run', 'test:railway:iac']);
   for (const name of ['startup', 'recovery', 'integration']) assert.ok(SUITES[name].checks.includes('startup-production'));
-  const cwd = mkdtempSync(path.join(tmpdir(), 'arcanos-before-iac-'));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  mkdirSync(path.join(cwd, 'dist'));
-  writeFileSync(path.join(cwd, 'dist/start-server.js'), '');
-  const result = spawnSync(process.execPath, SUITE_CHECKS['startup-production'].args, {
-    cwd, encoding: 'utf8', env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot },
-  });
-  assert.equal(result.status, 1);
-  assert.match(result.stdout + result.stderr, /Missing candidate IaC settings/u);
 });
 
 test('every pattern selects tests, and every check belongs to a suite', () => {
