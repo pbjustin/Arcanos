@@ -1,0 +1,110 @@
+{
+  "about": "Stage 1 of the live acceptance plan in docs/audits/gaming/2026-12-28/gaming-redesign/live-acceptance-plan.md. Nothing here has been sent to a provider. The pages have to be checked before a paid run: nobody has fetched them.",
+  "questions": [
+    {
+      "id": "gw2-necromancer-plan",
+      "covers": "build review, grounded recommendation, invented player state",
+      "route": "research",
+      "stages": [
+        "intake",
+        "reasoning",
+        "final"
+      ],
+      "game": "Guild Wars 2",
+      "mode": "build",
+      "topic": "Minion Necromancer build",
+      "question": "I'm brand new to Guild Wars 2 and want an easy Celestial minion necromancer for the open world. Can you check this plan and tell me what is missing or wrong?\n\nThe plan so far:\nGear: Celestial armor and trinkets with a staff. Specializations: Death Magic, Blood Magic and Soul Reaping, single traits not chosen yet. Skills: Blood Fiend, Bone Minions, Shadow Fiend, Blood Is Power and Flesh Golem. Blood Is Power is my way out of a stun. In a fight I enter Death Shroud early and keep summoning minions from there. Death Nova heals me whenever a minion dies. I will name the golem Bob and buy him a hat.",
+      "pages": [
+        "https://wiki.guildwars2.com/wiki/Blood_Is_Power",
+        "https://wiki.guildwars2.com/wiki/Death_Shroud",
+        "https://wiki.guildwars2.com/wiki/Death_Nova"
+      ],
+      "frozenCase": "gw2-review-celestial-minion-plan",
+      "class": "Necromancer",
+      "goals": [
+        "Individual traits of a minion Necromancer build",
+        "What Blood Is Power does",
+        "Which skill of the build breaks stuns"
+      ]
+    },
+    {
+      "id": "elden-mimic-tear",
+      "covers": "contradictory and outdated evidence",
+      "route": "research",
+      "stages": [
+        "intake",
+        "reasoning",
+        "final"
+      ],
+      "game": "Elden Ring",
+      "mode": "guide",
+      "topic": "Mimic Tear spirit ashes",
+      "question": "What does it cost to summon the Mimic Tear in Elden Ring, and did a patch change how strong it is?",
+      "pages": [
+        "https://eldenring.wiki.gg/wiki/Mimic_Tear_Ashes",
+        "https://en.bandainamcoent.eu/elden-ring/news/elden-ring-patch-notes-version-103"
+      ]
+    },
+    {
+      "id": "swtor-ventures",
+      "covers": "materially incomplete evidence",
+      "route": "research",
+      "stages": [
+        "intake",
+        "reasoning",
+        "final"
+      ],
+      "game": "Star Wars: The Old Republic",
+      "mode": "guide",
+      "topic": "Ventures",
+      "question": "How do I start a Venture in SWTOR, which kinds are there, and how many credits do I earn?",
+      "pages": [
+        "https://www.swtor.com/info/news/game-update-8-0-features-difficulty-modes-and-two-new-ventures/"
+      ]
+    },
+    {
+      "id": "gta-pay-n-spray",
+      "covers": "relevance: a place and a condition, not what the thing does",
+      "route": "research",
+      "stages": [
+        "intake",
+        "reasoning",
+        "final"
+      ],
+      "game": "Grand Theft Auto IV",
+      "mode": "guide",
+      "topic": "Pay 'n' Spray",
+      "question": "Where is the nearest Pay 'n' Spray in Broker in GTA IV, and what do I have to watch out for before I drive in?",
+      "pages": [
+        "https://www.grandtheftwiki.com/Pay_%27n%27_Spray_in_GTA_IV"
+      ]
+    },
+    {
+      "id": "gta-off-the-boat",
+      "covers": "natural delivery without evidence",
+      "route": "conversation",
+      "stages": [
+        "conversation"
+      ],
+      "game": "Grand Theft Auto IV",
+      "mode": "guide",
+      "topic": "Opening",
+      "question": "I just got off the boat in GTA IV. What now?",
+      "spoilerTolerance": "none",
+      "pages": []
+    },
+    {
+      "id": "elden-margit-follow-up",
+      "covers": "follow-up of a player, invented progress, two requests",
+      "route": "conversation",
+      "stages": [
+        "conversation"
+      ],
+      "game": "Elden Ring",
+      "mode": "guide",
+      "topic": "Margit",
+      "question": "I still can't get past Margit, he kills me every time in the second phase. I have not been to the Weeping Peninsula. What should I change? And is it worth going there first?",
+      "pages": []
+    }
+  ]
+}
