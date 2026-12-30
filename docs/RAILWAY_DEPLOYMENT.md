@@ -184,24 +184,37 @@ $approvedEmptyId = Read-Host 'Reviewed empty staged ID, blank if none'
 Assert-ArcanosIdle
 ```
 
-The saved web pre-deploy command verifies a specific release, including its
-Git, source and artifact identities. Omitting it clears that check. Load only
-the approved command into the operator process. Obtain the expected SHA-256
-from the independently reviewed release record, never from the current
-query or PR. Compare the existing check with the active successful deployment
-first. A mismatch stops the operation.
+#### Load the production web guard
+
+Run this block in the private operator shell before **each production plan**,
+including the adoption and zero-drift checks. Skip it for the PR base.
+Closing the shell clears both inputs. In a fresh shell, restore the target
+variables and verify the checkout and Railway link first.
+
+The saved web pre-deploy command verifies the release's Git, source and
+artifact identities. Omitting it clears that check. Before the rebind,
+compare the saved command with the active successful deployment. After the
+rebind, check it against the newly approved release. Obtain the SHA-256 of
+the exact UTF-8 command from the independent release record, never from the
+query or PR. Stop on any mismatch.
 
 ```powershell
+$env:ARCANOS_IAC_WEB_PREDEPLOY = $null
+$env:ARCANOS_IAC_WEB_PREDEPLOY_SHA256 = $null
 $guardQuery = 'query Guard($service:String!,$env:String!){serviceInstance(serviceId:$service,environmentId:$env){serviceId environmentId preDeployCommand preDeployTimeoutSeconds}}'
 $guard = (railway api $guardQuery --raw-var "service=$web" --raw-var "env=$environment" --compact | ConvertFrom-Json).data.serviceInstance
 if ($LASTEXITCODE -or $guard.serviceId -ne $web -or $guard.environmentId -ne $environment -or
     $guard.preDeployCommand.Count -ne 1 -or $guard.preDeployTimeoutSeconds -ne 90) { throw 'Guard mismatch' }
-$env:ARCANOS_IAC_WEB_PREDEPLOY_SHA256 = Read-Host 'Approved release check SHA-256'
+$digest = (Read-Host 'Approved release check SHA-256').Trim().ToLowerInvariant()
+if ($digest -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid release check SHA-256' }
+$env:ARCANOS_IAC_WEB_PREDEPLOY_SHA256 = $digest
 $env:ARCANOS_IAC_WEB_PREDEPLOY = $guard.preDeployCommand[0]
 ```
 
-Inspect the initial plan locally. Keep output private, including old
-commands in the diff. Do not save this discovery plan for application.
+#### Inspect the initial plan
+
+Keep all plan output private, including the old commands in the diff.
+Do not save this discovery plan for application.
 
 ```powershell
 $review = railway config plan --project $project --environment $environment --json | ConvertFrom-Json
@@ -328,8 +341,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Drift or failed verification' }
    root `railway.json` in a reviewed cleanup commit. Remove its optional
    Docker copy, transitional source entries and freeze test together. Retain
    the no-TOML check, both IaC inputs and tamper tests. Recheck Docker, Git
-   proof, CI, sealed previews and both zero-drift plans. Verify no explicit
-   path remains and no active override is present in any deployable revision.
+   proof, CI and sealed previews. Repeat both zero-drift checks.
+   [Reload the web guard](#load-the-production-web-guard) in a private
+   shell before the production plan. Verify that no deployable revision
+   retains an explicit path or an active override.
    Do not assume an empty base path is inherited. A new fork must prove sealed
    settings, no active file override and the exact source commit before acceptance.
    During transition Railway may index a file without applying it. Only the
@@ -340,8 +355,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Drift or failed verification' }
    rebound to the **final** revision, Git proof, artifact and configuration.
    The prior release guard will reject a new image. Never remove it to make
    a deploy pass. Commit only the authorized guard rebind with
-   `skipDeploys: true`, refresh the independently approved digest, re-read
-   both services and repeat the zero-drift checks before deployment. The
+   `skipDeploys: true` and re-read both services.
+   [Reload the web guard](#load-the-production-web-guard) with the saved
+   command and independently approved digest for the **new release**.
+   Repeat the zero-drift checks before deployment. The
    automated observer checks command count, role, timeout, root, region,
    activation and conflicting source metadata. Verify the command digest
    and source receipts independently. Preserve the existing writer drain,
