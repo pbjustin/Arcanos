@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-29T23:16:45.356Z",
+  "generatedAt": "2026-12-30T06:18:05.586Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -2894,6 +2894,9 @@
           "relativePath": "src/shared/gaming/gamingArchiveResourceCore.ts"
         },
         {
+          "relativePath": "src/shared/gaming/gamingChoiceEligibility.ts"
+        },
+        {
           "relativePath": "src/shared/gaming/gamingClaimCorroboration.ts"
         },
         {
@@ -2948,7 +2951,13 @@
           "relativePath": "src/shared/gaming/gamingEvidenceUnits.ts"
         },
         {
+          "relativePath": "src/shared/gaming/gamingExcludedPages.ts"
+        },
+        {
           "relativePath": "src/shared/gaming/gamingExecutionBudgetCore.ts"
+        },
+        {
+          "relativePath": "src/shared/gaming/gamingFactKinds.ts"
         },
         {
           "relativePath": "src/shared/gaming/gamingFreshnessCore.ts"
@@ -3026,6 +3035,9 @@
           "relativePath": "src/shared/gaming/gamingPlayerCorrection.ts"
         },
         {
+          "relativePath": "src/shared/gaming/gamingPlayerHistory.ts"
+        },
+        {
           "relativePath": "src/shared/gaming/gamingPlayerStatements.ts"
         },
         {
@@ -3087,6 +3099,9 @@
         },
         {
           "relativePath": "src/shared/gaming/gamingStatedAmounts.ts"
+        },
+        {
+          "relativePath": "src/shared/gaming/gamingStatementScope.ts"
         },
         {
           "relativePath": "src/shared/gaming/gamingStatementSupport.ts"
@@ -4642,6 +4657,9 @@
           "relativePath": "tests/gaming-answer-policy.test.ts"
         },
         {
+          "relativePath": "tests/gaming-answer-relevance.test.ts"
+        },
+        {
           "relativePath": "tests/gaming-approaches.integration.test.ts"
         },
         {
@@ -4685,6 +4703,9 @@
         },
         {
           "relativePath": "tests/gaming-catalog-evidence-authority.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-choice-eligibility.test.ts"
         },
         {
           "relativePath": "tests/gaming-claim-corroboration.test.ts"
@@ -5066,6 +5087,9 @@
         },
         {
           "relativePath": "tests/gaming-linked-catalog-extraction.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-live-acceptance-routes.integration.test.ts"
         },
         {
           "relativePath": "tests/gaming-live-runtime.test.ts"
