@@ -72,7 +72,7 @@ An agent that had not worked on the change reviewed the frozen candidate `969f97
 | Major finding | Repair |
 | --- | --- |
 | A number that only the player had named counted as a source for a claim about the game | A number in a claim has to stand in its own passage |
-| Words that looked like an address disappeared from a source text: "does [not](…) stop" became "does stop" | Passages are never altered. An address in the reviewer's words becomes `[link]` |
+| Words with a link disappeared from a source text. Where "not" was a link, "does not stop" became "does stop" | Passages are never altered. An address in the reviewer's words becomes `[link]` |
 | Right corrections were weakened by numbered steps, unrelated digits and newer pages | Amounts are compared with their unit, and the age of a page is a hint |
 | The instruction and the reader disagreed about what the frontend had reported | Both name the question and the report |
 | One label could be read as "against the draft" or "against the point" | Two lists instead: what makes the point right, and what speaks against it |
