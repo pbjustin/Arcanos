@@ -146,6 +146,10 @@ async function end(service) {
 
 before(async () => {
   assert.ok(existsSync(path.join(CANDIDATE, 'dist', 'start-server.js')), 'This checkout is not built. Run npm run build first.');
+  const settings = path.join(CANDIDATE, '.railway/settings.json');
+  assert.ok(existsSync(settings), 'Missing candidate IaC settings. Use a matching historical controller for older commits.');
+  const { validation } = JSON.parse(readFileSync(settings, 'utf8'));
+  const declared = Object.entries(validation.variables).filter(([, value]) => !value.startsWith('$'));
   const databaseServer = disposable('ARCANOS_VALIDATION_STARTUP_DATABASE_URL');
   const { Client } = createRequire(path.join(CANDIDATE, 'package.json'))('pg');
   connectTo = async url => { const client = new Client({ connectionString: url.href, connectionTimeoutMillis: 10_000 }); await client.connect(); return client; };
@@ -166,9 +170,6 @@ before(async () => {
 
   state = mkdtempSync(path.join(tmpdir(), 'arcanos-startup-'));
   const system = ['PATHEXT', 'SystemRoot', 'WINDIR', 'SYSTEMDRIVE', 'COMSPEC', 'LANG', 'TZ'].filter(name => process.env[name]).map(name => [name, process.env[name]]);
-  // The tracked validation defaults. A value with "$" refers to a variable that only Railway knows.
-  const { validation } = JSON.parse(readFileSync(path.join(CANDIDATE, '.railway/settings.json'), 'utf8'));
-  const declared = Object.entries(validation.variables).filter(([, value]) => !value.startsWith('$'));
   common = { ...Object.fromEntries([...system, ...declared]), PATH: path.dirname(process.execPath) + path.delimiter + (process.env.PATH ?? process.env.Path ?? ''),
     HOME: state, USERPROFILE: state, TEMP: state, TMP: state, TMPDIR: state, ARC_LOG_PATH: path.join(state, 'log'), ARC_MEMORY_PATH: path.join(state, 'memory'),
     HOST, REDIS_URL: redis.url.href, PUBLIC_PROVIDER_RATE_LIMIT_NAMESPACE: 'validation-startup',

@@ -90,9 +90,15 @@ function railwayService({
         repo: PINNED_RAILWAY_TARGET.repository,
         branch: TARGET.branch,
         commitHash: TARGET.commitSha,
+        rootDirectory: null,
         serviceManifest: {
+          build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile', buildEnvironment: 'V3',
+            buildCommand: 'npm ci --include=dev --no-audit --no-fund && npm run build' },
           deploy: {
             startCommand,
+            healthcheckPath: '/readyz', healthcheckTimeout: 300, drainingSeconds: 60,
+            restartPolicyType: 'ON_FAILURE', restartPolicyMaxRetries: 10, cronSchedule: null, numReplicas: 1,
+            multiRegionConfig: { 'us-east4-eqdc4a': { numReplicas: 1 } }, preDeployCommand: null, preDeployTimeoutSeconds: null,
           },
         },
         fileServiceManifest: {},
@@ -644,6 +650,29 @@ describe('worker diagnostics preview E2E Railway attestation', () => {
       deploymentStatus: 'SUCCESS',
       startCommand: PINNED_RAILWAY_TARGET.startCommand,
     });
+  });
+
+  it('recognizes the inert root index only with complete independent activation evidence', () => {
+    const status = railwayStatus();
+    const target = resolveExecutionPolicy(parseArgs(targetArgs())).target;
+    const attest = () => validateRailwayStatusAttestation(status, target);
+    const meta = railwayStatusServices(status)[1].latestDeployment.meta;
+    const keys = ['build.buildCommand', 'build.builder', 'build.cache', 'build.env', 'deploy.drainingSeconds', 'deploy.env',
+      'deploy.healthcheckPath', 'deploy.healthcheckTimeout', 'deploy.restartPolicyMaxRetries', 'deploy.restartPolicyType', 'deploy.startCommand'];
+    meta.propertyFileMapping = Object.fromEntries(keys.map(key => [key, '$.' + key]));
+    expect(attest().deploymentStatus).toBe('SUCCESS');
+    for (const mutate of [
+      value => { delete value.propertyFileMapping['build.builder']; },
+      value => { value.fileServiceManifest = { deploy: {} }; },
+      value => { value.serviceManifest.build.dockerfilePath = 'other'; },
+      value => { value.serviceManifest.deploy.healthcheckPath = '/healthz'; },
+      value => { value.serviceManifest.deploy.preDeployCommand = ['unexpected']; },
+    ]) {
+      const copy = structuredClone(meta);
+      mutate(copy);
+      railwayStatusServices(status)[1].latestDeployment.meta = copy;
+      expect(attest).toThrow('RAILWAY_START_COMMAND_ATTESTATION_FAILED');
+    }
   });
 
   it.each([

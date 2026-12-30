@@ -227,9 +227,9 @@ override if necessary; rerun full/dev and production audits plus required CI.
 Do not run an indiscriminate `npm audit fix`: suggested remediation for part
 of the braces/tsc-alias group includes a major version change.
 
-Artifact pruning remains a required proof. The old lifecycle expects observed
-Dockerfile metadata while generic tracked configuration requests Railpack;
-neither statement proves what a deployed image contains. The separate
+Artifact pruning remains a required proof. The legacy root file requested
+Railpack. Both measured deployments and the IaC profile use the Dockerfile.
+Verify the contents of the deployed image independently. The separate
 `infra/live-validation/runtime.railway.Dockerfile` installs development
 dependencies and copies the
 whole build directory into its final image without pruning. Do not inherit

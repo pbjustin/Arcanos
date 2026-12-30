@@ -93,12 +93,18 @@ test('the adoption check refuses other owners, environments, revisions and every
     const tree = 'a'.repeat(40);
     const plan = {
       kind: 'railway.config.plan', version: 1, cliVersion: '5.91.2', sourceTree: tree,
-      environmentId: target.environmentId, configEtag: 'etag', changeSetHash: 'hash', destructive: false, claim: true,
+      environmentId: target.environmentId, configEtag: hash('snapshot'), changeSetHash: 'sha256:' + hash('plan'),
+      destructive: false, claim: true,
       changeSet: { version: 1, partial, declared: graph(target).resources.map(r => r.address), changes: [], diagnostics: [] },
     };
     const verify = candidate => verifyAdoptionPlan(candidate, target.environmentName, tree);
     verify(plan);
-    for (const delta of [{ destructive: true }, { sourceTree: 'b'.repeat(40) }, { environmentId: 'another' }]) {
+    const { claim, ...noClaim } = plan;
+    assert.throws(() => verify(noClaim), /REJECTED/u);
+    for (const delta of [
+      { claim: !claim }, { claim: 'true' }, { configEtag: 'unknown' }, { changeSetHash: 'unknown' },
+      { destructive: true }, { sourceTree: 'b'.repeat(40) }, { environmentId: 'another' },
+    ]) {
       assert.throws(() => verify({ ...plan, ...delta }), /REJECTED/u);
     }
     const { declared } = plan.changeSet;
@@ -112,8 +118,6 @@ test('the adoption check refuses other owners, environments, revisions and every
 
 test('no second root override and no changes to the transitional file while old deployments read it', () => {
   assert.equal(existsSync('railway.toml'), false);
-  if (existsSync('railway.json')) {
-    assert.equal(hash(readFileSync('railway.json', 'utf8').replaceAll('\r\n', '\n')),
-      'ec08878272a29dd999f1d8d8473a244f4aff689b237d04ac9321f2f7c72b5364');
-  }
+  assert.equal(hash(readFileSync('railway.json', 'utf8').replaceAll('\r\n', '\n')),
+    'ec08878272a29dd999f1d8d8473a244f4aff689b237d04ac9321f2f7c72b5364');
 });

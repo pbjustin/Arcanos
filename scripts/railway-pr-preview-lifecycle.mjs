@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { hasNoFileOverrides } from './railway-deployment-metadata.mjs';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const COMMIT_PATTERN = /^[0-9a-f]{40}$/u;
@@ -999,7 +1000,6 @@ export function validatePreviewDeployment(deployment, {
   const manifest = meta?.serviceManifest;
   const build = manifest?.build;
   const deploy = manifest?.deploy;
-  const mappings = meta?.propertyFileMapping;
   requireCondition(
     isRecord(deployment)
       && deployment.id === deploymentId
@@ -1011,14 +1011,12 @@ export function validatePreviewDeployment(deployment, {
       && isRecord(meta)
       && meta.repo === CONTRACT.repository
       && meta.commitHash?.toLowerCase() === commitSha
-      && meta.configFile == null
+      && hasNoFileOverrides(meta, true)
       && meta.buildOnly === false
       && meta.reason === 'deploy'
       && meta.rootDirectory === null
       && Array.isArray(meta.volumeMounts)
       && meta.volumeMounts.length === 0
-      && (mappings == null || hasExactKeys(mappings, []))
-      && (meta.fileServiceManifest == null || hasExactKeys(meta.fileServiceManifest, []))
       && isRecord(build)
       && build.builder === 'DOCKERFILE'
       && build.dockerfilePath === 'Dockerfile'

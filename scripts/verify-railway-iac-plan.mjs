@@ -20,7 +20,8 @@ export function verifyAdoptionPlan(plan, environment, tree) {
   if (!targets.has(environment) || plan?.environmentId !== targets.get(environment)
       || plan.kind !== 'railway.config.plan' || plan.version !== 1 || plan.cliVersion !== '5.91.2'
       || !/^[0-9a-f]{40}$/u.test(tree) || plan.sourceTree !== tree
-      || !plan.configEtag || !plan.changeSetHash || plan.destructive !== false
+      || !/^[0-9a-f]{64}$/u.test(plan.configEtag) || !/^sha256:[0-9a-f]{64}$/u.test(plan.changeSetHash)
+      || plan.claim !== true || plan.destructive !== false
       || set?.version !== 1 || set.partial !== 'arcanos-app'
       || !Array.isArray(set.declared) || !isDeepStrictEqual([...set.declared].sort(), declared.sort())
       || !isDeepStrictEqual(set.changes, []) || !isDeepStrictEqual(set.diagnostics, [])) {

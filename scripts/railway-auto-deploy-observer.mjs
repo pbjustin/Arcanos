@@ -2,6 +2,7 @@
 
 import { execFile } from 'node:child_process';
 import settings from '../.railway/settings.json' with { type: 'json' };
+import { matchesApplicationManifest } from './railway-deployment-metadata.mjs';
 import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import process from 'node:process';
@@ -213,7 +214,18 @@ export function classifyDeploymentStatus(status) {
   throw safeError('RAILWAY_DEPLOYMENT_STATUS_UNKNOWN');
 }
 
-function parseExactDeploymentStatus(rawOutput, deploymentId) {
+function matchesPreDeployPolicy(deploy, role) {
+  const command = deploy.preDeployCommand;
+  if (role === 'worker') {
+    return (command === null || (Array.isArray(command) && command.length === 0))
+      && deploy.preDeployTimeoutSeconds === null;
+  }
+  // The release operator separately checks the approved digest before promotion.
+  return role === 'web' && Array.isArray(command) && command.length === 1
+    && typeof command[0] === 'string' && command[0].trim().length > 0 && deploy.preDeployTimeoutSeconds === 90;
+}
+
+function parseExactDeploymentStatus(rawOutput, deploymentId, role, deployRef) {
   let deployments;
   try {
     deployments = JSON.parse(rawOutput);
@@ -240,15 +252,12 @@ function parseExactDeploymentStatus(rawOutput, deploymentId) {
   classifyDeploymentStatus(matches[0].status);
   if (matches[0].status === 'SUCCESS') {
     const meta = matches[0].meta;
-    const manifest = meta?.serviceManifest;
-    const absent = value => value == null || (typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0);
     // A successful liveness check cannot substitute for the effective activation contract.
     // Never log the manifest. It can include environment data and private pre-deploy commands.
-    if (meta?.configFile != null || !absent(meta?.fileServiceManifest) || !absent(meta?.propertyFileMapping)
-        || manifest?.build?.buildEnvironment !== 'V3'
-        || !Object.entries(settings.build).every(([key, expected]) => manifest.build[key] === expected)
-        || !Object.entries(settings.deploy).every(([key, expected]) => manifest.deploy?.[key] === expected)
-        || manifest.deploy.cronSchedule !== null || manifest.deploy.numReplicas !== 1) {
+    if (!matchesApplicationManifest(meta, settings)
+        || !matchesPreDeployPolicy(meta.serviceManifest.deploy, role)
+        || (meta.repo != null && meta.repo !== 'pbjustin/Arcanos')
+        || (meta.commitHash != null && meta.commitHash !== deployRef)) {
       throw safeError('RAILWAY_EFFECTIVE_DEPLOYMENT_MISMATCH');
     }
   }
@@ -317,7 +326,7 @@ function defaultStatusReporter({ attempt, deploymentId, status }) {
  * Observe one exact deployment against a single elapsed-time budget.
  */
 export async function waitForDeploymentSuccess(
-  { deploymentId, serviceId, environmentName },
+  { deploymentId, serviceId, environmentName, role, deployRef },
   {
     runCommand = runBoundedRailwayCommand,
     now = () => performance.now(),
@@ -398,7 +407,7 @@ export async function waitForDeploymentSuccess(
     }
 
     attempt += 1;
-    const status = parseExactDeploymentStatus(output, validatedDeploymentId);
+    const status = parseExactDeploymentStatus(output, validatedDeploymentId, role, deployRef);
     onStatus({
       attempt,
       deploymentId: validatedDeploymentId,
@@ -654,7 +663,14 @@ export async function main(argv = process.argv.slice(2)) {
       '--service',
       '--environment',
     ]);
-    await waitForDeploymentSuccess(options);
+    const web = requireUuid(process.env.RAILWAY_WEB_SERVICE_ID, 'RAILWAY_WEB_SERVICE_ID_INVALID');
+    const worker = requireUuid(process.env.RAILWAY_WORKER_SERVICE_ID, 'RAILWAY_WORKER_SERVICE_ID_INVALID');
+    if (web === worker || ![worker, web].includes(options.serviceId)) throw safeError('RAILWAY_ROLE_MISMATCH');
+    await waitForDeploymentSuccess({
+      ...options,
+      role: options.serviceId === worker ? 'worker' : 'web',
+      deployRef: requireDeployRef(process.env.DEPLOY_REF),
+    });
     return;
   }
 

@@ -13,6 +13,16 @@ const profile = HOSTED_PROFILES.get('core-daemon-foundation');
 const statusOf = report => Object.fromEntries(report.rows.map(row => [row.setting, row.status]));
 const placeholders = Object.entries(expectations.variables).filter(([, value]) => value.startsWith('$')).map(([name]) => name);
 
+test('missing candidate settings cannot supply production or startup evidence', () => {
+  const older = name => {
+    if (name === '.railway/settings.json') throw new Error('Missing candidate settings');
+    return read(name);
+  };
+  for (const load of [readProductionExpectations, startupCheckSettings]) {
+    assert.throws(() => load(older), /Missing candidate settings/u);
+  }
+});
+
 test('a hosted profile is compared with every tracked setting, and each difference has a reason', () => {
   const report = compareWithProduction(expectations, hostedProfileSettings(profile, read)); const status = statusOf(report);
   for (const setting of [...Object.keys(expectations.build), ...Object.keys(expectations.deploy), ...Object.keys(expectations.variables)]) assert.ok(status[setting], setting);

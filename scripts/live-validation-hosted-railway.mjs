@@ -7,6 +7,7 @@
  */
 import { closeSync, existsSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { matchesRootIndex } from './railway-deployment-metadata.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { allowsRemoteClient, HostedContractError, requireHosted } from './live-validation-hosted-contract.mjs';
 import { HOSTED_LEDGER_PATH, HOSTED_SERVICE_BUILDS, HOSTED_SERVICE_IMAGES, HOSTED_SERVICE_NAMES, hostedPinnedServices, hostedResourcesSha256, isHostedImage,
@@ -141,11 +142,7 @@ const domainsOf = item => [...item.domains.serviceDomains, ...item.domains.custo
 const hasOnlyReviewedDomain = (item, target) => { const domains = domainsOf(item); return domains.length === 1 && domains[0] === new URL(target.publicOrigin).hostname; };
 // Railway can index the root file even with railwayConfigFile="" and usesConfigAsCode=false. In that case
 // fileServiceManifest is explicitly empty. Accept only the exact observed index AND the effective overrides.
-const ROOT_FIELDS = ['build.buildCommand', 'build.builder', 'build.cache', 'build.env', 'deploy.drainingSeconds', 'deploy.env',
-  'deploy.healthcheckPath', 'deploy.healthcheckTimeout', 'deploy.restartPolicyMaxRetries', 'deploy.restartPolicyType', 'deploy.startCommand'];
-export function isHostedRootIndex(mapping) {
-  return record(mapping) && Object.keys(mapping).length === ROOT_FIELDS.length && ROOT_FIELDS.every(key => mapping[key] === '$.' + key);
-}
+export const isHostedRootIndex = mapping => matchesRootIndex(mapping);
 const emptyFile = value => record(value) && Object.keys(value).length === 0;
 function inactiveRootIndex(meta, role) {
   const { build, deploy } = meta.serviceManifest ?? {};

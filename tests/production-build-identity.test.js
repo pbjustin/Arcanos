@@ -61,6 +61,22 @@ describe('production build identity', () => {
     expect(second.buildId).not.toBe(first.buildId);
   });
 
+  it('measures the transitional root override while present and verifies an IaC-only build after removal', () => {
+    const options = fixture();
+    mkdirSync(join(options.rootPath, '.railway'));
+    for (const file of ['settings.json', 'railway.ts']) writeFileSync(join(options.rootPath, '.railway', file), '{}');
+    const legacy = join(options.rootPath, 'railway.json');
+    writeFileSync(legacy, '{}');
+    const before = writeProductionBuildIdentity(options);
+    rmSync(legacy);
+    expect(readProductionBuildIdentity(options).artifactStatus).toBe('mismatch');
+    const after = writeProductionBuildIdentity(options);
+    expect(after.sourceDigest).not.toBe(before.sourceDigest);
+    expect(readProductionBuildIdentity(options).artifactStatus).toBe('matches_build_receipt');
+    writeFileSync(legacy, '{}');
+    expect(readProductionBuildIdentity(options).artifactStatus).toBe('mismatch');
+  });
+
   it('detects changed source, runtime script and added executable files', () => {
     for (const path of ['src/start-server.ts', 'scripts/start.mjs', 'dist/injected.js']) {
       const options = fixture();

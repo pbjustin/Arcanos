@@ -48,6 +48,14 @@ you pass the digest of one planned stage. See
 | `--source <SHA>` | Exactly this commit. Unless it is already here, it has to be in `main` or the newest commit of a branch of `pbjustin/Arcanos`, because GitHub also answers for commits of forks | Everywhere, once it is pushed |
 | `--pr <number>` | The current head of an open pull request. `--commit-sha` also requires this exact head | Everywhere |
 
+For `startup`, `recovery` and `integration` the candidate must include the
+tracked IaC settings. The `config` and `maintenance` suites also require its
+`test:railway:iac` command. To reproduce a result from before that boundary,
+use the matching reviewed historical controller in an isolated, provider-free
+local checkout. Missing settings or a missing check cannot establish parity.
+Never load candidate TypeScript into a trusted controller or substitute the
+controller's own settings for missing candidate evidence.
+
 A pull request is needed only for the profiles that were approved for one specific
 PR, and for a paid run on this computer. Reports without a pull request have no
 `prNumber`, `baseSha` and `planSha256`, and they support no merge.

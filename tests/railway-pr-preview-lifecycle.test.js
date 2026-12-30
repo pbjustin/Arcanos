@@ -1228,6 +1228,31 @@ describe('Railway PR preview lifecycle policy', () => {
     })).toThrow('RAILWAY_PR_PREVIEW_DEPLOYMENT_MISMATCH');
   });
 
+  it('accepts a complete, inactive PR index only with independently attested sealed settings', () => {
+    const options = { deploymentId: WORKER_DEPLOYMENT_ID, environmentId: PREVIEW_ENVIRONMENT_ID,
+      serviceId: CONTRACT.services.worker.id, commitSha: HEAD_SHA };
+    const good = deployment({ id: options.deploymentId, serviceId: options.serviceId });
+    const base = ['build.buildCommand', 'build.builder', 'build.cache', 'build.env', 'deploy.drainingSeconds', 'deploy.env'];
+    const pr = ['deploy.healthcheckPath', 'deploy.healthcheckTimeout', 'deploy.restartPolicyMaxRetries', 'deploy.restartPolicyType',
+      'deploy.startCommand', 'deploy.preDeployCommand', 'deploy.cronSchedule'];
+    good.meta.propertyFileMapping = Object.fromEntries([
+      ...base.map(key => [key, '$.' + key]), ...pr.map(key => [key, '$.environments.pr.' + key]),
+    ]);
+    expect(validatePreviewDeployment(good, options)).toBe(good);
+    for (const drift of [
+      meta => { delete meta.fileServiceManifest; },
+      meta => { meta.fileServiceManifest = { deploy: {} }; },
+      meta => { delete meta.propertyFileMapping['deploy.cronSchedule']; },
+      meta => { meta.propertyFileMapping['deploy.startCommand'] = '$.deploy.startCommand'; },
+      meta => { meta.serviceManifest.deploy.startCommand = 'npm start'; },
+      meta => { meta.serviceManifest.build.env = {}; },
+    ]) {
+      const copy = structuredClone(good);
+      drift(copy.meta);
+      expect(() => validatePreviewDeployment(copy, options)).toThrow('RAILWAY_PR_PREVIEW_DEPLOYMENT_MISMATCH');
+    }
+  });
+
   it('rejects unexpected deployment property mapping keys', () => {
     const unexpectedMapping = deployment({
       id: WORKER_DEPLOYMENT_ID,

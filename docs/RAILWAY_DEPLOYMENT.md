@@ -103,6 +103,8 @@ services with environment ID `8d5594c5-075e-4ad5-8fad-9e6e0866032d` and name
 `pr-preview-base-20260812`. Omit the release-check block for the base.
 
 ```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true  # PowerShell 7.4+
 $project = '7faf44e5-519c-4e73-8d7a-da9f389e6187'
 $environment = 'fb583147-6c39-4343-9267-500f357d25ab'
 $name = 'production'
@@ -147,12 +149,40 @@ railway config partials list --json
    Inventory the old `Arcanos-pr-1432` and `Arcanos-pr-1433` forks separately.
    Never deploy them, adopt them or delete them as a side effect of this change.
 3. Use the [migration guide](https://docs.railway.com/infrastructure-as-code#migrating-from-config-as-code).
-   For fresh discovery only, `railway config migrate --variables unmanaged` is a
-   dry run. Inspect `railway config pull --variables unmanaged --json` only in
-   memory, selecting non-sensitive fields. The importer can include other
-   resources and inline commands. Never use variable inclusion, decryption,
-   unredacted output, force or file deletion flags. Generation alone omits
-   important restart, drain and PR behavior. Keep the reviewed partial.
+   For discovery use `railway config migrate --variables unmanaged | Out-Null`
+   in a non-interactive shell. Decline any write or cutover prompt. A bare
+   interactive migration can offer both. Inspect `railway config pull
+   --variables unmanaged --json` only in memory, selecting non-sensitive
+   fields. The importer can include other resources and inline commands.
+   Never use variable inclusion, decryption, unredacted output, force or file
+   deletion flags. Generation alone omits important restart, drain and PR
+   behavior. Keep the reviewed partial.
+
+The CLI's plan does not establish whether another writer has staged work.
+Query Railway separately before every handoff step. On December 30 both
+environments reported one existing staged record with an empty patch and
+zero changes. Independently review the record ID and its owner in Railway.
+Never commit or discard someone else's record. Stop on a new ID, a missing
+response, hidden contents or any actual work.
+
+```powershell
+function Assert-ArcanosIdle {
+  $q = 'query Idle($env:String!){environmentStagedChanges(environmentId:$env){id environmentId status patch variablesRedacted} environmentPendingWork(environmentId:$env){id kind status changes children{id}}}'
+  $result = railway api $q --raw-var "env=$environment" --compact | ConvertFrom-Json -AsHashtable
+  $stage = $result.data.environmentStagedChanges
+  $ops = $result.data.environmentPendingWork
+  if ($LASTEXITCODE -or $result.errors -or $stage.environmentId -ne $environment -or
+      $stage.status -cne 'STAGED' -or $stage.variablesRedacted -isnot [bool] -or $stage.variablesRedacted -or
+      $stage.patch -isnot [Collections.IDictionary] -or $stage.patch.Count -or $ops -isnot [array]) { throw 'Staged work or missing evidence' }
+  if ($stage.id -ceq '<empty>' -and !$ops.Count) { return }
+  if (!$approvedEmptyId -or $stage.id -cne $approvedEmptyId -or $ops.Count -ne 1 -or
+      $ops[0].id -cne "patch:$($stage.id)" -or $ops[0].kind -cne 'EnvironmentPatch' -or
+      $ops[0].status -cne 'staged' -or $ops[0].changes -isnot [array] -or $ops[0].changes.Count -or
+      $ops[0].children -isnot [array] -or $ops[0].children.Count) { throw 'Unexpected pending work' }
+}
+$approvedEmptyId = Read-Host 'Reviewed empty staged ID, blank if none'
+Assert-ArcanosIdle
+```
 
 The saved web pre-deploy command verifies a specific release, including its
 Git, source and artifact identities. Omitting it clears that check. Load only
@@ -175,7 +205,8 @@ commands in the diff. Do not save this discovery plan for application.
 
 ```powershell
 $review = railway config plan --project $project --environment $environment --json | ConvertFrom-Json
-if ($LASTEXITCODE -or !$review.ok -or $review.variablePolicy.managed -or $review.stagedPatch -or
+if ($LASTEXITCODE -or !$review.ok -or $review.variablePolicy.managed -isnot [bool] -or
+    $review.variablePolicy.managed -or $review.stagedPatch -or $review.diagnostics.Count -or
     $review.currentEnvironment.environmentId -ne $environment -or
     $review.currentEnvironment.projectId -ne $project) { throw 'Plan not admitted' }
 $review.changeSet.changes | Select-Object kind,severity,summary
@@ -191,18 +222,24 @@ record that refusal and repeat the plan immediately after approved path clearanc
 
 ### Operator-only handoff
 
-1. After review and approval, merge the migration PR at the reviewed SHA with
-   the root file **still present**. Verify merged tree, exact CI, held
-   promotion and unchanged active IDs. Freeze other changes, new preview
-   forks and deploys. Run the preceding checks against that merged revision.
+1. Before merging, freeze other changes, new preview forks and deploys.
+   Require no live `pr-676861-*` children. An older child needs its own
+   authorized cleanup using the previous trusted controller. After review and
+   approval, merge at the reviewed SHA with the root file **still present**.
+   Verify merged tree, exact CI, held promotion and unchanged active IDs.
+   Run the preceding checks against that merged revision.
    Prepare the inert PR base separately before production. Verify base and
    descendant impact first. Recheck the native preview controller is the
    trusted merged revision and Railway auto-PR creation remains disabled.
 2. With explicit approval to change saved application settings **without a
-   deploy**, stage the exact fields below for the two service IDs. Use the
-   platform's commit-without-deployment action or
-   `environmentPatchCommit(skipDeploys: true)`. Review the staged diff and
-   pending patch ownership first. Do not replace whole service definitions.
+   deploy**, prepare only the differences below for the two service IDs.
+   For a reviewed, direct patch use `environmentPatchCommit(environmentId:
+   $environment, patch: $patch, skipDeploys: true)` with `$patch` restricted
+   to the two service IDs under `services`. For an already staged change,
+   `environmentPatchCommitStaged(environmentId: $environment, skipDeploys:
+   true)` commits the entire environment's staged work. Use it only when
+   every change is the authorized patch, with its owner and digest checked
+   immediately before commit. Choose one route. Never replace whole services.
    For each role preserve its existing pre-deploy command, timeout and all
    unrelated settings. Never let IaC deploy the pair together.
 
@@ -236,24 +273,50 @@ record that refusal and repeat the plan immediately after approved path clearanc
    tree again before explicitly applying. The script never applies anything.
 
 ```powershell
+Assert-ArcanosIdle
+$prior = railway config partials list --json | ConvertFrom-Json -AsHashtable
+if ($LASTEXITCODE -or !$prior.ok -or $prior.environmentId -ne $environment -or
+    $prior.iacPartials -isnot [Collections.IDictionary] -or $prior.iacPartials.Count) { throw 'Check existing owners' }
 $plan = Join-Path (Read-Host 'Private plan directory outside this checkout') ([guid]::NewGuid().ToString() + '.json')
 $adopt = railway config plan --project $project --environment $environment --out $plan --json | ConvertFrom-Json
-if ($LASTEXITCODE -or !$adopt.ok -or $adopt.variablePolicy.managed -or $adopt.stagedPatch -or
+if ($LASTEXITCODE -or !$adopt.ok -or $adopt.variablePolicy.managed -isnot [bool] -or
+    $adopt.variablePolicy.managed -or $adopt.stagedPatch -or $adopt.diagnostics.Count -or
+    $adopt.currentEnvironment.environmentId -ne $environment -or
     $adopt.currentEnvironment.projectId -ne $project -or $adopt.currentEnvironment.environmentName -ne $name) { throw 'Stop' }
 node scripts/verify-railway-iac-plan.mjs $name $plan
 if ($LASTEXITCODE) { throw 'Do not apply' }
 Get-FileHash -LiteralPath $plan -Algorithm SHA256
 ```
 
+   The saved plan must say `claim: true`. A zero-change plan without it
+   [does nothing](https://github.com/railwayapp/cli/blob/v5.91.2/src/iac/saved_plan.rs#L257-L269).
    **Separate approved action only**, after comparing the digest and checking
    the link a final time. Never allow a destructive flag or unattended apply.
 
 ```powershell
 railway status
+if ($LASTEXITCODE) { throw 'Target read failed' }
+$approved = Read-Host 'Approved saved plan SHA-256'
+if ((Get-FileHash -LiteralPath $plan -Algorithm SHA256).Hash -ne $approved) { throw 'Plan changed' }
+node scripts/verify-railway-iac-plan.mjs $name $plan
+if ($LASTEXITCODE) { throw 'Plan rejected' }
+Assert-ArcanosIdle
 railway config apply --project $project --environment $environment --plan $plan
-railway config partials list --json
+if ($LASTEXITCODE) { throw 'Apply unconfirmed. Read back before any retry.' }
+$readback = railway config partials list --json | ConvertFrom-Json -AsHashtable
+$owned = $readback.iacPartials
+$expected = @('service.ARCANOS V2', 'service.ARCANOS Worker')
+if ($name -ceq 'production') { $expected += 'volume.enthusiastic-volume' }
+if ($LASTEXITCODE -or !$readback.ok -or $readback.environmentId -ne $environment -or
+    $readback.environmentName -cne $name -or $owned -isnot [Collections.IDictionary] -or
+    $owned.Count -ne $expected.Count) { throw 'Ownership mismatch' }
+foreach ($address in $expected) {
+  if ($owned[$address] -cne 'arcanos-app') { throw 'Missing or unexpected owner' }
+}
+Assert-ArcanosIdle
 railway config migrate status
-railway config plan --project $project --environment $environment --detailed-exit-code
+if ($LASTEXITCODE) { throw 'Migration status unknown' }
+railway config plan --project $project --environment $environment --detailed-exit-code | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Drift or failed verification' }
 ```
 
@@ -268,12 +331,25 @@ if ($LASTEXITCODE -ne 0) { throw 'Drift or failed verification' }
    proof, CI, sealed previews and both zero-drift plans. Verify no explicit
    path remains and no active override is present in any deployable revision.
    Do not assume an empty base path is inherited. A new fork must prove sealed
-   settings, no legacy mappings and the exact source commit before acceptance.
+   settings, no active file override and the exact source commit before acceptance.
+   During transition Railway may index a file without applying it. Only the
+   observed complete root (11 fields) or PR (13 fields) mapping can qualify,
+   with an explicitly empty file manifest and matching effective settings.
+   After cleanup expect no mappings. Never trust a mapping as deployment proof.
 6. Hold deployment until the web guard has been separately authorized and
    rebound to the **final** revision, Git proof, artifact and configuration.
    The prior release guard will reject a new image. Never remove it to make
-   a deploy pass. Preserve the existing writer drain, quiet period, migration
-   and approval requirements below. Deploy the exact approved worker first,
+   a deploy pass. Commit only the authorized guard rebind with
+   `skipDeploys: true`, refresh the independently approved digest, re-read
+   both services and repeat the zero-drift checks before deployment. The
+   automated observer checks command count, role, timeout, root, region,
+   activation and conflicting source metadata. Verify the command digest
+   and source receipts independently. Preserve the existing writer drain,
+   quiet period, migration and approval requirements below. Use Railway's
+   Git-backed `serviceInstanceDeployV2(environmentId: $environment, serviceId:
+   $service, commitSha: $approvedSha)` for one pinned role at a time. Confirm
+   the repository binding and that no conflicting source pin remains.
+   Record the returned deployment ID. Deploy the exact approved worker first,
    then verify its sole active deployment, predecessor retirement, protected
    digest gate, process identity, slot readiness, database and Redis state
    and `/readyz`. Only then deploy the matching web revision and verify the
