@@ -338,7 +338,7 @@ describe('Railway exact-deployment observation', () => {
     await expect(observe('web')).rejects.toThrow('RAILWAY_EFFECTIVE_DEPLOYMENT_MISMATCH');
   });
 
-  it('allows only the observed inert root index alongside exact effective settings', async () => {
+  it('rejects a complete legacy index even with exact effective settings', async () => {
     const fields = ['build.buildCommand', 'build.builder', 'build.cache', 'build.env', 'deploy.drainingSeconds', 'deploy.env',
       'deploy.healthcheckPath', 'deploy.healthcheckTimeout', 'deploy.restartPolicyMaxRetries', 'deploy.restartPolicyType', 'deploy.startCommand'];
     const list = JSON.parse(deploymentList('SUCCESS'));
@@ -346,11 +346,12 @@ describe('Railway exact-deployment observation', () => {
       propertyFileMapping: Object.fromEntries(fields.map(key => [key, '$.' + key])) });
     const observe = value => waitForDeploymentSuccess({ deploymentId: DEPLOYMENT_ID, ...target },
       { runCommand: async () => JSON.stringify(value), onStatus() {} });
+    await expect(observe(list)).rejects.toThrow('RAILWAY_EFFECTIVE_DEPLOYMENT_MISMATCH');
+    list[0].meta.propertyFileMapping = {};
     await expect(observe(list)).resolves.toBe('SUCCESS');
     for (const corrupt of [
-      meta => { delete meta.fileServiceManifest; },
       meta => { meta.fileServiceManifest = { build: {} }; },
-      meta => { delete meta.propertyFileMapping['deploy.env']; },
+      meta => { meta.propertyFileMapping = []; },
       meta => { meta.propertyFileMapping['deploy.startCommand'] = '$.other'; },
       meta => { meta.serviceManifest.build.cache = {}; },
       meta => { meta.serviceManifest.deploy.env = {}; },

@@ -76,9 +76,7 @@ COPY schemas/ ./schemas/
 COPY openapi/ ./openapi/
 COPY tsconfig.json ./
 COPY .railway/railway.ts .railway/settings.json ./.railway/
-# Keep measuring the exact legacy input during the cutover window. The optional
-# pattern matches only that filename and allows the same build after removal.
-COPY Dockerfile railway.jso[n] ./
+COPY Dockerfile ./
 
 # Railway injects Git variables into Docker builds only when the stage declares
 # them. This is a reference, not proof that the copied source matches Git.

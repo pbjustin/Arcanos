@@ -652,7 +652,7 @@ describe('worker diagnostics preview E2E Railway attestation', () => {
     });
   });
 
-  it('recognizes the inert root index only with complete independent activation evidence', () => {
+  it('rejects the legacy root index even with complete independent activation evidence', () => {
     const status = railwayStatus();
     const target = resolveExecutionPolicy(parseArgs(targetArgs())).target;
     const attest = () => validateRailwayStatusAttestation(status, target);
@@ -660,9 +660,11 @@ describe('worker diagnostics preview E2E Railway attestation', () => {
     const keys = ['build.buildCommand', 'build.builder', 'build.cache', 'build.env', 'deploy.drainingSeconds', 'deploy.env',
       'deploy.healthcheckPath', 'deploy.healthcheckTimeout', 'deploy.restartPolicyMaxRetries', 'deploy.restartPolicyType', 'deploy.startCommand'];
     meta.propertyFileMapping = Object.fromEntries(keys.map(key => [key, '$.' + key]));
+    expect(attest).toThrow('RAILWAY_START_COMMAND_ATTESTATION_FAILED');
+    meta.propertyFileMapping = {};
     expect(attest().deploymentStatus).toBe('SUCCESS');
     for (const mutate of [
-      value => { delete value.propertyFileMapping['build.builder']; },
+      value => { value.propertyFileMapping = { 'build.builder': '$.build.builder' }; },
       value => { value.fileServiceManifest = { deploy: {} }; },
       value => { value.serviceManifest.build.dockerfilePath = 'other'; },
       value => { value.serviceManifest.deploy.healthcheckPath = '/healthz'; },

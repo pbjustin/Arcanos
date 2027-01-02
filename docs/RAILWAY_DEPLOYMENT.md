@@ -55,14 +55,17 @@ binding sources or launching workloads.
 
 ## TypeScript Infrastructure as Code
 
-Railway [ends legacy Config as Code on January 1, 2027](https://docs.railway.com/config-as-code).
+Railway [set January 1, 2027 as the Config as Code cutoff](https://docs.railway.com/config-as-code).
 The [application partial](../.railway/railway.ts) uses the official
 [TypeScript SDK](https://docs.railway.com/infrastructure-as-code/reference)
 `railway@3.26.0` and the [config commands](https://docs.railway.com/cli/config)
 in authoring CLI `5.91.2`. Keep the separately verified deployment and
 in-container CLI pins unchanged. Applying infrastructure, deploying code,
-updating the release guard and deleting the transitional file are separate
-operator decisions. **A commit or merge never applies the partial.**
+and updating the release guard are separate operator decisions.
+**A commit or merge never applies the partial.** Keep `railway.json` and
+`railway.toml` absent from the root. For existing installations, verify
+ownership and zero drift before promotion. The initial migration procedure
+below applies only to installations that have yet to claim the partial.
 
 ### Parity and ownership
 
@@ -337,20 +340,22 @@ if ($LASTEXITCODE -ne 0) { throw 'Drift or failed verification' }
    continued attachment. Do not treat a CLI acknowledgment as proof. Close
    the private operator shell and discard private plans per retention policy.
    Keep recovery material through acceptance.
-5. Once **every** affected environment is accounted for, remove only the frozen
-   root `railway.json` in a reviewed cleanup commit. Remove its optional
-   Docker copy, transitional source entries and freeze test together. Retain
-   the no-TOML check, both IaC inputs and tamper tests. Recheck Docker, Git
-   proof, CI and sealed previews. Repeat both zero-drift checks.
+5. Once **every** affected environment is accounted for, verify that the
+   cleanup revision excludes both root overrides from Git, Docker and the
+   source inventory. Retain the two IaC inputs, absence checks and tamper
+   tests. Recheck Docker, Git proof, CI and sealed previews. Repeat both
+   zero-drift checks.
    [Reload the web guard](#load-the-production-web-guard) in a private
    shell before the production plan. Verify that no deployable revision
    retains an explicit path or an active override.
    Do not assume an empty base path is inherited. A new fork must prove sealed
    settings, no active file override and the exact source commit before acceptance.
-   During transition Railway may index a file without applying it. Only the
-   observed complete root (11 fields) or PR (13 fields) mapping can qualify,
-   with an explicitly empty file manifest and matching effective settings.
-   After cleanup expect no mappings. Never trust a mapping as deployment proof.
+   Reject any nonempty file manifest or property mapping on new application
+   and sealed preview deployments. Fetch effective settings independently.
+   Claiming IaC can populate the pinned base's metadata object. The preview
+   controller accepts that projection only with both exact service owners
+   and every queried metadata field explicitly null. Forks still require
+   null metadata and independent ownership checks.
 6. Hold deployment until the web guard has been separately authorized and
    rebound to the **final** revision, Git proof, artifact and configuration.
    The prior release guard will reject a new image. Never remove it to make
@@ -366,6 +371,14 @@ if ($LASTEXITCODE -ne 0) { throw 'Drift or failed verification' }
    Git-backed `serviceInstanceDeployV2(environmentId: $environment, serviceId:
    $service, commitSha: $approvedSha)` for one pinned role at a time. Confirm
    the repository binding and that no conflicting source pin remains.
+   Keep pushes and merges frozen during source corrections. Clearing a
+   saved `source.commitSha` while retaining the repository and branch can
+   create native branch triggers even with `skipDeploys: true`. Snapshot
+   triggers first. Re-read after the transaction settles and reconcile only
+   newly created triggers for the approved project, environment, repository,
+   branch and services. Verify the complete trigger list is empty again,
+   both active deployment IDs are unchanged and no build is pending before
+   resuming. Repeat the trigger check before each merge and deployment.
    Record the returned deployment ID. Deploy the exact approved worker first,
    then verify its sole active deployment, predecessor retirement, protected
    digest gate, process identity, slot readiness, database and Redis state
