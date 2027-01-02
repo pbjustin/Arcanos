@@ -1752,6 +1752,93 @@ retrieval. Complementary guides, patch authorities and currentness indexes can
 contribute different claims, but individually good sources do not establish a
 consistent or sufficient set.
 
+### Gaming CLEAR advisor (`gaming-clear-advisor/v2`)
+
+Experimental. Nothing in production calls the advisor, no tool offers it, and the
+model that it would use has never been measured with it. It gives a frontend a
+second opinion on its draft answer. It questions a recommendation and never
+approves one. It is independent of ARCANOS Core: it reaches no Core orchestration,
+prompt, memory or tool, and a [test](../tests/gaming-clear-advisor-service.test.ts)
+checks that on the import graph. The scored rubric, the evidence requirements and
+the public tools stay as they are.
+
+1. The player asks, and the frontend drafts an answer.
+2. The [service](../src/services/gamingClearAdvisor.ts) takes evidence only from
+   the server's own state. The existing CLEAR assessment, made for this question,
+   has to verify game, origin and safety of the pages. A page stays out if a field
+   of the request names another platform, edition or version, or if its period is
+   over. Whether it answers the question is left to the reviewer.
+3. One request on the routine audit lane follows, without retry, search or a second
+   judge. The reviewer reads the question, what the frontend reports about the
+   player, the admitted passages and, last, the draft. It writes its own answer
+   first and then its points. The five CLEAR dimensions are questions that guide it,
+   not scores.
+4. The [contract](../src/shared/gaming/gamingClearAdvisor.ts) reads the reply. The
+   reviewer can only name words of the draft, a record or the player. The server
+   looks them up and copies the original.
+5. The frontend reconsiders its draft and settles or names what is open.
+
+| Part of the result | Meaning |
+| --- | --- |
+| `action` | `reconsider`: at least one point can be used, or a request is unanswered. `verify`: something has to be looked up or settled first. `clarify`: only a question to the player. `no_objection`: the reviewer agrees and raised nothing, on admitted sources that do not contradict each other and whose fit is not in doubt. It is not a confirmation |
+| `evidence`, `applicability` | What the reviewer had to go on: `admitted`, `conflicting` or `none`. `confirmed` means that the server verified the version and that nothing stated about the player rules a page out, `unknown` that it could not. `not_assessed` is neither: the question gave no reason to look, or the pages contradict each other or were refused |
+| `points[].advice` | The reviewer's judgement, never a fact. It may go beyond the words of a source |
+| `points[].kind` | `improve` for a better, missing or simpler choice. `contradicted` if an admitted record says otherwise, which does not mean that the live game does. `check` for a question about the draft |
+| `points[].because`, `points[].but` | What makes the point right, and what limits it or speaks against it. Each claim stands beside the passage that the server found for it, with source, patch and date. Without a passage it is something to look up |
+| `points[].assumes` | Each assumption about the player beside their own sentence (`said`) or a field that the frontend filled in (`reported`). Without either it is a guess |
+| `points[].open` | What is not settled about the point |
+| `uncited` | Admitted passages that no point names. One of them may rule out what the draft or the reviewer recommends |
+| `unanswered`, `ask` | Requests that the draft leaves out, in the player's words, and one question to the player |
+| `notice` | Fixed text that tells the frontend how to read the result |
+
+| `open` | Reason | Makes a contradiction a question |
+| --- | --- | --- |
+| `not_in_draft` | The point is about words that the draft does not contain | yes |
+| `already_in_draft` | The corrected amount already stands elsewhere in the draft | yes |
+| `no_record` | A claim in `because` has no passage, or the point names no fact at all | yes |
+| `sources_differ` | The server found a contradiction, or the disputed amount stands in another admitted record | yes |
+| `applicability_unknown` | The server could not confirm that the records are current or fit | yes |
+| `unsourced_number` | A number in a claim does not stand in the passage beside it, or one in the advice stands neither in a passage of the point nor in the draft, the question or the report | yes |
+| `limited` | `but` is not empty. It can hold a small condition, a ban or a page that says the contrary, so read it | no |
+| `newer_record` | A record that the point does not mention is newer than all behind it | no |
+| `player_unconfirmed` | The point assumes something that nobody said about the player | no |
+
+An unusable reply gives no advice, and that is not an agreement.
+
+For example, in a simulated consultation a beginner wants an easy minion
+Necromancer. The draft calls Blood Is Power a way out of a stun. The result names
+the sentence of the draft, the record that says "It does not break stuns", and
+Spectral Walk as the better choice for a beginner, with the might that they give up.
+
+This departs from one rule at the start of this guide. A confirmed contradiction
+between sources blocks an answer. The advisor shows both sides, because it approves
+nothing and naming a contradiction is one of its tasks.
+
+Known limits:
+
+- Code only checks what the reviewer names. A fact or progress that stands only
+  inside `advice`, a missed problem, a true but irrelevant quotation or another game
+  mode that only words reveal arrive unmarked. The
+  [acceptance cases](../tests/gaming-clear-advisor-acceptance.test.ts) list such
+  replies and measure usefulness and safety separately. Their replies are scripted.
+- `said` and `record` mean that the words were found, not that they show the claim.
+  Digits and units are compared as they are written, not values: "40 HP" is not
+  "40 health", and "it hits for 120" names no unit. A correction with the value of
+  another mode or page can then arrive without a mark.
+- The first answer is written before the draft is judged, but in the same request.
+- About 800 characters of a page are shown, word for word and with any address in
+  them. A cut is marked with "…", and what lies behind it is not visible to the
+  frontend.
+- One page that cannot be shown intact withholds all evidence of a consultation.
+  The result is `evidence: none`, as if nothing had been found.
+
+An integration has to take question, player context and evidence from the owned
+workflow and only the draft from the request. The public Gaming inputs refuse a
+draft today, so it needs its own change of the contract and a live acceptance first.
+The [evidence set of 2026-12-30](audits/gaming/2026-12-30/gaming-clear-v2/README.md)
+holds the measurements, the proposed live acceptance and the record of the retired
+redesign.
+
 ### Gaming CLEAR Presentation (`gaming-clear-presentation/v1`)
 
 The backend applies a server-owned instruction to Trinity's final or direct

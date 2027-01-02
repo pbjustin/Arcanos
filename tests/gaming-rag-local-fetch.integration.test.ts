@@ -1,12 +1,20 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-import {
-  buildGamingRagContext,
-  clearGamingRagCache,
-  isCitableGamingWebSource,
-} from '../src/services/gamingWebContext.js';
+// The built-in catalog adds real wiki pages for known games beside the local
+// fixture. No public host resolves here, so this suite never leaves the machine.
+const resolvePublicHost = jest.fn(async (host: string): Promise<string[]> => {
+  throw Object.assign(new Error('No public DNS in this fixture: ' + host), { code: 'ENOTFOUND' });
+});
+jest.unstable_mockModule('node:dns/promises', () => ({ Resolver: class {
+  resolve4(host: string) { return resolvePublicHost(host); }
+  resolve6(host: string) { return resolvePublicHost(host); }
+  cancel() {}
+} }));
+
+const { buildGamingRagContext, clearGamingRagCache, isCitableGamingWebSource } =
+  await import('../src/services/gamingWebContext.js');
 
 const ENV_KEYS = [
   'ARCANOS_ALLOW_LOCALHOST_FETCH',

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-30T08:49:38.864Z",
+  "generatedAt": "2026-12-30T22:00:44.287Z",
   "scopes": [
     {
       "scope": "arcanos-ai-runtime",
@@ -1996,6 +1996,9 @@
           "relativePath": "src/services/gamingBuildResourceSchema.ts"
         },
         {
+          "relativePath": "src/services/gamingClearAdvisor.ts"
+        },
+        {
           "relativePath": "src/services/gamingClearAnswerAudit.ts"
         },
         {
@@ -2885,6 +2888,9 @@
         },
         {
           "relativePath": "src/shared/gaming/gamingClaimCorroboration.ts"
+        },
+        {
+          "relativePath": "src/shared/gaming/gamingClearAdvisor.ts"
         },
         {
           "relativePath": "src/shared/gaming/gamingClearAnswerBinding.ts"
@@ -4657,6 +4663,15 @@
         },
         {
           "relativePath": "tests/gaming-clarification-workflow.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-clear-advisor-acceptance.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-clear-advisor-service.test.ts"
+        },
+        {
+          "relativePath": "tests/gaming-clear-advisor.test.ts"
         },
         {
           "relativePath": "tests/gaming-clear-answer-audit.test.ts"
@@ -6592,6 +6607,9 @@
         },
         {
           "relativePath": "tests/testUtils/gamingResolvedSourceHarness.ts"
+        },
+        {
+          "relativePath": "tests/testUtils/gamingServedPreviewFixtures.ts"
         },
         {
           "relativePath": "tests/testUtils/gamingStructuredResourceFixtures.ts"
