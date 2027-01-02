@@ -264,6 +264,7 @@ function environment({
 
 function baseEnvironment() {
   const base = environment();
+  base.iacPartials = { 'service.ARCANOS Worker': 'arcanos-app', 'service.ARCANOS V2': 'arcanos-app' };
   base.id = CONTRACT.baseEnvironmentId;
   base.name = CONTRACT.baseEnvironmentName;
   base.isEphemeral = false;
@@ -1073,6 +1074,34 @@ describe('Railway PR preview lifecycle policy', () => {
         baseEnvironmentId: null,
       },
     }, { requireNativeDisabled: false })).toThrow('RAILWAY_PR_PREVIEW_AUTHORITY_MISMATCH');
+  });
+
+  it('accepts an empty metadata projection only on the IaC-owned base', () => {
+    const base = baseEnvironment();
+    const meta = {
+      prNumber: null, prRepo: null, branch: null, baseBranch: null, prTitle: null,
+      prCommentId: null, latestSuccessfulGitHubDeploymentId: null, skippedResourceIds: null,
+    };
+    const { iacPartials } = base;
+    expect(validateBasePreviewEnvironment({ ...base, meta, iacPartials })).toBeDefined();
+    for (const key of Object.keys(meta)) {
+      const missing = { ...meta };
+      delete missing[key];
+      for (const invalid of [missing, { ...meta, [key]: 'present' }]) {
+        expect(() => validateBasePreviewEnvironment({ ...base, meta: invalid, iacPartials }))
+          .toThrow('RAILWAY_PR_PREVIEW_BASE_MISMATCH');
+      }
+    }
+    for (const owners of [undefined, {}, { ...iacPartials, 'service.ARCANOS V2': 'another' },
+      { ...iacPartials, 'service.other': 'arcanos-app' }]) {
+      for (const projection of [null, meta]) {
+        expect(() => validateBasePreviewEnvironment({ ...base, meta: projection, iacPartials: owners }))
+          .toThrow('RAILWAY_PR_PREVIEW_BASE_MISMATCH');
+      }
+    }
+    expect(() => validateOwnedPreviewEnvironment({ ...environment(), meta, iacPartials }, {
+      headRef: HEAD_REF, prNumber: PR_NUMBER,
+    })).toThrow('RAILWAY_PR_PREVIEW_OWNERSHIP_MISMATCH');
   });
 
   it('attests the exact credential-empty base topology from live provider shape', () => {
