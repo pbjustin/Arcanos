@@ -594,6 +594,41 @@ test('validates an exact native PR target without network access by default', as
   );
 });
 
+test('only the full synthetic guide gets ten seconds by default, within the remaining run budget', async t => {
+  const plan = buildNativePrPreviewRequestPlan();
+  const guideIndex = plan.findIndex(item => item.caseId === 'gaming-query-guide');
+  assert.ok(guideIndex > 0);
+  const timeouts = [];
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    timeouts.push(ms);
+    return timeout(ms);
+  });
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  for (const mode of ['default', 'explicit', 'limited']) {
+    timeouts.length = 0;
+    const mock = buildMockFetch(plan, (_item, index) => {
+      if (mode === 'limited' && index === guideIndex) now += 57_000;
+    });
+    const result = await runNativePrPreviewE2e({
+      args: validArguments('--execute', '--allow-network',
+        ...(mode === 'explicit' ? ['--request-timeout-ms', '3000'] : [])),
+      localGitState: LOCAL_GIT_STATE,
+      expectedBackstageBookerOpenApiDocument: EXPECTED_BACKSTAGE_BOOKER_OPENAPI_DOCUMENT,
+      fetchImpl: mock.fetchImpl,
+      monotonicNow: mock.monotonicNow,
+    });
+    assert.equal(result.limits.totalTimeoutMs, 60_000);
+    assert.equal(result.summary.checksPassed, 173);
+    assert.deepEqual(timeouts, plan.map((item, index) => {
+      if (mode === 'limited' && index >= guideIndex) return 3_000;
+      if (item.caseId === 'gaming-query-guide' && mode !== 'explicit') return 10_000;
+      return item.requestTimeoutMs ?? (mode === 'explicit' ? 3_000 : 5_000);
+    }));
+  }
+});
+
 test('stacked draft scope executes Gaming and passive denials without the external Notion canary', async () => {
   const full = buildNativePrPreviewRequestPlan();
   const plan = buildStackedDraftGamingRequestPlan();

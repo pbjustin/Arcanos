@@ -1028,7 +1028,7 @@ export function validatePreviewDeployment(deployment, {
       && isRecord(meta)
       && meta.repo === CONTRACT.repository
       && meta.commitHash?.toLowerCase() === commitSha
-      && hasNoFileOverrides(meta, true)
+      && hasNoFileOverrides(meta)
       && meta.buildOnly === false
       && meta.reason === 'deploy'
       && meta.rootDirectory === null

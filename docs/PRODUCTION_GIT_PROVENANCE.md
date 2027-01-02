@@ -15,11 +15,11 @@ the final receipt after dependency pruning. Inputs must be full 40-character
 hexadecimal revisions (normalized to lowercase); malformed build references
 fail without logging their contents.
 
-During [cutover](RAILWAY_DEPLOYMENT.md#typescript-infrastructure-as-code),
-the image also measures the frozen root `railway.json` if present. After its
-removal, the same source inventory and Git proof work without that input.
-Only the two reviewed IaC files enter the image. Local plans and migration
-snapshots must stay out of Git, upload contexts and build receipts.
+The [application partial](RAILWAY_DEPLOYMENT.md#typescript-infrastructure-as-code)
+and its settings are the only Railway configuration inputs to the image and
+Git proof. Keep both legacy root overrides absent. Local plans and migration
+snapshots must stay out of Git, upload contexts and build receipts. Older
+images retain their original inventories and receipts for rollback.
 
 With a valid supplied reference, the build fetches only that exact revision
 from `https://github.com/pbjustin/Arcanos.git` into a temporary bare repository.

@@ -1,29 +1,23 @@
-// Railway can index a transitional commit even when it applies no file settings.
-// These are the complete observed mappings, never a source of deployment defaults.
+// Only the separate hosted validation controller reads historical root indexes.
 const shared = ['build.buildCommand', 'build.builder', 'build.cache', 'build.env', 'deploy.drainingSeconds', 'deploy.env'];
 const deploy = ['deploy.healthcheckPath', 'deploy.healthcheckTimeout', 'deploy.restartPolicyMaxRetries',
   'deploy.restartPolicyType', 'deploy.startCommand'];
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const empty = value => record(value) && Object.keys(value).length === 0;
 
-export function matchesRootIndex(mapping, preview = false) {
-  const fields = preview ? [...deploy, 'deploy.preDeployCommand', 'deploy.cronSchedule'] : deploy;
-  const prefix = preview ? '$.environments.pr.' : '$.';
-  return record(mapping) && Object.keys(mapping).length === shared.length + fields.length
-    && shared.every(key => mapping[key] === '$.' + key)
-    && fields.every(key => mapping[key] === prefix + key);
+export function matchesRootIndex(mapping) {
+  const fields = [...shared, ...deploy];
+  return record(mapping) && Object.keys(mapping).length === fields.length
+    && fields.every(key => mapping[key] === '$.' + key);
 }
 
 /** The caller must separately attest the effective service manifest and deployment identity. */
-export function hasNoFileOverrides(meta, preview = false) {
+export function hasNoFileOverrides(meta) {
   if (!record(meta) || meta.configFile != null) return false;
   const { build, deploy: runtime } = meta.serviceManifest ?? {};
   if (!record(build) || !record(runtime) || build.env != null || build.cache != null || runtime.env != null) return false;
-  if (meta.propertyFileMapping == null || empty(meta.propertyFileMapping)) {
-    return meta.fileServiceManifest == null || empty(meta.fileServiceManifest);
-  }
-  return meta.rootDirectory === null && empty(meta.fileServiceManifest)
-    && matchesRootIndex(meta.propertyFileMapping, preview);
+  return (meta.propertyFileMapping == null || empty(meta.propertyFileMapping))
+    && (meta.fileServiceManifest == null || empty(meta.fileServiceManifest));
 }
 
 /** Normal app roles only. Each caller also checks its own source, target and pre-deploy policy. */

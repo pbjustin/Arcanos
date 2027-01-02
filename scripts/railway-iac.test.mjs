@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { createRailwayContext } from 'railway/iac';
 
@@ -116,8 +116,7 @@ test('the adoption check refuses other owners, environments, revisions and every
   }
 });
 
-test('no second root override and no changes to the transitional file while old deployments read it', () => {
+test('neither legacy root override can take precedence over the application partial', () => {
   assert.equal(existsSync('railway.toml'), false);
-  assert.equal(hash(readFileSync('railway.json', 'utf8').replaceAll('\r\n', '\n')),
-    'ec08878272a29dd999f1d8d8473a244f4aff689b237d04ac9321f2f7c72b5364');
+  assert.equal(existsSync('railway.json'), false);
 });

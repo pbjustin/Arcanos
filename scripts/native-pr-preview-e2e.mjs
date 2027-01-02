@@ -12,6 +12,7 @@ import {
 } from './native-pr-preview-contract.mjs';
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 5_000;
+const FULL_GAMING_GUIDE_TIMEOUT_MS = 10_000;
 const DEFAULT_TOTAL_TIMEOUT_MS = 60_000;
 const DEFAULT_MAX_RESPONSE_BYTES = 64 * 1024;
 const MAX_AGGREGATE_RESPONSE_BYTES = 512 * 1024;
@@ -4534,6 +4535,14 @@ function readGamingCaseReport(response, requestCase, options, prefix) {
   return { ...report, headerSha256: createHash('sha256').update(raw).digest('hex'), headerChars: raw.length };
 }
 
+function requestTimeoutForCase(requestCase, options) {
+  // The full guide runs the archive, ingestion and evidence fixtures in sequence.
+  if (requestCase.caseId === 'gaming-query-guide' && options.useFullGuideTimeout) {
+    return FULL_GAMING_GUIDE_TIMEOUT_MS;
+  }
+  return requestCase.requestTimeoutMs ?? options.requestTimeoutMs;
+}
+
 async function executeRequestCase(
   requestCase,
   options,
@@ -4560,7 +4569,7 @@ async function executeRequestCase(
   const timeoutMs = Math.max(
     1,
     Math.min(
-      requestCase.requestTimeoutMs ?? options.requestTimeoutMs,
+      requestTimeoutForCase(requestCase, options),
       remainingMs
     )
   );
@@ -5500,6 +5509,7 @@ export async function runNativePrPreviewE2e({
   );
   const options = {
     ...parsedOptions,
+    useFullGuideTimeout: requestScope === 'full' && !args?.includes('--request-timeout-ms'),
     finalOutputIntegrityRequired: requestScope === 'full',
     gamingSecurityProofRequired: requestScope === GAMING_SCOPED_PREVIEW_SCOPE,
     expectedBackstageBookerOpenApiDocument:
@@ -5528,10 +5538,7 @@ export async function runNativePrPreviewE2e({
   const limits = {
     effectivePerCaseMaxRequestTimeoutMs: Math.max(
       options.requestTimeoutMs,
-      ...requestPlan.map(
-        (requestCase) =>
-          requestCase.requestTimeoutMs ?? options.requestTimeoutMs
-      )
+      ...requestPlan.map(requestCase => requestTimeoutForCase(requestCase, options))
     ),
     maxAggregateResponseBytes: MAX_AGGREGATE_RESPONSE_BYTES,
     maxRequests: MAX_REQUESTS,
