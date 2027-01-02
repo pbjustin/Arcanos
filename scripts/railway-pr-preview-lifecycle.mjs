@@ -167,7 +167,12 @@ const ENVIRONMENT_QUERY = `
         prRepo
         branch
         baseBranch
+        prTitle
+        prCommentId
+        latestSuccessfulGitHubDeploymentId
+        skippedResourceIds
       }
+      iacPartials
       config(decryptVariables: true)
       deploymentTriggers(first: 100) {
         edges {
@@ -915,6 +920,18 @@ export function validateOwnedPreviewEnvironment(environment, {
   });
 }
 
+// Claiming the IaC partial can materialize an otherwise empty metadata object.
+// Only the pinned base may use this shape. Fork ownership is checked separately.
+function hasOwnedBaseMetadata({ meta, iacPartials }) {
+  const addresses = Object.values(CONTRACT.services).map(service => `service.${service.name}`);
+  if (!hasExactKeys(iacPartials, addresses)
+    || !addresses.every(address => iacPartials[address] === 'arcanos-app')) return false;
+  return meta === null || (hasExactKeys(meta, [
+    'prNumber', 'prRepo', 'branch', 'baseBranch', 'prTitle', 'prCommentId',
+    'latestSuccessfulGitHubDeploymentId', 'skippedResourceIds',
+  ]) && Object.values(meta).every(value => value === null));
+}
+
 export function validateBasePreviewEnvironment(environment) {
   requireCondition(
     isRecord(environment)
@@ -924,7 +941,7 @@ export function validateBasePreviewEnvironment(environment) {
       && environment.isEphemeral === false
       && environment.deletedAt === null
       && environment.sourceEnvironment?.id === CONTRACT.baseSourceEnvironmentId
-      && environment.meta === null,
+      && hasOwnedBaseMetadata(environment),
     'RAILWAY_PR_PREVIEW_BASE_MISMATCH'
   );
   validateEnvironmentConfig(environment.config, {
